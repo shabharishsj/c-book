@@ -1,9 +1,9 @@
 # Progress
 
 ## Next step
-**Write 01-03** (The terminal). Last finished section: none.
-It is the first chapter that needs a warm-up. It promises, from 01-01 and 01-02: the exit status
-of main, and commands that delete files, with a warning.
+**Write 01-04** (How computers run programs). Last finished section: none.
+Warm-up: one question from 01-03, two from 01-01 or 01-02. Do not open with a real bug (01-03 did).
+01-03 promises: what happens between starting a program and its exit status.
 
 ## Approvals and feedback
 - 2026-12-30: Outline and design plan (step 2) approved, no changes asked for.
@@ -84,6 +84,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   details of the VS Code menus and Explorer, which were written from general knowledge.
   The chapter now says so for Docker (corrected 2026-12-30). The apt install was simulated with
   `apt-get -s` on Ubuntu 26.04: all four packages exist.
+- 01-03: one command block is NOT TESTED (it needs the reader's own folder). Tab, Ctrl+C and
+  `man` are described, not run. The Steam story was checked against press reports from January 2015.
 
 ## Routes for index.html
 - First read: Parts 1-9, then 11-01, 11-02, 11-05, 11-07, 11-11, Part 12. [Core] only.
@@ -96,6 +98,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 |---|---|---|---|
 | program | a recipe | a cook uses common sense, a computer does what you wrote | 01-01 |
 | terminal | a chat with your computer | a friend guesses what you mean, a terminal does not; it may not ask "are you sure?" | 01-02 |
+| working directory | standing in a room of a building; `cd` walks through a door | `cd` can jump straight to any folder | 01-03 |
 | swapping with temp | drinks in two cups need an empty third cup | - | 06-02 (pilot) |
 | pointer | a slip of paper with a locker number; the variable is the locker | a pointer is itself in a locker | 06-01, 06-02 (pilot) |
 | pass by value | a photocopy of what is in the locker | - | 04-02, 06-02 (pilot) |
@@ -105,12 +108,14 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 |---|---|
 | 01-01 | program, source code, compiler, standard library, input and output, function, main, braces, printing, statement, backslash, escape sequence (`\n`, `\"`, `\\`), [Expert] C standard |
 | 01-02 | editor, terminal, command, prompt, operating system, Linux, Ubuntu, WSL (Windows), virtual machine, `sudo`, `apt`, option, `cd`, `ls`, `*` and `..` in names, `./name`, edit-save-compile-run loop, VS Code extension, IDE, firmware (one line), [Deeper] container, Clang, Arm and x86-64 |
+| 01-03 | argument, shell (`bash`), working directory, path, absolute and relative path, home folder (`~`), `.`, `pwd`, `mkdir`, `touch`, `cp`, `mv`, `cat`, `rm`, `rm -r`, `ls -F`, exit status, `echo`, `$?`, `&&`, Tab, Ctrl+C, `--help`, `man`, [Deeper] hidden files, `ls -a`, `ls -l`, r/w/x, `>`, `>>`, [Expert] `EXIT_SUCCESS`, `EXIT_FAILURE`, `stdlib.h`, implementation-defined |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
 |---|---|---|---|
 | 01-01 | the compiler translates everything before anything runs | each printf starts a new line; "it compiles" means "it is right" | finished demo |
 | 01-02 | the source file and the program are two files; edit, save, compile, run | the running program changes when you edit the source; no message from GCC means nothing happened | question |
+| 01-03 | a relative path starts where you are; exit status 0 means success | `return 1` makes the program fail; `rm` uses a recycle bin | real bug |
 | 06-02 (pilot) | pass an address to let a function change your variable | swapping the pointers swaps the values | broken program |
 
 ## Outline
@@ -121,7 +126,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 01-01-your-first-program | Your first program | reviewed
   - Note: Get one program running within minutes (offer an optional online compiler), then local setup in 01-02. History, standards and compiler comparison wait until 01-08.
 - 01-02-set-up-your-computer | Set up your computer | reviewed
-- 01-03-the-terminal | The terminal | todo
+- 01-03-the-terminal | The terminal | reviewed
 - 01-04-how-computers-run-programs | How computers run programs | todo
 - 01-05-reading-error-messages | Reading error messages | todo
 - 01-06-binary-and-hex | Binary and hex | todo

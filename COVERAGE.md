@@ -14,9 +14,9 @@ Before finishing a chapter, check its text against its lines here and update the
 01-02 | reviewed | setup on Linux
 01-02 | reviewed | setup on macOS with a Linux container or VM
 01-02 | reviewed | editors and IDEs
-01-03 | todo | basic terminal use
-01-03 | todo | files and folders
-01-03 | todo | exit status
+01-03 | reviewed | basic terminal use
+01-03 | reviewed | files and folders
+01-03 | reviewed | exit status
 01-04 | todo | how computers run programs
 01-04 | todo | what a process is
 01-04 | todo | simple first look at the build (hello.c -> compiler -> program -> run)
