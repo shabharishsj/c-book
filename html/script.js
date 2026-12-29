@@ -41,6 +41,7 @@
     topBar();
     contents();
     onThisPage();
+    taskList();
     ticks();
     progress();
     copyButtons();
@@ -88,24 +89,45 @@
     if (side && window.BOOK) {
       window.BOOK.parts.forEach(function (part) {
         const list = make("ol");
-        part.chapters.forEach(function ([slug, title, written]) {
-          const li = make("li", { className: written ? "" : "soon" });
+        part.chapters.forEach(function ([slug, title, written, number]) {
+          const li = make("li", { className: written ? "" : "soon" },
+            make("span", { className: "num", textContent: number }));
           li.dataset.slug = slug;
-          li.append(written ? make("a", { href: slug + ".html", textContent: title }) : title);
+          li.append(written ? make("a", { href: slug + ".html", textContent: title })
+            : make("span", { textContent: title, title: "Not written yet" }));
           if (slug === here) {
             li.className = "here";
-            li.firstChild.setAttribute("aria-current", "page");
+            li.lastChild.setAttribute("aria-current", "page");
           }
           list.append(li);
         });
         side.append(make("details", { open: part.chapters.some((c) => c[0] === here) },
-          make("summary", { textContent: part.title }), list));
+          partSummary(part), list));
       });
     }
     markRead();
   }
 
+  // "Part 6: Pointers" becomes a small label and a name, with a bar once chapters exist.
+  function partSummary(part) {
+    const [, label, name] = /^(?:(Part \d+): )?(.*)$/.exec(part.title);
+    const summary = make("summary", {}, make("span", {},
+      ...(label ? [make("small", { textContent: label + " " })] : []), name));
+    const slugs = part.chapters.filter((c) => c[2]).map((c) => c[0]);
+    if (slugs.length) {
+      const bar = make("span", { className: "track-bar" }, make("i"));
+      bar.dataset.slugs = slugs.join(" ");
+      bar.setAttribute("aria-hidden", "true");
+      summary.append(bar);
+    }
+    return summary;
+  }
+
   function markRead() {
+    all(".track-bar[data-slugs]").forEach(function (bar) {
+      const slugs = bar.dataset.slugs.split(" ");
+      bar.firstChild.style.width = 100 * slugs.filter((s) => saved.read[s]).length / slugs.length + "%";
+    });
     all("li[data-slug]").forEach((li) => li.classList.toggle("read", !!saved.read[li.dataset.slug]));
   }
 
@@ -117,15 +139,17 @@
       const tier = heading && heading.closest(".tier");
       if (tier) tier.open = true;
     };
+    const items = [];
     const links = all("main > h2, main > .tier > summary > h2").map(function (heading) {
       const link = make("a", { href: "#" + heading.id, textContent: heading.textContent });
       const folded = heading.closest(".tier");
       link.onclick = () => openTier(heading);
-      toc.append(make("li", { className: folded ? "folded" : "" }, link));
+      items.push(make("li", { className: folded ? "folded" : "" }, link));
       return [heading, link];
     });
     if (!links.length) return;
-    toc.replaceChildren(make("p", { textContent: "On this page" }), make("ol", {}, ...toc.children));
+    toc.replaceChildren(make("h2", { textContent: "On this page" }), make("ol", {}, ...items));
+    toc.hidden = false;
     openTier(location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1))));
     const mark = function () {
       const shown = links.filter(([heading]) => heading.getClientRects().length);
@@ -144,6 +168,26 @@
       requestAnimationFrame(() => { waiting = false; mark(); });
     }, { passive: true });
     mark();
+  }
+
+  // The exercises of this chapter, with their points.
+  function taskList() {
+    const card = one("#tasks");
+    if (!card) return;
+    const rows = all("main section[id^=ex]").map(function (box) {
+      const tick = one("input[data-task]", box), head = one(".box-head", box);
+      const li = make("li", {}, make("span", { className: "num", textContent: tick ? "" : "–" }),
+        make("a", { href: "#" + box.id }, make("span", { textContent: one(".box-title", head).textContent }),
+          make("small", { textContent: head.childNodes[1].textContent.trim() })));
+      if (tick) {
+        li.dataset.done = tick.dataset.task;
+        li.append(make("span", { className: "points", textContent: "+" + tick.dataset.points }));
+      }
+      return li;
+    });
+    if (!rows.length) return;
+    card.append(make("h2", { textContent: "Exercises" }), make("ol", {}, ...rows));
+    card.hidden = false;
   }
 
   function ticks() {
@@ -186,6 +230,15 @@
       `${done}/${written.length} read, ${points} points` + (canSave ? "" : " (not saved)"));
     one("#progress").title = canSave ? "Chapters read and points earned"
       : "This browser does not let the page save your progress.";
+    const percent = written.length ? Math.round(100 * done / written.length) : 0;
+    all(".progress-card").forEach(function (card) {
+      const ring = make("span", { className: "ring" }, make("b", { textContent: percent + "%" }));
+      ring.style.setProperty("--part", percent + "%");
+      card.replaceChildren(make("div", {}, make("h2", { textContent: "Your progress" }),
+        make("p", { textContent: `${done} of ${written.length} chapters read` }),
+        make("p", { className: "note", textContent: `${points} points` + (canSave ? "" : ", not saved") })), ring);
+    });
+    all("[data-done]").forEach((li) => li.classList.toggle("read", !!saved.tasks[li.dataset.done]));
     const badges = one("#badges");
     if (badges) {
       const won = Object.keys(saved.tasks).filter((id) => saved.tasks[id].kind === "project")

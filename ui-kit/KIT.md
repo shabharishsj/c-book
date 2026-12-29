@@ -97,12 +97,17 @@ use lines with one right order.
 - `check` also fails a normal chapter that lacks a required part of the template.
 
 ## Design
-- Warm off-white page, dark slate text, one teal accent; deep blue-grey dark mode. Colours are
-  variables at the top of style.css. Text contrast is at least 4.5:1 in both modes.
+- Layout: contents on the left, the page as a raised rounded panel, side cards on the right.
+  Light and dark mode. Colours are variables at the top of style.css. Text contrast is at
+  least 4.5:1 in both modes.
+- Blue (clear, slightly violet) is only for things to click, the current place and progress.
+  Green means right, red means wrong or broken, teal marks exercises and numbers in code.
+- Chapters are numbered circles that become a tick when read. A star is a part wrap-up.
 - System fonts, 18px (17px on phones), about 70 characters a line. Every box has an icon and a
   label, so colour is never the only signal.
 - Windows of 1600px or more: text is 20px, code, step-through, memory, find-bug and diagrams are
-  wider than the text, and an "On this page" list of the `##` sections stands on the right.
+  wider than the text. The side cards show progress, the `##` sections ("On this page") and
+  this chapter's exercises with their points; script.js builds them from the page.
   Step-through then shows code and values side by side. Blocks inside boxes stay narrow, so
   put big step-throughs outside boxes.
 - One style.css, one script.js, no per-page CSS, no modules, fetch() or CDN. book.js is

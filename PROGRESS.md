@@ -11,6 +11,8 @@ terms taught by then for the pilot. Commit and STOP for feedback.
 - 2026-12-30: After seeing the kit on a 1440p monitor, asked for the wide-window layout: 20px
   text (this replaces SPEC.md's 17-18px in windows of 1600px or more), wider code and
   activities, and an "On this page" list.
+- 2026-12-30: Chose a blue accent (clear, slightly violet) instead of teal, with a layout in the
+  style of the "Creatica" course mockup: raised page, side cards, numbered chapters.
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions

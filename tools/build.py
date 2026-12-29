@@ -84,7 +84,7 @@ def code_lines(node, first=1, last=None):
 class Page:
     def __init__(self, chapter, book):
         self.ch, self.book, self.count = chapter, book, 0
-        self.ids = {"main", "side", "menu", "core", "theme", "progress", "toc"}
+        self.ids = {"main", "side", "menu", "core", "theme", "progress", "toc", "rail", "tasks"}
 
     def uid(self, prefix):
         self.count += 1
@@ -417,6 +417,12 @@ class Book:
         self.titles[slug] = title
 
 
+def number_of(slug):
+    """The number shown in the contents: 2 for 06-02, a star for a wrap-up."""
+    number = slug.split("-")[1].lstrip("0")
+    return "★" if number == "99" else number
+
+
 def build_site(source, target):
     book = Book(source)
     template = (lib.KIT / "page.html").read_text(encoding="utf-8")
@@ -439,7 +445,8 @@ def build_site(source, target):
                 other = order[i + step]
                 around += (f'<a class="{name.lower()}" href="{other}.html"><small>{name}</small>'
                            f'{escape(book.titles[other])}</a>')
-        pages[slug + ".html"] = fill(template, title=escape(chapter.title), id=chapter.id,
+        part = next(p for p, chapters in book.parts if slug in dict(chapters))
+        pages[slug + ".html"] = fill(template, part=escape(part), title=escape(chapter.title), id=chapter.id,
                                      slug=slug, body=body, around=around)
 
     contents, done = "", 0
@@ -448,16 +455,19 @@ def build_site(source, target):
         for slug, title in chapters:
             if slug in book.written:
                 done += 1
-                rows += (f'<li data-slug="{slug}"><a href="{slug}.html">{escape(title)}</a></li>')
+                rows += (f'<li data-slug="{slug}"><span class="num">{number_of(slug)}</span>'
+                         f'<a href="{slug}.html">{escape(title)}</a></li>')
             else:
-                rows += f'<li class="soon">{escape(title)} <small>not written yet</small></li>'
+                rows += (f'<li class="soon"><span class="num">{number_of(slug)}</span>'
+                         f'<span>{escape(title)} <small>not written yet</small></span></li>')
         is_open = " open" if any(s in book.written for s, _ in chapters) or number == 0 else ""
         contents += (f'<details class="part"{is_open}><summary>{escape(part)}</summary>'
                      f'<ol>{rows}</ol></details>')
     start = f'<a class="btn" href="{order[0]}.html" id="start">Start reading</a>' if order else ""
     pages["index.html"] = fill(index, contents=contents, start=start,
                                count=f"{done} of {len(book.titles)}")
-    data = {"parts": [{"title": part, "chapters": [[s, t, s in book.written] for s, t in chapters]}
+    data = {"parts": [{"title": part, "chapters": [[s, t, s in book.written, number_of(s)]
+                                                       for s, t in chapters]}
                       for part, chapters in book.parts]}
 
     # Everything was built without an error, so replace the old site now.
