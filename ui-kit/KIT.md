@@ -110,8 +110,9 @@ use lines with one right order.
   Open Font License) and copied to html/fonts/. Ligatures are off, so != and -> look as typed.
   Text is 17px (16px on phones). Every box has an icon and a label, so colour is never the
   only signal.
-- Windows of 1600px or more: text is 19px (20px from 2200px). Boxes, code and activities fill the
-  middle; running text stays at about 75 characters a line. The right column shows progress,
+- Windows of 1600px or more: text is 19px (20px from 2200px). Code, output, step-through,
+  memory, find-bug and timelines fill the middle. Running text, and boxes that hold only text
+  or questions, stay at about 75 characters a line. The right column shows progress,
   the `##` sections ("On this page") and this chapter's exercises, built by script.js.
 - Where there is room, a program stands beside its output, and a step-through beside its values.
   This needs the output blocks directly below the program, with no text in between.
