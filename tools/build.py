@@ -27,14 +27,27 @@ except ImportError:
 
 markdown = mistune.create_markdown(escape=True, plugins=["table", "strikethrough"])
 
-LABELS = {                                          # box -> (icon, label)
-    "mental-model": ("🧠", "Mental model"), "tip": ("💡", "Tip"),
-    "fun-fact": ("🎈", "Fun fact"), "mistake": ("⚠️", "Common mistake"),
-    "under-the-hood": ("🔧", "Under the hood"), "in-firmware": ("📟", "In firmware"),
-    "bug-story": ("🐞", "A real bug"), "wondering": ("🤔", "You may be wondering"),
-    "warm-up": ("☕", "Warm-up"), "goals": ("🎯", "In this chapter"),
-    "summary": ("📌", "Summary"), "exercise": ("✏️", "Exercise"),
-    "challenge": ("⛰️", "Challenge"), "project": ("🛠️", "Project"),
+LABELS = {                                          # box -> (icon as an SVG path, label)
+    "mental-model": ("M12 4l9 5-9 5-9-5zM3 14l9 5 9-5", "Mental model"),
+    "tip": ("M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0"
+            " 12 3z", "Tip"),
+    "fun-fact": ("M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z", "Fun fact"),
+    "mistake": ("M12 4l9 16H3zM12 10v4M12 17v.01", "Common mistake"),
+    "under-the-hood": ("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5", "Under the hood"),
+    "in-firmware": ("M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
+                    "In firmware"),
+    "bug-story": ("M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5"
+                  "M16 8l3-3M8 12h8", "A real bug"),
+    "wondering": ("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8"
+                  "-1 1.7M12 17v.01", "You may be wondering"),
+    "warm-up": ("M5 9h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 10h2a2 2 0 0 1 0 5h-2M8 3v3M12 3v3",
+                "Warm-up"),
+    "goals": ("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+              "In this chapter"),
+    "summary": ("M7 3h10v18l-5-4-5 4z", "Summary"),
+    "exercise": ("M4 20l1-5L16 4l4 4L9 19z", "Exercise"),
+    "challenge": ("M5 21V4h13l-3 4 3 4H5", "Challenge"),
+    "project": ("M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8", "Project"),
 }
 TOOL_LABELS = {"compiler": "Compiler message", "sanitizer": "Sanitizer report",
                "tsan": "ThreadSanitizer report", "valgrind": "Valgrind report",
@@ -148,7 +161,7 @@ class Page:
             return self.task(n, icon, label, inside)
         title = f' <span class="box-title">{inline(n.title)}</span>' if n.title else ""
         return (f'<section class="box box-{n.name}"><p class="box-head">'
-                f'<span class="icon" aria-hidden="true">{icon}</span> {label}{title}</p>'
+                f'<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="{icon}"/></svg> {label}{title}</p>'
                 f'{inside}</section>')
 
     def task(self, n, icon, label, inside):
@@ -163,7 +176,7 @@ class Page:
                     f' data-points="{points}" data-kind="{n.name}"> My program passed '
                     f'<span class="points">+{points} points</span></label>')
         return (f'<section class="box box-{n.name}" id="ex{n.level}"><h3 class="box-head">'
-                f'<span class="icon" aria-hidden="true">{icon}</span> {label} {n.level} '
+                f'<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="{icon}"/></svg> {label} {n.level} '
                 f'<span class="box-title">{inline(n.title)}</span></h3>{inside}{foot}</section>')
 
     def command(self, text):
@@ -452,7 +465,7 @@ def build_site(source, target):
                                      slug=slug, body=body, around=around)
 
     contents, done = "", 0
-    for number, (part, chapters) in enumerate(book.parts):
+    for part, chapters in book.parts:
         rows = ""
         for slug, title in chapters:
             if slug in book.written:
@@ -461,10 +474,13 @@ def build_site(source, target):
                          f'<a href="{slug}.html">{escape(title)}</a></li>')
             else:
                 rows += (f'<li class="soon"><span class="num">{number_of(slug)}</span>'
-                         f'<span>{escape(title)} <small>not written yet</small></span></li>')
-        is_open = " open" if any(s in book.written for s, _ in chapters) or number == 0 else ""
-        contents += (f'<details class="part"{is_open}><summary>{escape(part)}</summary>'
-                     f'<ol>{rows}</ol></details>')
+                         f'<span>{escape(title)} <span class="vh">(not written yet)</span></span></li>')
+        m = re.match(r"(?:Part (\d+): )?(.+)", part)
+        total = f"{len(chapters)} chapter{'s' if len(chapters) > 1 else ''}"
+        is_open = " open" if any(s in book.written for s, _ in chapters) else ""
+        contents += (f'<details class="part"{is_open}><summary><span class="num">{m[1] or ""}'
+                     f'</span>{escape(m[2])}<small>{total}</small></summary><ol>{rows}</ol>'
+                     f'</details>')
     start = f'<a class="btn" href="{order[0]}.html" id="start">Start reading</a>' if order else ""
     pages["index.html"] = fill(index, contents=contents, start=start,
                                count=f"{done} of {len(book.titles)}")

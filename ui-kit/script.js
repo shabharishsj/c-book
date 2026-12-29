@@ -58,7 +58,10 @@
   // ---- Page frame
   function topBar() {
     const theme = one("#theme"), core = one("#core"), menu = one("#menu"), side = one("#side");
-    const label = () => { theme.textContent = root.dataset.theme === "dark" ? "Light mode" : "Dark mode"; };
+    const label = function () {
+      theme.title = root.dataset.theme === "dark" ? "Light mode" : "Dark mode";
+      theme.setAttribute("aria-label", theme.title);
+    };
     label();
     theme.onclick = function () {
       saved.theme = root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
@@ -108,26 +111,13 @@
     markRead();
   }
 
-  // "Part 6: Pointers" becomes a small label and a name, with a bar once chapters exist.
+  // "Part 6: Pointers" becomes a number and a name.
   function partSummary(part) {
-    const [, label, name] = /^(?:(Part \d+): )?(.*)$/.exec(part.title);
-    const summary = make("summary", {}, make("span", {},
-      ...(label ? [make("small", { textContent: label + " " })] : []), name));
-    const slugs = part.chapters.filter((c) => c[2]).map((c) => c[0]);
-    if (slugs.length) {
-      const bar = make("span", { className: "track-bar" }, make("i"));
-      bar.dataset.slugs = slugs.join(" ");
-      bar.setAttribute("aria-hidden", "true");
-      summary.append(bar);
-    }
-    return summary;
+    const [, number, name] = /^(?:Part (\d+): )?(.*)$/.exec(part.title);
+    return make("summary", {}, make("small", { textContent: number || "" }), make("span", { textContent: name }));
   }
 
   function markRead() {
-    all(".track-bar[data-slugs]").forEach(function (bar) {
-      const slugs = bar.dataset.slugs.split(" ");
-      bar.firstChild.style.width = 100 * slugs.filter((s) => saved.read[s]).length / slugs.length + "%";
-    });
     all("li[data-slug]").forEach((li) => li.classList.toggle("read", !!saved.read[li.dataset.slug]));
   }
 
@@ -180,9 +170,8 @@
     if (!card) return;
     const rows = all("main section[id^=ex]").map(function (box) {
       const tick = one("input[data-task]", box), head = one(".box-head", box);
-      const li = make("li", {}, make("span", { className: "num", textContent: tick ? "" : "–" }),
-        make("a", { href: "#" + box.id }, make("span", { textContent: one(".box-title", head).textContent }),
-          make("small", { textContent: head.childNodes[1].textContent.trim() })));
+      const li = make("li", { className: tick ? "" : "none" }, make("span", { className: "num" }),
+        make("a", { href: "#" + box.id, textContent: one(".box-title", head).textContent }));
       if (tick) {
         li.dataset.done = tick.dataset.task;
         li.append(make("span", { className: "points", textContent: "+" + tick.dataset.points }));
@@ -226,21 +215,17 @@
     const written = parts.flatMap((p) => p.chapters).filter((c) => c[2]);
     const done = written.filter((c) => saved.read[c[0]]).length;
     const points = Object.values(saved.tasks).reduce((sum, t) => sum + t.points, 0);
-    const bar = make("i");
-    bar.style.width = (written.length ? 100 * done / written.length : 0) + "%";
-    const track = make("span", { className: "track-bar" }, bar);
-    track.setAttribute("aria-hidden", "true");
-    one("#progress").replaceChildren(track,
-      `${done}/${written.length} read, ${points} points` + (canSave ? "" : " (not saved)"));
+    one("#progress").textContent = `${done}/${written.length} read, ${points} points`
+      + (canSave ? "" : " (not saved)");
     one("#progress").title = canSave ? "Chapters read and points earned"
       : "This browser does not let the page save your progress.";
-    const percent = written.length ? Math.round(100 * done / written.length) : 0;
     all(".progress-card").forEach(function (card) {
-      const ring = make("span", { className: "ring" }, make("b", { textContent: percent + "%" }));
-      ring.style.setProperty("--part", percent + "%");
-      card.replaceChildren(make("div", {}, make("h2", { textContent: "Your progress" }),
-        make("p", { textContent: `${done} of ${written.length} chapters read` }),
-        make("p", { className: "note", textContent: `${points} points` + (canSave ? "" : ", not saved") })), ring);
+      const bar = make("i");
+      bar.style.width = (written.length ? 100 * done / written.length : 0) + "%";
+      const track = make("span", { className: "track-bar" }, bar);
+      track.setAttribute("aria-hidden", "true");
+      card.replaceChildren(make("h2", { textContent: `${done} of ${written.length} chapters read` }),
+        make("p", { textContent: `${points} points` + (canSave ? "" : ", not saved") }), track);
     });
     all("[data-done]").forEach((li) => li.classList.toggle("read", !!saved.tasks[li.dataset.done]));
     const badges = one("#badges");
@@ -249,8 +234,8 @@
         .map((id) => +id.slice(0, 2));
       badges.replaceChildren(...parts.filter((p) => /^(Part|Final)/.test(p.title)).map(function (p) {
         const has = won.includes(+p.chapters[0][0].slice(0, 2));
-        return make("li", { className: has ? "won" : "", textContent: (has ? "🏅 " : "") + p.title
-          + (has ? "" : " (not yet)") });
+        return make("li", { className: has ? "won" : "", textContent: (has ? "✓ " : "") + p.title
+          });
       }));
     }
   }
@@ -422,7 +407,7 @@
       const goal = text(items.slice().sort((a, b) => a.dataset.pos - b.dataset.pos));
       const wrong = now.findIndex((line, i) => line !== goal[i]);
       verdict(box, wrong < 0, wrong < 0 ? "That is the right order."
-        : `Not yet. The first ${wrong === 1 ? "line is" : wrong + " lines are"} right.`);
+        : wrong === 0 ? "Not yet. A different line comes first." : `Not yet. The first ${wrong === 1 ? "line is" : wrong + " lines are"} right.`);
     };
   }
 

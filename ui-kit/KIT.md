@@ -97,18 +97,21 @@ use lines with one right order.
 - `check` also fails a normal chapter that lacks a required part of the template.
 
 ## Design
-- Layout: contents on the left, the page as a raised rounded panel, side cards on the right.
-  Light and dark mode. Colours are variables at the top of style.css. Text contrast is at
-  least 4.5:1 in both modes.
-- Blue (clear, slightly violet) is only for things to click, the current place and progress.
-  Green means right, red means wrong or broken, teal marks exercises and numbers in code.
-- Chapters are numbered circles that become a tick when read. A star is a part wrap-up.
+- Modern and minimal: one flat background, thin lines, no shadows, no frames around frames.
+  Space and type do the work. Before adding a border, a tint or a colour, try without it.
+- Layout: contents on the left, chapter in the middle, progress, sections and exercises as plain
+  text on the right. Light and dark mode; colours are variables at the top of style.css.
+- One accent, blue: things to click, the current place, progress, and what changed or points in
+  a diagram. Green is right, red is wrong or broken. Code uses three quiet colours.
+- All boxes share one soft grey surface and differ by line icon and label (LABELS in build.py).
+  Exercises and mistakes stand on the page under a thin line, because they hold code.
+- Code has a grey surface; output has only an outline, so the two are easy to tell apart.
 - System fonts, 18px (17px on phones), about 70 characters a line. Every box has an icon and a
   label, so colour is never the only signal.
-- Windows of 1600px or more: text is 20px, code, step-through, memory, find-bug, timelines
-  and mistake boxes are wider than the text. The side cards show progress, the `##` sections ("On this page") and
+- Windows of 1600px or more: text is 20px, code, step-through, memory, find-bug and timelines
+  are wider than the text. The right column shows progress, the `##` sections ("On this page") and
   this chapter's exercises with their points; script.js builds them from the page.
-  Step-through then shows code and values side by side. Blocks inside other boxes stay narrow, so
+  Step-through then shows code and values side by side. Blocks inside boxes stay narrow, so
   put big step-throughs outside boxes.
 - One style.css, one script.js, no per-page CSS, no modules, fetch() or CDN. book.js is
   generated data for the contents list. Works by double-clicking html/index.html.
