@@ -33,7 +33,7 @@ Before finishing a chapter, check its text against its lines here and update the
 01-08 | reviewed | uses of C
 01-08 | reviewed | what the C standard is
 01-08 | reviewed | GCC vs Clang vs MSVC
-01-99 | todo | part project and mixed revision quiz
+01-99 | reviewed | part project and mixed revision quiz
 
 ## Part 2: Basics (first pass)
 02-01 | todo | variables

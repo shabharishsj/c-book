@@ -111,6 +111,10 @@ goal: 0x4D
 
 The largest place that fits is 64, and then 13 is left. You know the bits for 13 already.
 
+The value is shown twice, and for now only the ordinary number after the `=` matters. The form with `0x` comes later in this chapter: `0x4D` is
+77. The small numbers above the bits count the places from the right, beginning with 0. You can ignore the line about signed
+numbers until [Part 4](04-07-how-integers-are-stored.md).
+
 ## Bytes [Core]
 
 Computers rarely handle single bits. They work with groups of eight. Such a group is called a **byte**.

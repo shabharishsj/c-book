@@ -119,19 +119,20 @@ Put the lines in order, so that the printed steps find the highest number in a l
 int main(void)
 {
     printf("Remember the first number.\n");
-    printf("Go to the next number. If there is none, the remembered one is the answer.\n");
-    printf("If it is higher than the one you remember, remember it instead.\n");
+    printf("Go to the next number. None left? Stop.\n");
+    printf("If it is higher, remember it instead.\n");
     printf("Go back to step 2.\n");
     return 0;
 }
 ```
 
-The finished program prints this. Step 2 is the way out: as soon as there is no next number, you do not go on to step 3.
+The finished program prints this. Step 2 is the way out: as soon as there is no next number, you do not go on to step 3, and
+the number you remember is the answer.
 
 ```output for=highest.c
 Remember the first number.
-Go to the next number. If there is none, the remembered one is the answer.
-If it is higher than the one you remember, remember it instead.
+Go to the next number. None left? Stop.
+If it is higher, remember it instead.
 Go back to step 2.
 ```
 

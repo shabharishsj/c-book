@@ -1,11 +1,14 @@
 # Progress
 
 ## Next step
-**Write 01-04** (How computers run programs). Last finished section: none.
-No warm-up. Do not open with a real bug (01-03 did), but include a true story in a box.
-01-03 promises: what happens between starting a program and its exit status.
+**Write 02-01** (Variables and int). Last finished section: none.
+No warm-up. Include a true story (planned: Ada Lovelace's Note G, 1843; its table had columns for variables and a swapped division).
+Other planned stories: Patriot clock 1991 for 02-05 (gao.gov imtec-92-26), Ariane 5 1996 for 04-08
+(csapp.cs.cmu.edu/2e/docs/ariane5rep.html).
 
 ## Approvals and feedback
+- 2026-12-30: "Keep performing your work until we hit the usage limit": several chapters in a row are
+  allowed in that session, each one checked, reviewed and committed on its own.
 - 2026-12-30: Outline and design plan (step 2) approved, no changes asked for.
 - 2026-12-30: After seeing the kit on a 1440p monitor, asked for the wide-window layout: 20px
   text (this replaces SPEC.md's 17-18px in windows of 1600px or more), wider code and
@@ -97,6 +100,9 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - Kit: only Edge was tried with pages opened from disk; Firefox, Safari and a screen reader
   were not. QEMU has not run a program yet (needed before Part 16).
 
+- Part 1 wrap-up browser check, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
+  mode and phone width were fine in the built-in browser.
+- 01-08: Clang and MSVC are described, not run (not installed).
 - 01-02: seven command blocks are NOT TESTED (WSL install, Multipass on a Mac, apt install, Docker,
   and commands that need the reader's own folder). Compared with the official Microsoft, VS Code
   and Multipass pages on 2026-12-30, except the Docker, Xcode and MSYS2 commands and the
@@ -118,6 +124,11 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | program | a recipe | a cook uses common sense, a computer does what you wrote | 01-01 |
 | terminal | a chat with your computer | a friend guesses what you mean, a terminal does not; it may not ask "are you sure?" | 01-02 |
 | working directory | standing in a room of a building; `cd` walks through a door | `cd` can jump straight to any folder | 01-03 |
+| program, process and computer | recipe, cooking, kitchen: storage = shelf, memory = worktop, processor = cook | the cook understands the dish | 01-04 |
+| fixing the first error | following directions through a town; after one wrong turn all later steps look wrong | GCC tries to find its way back | 01-05 |
+| binary | light switches with 8, 4, 2, 1 painted above | memory loses its bits without power; bits do not say what they mean | 01-06 |
+| planning | a drawing before the house | code is easier to change than a house | 01-07, 01-99 |
+| C standard | the rules of chess; compilers are chess sets | the standard leaves some things open | 01-08 |
 | swapping with temp | drinks in two cups need an empty third cup | - | 06-02 (pilot) |
 | pointer | a slip of paper with a locker number; the variable is the locker | a pointer is itself in a locker | 06-01, 06-02 (pilot) |
 | pass by value | a photocopy of what is in the locker | - | 04-02, 06-02 (pilot) |
@@ -128,6 +139,11 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 01-01 | program, source code, compiler, standard library, input and output, function, main, braces, printing, statement, backslash, escape sequence (`\n`, `\"`, `\\`), [Expert] C standard |
 | 01-02 | editor, terminal, command, prompt, operating system, Linux, Ubuntu, WSL (Windows), virtual machine, `sudo`, `apt`, option, `cd`, `ls`, `*` and `..` in names, `./name`, edit-save-compile-run loop, VS Code extension, IDE, firmware (one line), [Deeper] container, Clang, Arm and x86-64 |
 | 01-03 | argument, shell (`bash`), working directory, path, absolute and relative path, home folder (`~`), `.`, `pwd`, `mkdir`, `touch`, `cp`, `mv`, `cat`, `rm`, `rm -r`, `ls -F`, exit status, `echo`, `$?`, `&&`, Tab, Ctrl+C, `--help`, `man`, [Deeper] hidden files, `ls -a`, `ls -l`, r/w/x, `>`, `>>`, [Expert] `EXIT_SUCCESS`, `EXIT_FAILURE`, `stdlib.h`, implementation-defined |
+| 01-04 | processor, memory (RAM), storage, machine code, building, process, `ps`, PID, core, byte as a unit, `wc -c`, code after `return` does not run, [Deeper] assembly, `objdump`, `sleep 60 &` |
+| 01-05 | line, column, kind, reason; error, warning, fatal error, note, token, linker, `undefined reference`, `clear`, [Deeper] `-fmax-errors=1`, `-Werror`, [Expert] diagnostic |
+| 01-06 | bit, decimal, binary, place value, byte (0 to 255), hexadecimal, `0x`, `od -An -tx1`, `$((2#1101))`, `printf '%x'` in the shell, ASCII (one line), kilobyte, [Deeper] KiB, [Expert] octal, permissions as 755 |
+| 01-07 | input and output of a problem, algorithm, tracing, off-by-one error, [Deeper] pseudocode, flowchart |
+| 01-08 | assembly language, Unix, kernel, portability, C standard, ISO, C89 to C23, extension, open source, Clang, MSVC, [Deeper] trigraph, [Expert] implementation, conforming, hosted, freestanding |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -135,6 +151,11 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 01-01 | the compiler translates everything before anything runs | each printf starts a new line; "it compiles" means "it is right" | finished demo |
 | 01-02 | the source file and the program are two files; edit, save, compile, run | the running program changes when you edit the source; no message from GCC means nothing happened | question |
 | 01-03 | a relative path starts where you are; exit status 0 means success | `return 1` makes the program fail; `rm` uses a recycle bin | real bug |
+| 01-04 | a process is a running program with its own memory; it ends when `main` returns | statements after `return` still run | finished demo |
+| 01-05 | fix the first message, compile again; the mistake is there or earlier | every message is a separate mistake; warnings can wait | broken program |
+| 01-06 | places are worth 1, 2, 4, 8; one hex digit is four bits | a byte goes up to 256; 0x20 is 20 | question |
+| 01-07 | examples and steps first, then trace, then code | 10 m of fence with a post every 2 m needs 5 posts | real bug |
+| 01-08 | C is close to the machine but portable; the standard is a document | the compiler decides what C is | true story |
 | 06-02 (pilot) | pass an address to let a function change your variable | swapping the pointers swaps the values | broken program |
 
 ## Saved quiz questions
@@ -181,7 +202,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 01-06-binary-and-hex | Binary and hex | reviewed
 - 01-07-how-to-think-through-a-problem | How to think through a problem | reviewed
 - 01-08-the-story-of-c | The story of C | reviewed
-- 01-99 Part 1 wrap-up - todo
+- 01-99 Part 1 wrap-up - reviewed
   - Project: plan and write a small "about me" card program
 
 ### Part 2: Basics (first pass)

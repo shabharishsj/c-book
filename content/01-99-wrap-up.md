@@ -70,7 +70,7 @@ characters in the code, but only one on the card. So lines with escape sequences
 ### Step 2: build it in pieces
 
 1. Go to `my-work`, make the folder `01-99`, and create `ex1.c` in it.
-2. Write the frame of the program, with `#include`, `main`, the braces and `return 0;`. Compile it.
+2. Write the parts that every program needs: `#include`, `main`, the braces and `return 0;`. Compile.
 3. Print the top edge and the bottom edge. Compile, run and look.
 4. Print one empty line of the card between them. Is the right edge straight?
 5. Copy that line and put the text in, one line at a time. Each letter that you add replaces one space.
@@ -148,8 +148,9 @@ Change `me.c`. Here are some ideas, from easy to hard:
 
 There is no right answer, so the script cannot check this one. You can: compile it without a single message, and look at the right edge.
 
-::: mental-model A small house, built from a drawing
-You had a drawing before you wrote code, and you built one piece at a time. After each piece, you compared the house with the drawing. The
+::: mental-model The drawing and the house again
+In [the chapter about problems](01-07-how-to-think-through-a-problem.md), the plan was the drawing and the code was the house. Here the
+picture of the card was the drawing. You built one piece at a time, and after each piece you compared the two. The
 projects at the end of the later parts are larger, but the way of working is the same.
 
 **Where this breaks down:** here you got a finished drawing. From now on, you will more and more often have to make it yourself.
@@ -159,7 +160,8 @@ projects at the end of the later parts are larger, but the way of working is the
 
 ::: exercise 2 The broken doorbell
 This program should print `Ding` and `dong!` on two lines and then report a failure with the number 3, because nobody opened the door. It has
-six mistakes, and they come from all over Part 1. GCC finds only some of them. Save it as `ex2.c`.
+six mistakes, and they come from all over Part 1. GCC finds only some of them. Save it as `ex2.c`
+in `my-work/01-99`, and check it with `python3 ../../tools/try.py 01-99 2`.
 
 ```c file=ex2-starter.c starter
 #include <studio.h>
@@ -207,15 +209,16 @@ The six mistakes: `studio.h` in place of `stdio.h`; no `\n` after `Ding`; no `;`
 :::
 
 ::: mistake Losing count of the mistakes
-Did you stop when GCC was silent? Many people do. But silence means only that the program follows the rules of C. In the doorbell, GCC says nothing about
-the missing `\n`, the `/n` or the line after `return`.
+Did you stop when GCC was silent? Many people do. But silence means only that the program follows the rules of C. In
+the doorbell, GCC reports three of the six mistakes and says nothing about the others.
 
 **How to avoid it:** have the expected output ready before you run the program, and compare every line and the exit status.
 :::
 
 ## Mixed quiz [Core]
 
-These questions come from the whole of Part 1, in no special order. Try to answer before you look at the choices.
+These questions come from the whole of Part 1, in no special order. Try to answer before you look at the choices. An explanation
+appears after you check each answer.
 
 ```quiz
 Q: You type `./card`, and the shell says `No such file or directory`. The file `card.c` is in the folder. What is most likely?
@@ -243,7 +246,7 @@ Q: Which of these numbers is the same as `0x1a`?
 why: `0x1a` is 1 x 16 + 10, or `00011010`.
 
 Q: `./check && ./start` prints only the text of `check`. What do you know?
-- [ ] `check` crashed :: It may have ended quite normally. It only did not return 0.
+- [ ] `check` printed the wrong text :: The shell does not read the text. It looks only at the exit status.
 - [x] `check` returned a number other than 0 :: Yes. So the shell did not start `start`.
 - [ ] `start` printed nothing :: It did not even run.
 why: `&&` starts the second command only after an exit status of 0.
