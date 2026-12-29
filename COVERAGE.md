@@ -10,10 +10,10 @@ Before finishing a chapter, check its text against its lines here and update the
 01-01 | reviewed | optional online compiler
 01-01 | reviewed | first program line by line
 01-01 | reviewed | what a program is
-01-02 | todo | setup on Windows with WSL
-01-02 | todo | setup on Linux
-01-02 | todo | setup on macOS with a Linux container or VM
-01-02 | todo | editors and IDEs
+01-02 | reviewed | setup on Windows with WSL
+01-02 | reviewed | setup on Linux
+01-02 | reviewed | setup on macOS with a Linux container or VM
+01-02 | reviewed | editors and IDEs
 01-03 | todo | basic terminal use
 01-03 | todo | files and folders
 01-03 | todo | exit status

@@ -1,7 +1,9 @@
 # Progress
 
 ## Next step
-**Write 01-02** (Set up your computer). Last finished section: none.
+**Write 01-03** (The terminal). Last finished section: none.
+It is the first chapter that needs a warm-up. It promises, from 01-01 and 01-02: the exit status
+of main, and commands that delete files, with a warning.
 
 ## Approvals and feedback
 - 2026-12-30: Outline and design plan (step 2) approved, no changes asked for.
@@ -47,6 +49,8 @@
   uninitialised reads. -O0 and -O2 must print the same.
 - 2026-12-30: Added tools/booklib.py (shared code) and tools/selftest.py (proves the scripts).
   Markdown library: mistune 3.4.0 in tools/.venv.
+- 2026-12-30: Readers work in the book folder itself, opened in VS Code (on Windows through the WSL
+  extension, on a Mac shared with a Multipass machine named cbook). Commands run in my-work/NN-NN.
 - 2026-12-30: .claude/launch.json serves tools/tmp/html for browser checks, because the
   app's preview does not run scripts on pages opened from disk.
 
@@ -74,6 +78,11 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - Kit: only Edge was tried with pages opened from disk; Firefox, Safari and a screen reader
   were not. QEMU has not run a program yet (needed before Part 16).
 
+- 01-02: seven command blocks are NOT TESTED (WSL install, Multipass on a Mac, apt install, Docker,
+  and commands that need the reader's own folder). Compared with the official Microsoft, VS Code
+  and Multipass pages on 2026-12-30, except the Docker, Xcode and MSYS2 commands and the
+  details of the VS Code menus and Explorer, which were written from general knowledge.
+
 ## Routes for index.html
 - First read: Parts 1-9, then 11-01, 11-02, 11-05, 11-07, 11-11, Part 12. [Core] only.
 - Firmware: first read, then 11-03, 11-04, 11-10, 13-01 to 13-07, 14-01, 14-05, 14-06,
@@ -84,6 +93,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Concept | Analogy | Where it breaks down | First used |
 |---|---|---|---|
 | program | a recipe | a cook uses common sense, a computer does what you wrote | 01-01 |
+| terminal | a chat with your computer | a friend guesses what you mean, a terminal does not; it may not ask "are you sure?" | 01-02 |
 | swapping with temp | drinks in two cups need an empty third cup | - | 06-02 (pilot) |
 | pointer | a slip of paper with a locker number; the variable is the locker | a pointer is itself in a locker | 06-01, 06-02 (pilot) |
 | pass by value | a photocopy of what is in the locker | - | 04-02, 06-02 (pilot) |
@@ -92,11 +102,13 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Chapter | Terms |
 |---|---|
 | 01-01 | program, source code, compiler, standard library, input and output, function, main, braces, printing, statement, backslash, escape sequence (`\n`, `\"`, `\\`), [Expert] C standard |
+| 01-02 | editor, terminal, command, prompt, operating system, Linux, Ubuntu, WSL (Windows), virtual machine, `sudo`, `apt`, option, `cd`, `ls`, `*` and `..` in names, `./name`, edit-save-compile-run loop, VS Code extension, IDE, firmware (one line), [Deeper] container, Clang, Arm and x86-64 |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
 |---|---|---|---|
 | 01-01 | the compiler translates everything before anything runs | each printf starts a new line; "it compiles" means "it is right" | finished demo |
+| 01-02 | the source file and the program are two files; edit, save, compile, run | the running program changes when you edit the source; no message from GCC means nothing happened | question |
 | 06-02 (pilot) | pass an address to let a function change your variable | swapping the pointers swaps the values | broken program |
 
 ## Outline
@@ -106,7 +118,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 ### Part 1: Start
 - 01-01-your-first-program | Your first program | reviewed
   - Note: Get one program running within minutes (offer an optional online compiler), then local setup in 01-02. History, standards and compiler comparison wait until 01-08.
-- 01-02-set-up-your-computer | Set up your computer | todo
+- 01-02-set-up-your-computer | Set up your computer | reviewed
 - 01-03-the-terminal | The terminal | todo
 - 01-04-how-computers-run-programs | How computers run programs | todo
 - 01-05-reading-error-messages | Reading error messages | todo
