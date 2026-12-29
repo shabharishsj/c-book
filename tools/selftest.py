@@ -81,6 +81,8 @@ class Tools(unittest.TestCase):
         self.assertNotRegex(page, r"https?://|\{\{|<script type=.module")
         ids = re.findall(r'\sid="([^"]+)"', page)
         self.assertEqual(len(ids), len(set(ids)))
+        for font in re.findall(r'url\("([^"]+)"\)', (lib.KIT / "style.css").read_text()):
+            self.assertTrue((lib.TMP / "html" / font).is_file(), font)
         self.assertEqual(script("build.py", "--reader-view", "00-01")[0], 0)
         view = (lib.TMP / "reader-view.md").read_text()
         for secret in ("[x]", "why:", "i <= n", "line 13:", "file=ex1.c"):

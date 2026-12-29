@@ -106,9 +106,11 @@ use lines with one right order.
 - All boxes share one soft grey surface and differ by line icon and label (LABELS in build.py).
   Exercises and mistakes stand on the page under a thin line, because they hold code.
 - Code has a grey surface; output has only an outline, so the two are easy to tell apart.
-- System fonts (Segoe UI and Consolas on Windows), 18px (17px on phones), about 70 characters a line. Every box has an icon and a
-  label, so colour is never the only signal.
-- Windows of 1600px or more: text is 20px (21px from 2200px). Boxes, code and activities fill the
+- Fonts: Inter for text, JetBrains Mono for code, both in ui-kit/fonts/ with their licences (SIL
+  Open Font License) and copied to html/fonts/. Ligatures are off, so != and -> look as typed.
+  Text is 17px (16px on phones). Every box has an icon and a label, so colour is never the
+  only signal.
+- Windows of 1600px or more: text is 19px (20px from 2200px). Boxes, code and activities fill the
   middle; running text stays at about 75 characters a line. The right column shows progress,
   the `##` sections ("On this page") and this chapter's exercises, built by script.js.
 - Where there is room, a program stands beside its output, and a step-through beside its values.

@@ -512,6 +512,7 @@ def build_site(source, target):
                                     + ";\n", encoding="utf-8", newline="\n")
     for name in ("style.css", "script.js"):
         shutil.copyfile(lib.KIT / name, target / name)
+    shutil.copytree(lib.KIT / "fonts", target / "fonts", dirs_exist_ok=True)
     print(f"OK built {len(order)} chapter pages and index.html in "
           f"{target.relative_to(lib.ROOT)}/")
 

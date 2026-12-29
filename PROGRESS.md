@@ -19,6 +19,8 @@ terms taught by then for the pilot. Commit and STOP for feedback.
   Creatica-style panel and cards: flat page, text-only side columns, line icons, blue accent.
 - 2026-12-30: Liked the minimal design. Font looked off (now Segoe UI with Consolas, normal
   letter spacing) and the sides were wasted (now wider, with output beside the program).
+- 2026-12-30: Chose Inter (with JetBrains Mono for code) and approved downloading it. The files
+  are kept in ui-kit/fonts/, so the book still works offline.
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions
