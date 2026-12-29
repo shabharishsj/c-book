@@ -1,6 +1,6 @@
 # UI kit: design plan
 
-Status: plan, waiting for approval. Step 3a builds it and replaces this page with the
+Status: plan, approved 2026-12-30. Step 3a builds it and replaces this page with the
 exact formats that the scripts accept.
 
 ## Look

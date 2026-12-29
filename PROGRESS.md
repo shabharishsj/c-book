@@ -1,11 +1,13 @@
 # Progress
 
 ## Next step
-**Waiting for approval** of the outline (step 2). After approval: step 3a, build the UI
-kit and tools. Start 3a by rechecking the tools listed under "Tool versions".
+**Step 3a: build the UI kit and tools** (SPEC.md, WORKFLOW 3a). First recheck the tools
+under "Tool versions" and update the table. Then build ui-kit/, the three scripts and
+tools/sample/, prove them on the sample, commit and STOP.
 
 ## Approvals and feedback
-(none yet)
+- 2026-12-30: Outline and design plan (step 2) approved, no changes asked for.
+- Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions
 - 2026-12-30: Parts 2-4 in two passes. Pass 2 (limits, representation, conversions,
