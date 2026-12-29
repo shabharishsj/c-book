@@ -78,6 +78,11 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 01-04, Apollo 11 alarm 1202: nasa.gov Apollo Lunar Surface Journal, a11.1201-pa.html;
+  discovermagazine.com/the-sciences/apollo-11s-1202-alarm-explained
+- 01-05, moth in the Harvard Mark II, 1947: si.edu/object/log-book-computer-bug:nmah_334663
+- 01-07 (planned), Mars Climate Orbiter, 1999: llis.nasa.gov MCO report, jpl.nasa.gov news
+- 01-08 (planned), Ritchie, The Development of the C Language: nokia.com/bell-labs/about/dennis-m-ritchie/chist.html
 - 01-02, XcodeGhost, September 2015: unit42.paloaltonetworks.com (malware-xcodeghost-infects-39-ios-apps),
   malwarebytes.com/blog/news/2015/09/xcodeghost-malware-infiltrates-app-store
 - 01-03, Steam for Linux bug, January 2015: pcworld.com/article/2871653,
@@ -168,7 +173,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Note: Get one program running within minutes (offer an optional online compiler), then local setup in 01-02. History, standards and compiler comparison wait until 01-08.
 - 01-02-set-up-your-computer | Set up your computer | reviewed
 - 01-03-the-terminal | The terminal | reviewed
-- 01-04-how-computers-run-programs | How computers run programs | todo
+- 01-04-how-computers-run-programs | How computers run programs | reviewed
 - 01-05-reading-error-messages | Reading error messages | todo
 - 01-06-binary-and-hex | Binary and hex | todo
 - 01-07-how-to-think-through-a-problem | How to think through a problem | todo
