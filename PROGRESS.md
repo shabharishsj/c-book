@@ -78,6 +78,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 01-02, XcodeGhost, September 2015: unit42.paloaltonetworks.com (malware-xcodeghost-infects-39-ios-apps),
+  malwarebytes.com/blog/news/2015/09/xcodeghost-malware-infiltrates-app-store
 - 01-03, Steam for Linux bug, January 2015: pcworld.com/article/2871653,
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 

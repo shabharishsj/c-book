@@ -187,6 +187,17 @@ You need `sudo` to install software. You do not need it to compile or run your o
 a website tells you to paste a command that begins with `sudo`, find out first what it does.
 :::
 
+::: bug-story The tools that came with a stranger's code
+In September 2015, dozens of popular iPhone apps, including the messenger WeChat, turned out to
+contain hidden code that sent information about people's devices to strangers. The makers of the apps had
+not written it. Some of them had downloaded Xcode, Apple's free programming tools, from file-sharing
+sites instead of from Apple. That copy had been changed. It quietly added its own code to every app
+that was built with it.
+
+A program is made by your tools, so you have to be able to trust them. That is why this book sends you to
+Ubuntu's own collection and to the official websites, and nowhere else.
+:::
+
 ## Step 3: Install the editor [Core]
 
 This book uses **Visual Studio Code**, or VS Code for short. It is free and looks the same on
