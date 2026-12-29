@@ -13,6 +13,8 @@ terms taught by then for the pilot. Commit and STOP for feedback.
   activities, and an "On this page" list.
 - 2026-12-30: Chose a blue accent (clear, slightly violet) instead of teal, with a layout in the
   style of the "Creatica" course mockup: raised page, side cards, numbered chapters.
+- 2026-12-30: Asked for brighter colours like their own education page: white page, navy text,
+  tinted boxes, numbered coloured sections, solid diagram shapes. Layout and blue accent stay.
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions
