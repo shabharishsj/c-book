@@ -36,10 +36,10 @@ Before finishing a chapter, check its text against its lines here and update the
 01-99 | reviewed | part project and mixed revision quiz
 
 ## Part 2: Basics (first pass)
-02-01 | todo | variables
-02-01 | todo | int
-02-01 | todo | initialisation and assignment
-02-01 | todo | reading an uninitialised variable
+02-01 | reviewed | variables
+02-01 | reviewed | int
+02-01 | reviewed | initialisation and assignment
+02-01 | reviewed | reading an uninitialised variable
 02-02 | todo | comments
 02-02 | todo | code layout
 02-02 | todo | keywords

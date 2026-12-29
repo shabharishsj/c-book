@@ -81,6 +81,10 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 02-01, Ada Lovelace's Note G: ams.org/journals/notices/202403/noti2890, en.wikipedia.org/wiki/Note_G
+- 02-02, Apple "goto fail", February 2014: imperialviolet.org/2014/02/22/applebug.html, queue.acm.org/detail.cfm?id=2620662
+- 02-03, iPhone Wi-Fi name "%p%s%s%s%s%n", 2021: malwarebytes.com/blog (how-one-word-can-disable-an-iphones-wifi)
+- 02-04, USS Yorktown, September 1997: route-fifty.com/digital-government/1998/07 (smart-ship-dead-in-the-water)
 - 01-04, Apollo 11 alarm 1202: nasa.gov Apollo Lunar Surface Journal, a11.1201-pa.html;
   discovermagazine.com/the-sciences/apollo-11s-1202-alarm-explained
 - 01-05, moth in the Harvard Mark II, 1947: si.edu/object/log-book-computer-bug:nmah_334663
@@ -206,7 +210,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Project: plan and write a small "about me" card program
 
 ### Part 2: Basics (first pass)
-- 02-01-variables-and-int | Variables and int | todo
+- 02-01-variables-and-int | Variables and int | reviewed
   - Note: Parts 2-4 run in two passes. Pass 1 covers int, double, char, printf, arithmetic, comparison, if, loops and simple functions. Before `if`, use fixed values, not input.
 - 02-02-comments-names-and-layout | Comments, names and layout | todo
 - 02-03-printing-with-printf | Printing with printf | todo
