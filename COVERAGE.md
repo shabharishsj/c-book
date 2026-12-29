@@ -26,9 +26,9 @@ Before finishing a chapter, check its text against its lines here and update the
 01-06 | reviewed | binary
 01-06 | reviewed | hex
 01-06 | reviewed | bits and bytes
-01-07 | todo | how to think through a problem
-01-07 | todo | steps before code
-01-07 | todo | tracing by hand
+01-07 | reviewed | how to think through a problem
+01-07 | reviewed | steps before code
+01-07 | reviewed | tracing by hand
 01-08 | todo | short history of C
 01-08 | todo | uses of C
 01-08 | todo | what the C standard is

@@ -106,10 +106,11 @@ of posts" is not a step. It is the problem again.
 If a step is still too big, treat it as a small problem of its own, and split it in the same way. That is how large
 programs are made. Nobody can think about a whole browser at once, but people can think about one small part.
 
-Here is a second algorithm. Its steps have been mixed up. It finds the highest number in a list, such as a list of temperatures:
+Here is a second algorithm. It finds the highest number in a list, such as a list of temperatures. Each of these lines prints
+one step, and the lines have been mixed up:
 
 ```reorder for=highest.c lines=5-8
-Put the steps in order, so that they find the highest number in a list.
+Put the lines in order, so that the printed steps find the highest number in a list.
 ```
 
 ```c file=highest.c hidden
@@ -118,20 +119,20 @@ Put the steps in order, so that they find the highest number in a list.
 int main(void)
 {
     printf("Remember the first number.\n");
-    printf("Go to the next number. If there is none, stop.\n");
-    printf("If it is higher than the one you remember, remember it.\n");
-    printf("Go back to \"Go to the next number\".\n");
+    printf("Go to the next number. If there is none, the remembered one is the answer.\n");
+    printf("If it is higher than the one you remember, remember it instead.\n");
+    printf("Go back to step 2.\n");
     return 0;
 }
 ```
 
-The finished program prints this:
+The finished program prints this. Step 2 is the way out: as soon as there is no next number, you do not go on to step 3.
 
 ```output for=highest.c
 Remember the first number.
-Go to the next number. If there is none, stop.
-If it is higher than the one you remember, remember it.
-Go back to "Go to the next number".
+Go to the next number. If there is none, the remembered one is the answer.
+If it is higher than the one you remember, remember it instead.
+Go back to step 2.
 ```
 
 ## Trace by hand [Core]
@@ -162,7 +163,7 @@ skip ahead because "it is clear what happens", you trace your wish and not your 
 Somebody writes the steps for the highest number a little differently:
 
 1. Remember 0.
-2. Go to the next number. If there is none, stop.
+2. Go to the next number. If there is none, the remembered one is the answer.
 3. If it is higher than the one you remember, remember it.
 4. Go back to step 2.
 
@@ -205,8 +206,9 @@ why: Follow the steps exactly: remember the first number, look for the next one,
 
 ## From steps to code [Core]
 
-Now, at last, the code. You translate your steps one at a time. So far you know only one instruction that does something you can
-see, `printf`. So let the program draw the fence instead of counting the posts:
+Now, at last, the code. You translate your steps one at a time. There is a limit today: a program that counts has to remember a
+number, and you will learn that in the next part. So far you can only print. So we choose a task that needs no memory, and let the program
+*draw* the fence. The steps become:
 
 1. Draw the first post.
 2. Draw two metres of fence and a post, five times.
@@ -234,7 +236,8 @@ int main(void)
 6 posts
 ```
 
-Compare the drawing with the example you made by hand: five gaps, six posts. Notice that the first line of the program does step 1, the
+The 6 in the last line was typed in by hand, so it proves nothing. The drawing does: count its posts, and compare them with your
+example. Five gaps, six posts. Notice that the first line of the program does step 1, the
 next five lines do step 2, and so on. When code follows the plan, you can check it against the plan.
 
 Writing `printf("==|");` five times is boring, and your steps already said it better: "five times". In
@@ -253,8 +256,8 @@ If something breaks, you know where to look: in the piece you have just added.
 
 ### Tracing C code
 
-You can trace a program in the same way as steps in words. The value that changes here is the text on the screen. What does this
-program print?
+You can trace a program in the same way as steps in words. The value that changes here is the text on the screen. Trace this
+program on paper before you look at the table below it:
 
 ```c file=trace.c
 #include <stdio.h>
@@ -269,7 +272,7 @@ int main(void)
 }
 ```
 
-| Line | The line that is being written | Lines that are finished |
+| After code line | Unfinished line on the screen | Finished lines on the screen |
 |---|---|---|
 | 5 | `A` | |
 | 6 | `C` | `AB` |
@@ -388,7 +391,8 @@ Save your answers in `my-work/01-07/`, and check them from there with
 `python3 ../../tools/try.py 01-07 1`. Do the paper part each time. It is the real exercise.
 
 ::: exercise 1 Trace, then change
-Trace this program on paper, with a table like the one above. How many lines does it print, and what is on each? Then run it.
+Trace this program on paper, with a table like the one above. How many lines does it print, and what is on each? Then save it as
+`ex1.c` and run it.
 
 ```c file=ex1-start.c
 #include <stdio.h>
@@ -495,8 +499,8 @@ Supports: 4
 
 ::: exercise 3 Repair the steps
 This program prints an algorithm for finding the **lowest** number in a list. Trace it with the list 4, 9, 2. It gives a
-wrong result. Two of the printed steps have to change. Save it as `ex3.c` and correct them, so that they read
-`1. Remember the first number.` and `3. If it is lower, remember it.`, but trace first and find out why.
+wrong result. Two of the printed steps have to change. Find out which ones, and why. Save the program as `ex3.c` and correct
+them. Each repair replaces only one or two words, and you have seen all the words you need in this chapter.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -516,7 +520,8 @@ What does the trace remember after 4, after 9 and after 2?
 :::
 
 ::: hint
-If you repair only step 3, trace again. No number in the list is lower than 0.
+If you repair only step 3, trace again. No number in the list is lower than 0. For the script, step 1 should end with `the first
+number.`, and step 3 should say `lower`.
 :::
 
 ::: solution
@@ -547,16 +552,16 @@ the trace is 4, 4, 2.
 
 ::: exercise 4 From an empty file
 Write a program `ex4.c` that draws a frame out of the character `#`. The frame is 6 characters wide and 4 lines high, and it is empty
-inside. After the frame, print how many `#` it has, in the form `16 signs`.
+inside. After the frame, print how many `#` it has, in the form `10 signs`, but with the right number.
 
-Draw it on squared paper and count before you write any code. (16 is right, but do you get it, too?)
+Draw it on squared paper and count before you write any code.
 
 ::: hint
 There are only two different kinds of lines in the frame.
 :::
 
 ::: hint
-Top and bottom have 6 signs each. The two lines between them have only 2 each. If you counted 20, you counted the corners twice.
+Top and bottom have 6 signs each. The two lines between them have only 2 each. If you got 20, you counted the corners twice.
 :::
 
 ::: solution
@@ -645,7 +650,7 @@ Q: While you trace, step 3 gives a result that you know is wrong. What do you do
 why: Tracing works only if you do exactly what the steps say.
 
 Q: Your new program of 40 lines prints nonsense. What would have made the search easier?
-- [ ] More comments in the code :: They can help a reader, but they do not show which part is wrong.
+- [ ] Shorter texts between the quotes :: The length of the texts does not show which part is wrong.
 - [x] Compiling and running after every few lines :: Yes. Then the mistake is in the few lines you added last.
 - [ ] A faster computer :: The computer is not slow. The question is where to look.
 why: Small pieces make small problems.

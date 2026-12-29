@@ -179,7 +179,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 01-04-how-computers-run-programs | How computers run programs | reviewed
 - 01-05-reading-error-messages | Reading error messages | reviewed
 - 01-06-binary-and-hex | Binary and hex | reviewed
-- 01-07-how-to-think-through-a-problem | How to think through a problem | todo
+- 01-07-how-to-think-through-a-problem | How to think through a problem | reviewed
 - 01-08-the-story-of-c | The story of C | todo
 - 01-99 Part 1 wrap-up - todo
   - Project: plan and write a small "about me" card program

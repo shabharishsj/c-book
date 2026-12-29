@@ -1,0 +1,575 @@
+# The story of C
+
+On 28 July 2025, somebody cleaned out a storage room at the University of Utah and found an old magnetic tape. The label
+said that it held a version of Unix, the operating system from which Linux took most of its ideas. It was the fourth edition, from
+1973. As far as anybody knew, no complete copy of it had survived.
+
+A few months later, specialists had read the tape, and the old system ran again on a modern computer. For people who write C it is a
+special one. It was the first version of Unix whose centre, the *kernel*, was written in C.
+
+C is older than most people who write it. Why does it still run your phone, your car and your washing machine? And who decides what a
+C program means?
+
+::: goals
+- Tell in a few sentences where C comes from
+- Say what C is used for today, and what it is not used for
+- Explain what the C standard is, and what C17 means
+- Name three C compilers, and know what differs between them
+:::
+
+There is nothing to learn by heart here. Lean back and read.
+
+## Where C comes from [Core]
+
+Around 1970, a computer was as large as a cupboard, and its memory was smaller than one photo on your phone. Programs that had to be
+fast were written in **assembly language**, a form of machine code with short names in place of numbers. It gives you full
+control, but it has two disadvantages. Even small programs need many lines. And every kind of processor has its own assembly
+language, so a program for one machine is useless on the next.
+
+At Bell Labs, a research centre in the USA, Ken Thompson and Dennis Ritchie were building a new operating system, Unix. Thompson had
+made a small language called B, which came from an older one called BCPL. B was pleasant, but it did not fit well to their new computer, a
+PDP-11. So Ritchie changed it step by step. By 1972 it was a new language, and it got the next letter: C.
+
+```flow alt="BCPL from the 1960s led to B around 1969, which led to C around 1972"
+BCPL (1960s) -> B (about 1969) -> C (about 1972)
+```
+
+In 1973 they wrote the kernel of Unix again, this time in C. Many people believed that an operating system had to be written in
+assembly to be fast enough. This one was fast enough, and people could read it.
+
+It could also travel. When Unix had to move to a different kind of computer, most of the C code could stay. Only a small part had to be
+written again. This is called **portability**, and you know its basis already: source code is translated again for each kind of
+processor.
+
+That is the idea behind C to this day. **C is close to the machine, but not tied to one machine.** You work with bytes and
+addresses yourself, and nothing happens behind your back. In return, C trusts you. It does not check much, and it lets you make
+mistakes that other languages prevent.
+
+```quiz
+Q: What was the main advantage of writing Unix in C and not in assembly language?
+- [ ] C programs are always faster than assembly :: Assembly can be at least as fast. C was fast *enough*.
+- [x] Most of the code could be used again on a different computer :: Yes. A compiler for the new machine translates the same source code.
+- [ ] C needs no compiler :: It does. Assembly needs a translator as well, but a simpler one.
+why: Assembly belongs to one kind of processor. C source code can be compiled for many.
+```
+
+## What C is used for [Core]
+
+You use C code every day, usually without seeing it:
+
+| Where | Examples |
+|---|---|
+| operating systems | the Linux kernel, which is also inside Android phones; large parts of Windows and macOS |
+| firmware | washing machines, cars, medical devices, keyboards, satellites |
+| tools for programmers | Git, and the usual version of the language Python |
+| databases | SQLite, which is built into phones and browsers |
+| libraries | code for pictures, sound, compression and secure connections |
+
+These have something in common. They must be small or fast, or they work directly with hardware. Often other programs are built on
+top of them. Nearly every other language can call functions written in C, so C is also the language in which different languages meet.
+
+C is *not* the first choice everywhere. For a website, a phone app or a quick analysis of some numbers, other languages get you there
+in less time. And for new programs that have to be especially safe, some teams now choose Rust, a younger language that prevents many of the
+memory mistakes that C allows.
+
+So why learn C? Because it shows you what happens underneath. After C, words such as memory, address and byte are no longer
+abstract. And if you want to write firmware, there is hardly a way around it.
+
+## Who decides what C means? [Core]
+
+At first there was one compiler, and what it did was C. In 1978, Ritchie and Brian Kernighan described the language in a book. Then other
+people wrote compilers, and each understood some details differently. The same program could give different results.
+
+So a committee wrote down exact rules. The result is the **C standard**: a document that says what a C program may look like, and what it has to do.
+It was finished in 1989 in the USA. Since 1990 it belongs to ISO, the international organisation that also makes standards for
+paper sizes and screws.
+
+::: mental-model The rules of a game
+The standard is like the rules of chess. Many companies make chess sets. They look different and cost different amounts, but the
+rules are the same for all, so you can play with anybody.
+
+Compilers are the chess sets. If you follow the rules, your program works with any of them.
+
+**Where this breaks down:** the rules of chess cover every move. The C standard leaves some things open on purpose, and there compilers may differ.
+You will see what that means at [the end of Part 2](02-08-when-c-makes-no-promise.md).
+:::
+
+The committee still works, and from time to time it publishes a new version. The versions are named after years:
+
+| Name | Year | What it brought, in short |
+|---|---|---|
+| C89 or C90 | 1989, 1990 | the first standard |
+| C99 | 1999 | many additions, such as new kinds of numbers |
+| C11 | 2011 | support for programs that do several things at once |
+| **C17** | 2018 | corrections, but no new features |
+| C23 | 2024 | the newest version, with many small improvements |
+
+The names C17 and C23 are a little early: these documents were published in 2018 and 2024.
+
+This book uses **C17**. It is supported by all important compilers, and nearly everything in it is also true for C11 and C23. The new things in C23
+have [chapters of their own](13-18-c23-new-keywords.md) in Part 13.
+
+That is what `-std=c17` in your command means: "Follow the rules of C17." If you leave it out, GCC uses its own default. This default
+changes from time to time. GCC 15, for example, uses C23 together with some additions of its own. If you want to know what you get,
+say what you want.
+
+### An old program meets a new compiler
+
+The standard changes slowly and carefully, so old code usually still works. But not always. This program is written in the style of
+the 1970s, when you could leave out `int`:
+
+```c file=old.c should-fail
+#include <stdio.h>
+
+main()
+{
+    printf("Greetings from the seventies.\n");
+}
+```
+
+```output for=old.c tool=compiler
+old.c:3:1: error: return type defaults to ‘int’ [-Wimplicit-int]
+    3 | main()
+      | ^~~~
+```
+
+"Defaults to int" describes the old rule: if you wrote no type, C assumed `int`. C99 removed that rule. If you tell
+GCC to follow the first standard, the program works:
+
+```console
+$ gcc -std=c89 old.c -o old
+$ ./old
+Greetings from the seventies.
+```
+
+So whether a program is correct can depend on the version of the standard. You will find code like this in old books and on old
+web pages. It is not nonsense. It is a different edition of the rules.
+
+```quiz
+Q: What does `-std=c17` do?
+- [ ] It downloads the C17 compiler :: There is one GCC, and it knows several versions of the rules.
+- [x] It tells GCC which version of the C standard to follow :: Yes. Without it, you get the default of your GCC version.
+- [ ] It makes the program run only on computers from 2017 or later :: The option concerns the rules for your source code, not the age of the computer.
+why: The standard exists in several versions, and a compiler can follow more than one.
+```
+
+## Three compilers [Core]
+
+The standard is a document. It cannot translate anything. For that you need a compiler, and there are several. Three of them matter most on
+PCs:
+
+| | GCC | Clang | MSVC |
+|---|---|---|---|
+| Made by | the GNU project, since 1987 | the LLVM project, public since 2007 | Microsoft |
+| Usual on | Linux, and most firmware tools | macOS; also used for Android | Windows, inside Visual Studio |
+| Free to use | yes, open source | yes, open source | a free edition exists; not open source |
+| Command | `gcc` | `clang` | `cl` |
+| Asking for warnings | `-Wall -Wextra` | `-Wall -Wextra` | `/W4` |
+| Choosing C17 | `-std=c17` | `-std=c17` | `/std:c17` |
+
+*Open source* means that anybody may read the source code of the compiler and change it.
+
+What does the choice mean for you?
+
+- **Your C code is the same.** If it follows the standard, all three can compile it.
+- **The messages differ.** Each compiler has its own words, and sometimes one notices a mistake that the others miss.
+- **The additions differ.** Each compiler offers extra features that are not in the standard, called **extensions**. Code that uses
+  them may not compile elsewhere. `-Wpedantic` warns you about many of them.
+- **How complete they are differs.** GCC and Clang follow new versions of the standard quite closely. MSVC was made mainly for C++, a related
+  language, and it does not support some optional and newer parts of C.
+
+This book uses GCC, because it is free, runs on Linux and is the most common compiler for firmware. If you know one, you can learn another
+in an afternoon.
+
+Remember from [the chapter on setup](01-02-set-up-your-computer.md): on a Mac, the command `gcc` normally starts Clang. The name of a command does not
+prove who answers. `gcc --version` does.
+
+::: tip Which source can you trust?
+When two web pages disagree about C, ask two questions. Which version of the standard do they mean? And do they describe the rule, or only what one
+compiler did on one day? "It works on my computer" is not a rule.
+:::
+
+::: fun-fact A new B
+In his own history of the language, Dennis Ritchie describes B as BCPL squeezed into 8K bytes of memory, about the size of a page or
+two of text. Everything had to be tiny. That is one reason why C is so short to write: `{` and `}` in place of words, `int` in place of "integer".
+Fifty years later, the memory is a million times larger, and we still type the short names.
+:::
+
+## Mistakes everyone makes [Core]
+
+::: mistake Learning from a page that is too old
+**What you see:** you copy a program from an old web page, and GCC reports `return type defaults to ‘int’`, or it does not know a function
+that the page uses.
+
+**Why:** the page follows an older version of C. Some things from those days have been removed since.
+
+**Fixed:** write `int main(void)`, and add the missing `#include` lines:
+
+```c file=new.c
+#include <stdio.h>
+
+int main(void)
+{
+    printf("Greetings from today.\n");
+    return 0;
+}
+```
+
+```output for=new.c
+Greetings from today.
+```
+
+**How to avoid it:** look for the year. If a page writes `main()` without `int`, be careful with the rest of it as well.
+:::
+
+::: mistake Mixing up C, C++ and C#
+**What you see:** you search the web for help, and the answer contains `cout << "Hello"` or `Console.WriteLine`. GCC does not understand it.
+
+**Why:** these are three different languages. C++ grew out of C and has a great deal more in it. C# has little more in common with C than the letter and
+the braces.
+
+**Fixed:** in C, you print with `printf`.
+
+**How to avoid it:** add "in C, not C++" to your search. Give your files the ending `.c`. With the ending `.cpp`, GCC treats them as C++.
+:::
+
+Some shorter ones:
+
+- **"C is dead."** People have said so for decades. Look at the table of uses again.
+- **"The newest version is always the best choice."** Many chips have older compilers. C17 works nearly everywhere.
+- **"My compiler accepts it, so it is correct C."** Compilers accept extensions, too. Use `-std=c17 -Wpedantic`.
+
+::: wondering
+**Do I have to read the standard?** No. It is written for people who make compilers, and it is hard to read. This book tells you when a
+detail in it matters.
+
+**Is C++ simply a better C?** It is a different language, with other goals and habits. Knowing C will help you to learn it.
+
+**Is C17 out of date now that C23 exists?** No. C23 added to C17 and changed a few things, but nearly every good C17 program is also a C23
+program.
+:::
+
+## One source, two results [Deeper]
+
+Can the version of the rules change what a program *does*? In rare cases, yes. Look at this harmless line:
+
+```c file=trigraph.c broken
+#include <stdio.h>
+
+int main(void)
+{
+    printf("What??!\n");
+    return 0;
+}
+```
+
+```output for=trigraph.c tool=compiler
+trigraph.c: In function ‘main’:
+trigraph.c:5:17: warning: trigraph ‘??!’ converted to ‘|’ [-Wtrigraphs]
+    5 |     printf("What??!\n");
+```
+
+```output for=trigraph.c
+What|
+```
+
+The question marks are gone. In the 1980s, some keyboards had no `|` or `{`. So the first standard gave each missing character a
+replacement of three characters that begins with `??`. They are called *trigraphs*, and `??!` means `|`. Hardly anybody needs them today, but the rule is still in C17.
+
+C23 removed it. With `-std=c23`, GCC says that it ignores the trigraph, and the same file prints what you typed:
+
+```console needs="gcc>=14"
+$ gcc -std=c23 -Wall -Wextra -Wpedantic trigraph.c -o trigraph
+trigraph.c: In function ‘main’:
+trigraph.c:5:17: warning: trigraph ‘??!’ ignored, use ‘-trigraphs’ to enable [-Wtrigraphs]
+    5 |     printf("What??!\n");
+$ ./trigraph
+What??!
+```
+
+You will probably never meet this by accident. But it shows why the version belongs in the command.
+
+## What "conforming" means [Expert]
+
+The standard describes two kinds of environment for C programs. A **hosted** one has an operating system and the whole standard library. A PC is
+one. A **freestanding** one needs only a small part of the library, and the name and form of the first function are decided by the implementation. Many chips
+work like that. You will return to this in [Part 16](16-08-startup-code.md).
+
+A compiler together with its library is called an *implementation*. If it does everything that the standard asks for, it is *conforming*. It may have
+extensions, as long as they do not change what a correct program does.
+
+One detail concerns this book. `-std=c17` turns off those GNU extensions that conflict with the standard, but it does not reject all others.
+That is why `-Wpedantic` is needed as well. With `-std=gnu17`, all extensions are on. The chapters about Linux and firmware use that, and they
+say so.
+
+## Exercises [Core]
+
+Save your answers in `my-work/01-08/`, and check them from there with
+`python3 ../../tools/try.py 01-08 1`.
+
+::: exercise 1 Three versions of the rules
+Save this program as `ex1.c`. Compile it three times, with `-std=c99`, with `-std=c11` and with `-std=c17`, and run it each time. Predict
+first: will the output differ?
+
+```c file=ex1-start.c
+#include <stdio.h>
+
+int main(void)
+{
+    printf("C was born about 1972.\n");
+    return 0;
+}
+```
+
+```output for=ex1-start.c
+C was born about 1972.
+```
+
+Then add a second line of output: `This program follows C17.`
+
+::: hint
+Does the program use anything that changed between these versions?
+:::
+
+::: hint
+Add one more `printf` before `return 0;`.
+:::
+
+::: solution
+```c file=ex1.c
+#include <stdio.h>
+
+int main(void)
+{
+    printf("C was born about 1972.\n");
+    printf("This program follows C17.\n");
+    return 0;
+}
+```
+
+```output for=ex1.c
+C was born about 1972.
+This program follows C17.
+```
+
+The output is the same every time. Most of C has not changed for decades.
+:::
+:::
+
+::: exercise 2 Complete the family tree
+This program should print the ancestors of C and the first and the newest standard, from oldest to newest. Save it as `ex2.c`. Add `B`, `C89` and `C23` in
+the right places, each on its own line.
+
+```c file=ex2-starter.c starter
+#include <stdio.h>
+
+int main(void)
+{
+    printf("BCPL\n");
+    printf("C\n");
+    printf("C17\n");
+    return 0;
+}
+```
+
+::: hint
+The letter C comes after B, in the alphabet and in history.
+:::
+
+::: hint
+The number in the name of a standard is a year, without the century.
+:::
+
+::: solution
+```c file=ex2.c
+#include <stdio.h>
+
+int main(void)
+{
+    printf("BCPL\n");
+    printf("B\n");
+    printf("C\n");
+    printf("C89\n");
+    printf("C17\n");
+    printf("C23\n");
+    return 0;
+}
+```
+
+```output for=ex2.c
+BCPL
+B
+C
+C89
+C17
+C23
+```
+:::
+:::
+
+::: exercise 3 Bring an old program up to date
+This program comes from another time. Save it as `ex3.c` and repair it, so that it compiles with `-std=c17` and all warnings, without a
+message. It should print `Old code, new rules.` and report success.
+
+```c file=ex3-starter.c starter
+main()
+{
+    printf("Old code, new rules.");
+}
+```
+
+::: hint
+Compare it with any program of today. What stands above `main`, in front of `main` and in its round brackets?
+:::
+
+::: hint
+When it compiles without a message, look at the end of the output line. Your prompt should not stand right next to it.
+:::
+
+::: solution
+```c file=ex3.c
+#include <stdio.h>
+
+int main(void)
+{
+    printf("Old code, new rules.\n");
+    return 0;
+}
+```
+
+```output for=ex3.c
+Old code, new rules.
+```
+
+Four things were missing: the `#include` line, `int`, `void` and the `\n`. The `return 0;` is good style, but C17 does not need it in
+`main`.
+:::
+:::
+
+::: exercise 4 From an empty file
+Write a program `ex4.c` that explains C to a friend in three lines:
+
+- `C is close to the machine.`
+- `C is not tied to one machine.`
+- `The "C standard" sets the rules.`
+
+::: hint
+The third line contains two quotes that should be printed.
+:::
+
+::: hint
+Inside the text, write `\"` for each of them.
+:::
+
+::: solution
+```c file=ex4.c
+#include <stdio.h>
+
+int main(void)
+{
+    printf("C is close to the machine.\n");
+    printf("C is not tied to one machine.\n");
+    printf("The \"C standard\" sets the rules.\n");
+    return 0;
+}
+```
+
+```output for=ex4.c
+C is close to the machine.
+C is not tied to one machine.
+The "C standard" sets the rules.
+```
+:::
+:::
+
+::: challenge 5 Years in hex
+Print the year of C's birth and the year when C17 was published, in decimal and in hex. Replace the question marks. Calculate on paper, as in
+[the chapter on hex](01-06-binary-and-hex.md), and then check yourself with the shell.
+
+```
+1972 = 0x???
+2018 = 0x???
+```
+
+::: hint
+You need three hex digits. From the right, their places are worth 1, 16 and 256.
+:::
+
+::: hint
+256 fits seven times into 1972, and 180 is left. How often does 16 fit into 180?
+:::
+
+::: solution
+```c file=ex5.c
+#include <stdio.h>
+
+int main(void)
+{
+    printf("1972 = 0x7b4\n");
+    printf("2018 = 0x7e2\n");
+    return 0;
+}
+```
+
+```output for=ex5.c
+1972 = 0x7b4
+2018 = 0x7e2
+```
+
+1972 is 7 x 256 + 11 x 16 + 4, and 2018 is 7 x 256 + 14 x 16 + 2. Check it in the shell:
+
+```console
+$ printf '%x %x\n' 1972 2018
+7b4 7e2
+```
+:::
+:::
+
+## Quiz [Core]
+
+```quiz
+Q: What is the C standard?
+- [ ] The compiler that all others are measured against :: No compiler has that role. The rules are written in a document.
+- [x] A document with the rules for C programs and compilers :: Yes. A committee works on it, and ISO publishes it.
+- [ ] A library of ready-made functions :: That is the standard *library*. It is described in the standard.
+why: The standard says what C is. Compilers put it into practice.
+
+Q: Your program uses an extension of GCC. What does that mean?
+- [ ] It runs faster than normal C :: Perhaps, perhaps not. An extension is about what you may write.
+- [x] It may not compile with another compiler :: Yes. Extensions are additions that the standard does not contain.
+- [ ] It is a C23 program :: Some extensions were later added to the standard, but in general the two have nothing to do with each other.
+why: Only what is in the standard is the same everywhere.
+
+Q: Which job would you probably *not* do in C?
+- [ ] The software inside a heart-rate sensor :: Small memory, close to the hardware: a typical job for C.
+- [ ] A part of an operating system :: That is what C was made for.
+- [x] A website for a small shop :: Right. It is possible in C, but other languages get you there much faster.
+why: C is strong where programs must be small, fast or close to the hardware.
+
+Q: A friend's compiler gives a different *warning* for the same correct program. What do you conclude?
+- [ ] One of the two compilers is broken :: Compilers may choose their warnings. The standard leaves that to them.
+- [x] Nothing bad. Compilers use their own words and look for different things :: Yes. Read both. A second opinion is useful.
+- [ ] The program is not C :: The message was a warning about a correct program.
+why: The standard says which rules a compiler must check, but not how the messages look, and extra warnings are allowed.
+```
+
+## Summary [Core]
+
+::: summary
+- Dennis Ritchie made C at Bell Labs around 1972, for the Unix operating system.
+- C is close to the machine, but not tied to one machine. It is used for operating systems, firmware and other things that must be small
+  or fast.
+- The C standard is the book of rules. This book uses the version C17, and that is why you type `-std=c17`.
+- GCC, Clang and MSVC are three compilers for the same language. Messages and extensions differ.
+
+| Word | Meaning |
+|---|---|
+| portability | the same source code works on different computers |
+| C89, C99, C11, C17, C23 | versions of the standard |
+| extension | an addition by one compiler |
+| `-std=c17` | follow the rules of C17 |
+| `-Wpedantic` | warn about code that is not in the standard |
+:::
+
+This is the end of the preparations. You have a computer that builds C programs, and you know how to use the terminal, how to read messages, how
+to count in binary and how to plan. In Part 2 your programs begin to *remember* things.
