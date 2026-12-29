@@ -361,10 +361,12 @@ class Page:
         return self.diagram(n, "flow", "".join(rows))
 
     def layers(self, n):
+        data = lib.parse_layers(n)
         rows = "".join(f'<div class="layer"><b>{inline(r[0])}</b>'
                        + "".join(f"<span>{inline(c)}</span>" for c in r[1:]) + "</div>"
-                       for r in lib.parse_layers(n))
-        return self.diagram(n, "layers", rows)
+                       for r in data)
+        columns = max(1, max(map(len, data), default=1) - 1)    # all but the last, which is wide
+        return self.diagram(n, "layers", f'<div class="grid" style="--cols:{columns}">{rows}</div>')
 
     def timeline(self, n):
         unit, end, lanes = lib.parse_timeline(n)

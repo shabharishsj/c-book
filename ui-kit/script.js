@@ -140,10 +140,11 @@
       if (tier) tier.open = true;
     };
     const items = [];
+    let chosen = null;              // a clicked link stays marked until the reader scrolls
     const links = all("main > h2, main > .tier > summary > h2").map(function (heading) {
       const link = make("a", { href: "#" + heading.id, textContent: heading.textContent });
       const folded = heading.closest(".tier");
-      link.onclick = () => openTier(heading);
+      link.onclick = function () { openTier(heading); chosen = link; mark(); };
       items.push(make("li", { className: folded ? "folded" : "" }, link));
       return [heading, link];
     });
@@ -154,13 +155,16 @@
     const mark = function () {
       const shown = links.filter(([heading]) => heading.getClientRects().length);
       const atEnd = scrollY > 0 && innerHeight + scrollY >= root.scrollHeight - 2;
-      const here = atEnd ? shown[shown.length - 1]
-        : shown.filter(([heading]) => heading.getBoundingClientRect().top < 130).pop();
+      const here = chosen ? links.find((pair) => pair[1] === chosen) : atEnd ? shown[shown.length - 1]
+        : shown.filter(([heading]) => heading.getBoundingClientRect().top < innerHeight * 0.3).pop();
       links.forEach(function (pair) {
         if (pair === here) pair[1].setAttribute("aria-current", "true");
         else pair[1].removeAttribute("aria-current");
       });
     };
+    ["wheel", "touchmove", "keydown", "pointerdown"].forEach(function (name) {
+      addEventListener(name, () => { chosen = null; }, { passive: true });
+    });
     let waiting = false;
     addEventListener("scroll", function () {
       if (waiting) return;
