@@ -84,8 +84,9 @@ Read this first, whichever computer you have:
 Then follow the part for your computer and skip the others.
 
 Some blocks in this chapter are marked NOT TESTED. The check that runs this book's examples
-cannot install software or restart a computer. Those commands were compared with the official
-instructions in December 2026 instead.
+cannot install software, use a Mac or open your own folders. So in December 2026 the WSL and
+Multipass commands were compared with the official instructions instead, and the installation in
+step 2 was only simulated. The Docker command near the end was not compared with anything official.
 
 ### Windows 10 or 11
 
@@ -491,7 +492,7 @@ container needs a small virtual machine as well. Programs such as Docker Desktop
 If you already use Docker, on a Mac or anywhere else, you can work in a container instead. Type
 this in the book folder:
 
-```console not-tested="it needs Docker and downloads Ubuntu"
+```console not-tested="it needs Docker, and was not compared with the official instructions"
 $ docker run -it --name cbook -v "$PWD":/c-book -w /c-book ubuntu:26.04
 ```
 

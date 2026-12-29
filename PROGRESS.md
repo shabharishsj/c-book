@@ -82,6 +82,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   and commands that need the reader's own folder). Compared with the official Microsoft, VS Code
   and Multipass pages on 2026-12-30, except the Docker, Xcode and MSYS2 commands and the
   details of the VS Code menus and Explorer, which were written from general knowledge.
+  The chapter now says so for Docker (corrected 2026-12-30). The apt install was simulated with
+  `apt-get -s` on Ubuntu 26.04: all four packages exist.
 
 ## Routes for index.html
 - First read: Parts 1-9, then 11-01, 11-02, 11-05, 11-07, 11-11, Part 12. [Core] only.
