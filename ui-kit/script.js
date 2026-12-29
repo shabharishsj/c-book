@@ -142,9 +142,7 @@
     const items = [];
     let chosen = null;              // a clicked link stays marked until the reader scrolls
     const links = all("main > h2, main > .tier > summary > h2").map(function (heading) {
-      const link = make("a", { href: "#" + heading.id, textContent: heading.lastChild.textContent });
-      link.prepend(make("span", { className: "sec", textContent: one(".sec", heading).textContent }));
-      link.className = heading.className;
+      const link = make("a", { href: "#" + heading.id, textContent: heading.textContent });
       const folded = heading.closest(".tier");
       link.onclick = function () { openTier(heading); chosen = link; mark(); };
       items.push(make("li", { className: folded ? "folded" : "" }, link));

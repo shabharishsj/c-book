@@ -100,13 +100,9 @@ use lines with one right order.
 - Layout: contents on the left, the page as a raised rounded panel, side cards on the right.
   Light and dark mode. Colours are variables at the top of style.css. Text contrast is at
   least 4.5:1 in both modes.
-- Colour families, each with a strong colour and a soft tint: blue, orange, purple, green, cyan,
-  red, yellow, slate. Dark mode has its own version of each.
-- `##` sections get a number badge. Sections, diagram boxes, layers, lanes and memory groups take
-  blue, orange, purple, green, cyan in turn, only to tell them apart; equal flow boxes match.
-- Boxes are filled with their tint. Buttons are solid blue pills. In answers and feedback, green
-  is right and red is wrong; a mistake box is always red.
-- Chapters are numbered circles that become a green tick when read. A star is a part wrap-up.
+- Blue (clear, slightly violet) is only for things to click, the current place and progress.
+  Green means right, red means wrong or broken, teal marks exercises and numbers in code.
+- Chapters are numbered circles that become a tick when read. A star is a part wrap-up.
 - System fonts, 18px (17px on phones), about 70 characters a line. Every box has an icon and a
   label, so colour is never the only signal.
 - Windows of 1600px or more: text is 20px, code, step-through, memory, find-bug, timelines

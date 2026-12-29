@@ -81,14 +81,9 @@ def code_lines(node, first=1, last=None):
                    for i, line in enumerate(lines))
 
 
-def colour(position):
-    """One of the five diagram and section colours in style.css, in turn."""
-    return f"c{position % 5 + 1}"
-
-
 class Page:
     def __init__(self, chapter, book):
-        self.ch, self.book, self.count, self.sections = chapter, book, 0, 0
+        self.ch, self.book, self.count = chapter, book, 0
         self.ids = {"main", "side", "menu", "core", "theme", "progress", "toc", "rail", "tasks"}
 
     def uid(self, prefix):
@@ -101,11 +96,7 @@ class Page:
         while slug in self.ids:
             slug += "-again"
         self.ids.add(slug)
-        if n.level != 2:
-            return f'<h{n.level} id="{slug}">{inline(n.title)}</h{n.level}>'
-        self.sections += 1                              # sections get a number and a colour
-        return (f'<h2 id="{slug}" class="{colour(self.sections - 1)}"><span class="sec">'
-                f'{self.sections}</span> <span>{inline(n.title)}</span></h2>')
+        return f'<h{n.level} id="{slug}">{inline(n.title)}</h{n.level}>'
 
     def nodes(self, nodes):
         """Render nodes. A [Deeper] or [Expert] heading folds away everything under it."""
@@ -302,9 +293,9 @@ class Page:
                     f'<td class="addr">{escape(cell.address)}</td>'
                     f'<td class="val">{escape(cell.value)}{arrow}</td></tr>')
             tables = "".join(
-                f'<table class="{colour(i)}"><caption><span>{escape(name) or "Memory"}</span></caption><thead><tr><th>Name</th>'
+                f'<table><caption>{escape(name) or "Memory"}</caption><thead><tr><th>Name</th>'
                 f'<th>Address</th><th>Value</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
-                for i, (name, rows) in enumerate(groups))
+                for name, rows in groups)
             stages.append(f'<div class="stage" data-stage="{number}"><p class="stage-cap">'
                           f'{inline(caption)}</p><div class="mem">{tables}</div></div>')
         note = ("Addresses from one real run. Yours will differ." if "for" in n.opts
@@ -357,35 +348,33 @@ class Page:
                 f'<div aria-hidden="true">{inside}</div></figure>')
 
     def flow(self, n):
-        rows, seen = [], []                             # equal boxes get equal colours
+        rows = []
         for row in lib.parse_flow(n):
             items = []
             for i, (label, text) in enumerate(row):
                 if i:
                     items.append(f'<span class="arrow">{f"<i>{escape(label)}</i>" if label else ""}'
                                  f'<b>→</b></span>')
-                if text not in seen and not text.endswith("?"):
-                    seen.append(text)
-                ask = "ask" if text.endswith("?") else colour(seen.index(text))
-                items.append(f'<span class="node {ask}">{inline(text)}</span>')
+                ask = " ask" if text.endswith("?") else ""
+                items.append(f'<span class="node{ask}">{inline(text)}</span>')
             rows.append(f'<div class="flow-row">{"".join(items)}</div>')
         return self.diagram(n, "flow", "".join(rows))
 
     def layers(self, n):
         data = lib.parse_layers(n)
-        rows = "".join(f'<div class="layer {colour(i)}"><b>{inline(r[0])}</b>'
+        rows = "".join(f'<div class="layer"><b>{inline(r[0])}</b>'
                        + "".join(f"<span>{inline(c)}</span>" for c in r[1:]) + "</div>"
-                       for i, r in enumerate(data))
+                       for r in data)
         columns = max(1, max(map(len, data), default=1) - 1)    # all but the last, which is wide
         return self.diagram(n, "layers", f'<div class="grid" style="--cols:{columns}">{rows}</div>')
 
     def timeline(self, n):
         unit, end, lanes = lib.parse_timeline(n)
         rows = ""
-        for i, (name, spans) in enumerate(lanes):
+        for name, spans in lanes:
             bars = "".join(f'<span class="bar" style="left:{a / end:.2%};width:{(b - a) / end:.2%}"'
                            f'>{escape(label)}</span>' for a, b, label in spans)
-            rows += f'<div class="lane {colour(i)}"><b>{escape(name)}</b><div class="track">{bars}</div></div>'
+            rows += f'<div class="lane"><b>{escape(name)}</b><div class="track">{bars}</div></div>'
         marks = sorted({x for _, spans in lanes for a, b, _ in spans for x in (a, b)})
         ticks = "".join(f'<span style="left:{m / end:.2%}">{m:g}</span>' for m in marks)
         rows += (f'<div class="lane ticks"><b>Time {f"({escape(unit)})" if unit else ""}</b>'
