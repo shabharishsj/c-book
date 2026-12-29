@@ -133,7 +133,20 @@ class Page:
             elif n.kind == "box":
                 out.append(self.box(n))
             else:
-                out.append(self.fence(n))
+                html, outputs = self.fence(n), []
+                while n.is_program and html and i < len(nodes):
+                    # A program and the outputs right below it may stand side by side.
+                    after = nodes[i]
+                    if after.kind == "fence" and after.name == "output" \
+                            and after.opts["for"] == n.file:
+                        outputs.append(self.fence(after))
+                    elif after.kind != "text" or after.text.strip():
+                        break
+                    i += 1
+                if outputs:
+                    html = (f'<div class="pair"><div>{html}<div class="outs">{"".join(outputs)}'
+                            f'</div></div></div>')
+                out.append(html)
         return "\n".join(out)
 
     def links(self, html):

@@ -106,13 +106,13 @@ use lines with one right order.
 - All boxes share one soft grey surface and differ by line icon and label (LABELS in build.py).
   Exercises and mistakes stand on the page under a thin line, because they hold code.
 - Code has a grey surface; output has only an outline, so the two are easy to tell apart.
-- System fonts, 18px (17px on phones), about 70 characters a line. Every box has an icon and a
+- System fonts (Segoe UI and Consolas on Windows), 18px (17px on phones), about 70 characters a line. Every box has an icon and a
   label, so colour is never the only signal.
-- Windows of 1600px or more: text is 20px, code, step-through, memory, find-bug and timelines
-  are wider than the text. The right column shows progress, the `##` sections ("On this page") and
-  this chapter's exercises with their points; script.js builds them from the page.
-  Step-through then shows code and values side by side. Blocks inside boxes stay narrow, so
-  put big step-throughs outside boxes.
+- Windows of 1600px or more: text is 20px (21px from 2200px). Boxes, code and activities fill the
+  middle; running text stays at about 75 characters a line. The right column shows progress,
+  the `##` sections ("On this page") and this chapter's exercises, built by script.js.
+- Where there is room, a program stands beside its output, and a step-through beside its values.
+  This needs the output blocks directly below the program, with no text in between.
 - One style.css, one script.js, no per-page CSS, no modules, fetch() or CDN. book.js is
   generated data for the contents list. Works by double-clicking html/index.html.
 - Outputs were recorded earlier; the page never claims to run C.

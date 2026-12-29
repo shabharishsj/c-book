@@ -17,6 +17,8 @@ terms taught by then for the pilot. Commit and STOP for feedback.
   shapes) and rejected them as ugly. Keep the calm blue design; do not add more colour.
 - 2026-12-30: Asked for a more modern, minimalist design of my own making. This replaces the
   Creatica-style panel and cards: flat page, text-only side columns, line icons, blue accent.
+- 2026-12-30: Liked the minimal design. Font looked off (now Segoe UI with Consolas, normal
+  letter spacing) and the sides were wasted (now wider, with output beside the program).
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions
