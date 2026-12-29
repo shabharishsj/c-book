@@ -2,7 +2,7 @@
 
 ## Next step
 **Write 01-04** (How computers run programs). Last finished section: none.
-No warm-up. Do not open with a real bug (01-03 did).
+No warm-up. Do not open with a real bug (01-03 did), but include a true story in a box.
 01-03 promises: what happens between starting a program and its exit status.
 
 ## Approvals and feedback
@@ -31,6 +31,8 @@ No warm-up. Do not open with a real bug (01-03 did).
 - 2026-12-30: Asked to remove the warm-up questions: every page starts with its actual content.
   Good questions go in the end quiz of the chapter they are about. SPEC.md, KIT.md, the scripts,
   01-03 and the pilot were changed to match.
+- 2026-12-30: Really liked the Steam story in 01-03. Wants history and real events in all other
+  chapters wherever possible, for example in a fun box. The rule is in SPEC.md, CHAPTER TEMPLATE.
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions
@@ -74,6 +76,10 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Python | 3.14.4 in WSL, venv works; 3.12.10 on Windows | - |
 | Git | 2.56.0 on Windows | commits |
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
+
+## Sources of true stories
+- 01-03, Steam for Linux bug, January 2015: pcworld.com/article/2871653,
+  theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
 - Book content: 01-01 names a website (onlinegdb.com). Its Language list and Run button were

@@ -131,6 +131,10 @@ memory view, step-through, real bug story, comparison table.
 - No warm-up questions: each page starts with its actual content (reader's request,
   2026-12-30). Good questions go in the end quiz of their own chapter. PROGRESS.md keeps a recall bank: one line per chapter with its key idea,
   most common wrong belief and hook type.
+- Put at least one true story in every chapter where one fits the topic: history, a famous bug
+  or a real event (reader's request, 2026-12-30). Use a fun-fact or bug-story box, or the
+  hook. Say what it teaches. Check the facts with a web search and note the source in
+  PROGRESS.md. If no true story fits, leave it out. Never invent or stretch one.
 - Vary the hook: a broken program, a question, a finished demo, a real bug. Never the
   same kind twice in a row.
 - Put activities where a reader is likely to get it wrong, not by quota.

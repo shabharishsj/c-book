@@ -43,6 +43,8 @@ What makes it work:
 ## Reader's feedback
 - Approved the writing of 01-01 and the pilot without changes.
 - Likes optional extras such as the XOR swap: keep putting them in [Deeper] and [Expert].
+- Really likes true stories, such as the Steam bug that opens 01-03: history and real events, told in
+  a few plain sentences, with a clear link to the topic. Have one in every chapter where it fits.
 - Dislikes code split over two lines and text that stops short of the code panel. Keep code
   inside sentences short.
 - Wants calm, modern, minimal pages: no added colour, no decoration.
