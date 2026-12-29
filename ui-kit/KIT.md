@@ -108,9 +108,9 @@ use lines with one right order.
 - Code has a grey surface; output has only an outline, so the two are easy to tell apart.
 - Fonts: Inter for text, JetBrains Mono for code, both in ui-kit/fonts/ with their licences (SIL
   Open Font License) and copied to html/fonts/. Ligatures are off, so != and -> look as typed.
-  Text is 17px (16px on phones). Every box has an icon and a label, so colour is never the
+  Text is 16px (17px in windows of 2200px or more). Every box has an icon and a label, so colour is never the
   only signal.
-- Windows of 1600px or more: text is 19px (20px from 2200px). Code, output, step-through,
+- Windows of 1600px or more: code, output, step-through,
   memory, find-bug and timelines fill the middle. Running text, and boxes that hold only text
   or questions, stay at about 75 characters a line. The right column shows progress,
   the `##` sections ("On this page") and this chapter's exercises, built by script.js.
