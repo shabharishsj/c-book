@@ -1,0 +1,405 @@
+/* The C Book: one script for every page. Without it, all text and tables still show.
+   It never runs C. Every output on the page was recorded earlier from a real run. */
+(function () {
+  "use strict";
+
+  // ---- Saved progress. If the browser refuses, the site works and says so.
+  const KEY = "c-book";
+  let saved = { read: {}, tasks: {} };
+  let canSave = true;
+  try {
+    const old = JSON.parse(localStorage.getItem(KEY));
+    if (old && old.read && old.tasks) saved = old;
+    localStorage.setItem(KEY, JSON.stringify(saved));
+  } catch (e) {
+    canSave = false;
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) { canSave = false; }
+  }
+
+  // Set the theme before the page is drawn.
+  const root = document.documentElement;
+  const wantsDark = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.theme = saved.theme || (wantsDark ? "dark" : "light");
+  root.classList.toggle("core-only", !!saved.core);
+
+  const all = (sel, from) => Array.from((from || document).querySelectorAll(sel));
+  const one = (sel, from) => (from || document).querySelector(sel);
+  function make(tag, props, ...kids) {
+    const el = Object.assign(document.createElement(tag), props || {});
+    el.append(...kids);
+    return el;
+  }
+  function verdict(box, good, text) {
+    const el = one(".verdict", box);
+    el.className = "verdict " + (good ? "good" : "bad");
+    el.textContent = (good ? "✓ " : "✗ ") + text;
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    topBar();
+    contents();
+    ticks();
+    progress();
+    copyButtons();
+    all(".quiz").forEach(quiz);
+    all(".predict").forEach(predict);
+    all(".steps").forEach(steps);
+    all(".memory").forEach(memory);
+    all(".find-bug").forEach(findBug);
+    all(".reorder").forEach(reorder);
+    all(".bits").forEach(bits);
+    all(".box").forEach(hints);
+  });
+
+  // ---- Page frame
+  function topBar() {
+    const theme = one("#theme"), core = one("#core"), menu = one("#menu"), side = one("#side");
+    const label = () => { theme.textContent = root.dataset.theme === "dark" ? "Light mode" : "Dark mode"; };
+    label();
+    theme.onclick = function () {
+      saved.theme = root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+      label();
+      save();
+    };
+    core.setAttribute("aria-pressed", String(!!saved.core));
+    core.onclick = function () {
+      saved.core = !saved.core;
+      root.classList.toggle("core-only", saved.core);
+      core.setAttribute("aria-pressed", String(saved.core));
+      save();
+    };
+    if (!menu) return;
+    const open = function (yes) {
+      side.classList.toggle("open", yes);
+      menu.setAttribute("aria-expanded", String(yes));
+    };
+    menu.onclick = () => open(!side.classList.contains("open"));
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && side.classList.contains("open")) { open(false); menu.focus(); }
+    });
+    one("main").addEventListener("click", () => open(false));
+  }
+
+  function contents() {
+    const side = one("#side"), here = document.body.dataset.slug;
+    if (side && window.BOOK) {
+      window.BOOK.parts.forEach(function (part) {
+        const list = make("ol");
+        part.chapters.forEach(function ([slug, title, written]) {
+          const li = make("li", { className: written ? "" : "soon" });
+          li.dataset.slug = slug;
+          li.append(written ? make("a", { href: slug + ".html", textContent: title }) : title);
+          if (slug === here) {
+            li.className = "here";
+            li.firstChild.setAttribute("aria-current", "page");
+          }
+          list.append(li);
+        });
+        side.append(make("details", { open: part.chapters.some((c) => c[0] === here) },
+          make("summary", { textContent: part.title }), list));
+      });
+    }
+    markRead();
+  }
+
+  function markRead() {
+    all("li[data-slug]").forEach((li) => li.classList.toggle("read", !!saved.read[li.dataset.slug]));
+  }
+
+  function ticks() {
+    all("input[data-read]").forEach(function (box) {
+      box.checked = !!saved.read[box.dataset.read];
+      box.onchange = function () {
+        if (box.checked) saved.read[box.dataset.read] = 1; else delete saved.read[box.dataset.read];
+        save(); markRead(); progress();
+      };
+    });
+    all("input[data-task]").forEach(function (box) {
+      const id = box.dataset.task;
+      box.checked = !!saved.tasks[id];
+      box.onchange = function () {
+        if (box.checked) saved.tasks[id] = { points: +box.dataset.points, kind: box.dataset.kind };
+        else delete saved.tasks[id];
+        save(); progress();
+      };
+    });
+    const reset = one("#reset");
+    if (reset) reset.onclick = function () {
+      if (!confirm("Delete your ticks, points and badges on this computer?")) return;
+      saved.read = {};
+      saved.tasks = {};
+      save(); markRead(); progress();
+      one("#reset-note").textContent = "Your progress was reset.";
+    };
+  }
+
+  function progress() {
+    const parts = window.BOOK ? window.BOOK.parts : [];
+    const written = parts.flatMap((p) => p.chapters).filter((c) => c[2]);
+    const done = written.filter((c) => saved.read[c[0]]).length;
+    const points = Object.values(saved.tasks).reduce((sum, t) => sum + t.points, 0);
+    const bar = make("i");
+    bar.style.width = (written.length ? 100 * done / written.length : 0) + "%";
+    const track = make("span", { className: "track-bar" }, bar);
+    track.setAttribute("aria-hidden", "true");
+    one("#progress").replaceChildren(track,
+      `${done}/${written.length} read, ${points} points` + (canSave ? "" : " (not saved)"));
+    one("#progress").title = canSave ? "Chapters read and points earned"
+      : "This browser does not let the page save your progress.";
+    const badges = one("#badges");
+    if (badges) {
+      const won = Object.keys(saved.tasks).filter((id) => saved.tasks[id].kind === "project")
+        .map((id) => +id.slice(0, 2));
+      badges.replaceChildren(...parts.filter((p) => /^(Part|Final)/.test(p.title)).map(function (p) {
+        const has = won.includes(+p.chapters[0][0].slice(0, 2));
+        return make("li", { className: has ? "won" : "", textContent: (has ? "🏅 " : "") + p.title
+          + (has ? "" : " (not yet)") });
+      }));
+    }
+  }
+
+  function copyButtons() {
+    all(".copy").forEach(function (button) {
+      button.onclick = function () {
+        const text = button.dataset.copy
+          || all(".ln", button.closest("figure")).map((l) => l.textContent.replace(/\n$/, "").trimEnd()).join("\n") + "\n";
+        const say = function (word) {
+          button.textContent = word;
+          setTimeout(() => { button.textContent = "Copy"; }, 1500);
+        };
+        const oldWay = function () {
+          const area = make("textarea", { value: text });
+          document.body.append(area);
+          area.select();
+          const worked = document.execCommand("copy");
+          area.remove();
+          button.focus();
+          say(worked ? "Copied" : "Press Ctrl+C");
+        };
+        if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => say("Copied"), oldWay);
+        else oldWay();
+      };
+    });
+  }
+
+  // ---- Activities
+  function quiz(box) {
+    const check = one(".btn", box), options = all(".opt", box), why = one(".why", box);
+    why.hidden = true;
+    options.forEach((o) => { one("input", o).onchange = () => { check.disabled = false; }; });
+    check.onclick = function () {
+      const chosen = options.find((o) => one("input", o).checked);
+      const right = chosen.dataset.ok === "1";
+      options.forEach(function (o) {
+        o.classList.remove("right", "wrong");
+        one(".fb", o).hidden = true;
+      });
+      chosen.classList.add(right ? "right" : "wrong");
+      one(".fb", chosen).hidden = !one(".fb", chosen).textContent;
+      verdict(box, right, right ? "Correct." : "Not quite. Try again, or open the explanation.");
+      why.hidden = false;
+      if (right) why.open = true;
+    };
+  }
+
+  function predict(box) {
+    const tidy = (s) => s.split("\n").map((l) => l.trimEnd()).join("\n").trim();
+    one(".btn", box).onclick = function () {
+      const guess = tidy(one("textarea", box).value);
+      if (!guess) return verdict(box, false, "Type a guess first. A wrong guess still helps you learn.");
+      const right = guess === tidy(one("samp", box).textContent);
+      verdict(box, right, right ? "Exactly right." : "Different from the recorded output. Compare the two.");
+      one("details", box).open = true;
+    };
+  }
+
+  // Back and Next buttons for anything with numbered stages.
+  function stepper(count, show) {
+    let at = 0;
+    const back = make("button", { type: "button", className: "btn quiet", textContent: "Back" });
+    const next = make("button", { type: "button", className: "btn", textContent: "Next" });
+    const where = make("span", { className: "note" });
+    where.setAttribute("role", "status");
+    const go = function (to) {
+      at = to;
+      back.disabled = at === 0;
+      next.disabled = at === count - 1;
+      where.textContent = `Step ${at + 1} of ${count}`;
+      show(at);
+    };
+    back.onclick = () => go(at - 1);
+    next.onclick = () => go(at + 1);
+    return { bar: make("div", {}, back, next, where), go };
+  }
+
+  function steps(box) {
+    const table = one("table", box), rows = all("tbody tr", table), lines = all(".ln", box);
+    const names = all("thead th", table).slice(1, -1).map((th) => th.innerHTML);
+    const cells = rows.map((r) => all("td", r));
+    const vars = make("div", { className: "vars" }), note = make("p");
+    const nav = stepper(rows.length, function (i) {
+      const line = rows[i].dataset.line;
+      lines.forEach((l) => l.classList.toggle("now", l.dataset.n === line));
+      vars.replaceChildren(...names.map(function (name, v) {
+        const value = cells[i][v + 1].textContent;
+        const changed = i > 0 && value !== cells[i - 1][v + 1].textContent;
+        const card = make("div", { className: "var" + (changed ? " changed" : ""), innerHTML: name });
+        card.append(make("b", { textContent: value === "-" ? "not here" : value }));
+        return card;
+      }));
+      note.innerHTML = `<strong>Line ${line}:</strong> ` + cells[i][cells[i].length - 1].innerHTML;
+    });
+    table.replaceWith(nav.bar, vars, note);
+    nav.go(0);
+  }
+
+  let markers = 0;
+  function memory(box) {
+    const stages = all(".stage", box);
+    if (stages.length > 1) {
+      const nav = stepper(stages.length, function (i) {
+        stages.forEach((s, n) => { s.hidden = n !== i; });
+        arrows(stages[i]);
+      });
+      stages[0].before(nav.bar);
+      nav.go(0);
+    }
+    const draw = () => stages.filter((s) => !s.hidden).forEach(arrows);
+    draw();
+    window.addEventListener("resize", draw);
+    // Sizes are zero inside a closed section, so draw again when one opens.
+    for (let d = box.closest("details"); d; d = d.parentElement.closest("details")) {
+      d.addEventListener("toggle", draw);
+    }
+  }
+
+  function arrows(stage) {
+    const mem = one(".mem", stage), area = mem.getBoundingClientRect();
+    const old = one("svg", mem);
+    if (old) old.remove();
+    const pointers = all("tr[data-to]", mem);
+    if (!pointers.length || !area.width) return;
+    const id = "tip" + (++markers);
+    const paths = pointers.map(function (row, i) {
+      const from = row.getBoundingClientRect();
+      const to = one(`tr[data-id="${row.dataset.to}"]`, mem).getBoundingClientRect();
+      const x = from.right - area.left, y1 = from.top + from.height / 2 - area.top;
+      const y2 = to.top + to.height / 2 - area.top;
+      const bend = Math.min(area.width - x - 4, 18 + 12 * i) * 1.3;
+      return `<path d="M${x} ${y1} C${x + bend} ${y1} ${x + bend} ${y2} ${x + 7} ${y2}" marker-end="url(#${id})"/>`;
+    });
+    mem.insertAdjacentHTML("beforeend", `<svg aria-hidden="true"><defs><marker id="${id}" viewBox="0 0 8 8"
+      refX="1" refY="4" markerWidth="4.5" markerHeight="4.5" orient="auto"><path d="M0 0L8 4L0 8z"/></marker></defs>${paths.join("")}</svg>`);
+  }
+
+  function findBug(box) {
+    const notes = JSON.parse(box.dataset.notes), why = one(".why", box);
+    all(".lines button", box).forEach(function (button) {
+      button.onclick = function () {
+        const right = button.dataset.n === box.dataset.right;
+        const holder = make("span", { innerHTML: notes[button.dataset.n] || "" });
+        verdict(box, right, `Line ${button.dataset.n}. ` + (right ? "You found it."
+          : holder.textContent || "Not this one. Follow the values step by step."));
+        if (right) { button.classList.add("right"); why.open = true; }
+      };
+    });
+  }
+
+  function reorder(box) {
+    const list = one("ol", box);
+    all("li", list).forEach(function (item) {
+      const [up, down] = all("button", item);
+      up.onclick = function () {
+        if (item.previousElementSibling) item.previousElementSibling.before(item);
+        up.focus();
+      };
+      down.onclick = function () {
+        if (item.nextElementSibling) item.nextElementSibling.after(item);
+        down.focus();
+      };
+    });
+    const text = (items) => items.map((li) => one("code", li).textContent.trim());
+    one(".btn", box).onclick = function () {
+      const items = all("li", list);
+      const now = text(items);
+      const goal = text(items.slice().sort((a, b) => a.dataset.pos - b.dataset.pos));
+      const wrong = now.findIndex((line, i) => line !== goal[i]);
+      verdict(box, wrong < 0, wrong < 0 ? "That is the right order."
+        : `Not yet. The first ${wrong === 1 ? "line is" : wrong + " lines are"} right.`);
+    };
+  }
+
+  function bits(box) {
+    const data = JSON.parse(box.dataset.bits), ui = one(".bits-ui", box);
+    const width = data.width, full = 2 ** width - 1;
+    const names = data.names ? data.names.split(/\s+/) : [];
+    const hex = (n) => "0x" + n.toString(16).toUpperCase().padStart(width / 4, "0");
+    const state = { value: data.value, mask: data.mask };
+    const verdictLine = make("p", { className: "verdict" });
+    verdictLine.setAttribute("role", "status");
+    const rows = [], info = make("p");
+
+    function row(key, title) {
+      const label = make("p", { className: "note" });
+      const holder = make("div", { className: "bits-row" });
+      const buttons = [];
+      for (let i = width - 1; i >= 0; i--) {
+        const name = names[width - 1 - i];
+        const digit = make("span");
+        const button = make("button", { type: "button" }, make("small", { textContent: i }), digit);
+        if (name && name !== "-") button.append(make("small", { textContent: name }));
+        button.onclick = function () { state[key] = (state[key] ^ 2 ** i) >>> 0; show(); };
+        buttons.push([i, button, digit]);
+        holder.append(button);
+      }
+      ui.append(label, holder);
+      rows.push(function () {
+        label.textContent = `${title}: ${hex(state[key])} = ${state[key]}`;
+        buttons.forEach(function ([i, button, digit]) {
+          const on = (state[key] >>> i) & 1;
+          button.className = "bit" + (on ? " on" : "");
+          digit.textContent = on;
+          button.setAttribute("aria-label", `${title} bit ${i} is ${on}`);
+        });
+      });
+    }
+
+    function show() {
+      rows.forEach((draw) => draw());
+      const signed = state.value > full / 2 ? state.value - 2 ** width : state.value;
+      info.textContent = `As a signed ${width}-bit number (two's complement): ${signed}`;
+      if ("goal" in data) {
+        const done = state.value === data.goal;
+        verdictLine.className = "verdict" + (done ? " good" : "");
+        verdictLine.textContent = done ? "✓ You reached the goal." : `Goal: ${hex(data.goal)}`;
+      }
+    }
+
+    ui.replaceChildren();
+    row("value", "Value");
+    if ("mask" in data) {
+      row("mask", "Mask");
+      const ops = [["value | mask", (v, m) => v | m], ["value & mask", (v, m) => v & m],
+        ["value ^ mask", (v, m) => v ^ m], ["value & ~mask", (v, m) => v & ~m]];
+      ui.append(make("div", {}, ...ops.map(([name, run]) => make("button", { type: "button",
+        className: "btn quiet", textContent: name,
+        onclick() { state.value = (run(state.value, state.mask) & full) >>> 0; show(); } }))));
+    }
+    ui.append(info, make("button", { type: "button", className: "btn quiet", textContent: "Start again",
+      onclick() { state.value = data.value; state.mask = data.mask; show(); } }), verdictLine);
+    show();
+  }
+
+  // Hints appear one at a time, and the solution after the last hint has been opened.
+  function hints(box) {
+    const chain = Array.from(box.children).filter((el) => el.matches(".hint, .solution"));
+    if (!chain.some((el) => el.matches(".hint"))) return;
+    chain.forEach(function (el, i) {
+      if (el.matches(".hint")) one("summary", el).textContent = "Hint " + (i + 1);
+      el.hidden = i > 0;
+      el.addEventListener("toggle", () => { if (el.open && chain[i + 1]) chain[i + 1].hidden = false; });
+    });
+  }
+})();

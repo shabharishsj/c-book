@@ -34,7 +34,8 @@ tools/ scripts, sample/, tmp/ (ignored), .venv/ (ignored) | my-work/ reader's fi
 PROGRESS.md outline, next step, decisions | COVERAGE.md topic checklist
 
 ## Commands
-Tools run inside WSL (Ubuntu); git runs on Windows. Planned, not built until step 3a:
+Tools run inside WSL (Ubuntu); git runs on Windows. Formats and options: ui-kit/KIT.md.
 - wsl -- python3 tools/check.py 06-02 [--fill]     (or: all, or a path)
 - wsl -- python3 tools/build.py [--reader-view 06-02]
 - wsl -- python3 tools/try.py 06-02 3
+- wsl -- python3 tools/selftest.py                 (after any change to tools/ or ui-kit/)

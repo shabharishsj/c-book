@@ -1,0 +1,533 @@
+#!/usr/bin/env python3
+"""Build the website from content/ into html/.
+
+  python3 tools/build.py                      build the whole site
+  python3 tools/build.py --reader-view 06-02  save tools/tmp/reader-view.md for the newbie
+  python3 tools/build.py --sample             build tools/sample/ into tools/tmp/html/
+
+Needs the Markdown library mistune in tools/.venv (see ui-kit/KIT.md).
+"""
+import json
+import random
+import re
+import shutil
+import sys
+from html import escape
+from pathlib import Path
+
+import booklib as lib
+from booklib import BookError
+
+sys.path[:0] = [str(p) for p in (lib.ROOT / "tools/.venv").glob("lib/python*/site-packages")]
+try:
+    import mistune
+except ImportError:
+    sys.exit("Missing library. Run this in WSL, in the book folder:\n"
+             "  python3 -m venv tools/.venv && tools/.venv/bin/pip install mistune")
+
+markdown = mistune.create_markdown(escape=True, plugins=["table", "strikethrough"])
+
+LABELS = {                                          # box -> (icon, label)
+    "mental-model": ("🧠", "Mental model"), "tip": ("💡", "Tip"),
+    "fun-fact": ("🎈", "Fun fact"), "mistake": ("⚠️", "Common mistake"),
+    "under-the-hood": ("🔧", "Under the hood"), "in-firmware": ("📟", "In firmware"),
+    "bug-story": ("🐞", "A real bug"), "wondering": ("🤔", "You may be wondering"),
+    "warm-up": ("☕", "Warm-up"), "goals": ("🎯", "In this chapter"),
+    "summary": ("📌", "Summary"), "exercise": ("✏️", "Exercise"),
+    "challenge": ("⛰️", "Challenge"), "project": ("🛠️", "Project"),
+}
+TOOL_LABELS = {"compiler": "Compiler message", "sanitizer": "Sanitizer report",
+               "tsan": "ThreadSanitizer report", "valgrind": "Valgrind report",
+               "O2": "Output when built with -O2"}
+C_WORDS = set("""auto break case char const continue default do double else enum extern float for
+goto if inline int long register restrict return short signed sizeof static struct switch typedef
+union unsigned void volatile while _Alignas _Alignof _Atomic _Bool _Generic _Noreturn
+_Static_assert _Thread_local bool true false nullptr constexpr typeof alignas alignof
+static_assert thread_local class namespace template public private using new delete""".split())
+TOKENS = re.compile(r"""(?P<com>/\*.*?\*/|//[^\n]*)|(?P<pre>^[ \t]*\#[ \t]*\w+)"""
+                    r"""|(?P<str>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|(?<=include)\s*<[^>\n]+>)"""
+                    r"""|(?P<num>\b(?:0[xXbB][\da-fA-F']+|\d[\d.']*(?:[eE][+-]?\d+)?)[uUlLfF]*\b)"""
+                    r"""|(?P<word>[A-Za-z_]\w*)""", re.S | re.M)
+OTHER = re.compile(r"""(?P<com>\#[^\n]*)|(?P<str>"(?:\\.|[^"\\\n])*")""")
+
+
+def md(text):
+    return markdown(text)
+
+
+def inline(text):
+    return re.sub(r"^<p>|</p>\s*$", "", markdown(text).strip())
+
+
+def highlight(lang, text):
+    """HTML with syntax colours, as one string per line."""
+    is_c = lang in ("c", "cpp")
+    out, last = [], 0
+    for m in (TOKENS if is_c else OTHER).finditer(text):
+        out.append(escape(text[last:m.start()]))
+        kind, piece, last = m.lastgroup, m[0], m.end()
+        if kind == "word":
+            kind = "key" if piece in C_WORDS else "fn" if text[last:last + 1] == "(" else ""
+        parts = [f'<span class="t-{kind}">{escape(p)}</span>' if kind and p else escape(p)
+                 for p in piece.split("\n")]
+        out.append("\n".join(parts))
+    out.append(escape(text[last:]))
+    return "".join(out).split("\n")
+
+
+def code_lines(node, first=1, last=None):
+    lines = highlight(node.name, node.text)[first - 1:last]
+    return "".join(f'<span class="ln" data-n="{first + i}">{line or " "}\n</span>'
+                   for i, line in enumerate(lines))
+
+
+class Page:
+    def __init__(self, chapter, book):
+        self.ch, self.book, self.count = chapter, book, 0
+        self.ids = {"main", "side", "menu", "core", "theme", "progress"}
+
+    def uid(self, prefix):
+        self.count += 1
+        return f"{prefix}{self.count}"
+
+    def nodes(self, nodes):
+        """Render nodes. A [Deeper] or [Expert] heading folds away everything under it."""
+        out, i = [], 0
+        while i < len(nodes):
+            n = nodes[i]
+            i += 1
+            if n.kind == "heading" and n.tier != "Core":
+                start = i
+                while i < len(nodes) and not (nodes[i].kind == "heading"
+                                              and nodes[i].level <= n.level):
+                    i += 1
+                out.append(f'<details class="tier tier-{n.tier.lower()}"><summary>'
+                           f'<h{n.level}>{inline(n.title)}</h{n.level}>'
+                           f'<span class="tag">{n.tier}</span></summary>'
+                           f'{self.nodes(nodes[start:i])}</details>')
+            elif n.kind == "heading":
+                slug = re.sub(r"\W+", "-", n.title.lower()).strip("-")
+                while slug in self.ids:
+                    slug += "-again"
+                self.ids.add(slug)
+                out.append(f'<h{n.level} id="{slug}">{inline(n.title)}</h{n.level}>')
+            elif n.kind == "text":
+                out.append(self.links(md(n.text)))
+            elif n.kind == "box":
+                out.append(self.box(n))
+            else:
+                out.append(self.fence(n))
+        return "\n".join(out)
+
+    def links(self, html):
+        """Chapter links end in .md in the source. Chapters not written yet get no link."""
+        def fix(m):
+            slug = m[1]
+            if slug not in self.book.titles:
+                raise BookError(0, f"link to unknown chapter {slug}.md")
+            if slug in self.book.written:
+                return f'<a href="{slug}.html{m[2] or ""}">{m[3]}</a>'
+            return f'<span class="soon" title="This chapter is not written yet">{m[3]}</span>'
+        return re.sub(r'<a href="(\d\d-[\w-]+)\.md(#[\w-]+)?">(.*?)</a>', fix, html, flags=re.S)
+
+    # ---- boxes
+
+    def box(self, n):
+        inside = self.nodes(n.kids)
+        if n.name in ("hint", "solution"):
+            label = "Hint" if n.name == "hint" else "Solution"
+            title = f": {inline(n.title)}" if n.title else ""
+            return (f'<details class="{n.name}"><summary>{label}{title}</summary>'
+                    f'{inside}</details>')
+        icon, label = LABELS[n.name]
+        if n.name in lib.TASKS:
+            return self.task(n, icon, label, inside)
+        title = f' <span class="box-title">{inline(n.title)}</span>' if n.title else ""
+        return (f'<section class="box box-{n.name}"><p class="box-head">'
+                f'<span class="icon" aria-hidden="true">{icon}</span> {label}{title}</p>'
+                f'{inside}</section>')
+
+    def task(self, n, icon, label, inside):
+        points, solution = lib.TASKS[n.name], self.ch.solution(n)
+        foot = ""
+        if solution is not None and "not-tested" not in solution.opts:
+            name = f"ex{n.level}{Path(solution.file).suffix}"
+            command = f"python3 tools/try.py {self.ch.id} {n.level}"
+            foot = (f'<p>Save your program as <code>my-work/{self.ch.id}/{name}</code>, then run '
+                    f'this in the book folder:</p>{self.command(command)}'
+                    f'<label class="tick"><input type="checkbox" data-task="{self.ch.id}#{n.level}"'
+                    f' data-points="{points}" data-kind="{n.name}"> My program passed '
+                    f'<span class="points">+{points} points</span></label>')
+        return (f'<section class="box box-{n.name}" id="ex{n.level}"><h3 class="box-head">'
+                f'<span class="icon" aria-hidden="true">{icon}</span> {label} {n.level} '
+                f'<span class="box-title">{inline(n.title)}</span></h3>{inside}{foot}</section>')
+
+    def command(self, text):
+        return (f'<div class="cmd"><code>{escape(text)}</code>'
+                f'<button type="button" class="copy" data-copy="{escape(text)}">Copy</button></div>')
+
+    # ---- fences
+
+    def fence(self, n):
+        method = {"output": self.output, "console": self.console, "quiz": self.quiz,
+                  "step-through": self.steps, "memory-diagram": self.memory,
+                  "find-bug": self.find_bug, "reorder": self.reorder, "bits": self.bits,
+                  "flow": self.flow, "layers": self.layers, "timeline": self.timeline}
+        return method.get(n.name, self.code)(n)
+
+    def code(self, n):
+        o = n.opts
+        if "hidden" in o:
+            return ""
+        flags = ""
+        if "broken" in o or "should-fail" in o:
+            flags += '<span class="flag flag-bad">BROKEN - do not copy</span>'
+        if "starter" in o:
+            flags += '<span class="flag">Starter file</span>'
+        if "not-tested" in o:
+            flags += f'<span class="flag flag-bad">NOT TESTED: {escape(o["not-tested"])}</span>'
+        name = f'<span class="file">{escape(n.file)}</span>' if n.file else ""
+        build = ""
+        if n.is_program and "should-fail" not in o:
+            out = lib.program_name(n)
+            command = " ".join(lib.build_command(n, lib.program_sources(n), out))
+            run = "" if "build-only" in o or lib.compiler_of(n).startswith("arm-") \
+                else f"./{out} {o.get('args', '')}".rstrip()
+            build = ('<details class="how"><summary>How to build and run it</summary>'
+                     f'{self.command(command)}{self.command(run) if run else ""}</details>')
+        bad = " is-bad" if "broken" in o or "should-fail" in o else ""
+        return (f'<figure class="code{bad}"><figcaption>{name}{flags}'
+                f'<button type="button" class="copy">Copy</button></figcaption>'
+                f'<pre tabindex="0"><code>{code_lines(n)}</code></pre>{build}</figure>')
+
+    def output(self, n):
+        o, program = n.opts, self.ch.program(n)
+        opts = lib.run_opts(program, n)
+        notes = []
+        if opts.get("args"):
+            notes.append(f"run as ./{lib.program_name(program)} {opts['args']}")
+        if str(opts.get("exit", "0")) not in ("0", "any"):
+            notes.append(f"exit status {opts['exit']}")
+        if "varying-output" in program.opts:
+            notes.append("yours may differ")
+        label = TOOL_LABELS.get(o.get("tool"), "Error output" if o.get("stream") == "stderr"
+                                else "Output")
+        note = f' <span class="note">({escape("; ".join(notes))})</span>' if notes else ""
+        body = escape(n.text) or "(not filled in yet)"
+        panel = (f'<figure class="term"><figcaption>{label}{note}</figcaption>'
+                 f'<pre tabindex="0"><samp>{body}</samp></pre></figure>')
+        if "predict" not in o:
+            return panel
+        uid = self.uid("p")
+        return (f'<section class="activity predict"><p class="act-head">Predict the output</p>'
+                f'<label for="{uid}">Type what you think this program prints, then compare.</label>'
+                f'<textarea id="{uid}" rows="3" spellcheck="false"></textarea>'
+                f'<button type="button" class="btn">Compare</button>'
+                f'<p class="verdict" role="status"></p><details><summary>Show the recorded output'
+                f'</summary>{panel}</details></section>')
+
+    def console(self, n):
+        rows, typing = [], False
+        for line in n.body:
+            typing = line.startswith("$ ") or (typing and line.startswith("> "))
+            rows.append(f"<kbd>{escape(line)}</kbd>" if typing else escape(line))
+        note = ' <span class="note">(yours may differ)</span>' if "varying-output" in n.opts else ""
+        if "not-tested" in n.opts:
+            note = f' <span class="flag flag-bad">NOT TESTED: {escape(n.opts["not-tested"])}</span>'
+        body = "\n".join(rows)
+        return (f'<figure class="term"><figcaption>Terminal{note}</figcaption>'
+                f'<pre tabindex="0"><samp>{body}</samp></pre></figure>')
+
+    def quiz(self, n):
+        out = []
+        for q in lib.parse_quiz(n):
+            uid = self.uid("q")
+            options = "".join(
+                f'<label class="opt" data-ok="{int(ok)}"><input type="radio" name="{uid}"> '
+                f'<span>{inline(text)}</span>'
+                f'<span class="fb" hidden>{inline(fb) if fb else ""}</span></label>'
+                for ok, text, fb in q["options"])
+            out.append(f'<fieldset class="activity quiz"><legend>Quick question</legend>'
+                       f'{md(chr(10).join(q["q"]))}{options}'
+                       f'<button type="button" class="btn" disabled>Check</button>'
+                       f'<div class="verdict" role="status"></div>'
+                       f'<details class="why"><summary>Explanation</summary>'
+                       f'<p>{inline(q["why"])}</p></details></fieldset>')
+        return "\n".join(out)
+
+    def steps(self, n):
+        program, names, rows = self.ch.program(n), lib.step_vars(n), lib.parse_steps(n)
+
+        def label(name):
+            func, _, var = name.rpartition("::")
+            return f"<code>{escape(var)}</code>" + (f" in {escape(func)}" if func else "")
+        head = "".join(f"<th>{label(v)}</th>" for v in names)
+        body = "".join(
+            f'<tr data-line="{line}"><td>{line}</td>'
+            + "".join(f"<td>{escape(values.get(v, ''))}</td>" for v in names)
+            + f"<td>{inline(note)}</td></tr>" for line, note, values in rows)
+        return (f'<section class="activity steps"><p class="act-head">Step through '
+                f'<span class="file">{escape(program.file)}</span></p>'
+                f'<p class="note">The marked line is about to run. The values were recorded from '
+                f'a real run.</p><div class="steps-grid"><pre tabindex="0"><code>'
+                f'{code_lines(program)}</code></pre><div class="steps-side">'
+                f'<table><thead><tr><th>Line</th>{head}<th>What happens</th></tr></thead>'
+                f'<tbody>{body}</tbody></table></div></div></section>')
+
+    def memory(self, n):
+        stages = []
+        for number, (caption, _, cells) in enumerate(lib.parse_memory(n)):
+            groups = []
+            for cell in cells:
+                if not groups or groups[-1][0] != cell.group:
+                    groups.append((cell.group, []))
+                goal = lib.find_cell(cells, cell.target) if cell.target else None
+                target = f' data-to="{goal.index}"' if goal else ""
+                arrow = f' <span class="to">→ {escape(cell.target)}</span>' if goal else ""
+                groups[-1][1].append(
+                    f'<tr data-id="{cell.index}"{target}><th scope="row">{escape(cell.name)}</th>'
+                    f'<td class="addr">{escape(cell.address)}</td>'
+                    f'<td class="val">{escape(cell.value)}{arrow}</td></tr>')
+            tables = "".join(
+                f'<table><caption>{escape(name) or "Memory"}</caption><thead><tr><th>Name</th>'
+                f'<th>Address</th><th>Value</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
+                for name, rows in groups)
+            stages.append(f'<div class="stage" data-stage="{number}"><p class="stage-cap">'
+                          f'{inline(caption)}</p><div class="mem">{tables}</div></div>')
+        note = ("Addresses from one real run. Yours will differ." if "for" in n.opts
+                else "The addresses are made up, to keep them short.")
+        return (f'<figure class="activity memory"><figcaption class="act-head">'
+                f'{escape(str(n.opts.get("title", "Memory")))}</figcaption>'
+                f'{"".join(stages)}<p class="note">{note}</p></figure>')
+
+    def find_bug(self, n):
+        program = self.ch.program(n)
+        right, notes = lib.parse_find_bug(n, program)
+        found = {k: inline(v) for k, v in notes.items()}
+        lines = "".join(f'<li><button type="button" data-n="{i}"><code>{line or " "}</code>'
+                        f'</button></li>'
+                        for i, line in enumerate(highlight(program.name, program.text), 1))
+        return (f'<section class="activity find-bug" data-right="{right}" '
+                f'data-notes="{escape(json.dumps(found))}"><p class="act-head">Find the bug</p>'
+                f'<p>Choose the line where things go wrong. '
+                f'<span class="flag flag-bad">BROKEN - do not copy</span></p>'
+                f'<ol class="lines">{lines}</ol><p class="verdict" role="status"></p>'
+                f'<details class="why"><summary>Show the answer</summary>'
+                f'<p>Line {right}: {found[right]}</p></details></section>')
+
+    def reorder(self, n):
+        program = self.ch.program(n)
+        first, last = lib.line_range(n, program)
+        shown = highlight(program.name, program.text)[first - 1:last]
+        items = "".join(
+            f'<li data-pos="{pos}"><code>{shown[pos]}</code>'
+            f'<span class="move"><button type="button" aria-label="Move line up">↑</button>'
+            f'<button type="button" aria-label="Move line down">↓</button></span></li>'
+            for pos in shuffled(len(shown), self.ch.id + program.file))
+        return (f'<section class="activity reorder"><p class="act-head">Put the lines in order</p>'
+                f'{md(n.text)}<ol>{items}</ol><button type="button" class="btn">Check</button>'
+                f'<p class="verdict" role="status"></p></section>')
+
+    def bits(self, n):
+        data = lib.parse_bits(n)
+        prompt = data.pop("prompt", "Click a bit to flip it.")
+        numbers = {k: (v if k == "names" else int(v, 0)) for k, v in data.items()}
+        return (f'<section class="activity bits" data-bits="{escape(json.dumps(numbers))}">'
+                f'<p class="act-head">Bit playground</p><p>{inline(prompt)}</p>'
+                f'<div class="bits-ui"><p class="note">This activity needs JavaScript.</p></div>'
+                f'</section>')
+
+    # ---- diagrams
+
+    def diagram(self, n, kind, inside):
+        return (f'<figure class="diagram {kind}" role="img" aria-label="{escape(n.opts["alt"])}">'
+                f'<div aria-hidden="true">{inside}</div></figure>')
+
+    def flow(self, n):
+        rows = []
+        for row in lib.parse_flow(n):
+            items = []
+            for i, (label, text) in enumerate(row):
+                if i:
+                    items.append(f'<span class="arrow">{f"<i>{escape(label)}</i>" if label else ""}'
+                                 f'<b>→</b></span>')
+                ask = " ask" if text.endswith("?") else ""
+                items.append(f'<span class="node{ask}">{inline(text)}</span>')
+            rows.append(f'<div class="flow-row">{"".join(items)}</div>')
+        return self.diagram(n, "flow", "".join(rows))
+
+    def layers(self, n):
+        rows = "".join(f'<div class="layer"><b>{inline(r[0])}</b>'
+                       + "".join(f"<span>{inline(c)}</span>" for c in r[1:]) + "</div>"
+                       for r in lib.parse_layers(n))
+        return self.diagram(n, "layers", rows)
+
+    def timeline(self, n):
+        unit, end, lanes = lib.parse_timeline(n)
+        rows = ""
+        for name, spans in lanes:
+            bars = "".join(f'<span class="bar" style="left:{a / end:.2%};width:{(b - a) / end:.2%}"'
+                           f'>{escape(label)}</span>' for a, b, label in spans)
+            rows += f'<div class="lane"><b>{escape(name)}</b><div class="track">{bars}</div></div>'
+        marks = sorted({x for _, spans in lanes for a, b, _ in spans for x in (a, b)})
+        ticks = "".join(f'<span style="left:{m / end:.2%}">{m:g}</span>' for m in marks)
+        rows += (f'<div class="lane ticks"><b>Time {f"({escape(unit)})" if unit else ""}</b>'
+                 f'<div class="track">{ticks}</div></div>')
+        return self.diagram(n, "timeline", rows)
+
+
+def shuffled(count, seed):
+    """Positions in a well-mixed order, the same on every build. The first is never right."""
+    order = list(range(count))
+    rng = random.Random(seed)
+    while order[0] == 0 or sum(i == p for i, p in enumerate(order)) > count // 3:
+        rng.shuffle(order)
+    return order
+
+
+class Book:
+    """The outline in PROGRESS.md, joined with the chapter files that exist."""
+
+    def __init__(self, folder):
+        self.written = {p.stem: p for p in sorted(folder.glob("*.md"))}
+        self.parts, self.titles = [], {}
+        for line in (lib.ROOT / "PROGRESS.md").read_text(encoding="utf-8").split("\n"):
+            if m := re.match(r"### (Part \d+: .+|Final project|Appendices)", line):
+                self.parts.append((m[1], []))
+            elif m := re.match(r"- (\d\d-\d\d[a-z]?-[\w-]+) \| (.+?) \|", line):
+                self.add(m[1], m[2])
+            elif m := re.match(r"- (\d\d-99) (Part \d+ wrap-up)", line):
+                slug = next((s for s in self.written if s.startswith(m[1])), m[1] + "-wrap-up")
+                self.add(slug, m[2])
+        extra = [s for s in self.written if s not in self.titles]
+        if extra and folder == lib.CONTENT:
+            raise BookError(0, f"{extra[0]}.md is not in the outline in PROGRESS.md")
+        if extra:
+            self.parts.insert(0, ("Sample", []))
+            for slug in extra:
+                self.parts[0][1].append((slug, lib.Chapter(self.written[slug]).title))
+                self.titles[slug] = self.parts[0][1][-1][1]
+
+    def add(self, slug, title):
+        self.parts[-1][1].append((slug, title))
+        self.titles[slug] = title
+
+
+def build_site(source, target):
+    book = Book(source)
+    template = (lib.KIT / "page.html").read_text(encoding="utf-8")
+    index = (lib.KIT / "index.html").read_text(encoding="utf-8")
+
+    def fill(text, **values):
+        return re.sub(r"\{\{(\w+)\}\}", lambda m: values[m[1]], text)
+
+    pages, order = {}, [s for _, chapters in book.parts for s, _ in chapters if s in book.written]
+    for i, slug in enumerate(order):
+        chapter = lib.Chapter(book.written[slug])
+        try:
+            lib.validate(chapter)
+            body = Page(chapter, book).nodes(chapter.nodes)
+        except BookError as err:
+            raise BookError(0, f"{slug}: {err}") from None
+        around = ""
+        for step, name in ((-1, "Previous"), (1, "Next")):
+            if 0 <= i + step < len(order):
+                other = order[i + step]
+                around += (f'<a class="{name.lower()}" href="{other}.html"><small>{name}</small>'
+                           f'{escape(book.titles[other])}</a>')
+        pages[slug + ".html"] = fill(template, title=escape(chapter.title), id=chapter.id,
+                                     slug=slug, body=body, around=around)
+
+    contents, done = "", 0
+    for number, (part, chapters) in enumerate(book.parts):
+        rows = ""
+        for slug, title in chapters:
+            if slug in book.written:
+                done += 1
+                rows += (f'<li data-slug="{slug}"><a href="{slug}.html">{escape(title)}</a></li>')
+            else:
+                rows += f'<li class="soon">{escape(title)} <small>not written yet</small></li>'
+        is_open = " open" if any(s in book.written for s, _ in chapters) or number == 0 else ""
+        contents += (f'<details class="part"{is_open}><summary>{escape(part)}</summary>'
+                     f'<ol>{rows}</ol></details>')
+    start = f'<a class="btn" href="{order[0]}.html" id="start">Start reading</a>' if order else ""
+    pages["index.html"] = fill(index, contents=contents, start=start,
+                               count=f"{done} of {len(book.titles)}")
+    data = {"parts": [{"title": part, "chapters": [[s, t, s in book.written] for s, t in chapters]}
+                      for part, chapters in book.parts]}
+
+    # Everything was built without an error, so replace the old site now.
+    target.mkdir(parents=True, exist_ok=True)
+    for old in target.glob("*.html"):
+        if old.name not in pages:
+            old.unlink()
+    for name, text in pages.items():
+        (target / name).write_text(text, encoding="utf-8", newline="\n")
+    (target / "book.js").write_text("window.BOOK = " + json.dumps(data, ensure_ascii=False)
+                                    + ";\n", encoding="utf-8", newline="\n")
+    for name in ("style.css", "script.js"):
+        shutil.copyfile(lib.KIT / name, target / name)
+    print(f"OK built {len(order)} chapter pages and index.html in "
+          f"{target.relative_to(lib.ROOT)}/")
+
+
+def reader_view(target):
+    """The chapter without solutions, quiz answers and outputs the reader must predict."""
+    paths = lib.find_chapters(target)
+    if len(paths) != 1:
+        raise BookError(0, f"no chapter found for '{target}'")
+    chapter = lib.Chapter(paths[0])
+    lib.validate(chapter)
+    lines = [None, *chapter.lines]                      # so that lines[1] is line 1
+
+    def blank(first, last, text=""):
+        lines[first:last + 1] = [text] + [None] * (last - first)
+    for n in chapter.walk():
+        if lines[n.line] is None:                       # inside something already hidden
+            continue
+        inner, in_why = range(n.line + 1, n.end), False
+        if n.kind == "box" and n.name == "solution":
+            blank(n.line, n.end, "(The solution is hidden.)")
+        elif n.kind == "fence" and n.name == "output" and "predict" in n.opts:
+            blank(n.line, n.end, "(Predict the output of this program.)")
+        elif n.kind == "fence" and n.name == "find-bug":
+            blank(n.line, n.end, f"(Find the bug in {n.opts['for']}: which line, and why?)")
+        elif n.kind == "fence" and n.name == "reorder":
+            program = chapter.program(n)
+            first, last = lib.line_range(n, program)
+            part = program.body[first - 1:last]
+            mixed = [part[i] for i in shuffled(len(part), chapter.id + program.file)]
+            blank(n.line, n.end, "\n".join([n.text, "(Put these lines in order:)", *mixed]))
+        elif n.kind == "fence" and n.name == "quiz":
+            for i in inner:
+                if lines[i].startswith("why:"):
+                    in_why = True
+                elif lines[i].startswith("Q:"):
+                    in_why = False
+                if lines[i].startswith("why:") or (in_why and lines[i].strip()):
+                    lines[i] = None
+                else:
+                    lines[i] = re.sub(r"^- \[x\]", "- [ ]", lines[i]).split(" :: ")[0]
+    lib.TMP.mkdir(exist_ok=True)
+    out = lib.TMP / "reader-view.md"
+    out.write_text("\n".join(s for s in lines if s is not None), encoding="utf-8", newline="\n")
+    print(f"OK saved {out.relative_to(lib.ROOT)}")
+
+
+def main():
+    args = sys.argv[1:]
+    try:
+        if not args:
+            build_site(lib.CONTENT, lib.HTML)
+        elif args == ["--sample"]:
+            build_site(lib.SAMPLE, lib.TMP / "html")
+        elif len(args) == 2 and args[0] == "--reader-view":
+            reader_view(args[1])
+        else:
+            sys.exit(__doc__)
+    except BookError as err:
+        sys.exit(f"FAIL {str(err).removeprefix('line 0: ')}")
+
+
+if __name__ == "__main__":
+    main()

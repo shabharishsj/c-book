@@ -1,9 +1,10 @@
 # Progress
 
 ## Next step
-**Step 3a: build the UI kit and tools** (SPEC.md, WORKFLOW 3a). The tools are installed
-and checked (see "Tool versions"). Build ui-kit/, the three scripts and
-tools/sample/, prove them on the sample, commit and STOP.
+**Step 3b: write Chapter 1 (01-01) and the pilot of the swap example** (SPEC.md, WORKFLOW
+3b). Step 3a is finished: the kit and scripts work, see ui-kit/KIT.md. Put the pilot in
+tools/sample/00-04-pilot-swap.md. Run the newbie review on both, giving the newbie the
+terms taught by then for the pilot. Commit and STOP for feedback.
 
 ## Approvals and feedback
 - 2026-12-30: Outline and design plan (step 2) approved, no changes asked for.
@@ -22,6 +23,14 @@ tools/sample/, prove them on the sample, commit and STOP.
 - 2026-12-30: The scripts run in WSL Ubuntu; git runs on Windows. Files use LF endings.
 - 2026-12-30: Recommended distribution is Ubuntu 26.04 LTS. Confirmed:
   GCC 15.2.0 and glibc 2.43.
+- 2026-12-30: The reader view keeps normal outputs, because the text explains them. It hides
+  outputs marked "predict", solutions, quiz answers, find-bug answers and reorder order.
+- 2026-12-30: Good programs also run under Valgrind, because ASan and UBSan do not see
+  uninitialised reads. -O0 and -O2 must print the same.
+- 2026-12-30: Added tools/booklib.py (shared code) and tools/selftest.py (proves the scripts).
+  Markdown library: mistune 3.4.0 in tools/.venv.
+- 2026-12-30: .claude/launch.json serves tools/tmp/html for browser checks, because the
+  app's preview does not run scripts on pages opened from disk.
 
 ## Tool versions (checked 2026-12-30)
 Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is missing.
@@ -42,7 +51,9 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Untested items
-(none yet: no code has been written)
+- Book content: none yet.
+- Kit: only Edge was tried with pages opened from disk; Firefox, Safari and a screen reader
+  were not. QEMU has not run a program yet (needed before Part 16).
 
 ## Routes for index.html
 - First read: Parts 1-9, then 11-01, 11-02, 11-05, 11-07, 11-11, Part 12. [Core] only.

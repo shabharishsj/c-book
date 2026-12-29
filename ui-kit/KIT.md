@@ -1,58 +1,109 @@
-# UI kit: design plan
+# UI kit: block formats and tools
 
-Status: plan, approved 2026-12-30. Step 3a builds it and replaces this page with the
-exact formats that the scripts accept.
+Every format the scripts accept. `tools/sample/00-01-kit-sample.md` shows each one in use.
+After a change to tools/ or ui-kit/: `wsl -- python3 tools/selftest.py`, then check all.
 
-## Look
-- Calm, friendly, roomy. Warm off-white page and dark slate text; deep blue-grey in dark
-  mode. One teal accent for links, buttons and progress.
-- System fonts only. Body 18px (17px on phones), line height 1.65, about 70 characters.
-- Each box type has its own icon, label and colour. Colour is never the only signal.
-- Contrast at least 4.5:1, visible keyboard focus, reduced motion respected.
+## Rules for a chapter file
+- Name: `06-02-the-swap-example.md`. It must be in the outline in PROGRESS.md.
+- First line `# Title`. Then `##` sections ending in `[Core]`, `[Deeper]` or `[Expert]`.
+  Deeper and Expert fold away everything up to the next heading of the same level.
+- Special blocks start at the left edge, never indented inside a list.
+- Options are words or `key=value`. Quote values with spaces: `args="4 5"`. In a value,
+  `\n` is a new line. Unknown options are errors.
+- Link to a chapter with `[text](06-02-the-swap-example.md)`. No link appears until it exists.
+- Raw HTML is shown as text, never used.
 
-## Page
-Sidebar (parts and chapters, a drawer on phones) | top bar (progress, Core only, theme)
-| chapter | previous and next. The chapter follows the template in SPEC.md.
-index.html: cover, three routes, contents with ticks, badges, reset progress.
+## Boxes: `::: name Optional title` ... `:::`
+mental-model, tip, fun-fact, mistake, under-the-hood, in-firmware, bug-story, wondering,
+warm-up, goals, summary. Boxes may hold any block, including other boxes.
+- `::: exercise 2 Title` (10 points), `::: challenge 5 Title` (20), `::: project 1 Title` (50).
+  Numbers are unique in a chapter. Inside, use `::: hint` (one or more) and `::: solution`.
+- The first program inside the solution is what try.py uses, so it needs an output block.
+  Several output blocks with different `input=` are several tests.
+- A part's badge comes from the `project` box in that part's chapters.
 
-## Blocks in .md files
-Everything stays readable as plain Markdown.
+## Programs: ```` ```c file=swap.c OPTIONS ```` (or cpp)
+| Option | Meaning |
+|---|---|
+| `args= input= env= exit=` | how to run it; exit is a number, a signal (SIGSEGV) or any |
+| `std=gnu17`, `flags="-lm"`, `drop="-Wpedantic"` | change the build command |
+| `compiler=` | gcc, g++ or arm-none-eabi-gcc (Cortex-M3, compiled but not run) |
+| `with="util.c"` | other source files to build with it |
+| `part` | a source file that is not a program of its own (.h files never are) |
+| `needs="gcc>=15"` | SKIPPED if the tool is missing or older |
+| `build-only`, `should-fail` | do not run it; it must not compile |
+| `broken` | wrong on purpose; must have an output block that shows the problem |
+| `starter` | starter file of an exercise; must not pass yet |
+| `varying-output`, `quiet` | output changes on each run; prints something not shown |
+| `threads` | also run with ThreadSanitizer |
+| `sanitize-off="why"`, `not-tested="why"` | skip sanitizers and Valgrind; skip everything |
+| `hidden`, `timeout=10` | not shown on the page (for find-bug); seconds, normally 5 |
 
-| Block | Written as | Shown as |
-|---|---|---|
-| Program | fence: ```` ```c file=swap.c ```` plus options | code, line numbers, copy button |
-| Output | fence: ```` ```output for=swap.c ```` | terminal panel, filled by --fill |
-| Shell session | fence: ```` ```console ```` | terminal panel, tested |
-| Named file | fence: ```` ```make file=Makefile ````, also cmake, ld, s | code |
-| Boxes | `::: tip` ... `:::` | labelled box |
-| Difficulty | heading ends in `[Core]`, `[Deeper]` or `[Expert]` | last two collapsed |
-| Data activity | fence: ```` ```quiz ````, `step-through`, `memory-diagram` and so on | activity |
+A `c` fence without `file=` is a snippet: shown, not tested. Any other named file, such as
+```` ```make file=Makefile ````, is saved with the programs. All files share one folder.
 
-Box types: mental-model, tip, fun-fact, mistake, under-the-hood, in-firmware, bug-story,
-wondering, warm-up, goals, summary, hint, solution.
-Program options: compiler, flags, args, env, input, exit, build-only, should-fail,
-varying-output, not-tested (with a reason), sanitize=off (with a reason), broken.
+Good programs must give no warnings at -O0 and -O2, the same output at both, and no report
+from ASan, UBSan or Valgrind.
+
+## Output: ```` ```output for=swap.c ````  (leave blank, then use --fill)
+Shows what a person sees in a terminal, including typed input.
+- `args= input= env= exit=` replace the program's own, for a second test.
+- `predict`: the reader types a guess first. Hidden in the reader view.
+- `stream=stdout` or `stderr`: one stream only, recorded through a pipe.
+- `tool=compiler|sanitizer|tsan|valgrind|O2`: a report, for broken or should-fail programs.
+- `match="key words"` (a regular expression): only this must match. Needed for sanitizer,
+  tsan and valgrind, whose reports change on each run. `lines=1-6` keeps only those lines.
+
+## Shell sessions: ```` ```console ````
+Lines `$ command` (`> ` continues one), each followed by its output. Runs in bash on a fresh
+copy of the chapter's files, shown as `~/chapter-name`.
+Options: `continue` (same shell and files as the console block before), `setup="hidden command"`,
+`needs=`, `match=`, `varying-output`, `not-tested="why"`, `timeout=` (normally 20).
 
 ## Activities
-Step-through (lines plus live variables) | memory visualiser (name, address, value,
-arrows) | predict the output | find the bug | quiz with explanations | reorder the lines |
-bit playground (binary, hex, masks) | stepped hints and hidden solution.
-Outputs were recorded earlier from real runs, and the page says so. It never claims to
-run C.
+```` ```quiz ````: `Q: question`, options `- [x] text :: feedback` and `- [ ] text`, then
+`why: explanation`. Exactly one [x]. Repeat for more questions.
 
-## Diagrams
-Drawn from data: memory boxes, flow, layers/stack, timeline (signals, interrupts, tasks).
-Each has a text description for screen readers.
+```` ```step-through for=swap.c vars="main::a, *x, temp" ````: rows `LINE | note`; --fill adds
+the values just before that line runs. Lines are stops in running order, so repeat a line for
+each turn of a loop. `main::a` is `a` in the caller. Write `temp = ?` where a variable has no
+value yet; it stays. `-` means it does not exist there. Takes args= input= env=.
 
-## Points and badges
-Exercise 10, challenge 20, project 50, awarded when the reader ticks "my program passed"
-after using the try script. One badge per part. Nothing for clicking or scrolling.
-Saved in localStorage; if that fails, the site still works and says progress is not kept.
+```` ```memory-diagram title="..." ````: stages `# Caption`, groups `[main]`, rows
+`name | address | value`, pointers `p | 1008 | 1000 -> a` (or `-> main.a`).
+Without `for=` the page says the addresses are made up. With `for=swap.c`, write
+`# Caption | LINE` and leave address and value blank for --fill; arrows are then verified.
+A group is a function name, or heap, stack or static.
 
-## Rules
-One style.css and one script.js, no per-page CSS. Plain JavaScript, no modules, no
-fetch(), no CDN. Works by double-clicking html/index.html. Add a component only if none
-fits, and record it here.
+```` ```find-bug for=broken.c line=7 ````: rows `line 7: explanation`; other lines are optional.
+```` ```reorder for=ex1.c lines=5-8 ````: the body is the task. Mixes those program lines. Only
+use lines with one right order.
+```` ```bits ````: `prompt:`, `width:` 8, 16 or 32, `value:`, optional `mask:`, `goal:`,
+`names:` (one per bit, highest first, `-` for none).
 
-## Tools
-Python 3 standard library, plus one Markdown library in tools/.venv for the build only.
+## Diagrams (each needs `alt="text description"`)
+- `flow`: `Source -> Compiler -> Program`, `x > 3? -yes-> Print`. A box ending in ? is a question.
+- `layers`: `Name | detail | detail`, top to bottom.
+- `timeline`: `unit: ms`, then `main | 0-4 work, 6-9 work`.
+
+## Tools (run from the book folder)
+- `wsl -- python3 tools/check.py 06-02 [--fill]`, or `all`, or a path.
+- `wsl -- python3 tools/build.py`, `--reader-view 06-02` or `--sample`.
+- `wsl -- python3 tools/try.py 06-02 3` reads my-work/06-02/ex3.c, or all of .../ex3/.
+- `wsl -- python3 tools/selftest.py` proves the scripts, including 16 planted faults.
+- booklib.py is shared code. build.py needs mistune: `python3 -m venv tools/.venv &&
+  tools/.venv/bin/pip install mistune`.
+- Chapters outside content/ are extracted to tools/tmp/code/, never to code/.
+- `check` also fails a normal chapter that lacks a required part of the template.
+
+## Design
+- Warm off-white page, dark slate text, one teal accent; deep blue-grey dark mode. Colours are
+  variables at the top of style.css. Text contrast is at least 4.5:1 in both modes.
+- System fonts, 18px (17px on phones), about 70 characters a line. Every box has an icon and a
+  label, so colour is never the only signal.
+- One style.css, one script.js, no per-page CSS, no modules, fetch() or CDN. book.js is
+  generated data for the contents list. Works by double-clicking html/index.html.
+- Outputs were recorded earlier; the page never claims to run C.
+- Progress is kept in localStorage. Checked in Edge. Other browsers may treat files opened
+  from disk differently (not checked); if saving fails, the page says "not saved".
+- Add a component only if none fits, and record it here.
