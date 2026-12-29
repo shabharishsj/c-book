@@ -4,30 +4,6 @@ Swapping two values sounds like a job for a three-line function. Most people's f
 compiles without a warning, runs, and changes nothing. In this chapter you will find out why,
 and repair it with pointers.
 
-::: warm-up
-Three quick questions from earlier chapters.
-
-```quiz
-Q: After `int n = 7; int *p = &n;`, what is `*p`?
-- [ ] The address of `n` :: That is `p` itself, without the star.
-- [x] The value 7 :: Yes. `*p` means "the variable that `p` points to", and that is `n`.
-- [ ] The address of `p` :: That would be `&p`.
-why: `&` gives you an address. `*` goes from an address to the variable stored there.
-
-Q: A function has the parameter `int n` and runs `n = 0;`. What happens to the variable that the caller passed in?
-- [x] Nothing :: Right. The function changed its own copy.
-- [ ] It becomes 0 :: The function never had the caller's variable, only a copy of its value.
-- [ ] It depends on whether both are called `n` :: Names do not matter here. Two functions can use the same name for different variables.
-why: C passes arguments by value. A parameter is a new variable that starts with a copy.
-
-Q: What does `17 % 5` give?
-- [ ] 3 :: That is `17 / 5`, the whole-number division.
-- [x] 2 :: Yes. 5 fits into 17 three times, and 2 is left over.
-- [ ] 3.4 :: Both numbers are `int`, so nothing after a decimal point is kept.
-why: `/` gives the quotient and `%` gives the remainder.
-```
-:::
-
 ::: goals
 - Explain why a function cannot swap two plain `int` parameters for its caller
 - Write a function that changes its caller's variables through pointers

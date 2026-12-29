@@ -122,15 +122,15 @@ file in my-work/ and compares its output with the expected output.
   Pointer diagrams show name, address and value.
 
 # CHAPTER TEMPLATE
-Always: warm-up, hook, goals, smallest example line by line, common mistakes,
+Always: hook, goals, smallest example line by line, common mistakes,
 exercises, quiz, one-screen summary and cheat sheet. Also at least one mental model
 (and where it breaks down), one diagram and one tip or fun fact, placed where they
 help most.
 When the topic needs it, in any order: big picture, more examples (one new idea each),
 memory view, step-through, real bug story, comparison table.
-- Warm-up, from the third chapter: 3 quick questions, one from the previous chapter and
-  two from much earlier. Use the recall bank in PROGRESS.md: one line per chapter with
-  its key idea, most common wrong belief and hook type.
+- No warm-up questions: each page starts with its actual content (reader's request,
+  2026-12-30). Good questions go in the end quiz of their own chapter. PROGRESS.md keeps a recall bank: one line per chapter with its key idea,
+  most common wrong belief and hook type.
 - Vary the hook: a broken program, a question, a finished demo, a real bug. Never the
   same kind twice in a row.
 - Put activities where a reader is likely to get it wrong, not by quota.

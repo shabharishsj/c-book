@@ -721,11 +721,23 @@ Q: Where does a C program begin?
 - [ ] At the first `printf` :: The first `printf` is often the first thing you can see, but the program can do other work before it.
 why: The name `main` marks the starting place.
 
+Q: What does `return 0;` at the end of `main` tell the system?
+- [x] That everything went well :: Yes. Zero means success.
+- [ ] That the program printed nothing :: The number has nothing to do with what was printed.
+- [ ] That the program should run again :: It ends `main`. Nothing is repeated.
+why: `main` hands one whole number to the system that started the program, and zero means "everything went well".
+
 Q: How many lines of output does this produce? `printf("A\nB"); printf("C\n");`
 - [ ] One :: There is a `\n` between A and B, so there is more than one line.
 - [x] Two :: Right. The lines are `A` and `BC`.
 - [ ] Three :: Nothing ends the line after B, so C joins it.
 why: Only `\n` ends a line. The second `printf` carries on where the first one stopped.
+
+Q: What does this print? `printf("Red"); printf("Blue\n");`
+- [ ] `Red` and `Blue` on two lines :: Nothing ends the line after `Red`. A new `printf` does not start a new line.
+- [x] `RedBlue` on one line :: Right. There is no `\n` and no space between the two words.
+- [ ] `Red Blue` on one line :: There is no space between the quotes, so none is printed.
+why: `printf` prints exactly what is between the quotes. It adds nothing, not even a space.
 
 Q: Your program compiles without any message. What do you know for certain?
 - [ ] It does what you want :: The compiler cannot know what you want.

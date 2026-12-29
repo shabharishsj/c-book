@@ -15,7 +15,7 @@ After a change to tools/ or ui-kit/: `wsl -- python3 tools/selftest.py`, then ch
 
 ## Boxes: `::: name Optional title` ... `:::`
 mental-model, tip, fun-fact, mistake, under-the-hood, in-firmware, bug-story, wondering,
-warm-up, goals, summary. Boxes may hold any block, including other boxes.
+goals, summary. Boxes may hold any block, including other boxes.
 - `::: exercise 2 Title` (10 points), `::: challenge 5 Title` (20), `::: project 1 Title` (50).
   Numbers are unique in a chapter. Inside, use `::: hint` (one or more) and `::: solution`.
 - The first program inside the solution is what try.py uses, so it needs an output block.

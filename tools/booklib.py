@@ -25,7 +25,7 @@ KIT, WORK = ROOT / "ui-kit", ROOT / "my-work"
 SAMPLE, TMP = ROOT / "tools/sample", ROOT / "tools/tmp"
 
 BOXES = {"mental-model", "tip", "fun-fact", "mistake", "under-the-hood", "in-firmware",
-         "bug-story", "wondering", "warm-up", "goals", "summary", "hint", "solution",
+         "bug-story", "wondering", "goals", "summary", "hint", "solution",
          "exercise", "challenge", "project"}
 TASKS = {"exercise": 10, "challenge": 20, "project": 50}   # box -> points
 ACTIVITIES = {"quiz", "step-through", "memory-diagram", "find-bug", "reorder", "bits",

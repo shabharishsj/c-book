@@ -157,8 +157,6 @@ class Checker:
         nodes = list(self.ch.walk())
         boxes = {n.name for n in nodes if n.kind == "box"}
         lacks = [text for box, text in TEMPLATE.items() if box not in boxes]
-        if self.ch.id not in ("01-01", "01-02") and "warm-up" not in boxes:
-            lacks.append("warm-up box")
         if not boxes & {"tip", "fun-fact"}:
             lacks.append("tip or fun-fact box")
         if not self.ch.fences("quiz"):

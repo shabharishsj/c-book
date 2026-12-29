@@ -3,17 +3,6 @@
 This page is not part of the book. It uses every block type, so that a change to the
 tools or the design can be tested in one place. Characters to escape: `<`, `>` and `&`.
 
-::: warm-up
-Three quick questions before you start.
-
-```quiz
-Q: Which line does a program start with?
-- [x] The first line of `main` :: Yes. The computer begins there.
-- [ ] The first line of the file :: The file is read from the top, but running begins in `main`.
-why: Running always begins in `main`, wherever it stands in the file.
-```
-:::
-
 ::: goals
 - See every block type once
 - Test the check, build and try scripts

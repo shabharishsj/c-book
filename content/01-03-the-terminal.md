@@ -8,30 +8,6 @@ it did not check. So it deleted their personal files instead.
 The command that did the damage was a normal one. It was given the wrong place. In a terminal, *where*
 matters as much as *what*, and this chapter teaches you both.
 
-::: warm-up
-Three quick questions about the first two chapters.
-
-```quiz
-Q: You changed `hello.c` and saved it. What must you do before `./hello` shows the change?
-- [ ] Close the terminal and open it again :: The terminal is not the problem. The program is still the old one.
-- [x] Compile again :: Yes. The program is a separate file, made from the source code.
-- [ ] Nothing :: The program does not change when you edit the source code.
-why: Edit, save, compile, run. The source file and the program are two files.
-
-Q: What does this print? `printf("Red"); printf("Blue\n");`
-- [ ] `Red` and `Blue` on two lines :: Nothing ends the line after `Red`. A new `printf` does not start a new line.
-- [x] `RedBlue` on one line :: Right. Only `\n` starts a new line.
-- [ ] `Red Blue` on one line :: There is no space between the quotes, so none is printed.
-why: `printf` prints exactly what is between the quotes, and the next one carries on from the same spot.
-
-Q: What does `return 0;` at the end of `main` tell the system?
-- [x] That everything went well :: Yes. Today you will see that number.
-- [ ] That the program printed nothing :: The number has nothing to do with what was printed.
-- [ ] That the program should run again :: It ends `main`. Nothing is repeated.
-why: `main` hands one whole number to the system that started the program. Zero means success.
-```
-:::
-
 ::: goals
 - Read a command: its name, its options and what it works on
 - Always know which folder you are in, and move to another one

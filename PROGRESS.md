@@ -2,7 +2,7 @@
 
 ## Next step
 **Write 01-04** (How computers run programs). Last finished section: none.
-Warm-up: one question from 01-03, two from 01-01 or 01-02. Do not open with a real bug (01-03 did).
+No warm-up. Do not open with a real bug (01-03 did).
 01-03 promises: what happens between starting a program and its exit status.
 
 ## Approvals and feedback
@@ -28,6 +28,9 @@ Warm-up: one question from 01-03, two from 01-01 or 01-02. Do not open with a re
   Text is now a little wider and ends at the same edge as the program below it.
 - 2026-12-30: Approved step 3b (Chapter 1 and the swap pilot), no changes asked for. The style is
   saved in ui-kit/VOICE.md.
+- 2026-12-30: Asked to remove the warm-up questions: every page starts with its actual content.
+  Good questions go in the end quiz of the chapter they are about. SPEC.md, KIT.md, the scripts,
+  01-03 and the pilot were changed to match.
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions
@@ -117,6 +120,36 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 01-02 | the source file and the program are two files; edit, save, compile, run | the running program changes when you edit the source; no message from GCC means nothing happened | question |
 | 01-03 | a relative path starts where you are; exit status 0 means success | `return 1` makes the program fail; `rm` uses a recycle bin | real bug |
 | 06-02 (pilot) | pass an address to let a function change your variable | swapping the pointers swaps the values | broken program |
+
+## Saved quiz questions
+From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
+
+For 06-01:
+```
+Q: After `int n = 7; int *p = &n;`, what is `*p`?
+- [ ] The address of `n` :: That is `p` itself, without the star.
+- [x] The value 7 :: Yes. `*p` means "the variable that `p` points to", and that is `n`.
+- [ ] The address of `p` :: That would be `&p`.
+why: `&` gives you an address. `*` goes from an address to the variable stored there.
+```
+
+For 04-02:
+```
+Q: A function has the parameter `int n` and runs `n = 0;`. What happens to the variable that the caller passed in?
+- [x] Nothing :: Right. The function changed its own copy.
+- [ ] It becomes 0 :: The function never had the caller's variable, only a copy of its value.
+- [ ] It depends on whether both are called `n` :: Names do not matter here. Two functions can use the same name for different variables.
+why: C passes arguments by value. A parameter is a new variable that starts with a copy.
+```
+
+For 02-04:
+```
+Q: What does `17 % 5` give?
+- [ ] 3 :: That is `17 / 5`, the whole-number division.
+- [x] 2 :: Yes. 5 fits into 17 three times, and 2 is left over.
+- [ ] 3.4 :: Both numbers are `int`, so nothing after a decimal point is kept.
+why: `/` gives the quotient and `%` gives the remainder.
+```
 
 ## Outline
 Status: todo, writing (last finished section), written, tested, reviewed.

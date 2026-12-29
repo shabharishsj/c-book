@@ -50,8 +50,6 @@ LABELS = {                                          # box -> (icon as an SVG pat
                   "M16 8l3-3M8 12h8", "A real bug"),
     "wondering": ("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8"
                   "-1 1.7M12 17v.01", "You may be wondering"),
-    "warm-up": ("M5 9h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 10h2a2 2 0 0 1 0 5h-2M8 3v3M12 3v3",
-                "Warm-up"),
     "goals": ("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
               "In this chapter"),
     "summary": ("M7 3h10v18l-5-4-5 4z", "Summary"),
