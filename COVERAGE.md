@@ -20,12 +20,12 @@ Before finishing a chapter, check its text against its lines here and update the
 01-04 | reviewed | how computers run programs
 01-04 | reviewed | what a process is
 01-04 | reviewed | simple first look at the build (hello.c -> compiler -> program -> run)
-01-05 | todo | reading errors
-01-05 | todo | errors vs warnings
-01-05 | todo | fix the first error first
-01-06 | todo | binary
-01-06 | todo | hex
-01-06 | todo | bits and bytes
+01-05 | reviewed | reading errors
+01-05 | reviewed | errors vs warnings
+01-05 | reviewed | fix the first error first
+01-06 | reviewed | binary
+01-06 | reviewed | hex
+01-06 | reviewed | bits and bytes
 01-07 | todo | how to think through a problem
 01-07 | todo | steps before code
 01-07 | todo | tracing by hand

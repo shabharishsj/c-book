@@ -53,7 +53,8 @@ cascade.c:7:14: error: expected ‘;’ before ‘}’ token
       | ~
 ```
 
-That is a lot of text for two small mistakes. Beginners often look at such a page, feel accused, and start
+That is a lot of text for two small mistakes. It is full of words such as "pointer", "integer" and "cast", which
+belong to later chapters. You can skip them today, and you will still find both mistakes. Beginners often look at such a page, feel accused, and start
 changing things at random. You will do something better: read three words, fix one thing, and compile
 again. This chapter shows you which three words.
 
@@ -113,19 +114,21 @@ The words sound strange until you have seen them a few times. These are the ones
 |---|---|
 | `expected ‘;’ before ...` | a `;` is missing just before this place |
 | `missing terminating " character` | text in quotes has no quote at the end |
-| `implicit declaration of function ...` | a misspelt name, or a missing `#include` |
+| `implicit declaration of function ...` | GCC has never heard of this function: a misspelt name, or a missing `#include` |
+| `‘...’ undeclared` | GCC has never heard of this name: often a misspelt word |
 | `No such file or directory` | a misspelt file name, or the wrong folder |
 | `expected declaration or statement at end of input` | a `}` is missing |
 
 "Expected" is GCC's favourite word. It means: "I was reading along, and by the rules of C something else should
-have come here."
+have come here." A `token` is one piece of your code, such as a name, a number or a `;`. Names that
+you never typed, such as `cc1` and `collect2`, are parts of GCC.
 
 ```quiz
-Q: GCC prints `door.c:12:5: error: expected ‘;’ before ‘printf’`. Where do you look first?
-- [ ] Line 5, character 12 :: The line comes first and the column second.
-- [x] At the end of the line before line 12, or at line 12 itself :: Yes. The `;` is missing *before* the `printf` that starts line 12.
+Q: GCC prints `door.c:12:28: error: expected ‘;’ before ‘printf’`. Where do you look first?
+- [ ] Line 28, character 12 :: The line comes first and the column second.
+- [x] Line 12, near character 28 :: Yes. That is probably the end of the line. The `;` is missing there, before the `printf` on the next line.
 - [ ] At the first line of the file, because mistakes start there :: GCC names a line. Begin there.
-why: The numbers are line, then column. "Before" tells you that the gap is just in front of that place.
+why: The numbers are line, then column. "Before" names the next thing that GCC found, which can be on the next line.
 ```
 
 ## Errors and warnings [Core]
@@ -307,7 +310,7 @@ GCC names line 6, `return 0;`. That line is perfect. GCC read on, waiting for th
 of the file, "end of input". Only then could it be sure.
 
 So when a line looks right, go upwards. Check the end of the line before it, and then look for a quote, a
-bracket or a brace that was opened and never closed.
+round bracket `(` or a brace `{` that was opened and never closed.
 
 ### When no line is named at all
 
@@ -418,6 +421,9 @@ properly.
 :::
 
 ::: mistake Running the program although GCC reported an error
+Suppose that you compiled a program called `last` some time ago. It printed `I am the old program.` Then you
+changed the code, and the new version has an error:
+
 ```console setup="gcc last-old.c -o last"
 $ gcc -std=c17 -Wall -Wextra -Wpedantic semicolon.c -o last
 semicolon.c: In function ‘main’:
@@ -641,7 +647,8 @@ The mistakes are in four different lines, one in each of the lines 5 to 8.
 :::
 
 ::: hint
-One of them gives only a warning. The last one is about a capital letter.
+One of them gives only a warning. For the last one, GCC says that a name is `undeclared`. In the first chapter,
+a capital letter caused a similar problem.
 :::
 
 ::: solution
@@ -707,7 +714,8 @@ int main(void)
 :::
 
 ::: challenge 5 Be the compiler
-Write a program that prints this message and then reports a failure, as GCC does when it finds an error. Use the exit status 1.
+Write a program that prints this message and then reports a failure, as GCC does when it finds an error. The exit
+status should be 1, so the last line of `main` is `return 1;`.
 
 ```
 lift.c:5:9: error: missing "quote"
@@ -783,7 +791,7 @@ why: The compiler found something suspicious and told you for free. Finding it y
 
 | GCC says | Look for |
 |---|---|
-| `expected ‘;’ before ...` | a missing `;`, often at the end of the line before |
+| `expected ‘;’ before ...` | a missing `;` at the marked place |
 | `missing terminating "` | a missing quote |
 | `implicit declaration of function` | a misspelt name, or a missing `#include` |
 | `end of input` | a missing `}` |
@@ -793,4 +801,4 @@ why: The compiler found something suspicious and told you for free. Finding it y
 :::
 
 You can now read what GCC tells you, and that will save you many hours. The next chapter is about numbers: how
-a computer stores them, and why you saw the letter `f` among the digits.
+a computer stores them with only two signs, and why programmers write some of them with letters.
