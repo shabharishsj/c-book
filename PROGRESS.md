@@ -1,0 +1,414 @@
+# Progress
+
+## Next step
+**Waiting for approval** of the outline (step 2). After approval: step 3a, build the UI
+kit and tools. Start 3a by rechecking the tools listed under "Tool versions".
+
+## Approvals and feedback
+(none yet)
+
+## Decisions
+- 2026-12-30: Parts 2-4 in two passes. Pass 2 (limits, representation, conversions,
+  evaluation order, bitwise, floating-point detail, storage durations) is taught after
+  functions, so it takes numbers 04-06 to 04-15.
+- 2026-12-30: String and memory functions, safe input, Unicode and wide characters come
+  after pointers, so they are 06-10 to 06-15.
+- 2026-12-30: Variadic functions moved from Part 13 to 10-10, because the vprintf family
+  needs them. ThreadSanitizer moved from Part 12 to 13-11, next to data races.
+  aligned_alloc is in 07-07 with alignment. Memory pools are 08-10, after structs.
+- 2026-12-30: Git uses the local identity "C Book <c-book@localhost>"; none existed.
+- 2026-12-30: The scripts run in WSL Ubuntu; git runs on Windows. Files use LF endings.
+- 2026-12-30: Recommended distribution is Ubuntu 26.04 LTS. Secondary sources say it
+  ships GCC 15 and glibc 2.43. Confirm with gcc --version in step 3a.
+
+## Tool versions (checked 2026-12-30, Windows 11)
+| Tool | Found | Needed for |
+|---|---|---|
+| WSL | not installed (virtualisation is on, disk space is fine) | everything below |
+| gcc, g++ | missing | all code; g++ for 13-17 |
+| gdb | missing | step-through values, Parts 5, 12, 19 |
+| valgrind | missing | Parts 7, 12 |
+| sanitizers | cannot check without gcc | all PC code |
+| make, cmake, ninja | missing | Parts 9, 11, 14 onward |
+| arm-none-eabi-gcc, newlib, gdb-multiarch | missing | Parts 16-19, 21 |
+| qemu-system-arm | missing | Parts 16-19, 21 |
+| clang-tidy, cppcheck, clang-format, strace | missing | Parts 12, 20 |
+| Python | 3.12.10 on Windows; WSL python3 not available yet | tools |
+| Git | 2.56.0 on Windows | commits |
+| Claude Code | 2.1.358, supports omitClaudeMd | newbie agent |
+
+## Untested items
+(none yet: no code has been written)
+
+## Routes for index.html
+- First read: Parts 1-9, then 11-01, 11-02, 11-05, 11-07, 11-11, Part 12. [Core] only.
+- Firmware: first read, then 11-03, 11-04, 11-10, 13-01 to 13-07, 14-01, 14-05, 14-06,
+  Parts 16-20 and the final project.
+- Everything: all parts in order.
+
+## Analogies (one per concept, for the whole book)
+| Concept | Analogy | Where it breaks down | First used |
+|---|---|---|---|
+
+## Terms taught
+| Chapter | Terms |
+|---|---|
+
+## Recall bank
+| Chapter | Key idea | Most common wrong belief | Hook type |
+|---|---|---|---|
+
+## Outline
+Status: todo, writing (last finished section), written, tested, reviewed.
+"Note" lines are teaching-order rules copied from SPEC.md.
+
+### Part 1: Start
+- 01-01-your-first-program | Your first program | todo
+  - Note: Get one program running within minutes (offer an optional online compiler), then local setup in 01-02. History, standards and compiler comparison wait until 01-08.
+- 01-02-set-up-your-computer | Set up your computer | todo
+- 01-03-the-terminal | The terminal | todo
+- 01-04-how-computers-run-programs | How computers run programs | todo
+- 01-05-reading-error-messages | Reading error messages | todo
+- 01-06-binary-and-hex | Binary and hex | todo
+- 01-07-how-to-think-through-a-problem | How to think through a problem | todo
+- 01-08-the-story-of-c | The story of C | todo
+- 01-99 Part 1 wrap-up - todo
+  - Project: plan and write a small "about me" card program
+
+### Part 2: Basics (first pass)
+- 02-01-variables-and-int | Variables and int | todo
+  - Note: Parts 2-4 run in two passes. Pass 1 covers int, double, char, printf, arithmetic, comparison, if, loops and simple functions. Before `if`, use fixed values, not input.
+- 02-02-comments-names-and-layout | Comments, names and layout | todo
+- 02-03-printing-with-printf | Printing with printf | todo
+- 02-04-arithmetic | Arithmetic | todo
+- 02-05-numbers-with-a-decimal-point | Numbers with a decimal point | todo
+- 02-06-characters | Characters | todo
+- 02-07-true-false-and-comparing | True, false and comparing | todo
+- 02-08-when-c-makes-no-promise | When C makes no promise | todo
+  - Note: Introduce undefined behaviour early; full detail is in 13-02.
+- 02-99 Part 2 wrap-up - todo
+  - Project: unit converter with fixed values
+
+### Part 3: Control flow
+- 03-01-making-decisions-with-if | Making decisions with if | todo
+- 03-02-combining-conditions | Combining conditions | todo
+- 03-03-reading-input-with-scanf | Reading input with scanf | todo
+  - Note: Teach checked scanf with `if`; fgets + strtol wait until after pointers (06-13).
+- 03-04-choosing-with-switch | Choosing with switch | todo
+- 03-05-repeating-with-while | Repeating with while | todo
+- 03-06-counting-with-for | Counting with for | todo
+- 03-07-nested-loops-break-continue | Nested loops, break and continue | todo
+- 03-08-loops-you-can-trust | Loops you can trust | todo
+- 03-99 Part 3 wrap-up - todo
+  - Project: thermostat v1: menu loop
+
+### Part 4: Functions, then basics (second pass)
+- 04-01-writing-functions | Writing functions | todo
+- 04-02-prototypes-and-copies | Prototypes and copies | todo
+- 04-03-scope-and-lifetime | Scope and lifetime | todo
+- 04-04-small-functions-and-assert | Small functions and assert | todo
+- 04-05-recursion | Recursion | todo
+- 04-06-integer-types-and-limits | Integer types and limits | todo
+  - Note: Pass 2 starts here, after functions: limits, representation, conversions, evaluation order, bitwise, floating-point detail, storage durations.
+- 04-07-how-integers-are-stored | How integers are stored | todo
+- 04-08-integer-conversions | Integer conversions | todo
+  - Note: From here on, also show -Wconversion and -Wshadow.
+- 04-09-safe-conversions | Safe conversions | todo
+- 04-10-order-in-expressions | Order in expressions | todo
+- 04-11-values-and-constants | Values and constants | todo
+- 04-12-bitwise-basics | Bitwise basics | todo
+- 04-13-how-floating-point-works | How floating point works | todo
+- 04-14-strange-floating-point-values | Strange floating point values | todo
+- 04-15-storage-durations | Storage durations | todo
+  - Note: First look at linkage only; teach it in full with multiple files (09-09).
+- 04-99 Part 4 wrap-up - todo
+  - Project: thermostat v2: split into functions, tested with assert
+
+### Part 5: Arrays and strings
+- 05-01-find-your-crash | Find your crash | todo
+  - Note: Before arrays, give a short "find your crash" recipe: -g, sanitizers, GDB basics.
+- 05-02-arrays | Arrays | todo
+- 05-03-arrays-and-functions | Arrays and functions | todo
+- 05-04-grids | Grids | todo
+- 05-05-strings | Strings | todo
+  - Note: Order: array and string basics, then pointers, then string and memory functions (06-10 on).
+- 05-06-strings-by-hand | Strings by hand | todo
+- 05-99 Part 5 wrap-up - todo
+  - Project: thermostat v3: reading history
+
+### Part 6: Pointers, then text
+- 06-01-addresses-and-pointers | Addresses and pointers | todo
+- 06-02-the-swap-example | The swap example | todo
+  - Note: Reuse the pilot from step 3b.
+- 06-03-pointer-arithmetic | Pointer arithmetic | todo
+- 06-04-arrays-versus-pointers | Arrays versus pointers | todo
+- 06-05-const-correctness | Const correctness | todo
+- 06-06-pointers-to-pointers | Pointers to pointers | todo
+- 06-07-reading-declarations | Reading declarations | todo
+- 06-08-function-pointers | Function pointers | todo
+- 06-09-void-pointers | Void pointers | todo
+- 06-10-string-functions | String functions | todo
+- 06-11-memory-functions | Memory functions | todo
+- 06-12-building-and-splitting-strings | Building and splitting strings | todo
+- 06-13-safe-input | Safe input | todo
+  - Note: fgets + strtol come after pointers. Only a first look at errno.
+- 06-14-unicode-and-utf-8 | Unicode and UTF-8 | todo
+- 06-15-wide-characters | Wide characters | todo
+- 06-99 Part 6 wrap-up - todo
+  - Project: word counter (stand-alone tool)
+
+### Part 7: Memory
+- 07-01-how-memory-behaves | How memory behaves | todo
+- 07-02-dynamic-memory | Dynamic memory | todo
+- 07-03-growing-memory-safely | Growing memory safely | todo
+- 07-04-ownership-and-memory-bugs | Ownership and memory bugs | todo
+- 07-05-the-stack-up-close | The stack up close | todo
+- 07-06-how-a-heap-works | How a heap works | todo
+- 07-07-alignment | Alignment | todo
+- 07-08-virtual-memory-and-cache | Virtual memory and cache | todo
+- 07-99 Part 7 wrap-up - todo
+  - Project: hex dump of memory (stand-alone tool)
+
+### Part 8: Custom types
+- 08-01-structs | Structs | todo
+- 08-02-structs-in-functions | Structs in functions | todo
+- 08-03-clean-initialising-and-names | Clean initialising and names | todo
+- 08-04-enums-and-flags | Enums and flags | todo
+- 08-05-unions | Unions | todo
+- 08-06-struct-layout | Struct layout | todo
+- 08-07-bit-fields | Bit fields | todo
+- 08-08-hiding-the-details | Hiding the details | todo
+- 08-09-flexible-members-and-container-of | Flexible members and container of | todo
+- 08-10-memory-pools | Memory pools | todo
+  - Note: Structs come before memory pools.
+- 08-99 Part 8 wrap-up - todo
+  - Project: thermostat v4: structs and enums
+
+### Part 9: Larger programs and how they are built
+- 09-01-how-a-compiler-works | How a compiler works | todo
+- 09-02-what-the-optimiser-may-do | What the optimiser may do | todo
+- 09-03-how-the-build-works | How the build works | todo
+- 09-04-symbols-and-linking | Symbols and linking | todo
+- 09-05-loading-a-program | Loading a program | todo
+- 09-06-inline-functions | Inline functions | todo
+  - Note: inline basics come before headers.
+- 09-07-header-files | Header files | todo
+- 09-08-headers-in-bigger-programs | Headers in bigger programs | todo
+- 09-09-sharing-names-between-files | Sharing names between files | todo
+  - Note: Teach full linkage together with multiple files.
+- 09-10-macros | Macros | todo
+- 09-11-clever-macros | Clever macros | todo
+- 09-12-conditional-compilation | Conditional compilation | todo
+- 09-13-designing-modules | Designing modules | todo
+- 09-14-making-libraries | Making libraries | todo
+- 09-15-errno-and-reporting-errors | Errno and reporting errors | todo
+  - Note: Teach errno before files.
+- 09-16-reading-and-writing-files | Reading and writing files | todo
+- 09-17-buffering | Buffering | todo
+- 09-18-binary-files-and-positions | Binary files and positions | todo
+- 09-19-saving-data-that-travels | Saving data that travels | todo
+- 09-20-arguments-and-environment | Arguments and environment | todo
+- 09-99 Part 9 wrap-up - todo
+  - Project: thermostat v5: several files with saved settings
+
+### Part 10: Standard library tour
+- 10-01-map-of-the-library | Map of the library | todo
+- 10-02-testing-characters-and-text | Testing characters and text | todo
+- 10-03-numbers-from-text | Numbers from text | todo
+- 10-04-math | Math | todo
+- 10-05-random-numbers | Random numbers | todo
+- 10-06-sorting-and-searching-with-the-library | Sorting and searching with the library | todo
+- 10-07-time | Time | todo
+- 10-08-ending-a-program | Ending a program | todo
+- 10-09-locale-and-wide-text | Locale and wide text | todo
+- 10-10-variadic-functions | Variadic functions | todo
+- 10-11-rare-numeric-headers | Rare numeric headers | todo
+- 10-99 Part 10 wrap-up - todo
+  - Project: thermostat v6: timestamps and a statistics report
+
+### Part 11: Build tools
+- 11-01-gcc-stages-and-warnings | GCC stages and warnings | todo
+- 11-02-gcc-for-everyday-work | GCC for everyday work | todo
+- 11-03-gcc-linking-and-size | GCC linking and size | todo
+- 11-04-gcc-security-and-target-flags | GCC security and target flags | todo
+- 11-05-make-basics | Make basics | todo
+- 11-06-make-for-real-projects | Make for real projects | todo
+- 11-07-cmake-first-steps | CMake first steps | todo
+- 11-08-cmake-libraries-and-folders | CMake libraries and folders | todo
+- 11-09-cmake-options-tests-presets | CMake options, tests and presets | todo
+- 11-10-cmake-beyond-your-computer | CMake beyond your computer | todo
+- 11-11-git-basics | Git basics | todo
+- 11-99 Part 11 wrap-up - todo
+  - Project: thermostat v7: built with CMake
+
+### Part 12: Debugging, testing and analysis
+- 12-01-a-debugging-method | A debugging method | todo
+- 12-02-gdb-in-depth | GDB in depth | todo
+- 12-03-after-the-crash | After the crash | todo
+- 12-04-assertions-and-logging | Assertions and logging | todo
+- 12-05-unit-testing | Unit testing | todo
+- 12-06-coverage-and-fuzzing | Coverage and fuzzing | todo
+- 12-07-static-analysis | Static analysis | todo
+- 12-08-dynamic-analysis | Dynamic analysis | todo
+- 12-99 Part 12 wrap-up - todo
+  - Project: thermostat v8: unit tests, logging and a planted-bug hunt
+
+### Part 13: Advanced C
+- 13-01-portability | Portability | todo
+- 13-02-undefined-behaviour-in-depth | Undefined behaviour in depth | todo
+- 13-03-bytes-behind-the-values | Bytes behind the values | todo
+- 13-04-strict-aliasing | Strict aliasing | todo
+- 13-05-compatible-types-and-generic | Compatible types and _Generic | todo
+- 13-06-advanced-bitwise-work | Advanced bitwise work | todo
+- 13-07-volatile | Volatile | todo
+- 13-08-restrict-and-inline-rules | Restrict and inline rules | todo
+- 13-09-signals | Signals | todo
+- 13-10-long-jumps | Long jumps | todo
+- 13-11-threads | Threads | todo
+- 13-12-threads-working-together | Threads working together | todo
+- 13-13-atomics | Atomics | todo
+- 13-14-memory-ordering | Memory ordering | todo
+- 13-15-reading-assembly | Reading assembly | todo
+- 13-16-inline-assembly | Inline assembly | todo
+- 13-17-c-and-cpp-together | C and C++ together | todo
+- 13-18-c23-new-keywords | C23 new keywords | todo
+  - Note: C23 chapters: state the minimum GCC or library version per feature and test it with a probe.
+- 13-19-c23-types | C23 types | todo
+- 13-20-c23-attributes-and-preprocessor | C23 attributes and preprocessor | todo
+- 13-21-c23-library | C23 library | todo
+- 13-22-c23-changed-rules | C23 changed rules | todo
+- 13-99 Part 13 wrap-up - todo
+  - Project: bit-field packer and safe message decoder (stand-alone tool)
+
+### Part 14: Data structures
+- 14-01-counting-the-work | Counting the work | todo
+- 14-02-dynamic-array | Dynamic array | todo
+- 14-03-linked-list | Linked list | todo
+- 14-04-doubly-linked-and-intrusive-lists | Doubly linked and intrusive lists | todo
+- 14-05-stacks-and-queues | Stacks and queues | todo
+- 14-06-ring-buffer | Ring buffer | todo
+- 14-07-hash-table | Hash table | todo
+- 14-08-trees | Trees | todo
+- 14-09-balanced-trees-and-heaps | Balanced trees and heaps | todo
+- 14-10-searching | Searching | todo
+- 14-11-sorting | Sorting | todo
+- 14-12-graphs | Graphs | todo
+- 14-99 Part 14 wrap-up - todo
+  - Project: thermostat v9: ring buffer
+
+### Part 15: System programming basics (Linux)
+- 15-01-system-calls-and-file-descriptors | System calls and file descriptors | todo
+- 15-02-when-reads-come-up-short | When reads come up short | todo
+- 15-03-files-and-folders-on-linux | Files and folders on Linux | todo
+- 15-04-processes | Processes | todo
+- 15-05-pipes | Pipes | todo
+- 15-06-handling-signals-properly | Handling signals properly | todo
+- 15-07-pthreads | pthreads | todo
+- 15-08-mapping-and-sharing-memory | Mapping and sharing memory | todo
+- 15-09-tcp-sockets | TCP sockets | todo
+- 15-10-udp-sockets | UDP sockets | todo
+- 15-11-waiting-for-many-things | Waiting for many things | todo
+- 15-12-clocks-and-serial-ports | Clocks and serial ports | todo
+- 15-13-ioctl-and-plugins | ioctl and plugins | todo
+- 15-14-inside-the-kernel | Inside the kernel | todo
+- 15-99 Part 15 wrap-up - todo
+  - Project: thermostat v10: read over a socket
+
+### Part 16: Embedded foundations
+- 16-01-blink-a-simulated-led | Blink a simulated LED | todo
+  - Note: Start Part 16 by blinking a simulated LED through a register; startup code and linker scripts follow in 16-08 and 16-09. Confirm the QEMU board (such as mps2-an385) works before writing this chapter.
+- 16-02-inside-a-microcontroller | Inside a microcontroller | todo
+- 16-03-registers-and-bit-masks | Registers and bit masks | todo
+- 16-04-register-hazards | Register hazards | todo
+- 16-05-register-structs-and-vendor-headers | Register structs and vendor headers | todo
+- 16-06-datasheets-and-pins | Datasheets and pins | todo
+- 16-07-cross-compiling | Cross compiling | todo
+- 16-08-startup-code | Startup code | todo
+- 16-09-linker-scripts | Linker scripts | todo
+- 16-10-attributes-and-placement | Attributes and placement | todo
+- 16-11-a-small-c-library | A small C library | todo
+- 16-12-images-and-flashing | Images and flashing | todo
+- 16-13-interrupt-basics | Interrupt basics | todo
+  - Note: Teach interrupt basics before timers (17-03) and DMA (17-13).
+- 16-99 Part 16 wrap-up - todo
+  - Project: thermostat v11: registers, running in QEMU
+
+### Part 17: Embedded peripherals
+- 17-01-gpio | GPIO | todo
+- 17-02-button-debounce | Button debounce | todo
+- 17-03-timers | Timers | todo
+- 17-04-input-capture-and-encoders | Input capture and encoders | todo
+- 17-05-pwm | PWM | todo
+- 17-06-real-time-clock | Real-time clock | todo
+- 17-07-adc-and-dac | ADC and DAC | todo
+- 17-08-uart | UART | todo
+- 17-09-uart-with-interrupts | UART with interrupts | todo
+- 17-10-spi | SPI | todo
+- 17-11-i2c | I2C | todo
+- 17-12-can | CAN | todo
+- 17-13-dma | DMA | todo
+- 17-14-flash-and-eeprom | Flash and EEPROM | todo
+- 17-15-other-buses | Other buses | todo
+- 17-99 Part 17 wrap-up - todo
+  - Project: thermostat v12: simulated sensor and UART drivers
+
+### Part 18: Embedded software design
+- 18-01-the-interrupt-controller | The interrupt controller | todo
+- 18-02-fast-and-safe-handlers | Fast and safe handlers | todo
+- 18-03-sharing-data-with-interrupts | Sharing data with interrupts | todo
+- 18-04-barriers-dma-and-cache | Barriers, DMA and cache | todo
+- 18-05-polling-interrupts-or-dma | Polling, interrupts or DMA? | todo
+- 18-06-state-machines | State machines | todo
+- 18-07-driver-layers | Driver layers | todo
+- 18-08-privilege-and-two-stacks | Privilege and two stacks | todo
+- 18-09-memory-without-malloc | Memory without malloc | todo
+- 18-10-fixed-point | Fixed point | todo
+- 18-11-crc | CRC | todo
+- 18-12-staying-alive | Staying alive | todo
+- 18-13-decoding-a-hardfault | Decoding a HardFault | todo
+- 18-14-mpu-and-risc-v | MPU and RISC-V | todo
+- 18-99 Part 18 wrap-up - todo
+  - Project: thermostat v13: state machine
+
+### Part 19: RTOS and production firmware
+- 19-01-what-real-time-means | What real time means | todo
+- 19-02-build-a-tiny-scheduler | Build a tiny scheduler | todo
+- 19-03-first-freertos-program | First FreeRTOS program | todo
+- 19-04-will-it-meet-its-deadline | Will it meet its deadline? | todo
+- 19-05-queues | Queues | todo
+- 19-06-locks-and-priority-inversion | Locks and priority inversion | todo
+- 19-07-events-timers-and-isr-safe-calls | Events, timers and ISR-safe calls | todo
+- 19-08-watching-task-stacks | Watching task stacks | todo
+- 19-09-bootloader | Bootloader | todo
+- 19-10-firmware-update | Firmware update | todo
+- 19-11-trusted-firmware | Trusted firmware | todo
+- 19-12-hardware-debugging | Hardware debugging | todo
+- 19-13-misra-c | MISRA C | todo
+- 19-99 Part 19 wrap-up - todo
+  - Project: thermostat v14: FreeRTOS tasks
+
+### Part 20: Good practice
+- 20-01-error-handling | Error handling | todo
+- 20-02-clean-code-and-documentation | Clean code and documentation | todo
+- 20-03-secure-code | Secure code | todo
+- 20-04-mocking-hardware | Mocking hardware | todo
+- 20-05-automatic-testing | Automatic testing | todo
+- 20-06-profiling-and-optimising | Profiling and optimising | todo
+- 20-07-reading-other-peoples-code | Reading other people's code | todo
+- 20-08-what-to-learn-next | What to learn next | todo
+- 20-99 Part 20 wrap-up - todo
+  - Project: thermostat v15: reviewed, mocked and checked in CI
+
+### Final project
+- 21-01-the-finished-device | The finished device | todo
+
+### Appendices
+- 90-01-glossary | Glossary | todo
+- 90-02-precedence | Precedence | todo
+- 90-03-printf-and-scanf-formats | Printf and scanf formats | todo
+- 90-04-library-reference | Library reference | todo
+- 90-05-common-errors | Common errors | todo
+- 90-06-gcc-flags | GCC flags | todo
+- 90-07-cmake-cheat-sheet | CMake cheat sheet | todo
+- 90-08-gdb-cheat-sheet | GDB cheat sheet | todo
+- 90-09-bit-tricks | Bit tricks | todo

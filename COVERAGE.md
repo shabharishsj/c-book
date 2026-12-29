@@ -1,0 +1,904 @@
+# Coverage checklist
+
+One line per topic: `chapter | status | topic`. Status: todo, written, tested, reviewed.
+To see one chapter, search for its ID at the start of a line, for example `06-02 |`.
+A few topics appear twice on purpose: a "first look" early and the full lesson later.
+Before finishing a chapter, check its text against its lines here and update them.
+
+## Part 1: Start
+01-01 | todo | one program running within minutes
+01-01 | todo | optional online compiler
+01-01 | todo | first program line by line
+01-01 | todo | what a program is
+01-02 | todo | setup on Windows with WSL
+01-02 | todo | setup on Linux
+01-02 | todo | setup on macOS with a Linux container or VM
+01-02 | todo | editors and IDEs
+01-03 | todo | basic terminal use
+01-03 | todo | files and folders
+01-03 | todo | exit status
+01-04 | todo | how computers run programs
+01-04 | todo | what a process is
+01-04 | todo | simple first look at the build (hello.c -> compiler -> program -> run)
+01-05 | todo | reading errors
+01-05 | todo | errors vs warnings
+01-05 | todo | fix the first error first
+01-06 | todo | binary
+01-06 | todo | hex
+01-06 | todo | bits and bytes
+01-07 | todo | how to think through a problem
+01-07 | todo | steps before code
+01-07 | todo | tracing by hand
+01-08 | todo | short history of C
+01-08 | todo | uses of C
+01-08 | todo | what the C standard is
+01-08 | todo | GCC vs Clang vs MSVC
+01-99 | todo | part project and mixed revision quiz
+
+## Part 2: Basics (first pass)
+02-01 | todo | variables
+02-01 | todo | int
+02-01 | todo | initialisation and assignment
+02-01 | todo | reading an uninitialised variable
+02-02 | todo | comments
+02-02 | todo | code layout
+02-02 | todo | keywords
+02-02 | todo | identifiers
+02-02 | todo | reserved names
+02-02 | todo | box: digraphs, trigraphs, iso646.h
+02-03 | todo | output with printf
+02-03 | todo | format specifiers
+02-03 | todo | width and precision in printf
+02-03 | todo | format mismatch
+02-04 | todo | arithmetic operators
+02-04 | todo | integer division and remainder
+02-04 | todo | division by zero
+02-04 | todo | compound assignment
+02-04 | todo | increment and decrement
+02-04 | todo | first look at precedence
+02-05 | todo | double
+02-05 | todo | floating literals
+02-05 | todo | mixing int and double
+02-05 | todo | first rounding surprise
+02-05 | todo | first look at casts
+02-06 | todo | characters and ASCII
+02-06 | todo | char
+02-06 | todo | character constants
+02-06 | todo | simple escape sequences
+02-07 | todo | bool
+02-07 | todo | stdbool.h
+02-07 | todo | comparison operators
+02-07 | todo | = vs ==
+02-08 | todo | undefined behaviour introduced early
+02-08 | todo | unspecified and implementation-defined, first look
+02-99 | todo | part project and mixed revision quiz
+
+## Part 3: Control flow
+03-01 | todo | if
+03-01 | todo | else
+03-01 | todo | expression statements
+03-01 | todo | compound statements
+03-01 | todo | null statements
+03-01 | todo | dangling else
+03-02 | todo | logical operators
+03-02 | todo | short-circuit evaluation
+03-02 | todo | conditional operator
+03-03 | todo | input with checked scanf
+03-03 | todo | what & means here (full story in 06-01)
+03-03 | todo | leftover input
+03-04 | todo | switch
+03-04 | todo | fall-through
+03-04 | todo | default
+03-05 | todo | while
+03-05 | todo | do-while
+03-05 | todo | endless loops
+03-05 | todo | input validation loop
+03-06 | todo | for
+03-06 | todo | off-by-one errors
+03-06 | todo | choosing a loop
+03-07 | todo | nested loops
+03-07 | todo | break
+03-07 | todo | continue
+03-08 | todo | loop invariants
+03-08 | todo | goto
+03-08 | todo | box: Duff's device
+03-99 | todo | part project and mixed revision quiz
+
+## Part 4: Functions, then basics (second pass)
+04-01 | todo | functions: define and call
+04-01 | todo | parameters
+04-01 | todo | return
+04-01 | todo | void functions
+04-02 | todo | prototypes
+04-02 | todo | f() vs f(void)
+04-02 | todo | pass by value
+04-02 | todo | forms of main
+04-03 | todo | scope
+04-03 | todo | lifetime
+04-03 | todo | shadowing and -Wshadow
+04-03 | todo | global variables
+04-04 | todo | breaking a problem into functions
+04-04 | todo | assert, first use
+04-04 | todo | __func__
+04-04 | todo | _Noreturn
+04-05 | todo | recursion
+04-05 | todo | call stack, first look
+04-05 | todo | recursion vs loops
+04-06 | todo | types and sizes
+04-06 | todo | limits.h
+04-06 | todo | stdint.h
+04-06 | todo | size_t
+04-06 | todo | sizeof
+04-06 | todo | literals with suffixes
+04-06 | todo | matching printf formats
+04-07 | todo | width, precision, padding
+04-07 | todo | signed and unsigned ranges
+04-07 | todo | two's complement
+04-07 | todo | unsigned wraparound vs signed overflow
+04-07 | todo | char signedness
+04-08 | todo | implicit conversions
+04-08 | todo | casts
+04-08 | todo | integer promotion
+04-08 | todo | conversion rank
+04-08 | todo | usual arithmetic conversions
+04-08 | todo | -Wconversion
+04-09 | todo | safe conversions
+04-09 | todo | signed/unsigned traps
+04-09 | todo | range checks before converting
+04-09 | todo | double to int
+04-10 | todo | precedence
+04-10 | todo | order of evaluation
+04-10 | todo | sequence points
+04-10 | todo | unsequenced evaluation
+04-10 | todo | comma operator
+04-10 | todo | every operator collected in one table
+04-11 | todo | lvalues and values
+04-11 | todo | constants: const, enum, #define first look
+04-11 | todo | constant expressions
+04-11 | todo | why a const variable is not a constant expression in C17
+04-12 | todo | simple bitwise operators
+04-12 | todo | shifts and their limits
+04-12 | todo | masks in hex or with shifts
+04-13 | todo | how floating point is stored
+04-13 | todo | float and long double
+04-13 | todo | rounding errors
+04-13 | todo | comparing floating-point values
+04-14 | todo | infinity
+04-14 | todo | NaN
+04-14 | todo | subnormals
+04-14 | todo | hexadecimal floating literals
+04-14 | todo | float.h
+04-15 | todo | the four storage durations
+04-15 | todo | initialisation rules (static starts at zero, automatic does not)
+04-15 | todo | static
+04-15 | todo | auto
+04-15 | todo | register
+04-15 | todo | extern, first look
+04-15 | todo | linkage, first look
+04-15 | todo | box: temporary lifetime
+04-99 | todo | part project and mixed revision quiz
+
+## Part 5: Arrays and strings
+05-01 | todo | recipe before arrays: -g
+05-01 | todo | sanitizers, first use
+05-01 | todo | GDB basics
+05-02 | todo | 1D arrays
+05-02 | todo | array initialisers
+05-02 | todo | out-of-bounds access
+05-02 | todo | counting elements with sizeof
+05-03 | todo | array-to-pointer decay, first look
+05-03 | todo | passing an array and its length
+05-03 | todo | sum, find and maximum patterns
+05-04 | todo | 2D arrays
+05-04 | todo | nested initialisers
+05-04 | todo | row order in memory
+05-04 | todo | variable-length arrays
+05-05 | todo | strings and the ending zero
+05-05 | todo | string literals
+05-05 | todo | adjacent string joining
+05-05 | todo | escape sequences in full
+05-05 | todo | read-only literals
+05-05 | todo | buffer overflow
+05-06 | todo | writing your own length, copy and compare
+05-06 | todo | arrays of strings as a 2D array
+05-06 | todo | reading a word with a width limit
+05-99 | todo | part project and mixed revision quiz
+
+## Part 6: Pointers, then text
+06-01 | todo | addresses
+06-01 | todo | & and *
+06-01 | todo | NULL
+06-01 | todo | wild pointers
+06-02 | todo | the swap example and why the first attempt fails
+06-02 | todo | pointer parameters
+06-02 | todo | returning several results
+06-03 | todo | pointer arithmetic
+06-03 | todo | one-past-the-end
+06-03 | todo | valid comparisons
+06-03 | todo | pointer subtraction
+06-03 | todo | ptrdiff_t
+06-04 | todo | arrays vs pointers
+06-04 | todo | array-to-pointer decay in full
+06-04 | todo | passing arrays
+06-04 | todo | array parameters with static
+06-05 | todo | const correctness
+06-05 | todo | pointer to const vs const pointer
+06-06 | todo | double pointers
+06-06 | todo | arrays of strings with pointers
+06-06 | todo | ragged vs 2D
+06-07 | todo | reading declarations
+06-07 | todo | pointer to array vs array of pointers
+06-07 | todo | variably modified types
+06-08 | todo | function pointers
+06-08 | todo | callbacks
+06-08 | todo | tables of functions
+06-09 | todo | void pointers
+06-09 | todo | pointer conversions
+06-09 | todo | uintptr_t
+06-09 | todo | box: pointer provenance
+06-10 | todo | string functions: strlen, strcmp, strcpy, strcat, strchr, strstr
+06-10 | todo | strncpy trap
+06-10 | todo | ctype first look
+06-11 | todo | memcpy vs memmove
+06-11 | todo | memset
+06-11 | todo | memcmp
+06-11 | todo | first look at restrict
+06-12 | todo | sprintf vs snprintf
+06-12 | todo | sscanf
+06-12 | todo | strtok hazards
+06-12 | todo | POSIX string functions
+06-12 | todo | box: Annex K and Microsoft string functions, and why rarely available
+06-13 | todo | safe input with fgets and strtol
+06-13 | todo | errno, first look
+06-13 | todo | a reusable read_int
+06-14 | todo | character sets
+06-14 | todo | Unicode
+06-14 | todo | UTF-8
+06-14 | todo | Linux vs Windows text
+06-15 | todo | wide characters
+06-15 | todo | uchar.h
+06-15 | todo | character conversion
+06-99 | todo | part project and mixed revision quiz
+
+## Part 7: Memory
+07-01 | todo | code, read-only data, data, BSS, heap and stack
+07-01 | todo | where each variable lives
+07-01 | todo | lifetime and memory
+07-01 | todo | stack vs heap
+07-01 | todo | growth of stack and heap
+07-02 | todo | malloc
+07-02 | todo | calloc
+07-02 | todo | free
+07-02 | todo | checking for failure
+07-02 | todo | memory states
+07-03 | todo | realloc through a temporary pointer
+07-03 | todo | size overflow
+07-03 | todo | reallocarray
+07-04 | todo | ownership
+07-04 | todo | leaks
+07-04 | todo | dangling pointers
+07-04 | todo | double free
+07-04 | todo | Valgrind
+07-04 | todo | dmalloc (one sentence)
+07-05 | todo | stack frames
+07-05 | todo | stack overflow
+07-05 | todo | alloca and its dangers
+07-06 | todo | how a heap manager works
+07-06 | todo | fragmentation
+07-06 | todo | dynamic memory in safety-critical systems
+07-07 | todo | alignment
+07-07 | todo | _Alignas
+07-07 | todo | _Alignof
+07-07 | todo | max_align_t
+07-07 | todo | aligned_alloc
+07-08 | todo | virtual vs physical memory
+07-08 | todo | cache basics
+07-08 | todo | PC vs microcontroller memory
+07-99 | todo | part project and mixed revision quiz
+
+## Part 8: Custom types
+08-01 | todo | struct
+08-01 | todo | members and dot
+08-01 | todo | arrays of structs
+08-02 | todo | struct assignment and comparison
+08-02 | todo | nested struct
+08-02 | todo | pointers to structs and ->
+08-03 | todo | designated initialisers
+08-03 | todo | compound literals
+08-03 | todo | typedef
+08-03 | todo | tags and their namespace
+08-04 | todo | enum
+08-04 | todo | enum flags
+08-04 | todo | enums with switch
+08-05 | todo | union
+08-05 | todo | tagged unions
+08-05 | todo | anonymous members
+08-06 | todo | padding
+08-06 | todo | offsetof
+08-06 | todo | ordering members
+08-07 | todo | bit-fields
+08-07 | todo | what is implementation-defined about them
+08-08 | todo | incomplete types
+08-08 | todo | opaque types
+08-08 | todo | structs that point to their own type
+08-09 | todo | flexible array members
+08-09 | todo | container_of
+08-10 | todo | memory pools
+08-10 | todo | free lists
+08-10 | todo | pool vs malloc
+08-99 | todo | part project and mixed revision quiz
+
+## Part 9: Larger programs and how they are built
+09-01 | todo | why a compiler is needed
+09-01 | todo | compiler vs interpreter
+09-01 | todo | tokens
+09-01 | todo | syntax tree
+09-01 | todo | meaning and type checks
+09-01 | todo | intermediate code
+09-01 | todo | assembly output
+09-01 | todo | why errors and warnings appear
+09-01 | todo | what a compiler cannot catch
+09-01 | todo | one line of C through every step
+09-02 | todo | optimisation
+09-02 | todo | the abstract machine
+09-02 | todo | observable behaviour
+09-02 | todo | the as-if rule
+09-02 | todo | removed or reordered: delay loops, dead stores, overflow checks
+09-03 | todo | preprocess, compile, assemble, link, load, run
+09-03 | todo | the real file after each stage (.i, .s, .o, executable)
+09-03 | todo | translation phases and units
+09-03 | todo | compiler errors vs linker errors vs runtime errors
+09-04 | todo | object files
+09-04 | todo | symbols
+09-04 | todo | symbol tables
+09-04 | todo | relocation
+09-04 | todo | undefined reference
+09-04 | todo | multiple definition
+09-04 | todo | tentative definitions
+09-04 | todo | one definition per symbol
+09-04 | todo | -fno-common
+09-05 | todo | static vs dynamic linking
+09-05 | todo | symbol visibility
+09-05 | todo | library search paths
+09-05 | todo | the loader
+09-05 | todo | what runs before main
+09-05 | todo | debug vs release builds
+09-05 | todo | incremental builds
+09-06 | todo | inline basics, before headers
+09-06 | todo | static inline
+09-07 | todo | why headers exist
+09-07 | todo | declaration vs definition
+09-07 | todo | what #include really does (text copy)
+09-07 | todo | <...> vs "..."
+09-07 | todo | include search paths
+09-07 | todo | include guards and #pragma once
+09-07 | todo | what belongs in .h and .c
+09-07 | todo | a 3-file example step by step
+09-08 | todo | static and inline functions in headers
+09-08 | todo | circular includes
+09-08 | todo | forward declarations
+09-08 | todo | self-contained headers
+09-08 | todo | standard headers vs libraries (why math.h may still need -lm)
+09-09 | todo | full linkage: internal, external, none
+09-09 | todo | static and extern across files
+09-09 | todo | extern variables in headers
+09-10 | todo | macros and their traps
+09-10 | todo | do { } while (0)
+09-10 | todo | #undef
+09-10 | todo | macro vs function
+09-11 | todo | # and ## operators
+09-11 | todo | variadic macros
+09-11 | todo | X-macros
+09-12 | todo | conditional compilation
+09-12 | todo | #error
+09-12 | todo | #line
+09-12 | todo | #pragma
+09-12 | todo | _Pragma
+09-12 | todo | predefined macros
+09-12 | todo | feature-test macros and what -std=c17 hides
+09-13 | todo | multiple files
+09-13 | todo | coupling
+09-13 | todo | cohesion
+09-13 | todo | code reuse
+09-13 | todo | data abstraction
+09-13 | todo | API design
+09-14 | todo | static libraries
+09-14 | todo | shared libraries
+09-14 | todo | using your own library
+09-15 | todo | errno in full, before files
+09-15 | todo | perror
+09-15 | todo | strerror
+09-16 | todo | streams
+09-16 | todo | stdin/stdout/stderr
+09-16 | todo | text files
+09-16 | todo | EOF vs error
+09-16 | todo | ungetc
+09-16 | todo | fscanf
+09-17 | todo | buffering (and output lost in a crash)
+09-17 | todo | setvbuf
+09-17 | todo | flushing
+09-17 | todo | stream orientation
+09-18 | todo | text vs binary files
+09-18 | todo | file position
+09-18 | todo | remove and rename
+09-18 | todo | temporary files
+09-19 | todo | serialisation
+09-19 | todo | endianness
+09-19 | todo | file format versions
+09-20 | todo | command-line arguments
+09-20 | todo | environment variables
+09-99 | todo | part project and mixed revision quiz
+
+## Part 10: Standard library tour
+10-01 | todo | every standard header at least briefly
+10-01 | todo | assert.h
+10-01 | todo | limits.h
+10-01 | todo | stdint.h recap
+10-01 | todo | stdlib.h tour
+10-02 | todo | ctype in full
+10-02 | todo | string.h leftovers: strspn, strcspn, strpbrk
+10-02 | todo | the unsigned char rule
+10-03 | todo | strtol family vs atoi
+10-03 | todo | strtod
+10-03 | todo | inttypes.h
+10-04 | todo | math.h
+10-04 | todo | rounding functions
+10-04 | todo | math errors
+10-05 | todo | random numbers
+10-05 | todo | rand limits and seeds
+10-05 | todo | fair ranges
+10-05 | todo | when rand is not safe
+10-06 | todo | qsort
+10-06 | todo | bsearch
+10-06 | todo | comparison functions that do not overflow
+10-07 | todo | time.h
+10-07 | todo | the year 2038 problem
+10-07 | todo | strftime
+10-07 | todo | measuring with clock
+10-08 | todo | exit
+10-08 | todo | quick_exit
+10-08 | todo | atexit
+10-08 | todo | abort
+10-08 | todo | system
+10-09 | todo | locale
+10-09 | todo | wctype
+10-09 | todo | wide text functions
+10-10 | todo | variadic functions
+10-10 | todo | vprintf family
+10-10 | todo | format attribute
+10-11 | todo | complex
+10-11 | todo | fenv
+10-11 | todo | tgmath
+10-99 | todo | part project and mixed revision quiz
+
+## Part 11: Build tools
+11-01 | todo | driving each build stage with -E -S -c -o
+11-01 | todo | warnings
+11-01 | todo | -std
+11-01 | todo | common GCC errors
+11-02 | todo | -O levels
+11-02 | todo | -g
+11-02 | todo | -I -L -l -D
+11-02 | todo | sanitizer flags
+11-03 | todo | linker flags
+11-03 | todo | -ffunction-sections
+11-03 | todo | -fdata-sections
+11-03 | todo | --gc-sections
+11-03 | todo | -flto
+11-03 | todo | -fPIC
+11-03 | todo | map files
+11-03 | todo | objdump, nm, size
+11-04 | todo | security flags
+11-04 | todo | target flags (-mcpu -mthumb -mfpu -mfloat-abi)
+11-04 | todo | -ffreestanding
+11-04 | todo | -nostdlib
+11-04 | todo | -fstack-usage
+11-04 | todo | flag cheat sheet
+11-04 | todo | ready-made flag sets for learning, debug, release and embedded
+11-05 | todo | Make basics: rules, targets, variables
+11-05 | todo | timestamps
+11-06 | todo | pattern rules
+11-06 | todo | dependency flags (-MMD -MP)
+11-06 | todo | common Make errors
+11-07 | todo | why CMake exists
+11-07 | todo | CMakeLists.txt
+11-07 | todo | targets
+11-07 | todo | build types
+11-07 | todo | Ninja
+11-08 | todo | CMake libraries
+11-08 | todo | include paths
+11-08 | todo | PUBLIC/PRIVATE/INTERFACE
+11-08 | todo | subfolders
+11-08 | todo | box: pkg-config
+11-09 | todo | CMake options
+11-09 | todo | CMake tests
+11-09 | todo | presets
+11-09 | todo | compile_commands.json
+11-10 | todo | toolchain files
+11-10 | todo | install
+11-10 | todo | FetchContent
+11-10 | todo | common CMake errors
+11-11 | todo | Git basics
+11-11 | todo | commits and history
+11-11 | todo | branches
+11-11 | todo | what to ignore
+11-99 | todo | part project and mixed revision quiz
+
+## Part 12: Debugging, testing and analysis
+12-01 | todo | a debugging method
+12-01 | todo | making a bug small
+12-01 | todo | bisecting
+12-02 | todo | GDB in depth
+12-02 | todo | watchpoints
+12-02 | todo | conditional breakpoints
+12-03 | todo | backtraces
+12-03 | todo | core dumps
+12-03 | todo | strace
+12-04 | todo | runtime vs static assertions
+12-04 | todo | logging
+12-04 | todo | log levels
+12-05 | todo | unit testing
+12-05 | todo | a tiny test runner
+12-05 | todo | testing edge cases
+12-06 | todo | code coverage
+12-06 | todo | fuzzing basics
+12-07 | todo | static analysis
+12-07 | todo | -fanalyzer
+12-07 | todo | clang-tidy
+12-07 | todo | cppcheck
+12-07 | todo | false alarms
+12-08 | todo | dynamic analysis
+12-08 | todo | reading sanitizer reports
+12-08 | todo | which tool finds which bug
+12-99 | todo | part project and mixed revision quiz
+
+## Part 13: Advanced C
+13-01 | todo | undefined, unspecified, implementation-defined and locale-specific behaviour
+13-01 | todo | compiler extensions
+13-01 | todo | hosted vs freestanding
+13-01 | todo | box: Annex F and J
+13-02 | todo | undefined behaviour in full detail
+13-02 | todo | how the optimiser uses it
+13-02 | todo | a catalogue of common cases
+13-03 | todo | object representation
+13-03 | todo | trap representations
+13-03 | todo | type punning with memcpy and unions
+13-04 | todo | effective type
+13-04 | todo | strict aliasing
+13-04 | todo | -fno-strict-aliasing
+13-05 | todo | compatible and composite types
+13-05 | todo | _Generic
+13-06 | todo | advanced bitwise work
+13-06 | todo | fields, counts and rotations
+13-06 | todo | power-of-two tricks
+13-07 | todo | volatile
+13-07 | todo | const volatile
+13-07 | todo | what volatile does not do
+13-08 | todo | restrict in full
+13-08 | todo | inline linkage rules
+13-09 | todo | signals
+13-09 | todo | sig_atomic_t
+13-09 | todo | what a handler may do
+13-10 | todo | setjmp/longjmp
+13-10 | todo | which variables survive
+13-11 | todo | C11 threads
+13-11 | todo | data races
+13-11 | todo | mutexes
+13-11 | todo | ThreadSanitizer
+13-12 | todo | condition variables
+13-12 | todo | call_once
+13-12 | todo | _Thread_local
+13-12 | todo | deadlock
+13-13 | todo | atomics
+13-13 | todo | compare-exchange
+13-14 | todo | fences
+13-14 | todo | memory ordering basics
+13-15 | todo | calling conventions and ABI
+13-15 | todo | reading simple assembly
+13-16 | todo | inline assembly
+13-16 | todo | operands and clobbers
+13-17 | todo | C with C++
+13-17 | todo | extern "C"
+13-17 | todo | where the languages differ
+13-18 | todo | bool/true/false keywords
+13-18 | todo | nullptr
+13-18 | todo | static_assert keyword
+13-18 | todo | alignas and thread_local keywords
+13-18 | todo | binary literals
+13-18 | todo | digit separators
+13-18 | todo | empty initialiser {}
+13-19 | todo | constexpr
+13-19 | todo | auto type inference
+13-19 | todo | typeof
+13-19 | todo | enums with a fixed type
+13-19 | todo | _BitInt
+13-19 | todo | decimal floating types
+13-20 | todo | attributes
+13-20 | todo | #embed
+13-20 | todo | #warning
+13-20 | todo | #elifdef
+13-20 | todo | __has_include
+13-20 | todo | __VA_OPT__
+13-20 | todo | unreachable()
+13-21 | todo | <stdbit.h>
+13-21 | todo | <stdckdint.h>
+13-21 | todo | char8_t
+13-21 | todo | new printf formats
+13-21 | todo | strdup
+13-21 | todo | memccpy
+13-21 | todo | memset_explicit
+13-21 | todo | free_sized
+13-21 | todo | free_aligned_sized
+13-22 | todo | f() meaning f(void)
+13-22 | todo | removal of K&R functions
+13-22 | todo | realloc size 0
+13-22 | todo | tag compatibility
+13-22 | todo | two's complement in the standard
+13-22 | todo | IEEE floating-point changes
+13-99 | todo | part project and mixed revision quiz
+
+## Part 14: Data structures
+14-01 | todo | Big-O
+14-01 | todo | measuring vs reasoning
+14-02 | todo | dynamic array
+14-02 | todo | growth factor
+14-03 | todo | linked list
+14-03 | todo | insert, remove, free
+14-04 | todo | doubly linked lists
+14-04 | todo | intrusive lists
+14-05 | todo | stack
+14-05 | todo | queue
+14-06 | todo | ring buffer
+14-06 | todo | full vs empty
+14-06 | todo | one producer and one consumer
+14-07 | todo | hash table and collisions
+14-07 | todo | load factor and resizing
+14-08 | todo | tree
+14-08 | todo | binary search tree
+14-08 | todo | traversal
+14-09 | todo | balanced tree overview
+14-09 | todo | heap (priority queue)
+14-10 | todo | searching: linear and binary
+14-10 | todo | the overflow bug in the midpoint
+14-11 | todo | sorting: insertion, merge, quick
+14-11 | todo | stability
+14-12 | todo | graph basics
+14-12 | todo | breadth-first and depth-first search
+14-99 | todo | part project and mixed revision quiz
+
+## Part 15: System programming basics (Linux)
+15-01 | todo | system calls and errno
+15-01 | todo | file descriptors: open, read, write, close
+15-02 | todo | partial reads
+15-02 | todo | EINTR
+15-02 | todo | read_all and write_all
+15-03 | todo | permissions
+15-03 | todo | stat
+15-03 | todo | directories
+15-04 | todo | processes: fork, exec, wait
+15-04 | todo | zombies
+15-05 | todo | pipes
+15-05 | todo | redirecting with dup2
+15-06 | todo | sigaction
+15-06 | todo | async-signal-safe functions
+15-07 | todo | pthreads
+15-07 | todo | pthreads vs C11 threads
+15-08 | todo | mmap
+15-08 | todo | shared memory
+15-09 | todo | TCP sockets
+15-09 | todo | network byte order
+15-09 | todo | client and server
+15-10 | todo | UDP sockets
+15-10 | todo | TCP vs UDP
+15-11 | todo | select/poll/epoll
+15-12 | todo | clock_gettime
+15-12 | todo | termios serial ports
+15-13 | todo | ioctl
+15-13 | todo | dlopen
+15-14 | todo | overview of kernel modules
+15-14 | todo | drivers
+15-14 | todo | device tree
+15-99 | todo | part project and mixed revision quiz
+
+## Part 16: Embedded foundations
+16-01 | todo | what firmware is
+16-01 | todo | blinking a simulated LED through a register
+16-01 | todo | memory-mapped I/O, first look
+16-02 | todo | microcontroller parts
+16-02 | todo | clocks
+16-02 | todo | enabling peripheral clocks
+16-03 | todo | registers
+16-03 | todo | memory-mapped I/O
+16-03 | todo | bit masks
+16-03 | todo | fixed-width types
+16-03 | todo | reserved bits
+16-04 | todo | read-modify-write hazards
+16-04 | todo | write-1-to-clear
+16-04 | todo | set/clear registers
+16-05 | todo | register structs
+16-05 | todo | why bit-fields are risky here
+16-05 | todo | endianness on a chip
+16-05 | todo | CMSIS and vendor headers
+16-06 | todo | reading datasheets
+16-06 | todo | simple schematics
+16-06 | todo | pull-ups
+16-06 | todo | open-drain
+16-06 | todo | pin alternate functions
+16-07 | todo | cross-compiling
+16-07 | todo | first bare-metal program in QEMU
+16-07 | todo | ELF files
+16-08 | todo | startup code (copy .data, zero .bss)
+16-08 | todo | vector table
+16-08 | todo | boot process
+16-09 | todo | linker scripts
+16-09 | todo | VMA vs LMA
+16-09 | todo | KEEP
+16-09 | todo | linker symbols used from C
+16-10 | todo | GCC attributes (section, weak, alias, used, packed, aligned, noinline, interrupt)
+16-10 | todo | unaligned access
+16-10 | todo | running code from RAM
+16-11 | todo | newlib and newlib-nano
+16-11 | todo | syscall stubs
+16-11 | todo | printf without an OS
+16-11 | todo | semihosting
+16-12 | todo | ELF/HEX/BIN files
+16-12 | todo | flashing
+16-13 | todo | interrupt basics, before timers and DMA
+16-13 | todo | a first SysTick interrupt
+16-13 | todo | sharing a flag with main
+16-99 | todo | part project and mixed revision quiz
+
+## Part 17: Embedded peripherals
+17-01 | todo | GPIO
+17-01 | todo | a driver tested against simulated registers
+17-02 | todo | button debounce
+17-03 | todo | timers
+17-03 | todo | prescaler and reload
+17-03 | todo | timer interrupts
+17-04 | todo | input capture
+17-04 | todo | encoder mode
+17-05 | todo | PWM
+17-05 | todo | duty cycle and resolution
+17-06 | todo | RTC
+17-06 | todo | keeping time without power
+17-07 | todo | ADC
+17-07 | todo | DAC
+17-07 | todo | resolution, sampling and noise
+17-08 | todo | UART framing
+17-08 | todo | baud error
+17-08 | todo | polling driver
+17-09 | todo | UART with interrupts and a ring buffer
+17-09 | todo | RS-485 overview
+17-10 | todo | SPI and its modes
+17-10 | todo | chip select
+17-11 | todo | I2C
+17-11 | todo | clock stretching
+17-11 | todo | bus recovery
+17-12 | todo | CAN overview
+17-12 | todo | frames and arbitration
+17-13 | todo | DMA
+17-13 | todo | transfer, half and complete events
+17-14 | todo | internal flash/EEPROM
+17-14 | todo | wear and wear levelling
+17-15 | todo | overviews: I2S
+17-15 | todo | SDIO
+17-15 | todo | Ethernet/lwIP
+17-15 | todo | BLE
+17-15 | todo | PCIe
+17-15 | todo | USB
+17-99 | todo | part project and mixed revision quiz
+
+## Part 18: Embedded software design
+18-01 | todo | interrupts in full
+18-01 | todo | interrupt controller (NVIC)
+18-01 | todo | priorities
+18-01 | todo | nesting
+18-01 | todo | tail-chaining
+18-02 | todo | latency and jitter
+18-02 | todo | ISR rules
+18-02 | todo | deferring work
+18-03 | todo | critical sections
+18-03 | todo | race conditions
+18-03 | todo | volatile is not atomic
+18-04 | todo | memory barriers
+18-04 | todo | DMA and cache issues
+18-04 | todo | double buffering
+18-05 | todo | polling vs interrupt vs DMA
+18-05 | todo | super loop
+18-05 | todo | SysTick as a time base
+18-06 | todo | state machines
+18-06 | todo | table-driven state machines
+18-07 | todo | driver layers and HAL
+18-07 | todo | swapping real and fake hardware
+18-08 | todo | SVC
+18-08 | todo | PendSV
+18-08 | todo | privilege levels
+18-08 | todo | MSP and PSP
+18-09 | todo | static allocation
+18-09 | todo | stack usage
+18-10 | todo | fixed-point and Q formats
+18-10 | todo | saturation
+18-11 | todo | CRC
+18-11 | todo | bit by bit and by table
+18-12 | todo | watchdog
+18-12 | todo | brown-out reset
+18-12 | todo | low power
+18-13 | todo | fault handling
+18-13 | todo | decoding a HardFault
+18-14 | todo | MPU overview
+18-14 | todo | box: RISC-V differences
+18-99 | todo | part project and mixed revision quiz
+
+## Part 19: RTOS and production firmware
+19-01 | todo | hard vs soft real time
+19-01 | todo | deadlines
+19-01 | todo | tasks
+19-02 | todo | tick and context switch
+19-02 | todo | switching two tasks with PendSV
+19-03 | todo | a FreeRTOS example
+19-03 | todo | task states
+19-03 | todo | Zephyr mention
+19-04 | todo | scheduling
+19-04 | todo | rate-monotonic overview
+19-04 | todo | worst-case execution time
+19-05 | todo | RTOS queues
+19-05 | todo | passing copies vs pointers
+19-06 | todo | mutex
+19-06 | todo | semaphore
+19-06 | todo | RTOS deadlock
+19-06 | todo | priority inversion
+19-07 | todo | event groups
+19-07 | todo | software timers
+19-07 | todo | ISR-safe calls
+19-08 | todo | stack overflow checks
+19-08 | todo | sizing task stacks
+19-09 | todo | bootloader
+19-09 | todo | jumping to an application
+19-10 | todo | firmware update
+19-10 | todo | A/B images
+19-10 | todo | rollback
+19-11 | todo | image signing
+19-11 | todo | secure boot overview
+19-12 | todo | JTAG/SWD
+19-12 | todo | OpenOCD and gdbserver
+19-12 | todo | logic analyser basics
+19-13 | todo | MISRA C overview
+19-13 | todo | rules, deviations and tools
+19-99 | todo | part project and mixed revision quiz
+
+## Part 20: Good practice
+20-01 | todo | error handling
+20-01 | todo | return codes
+20-01 | todo | cleanup with goto
+20-02 | todo | clean code
+20-02 | todo | clang-format
+20-02 | todo | documentation and Doxygen
+20-03 | todo | secure code
+20-03 | todo | CERT C
+20-03 | todo | Common Weakness Enumeration (CWE)
+20-04 | todo | mocking hardware
+20-04 | todo | fakes, stubs and mocks
+20-05 | todo | hardware-in-the-loop testing
+20-05 | todo | CI
+20-06 | todo | profiling and optimisation
+20-06 | todo | measure first
+20-07 | todo | reading other people's code
+20-07 | todo | a map-first method
+20-08 | todo | what to learn next
+20-99 | todo | part project and mixed revision quiz
+
+## Final project
+21-01 | todo | final project: driver, ring buffer, state machine and command line
+21-01 | todo | built with CMake
+21-01 | todo | running without real hardware
+
+## Appendices
+90-01 | todo | glossary
+90-02 | todo | precedence table
+90-03 | todo | printf/scanf formats
+90-04 | todo | library reference
+90-05 | todo | common errors
+90-06 | todo | GCC flags
+90-07 | todo | CMake cheat sheet
+90-08 | todo | GDB cheat sheet
+90-09 | todo | bit tricks
