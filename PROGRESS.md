@@ -1,8 +1,8 @@
 # Progress
 
 ## Next step
-**Step 3a: build the UI kit and tools** (SPEC.md, WORKFLOW 3a). First recheck the tools
-under "Tool versions" and update the table. Then build ui-kit/, the three scripts and
+**Step 3a: build the UI kit and tools** (SPEC.md, WORKFLOW 3a). The tools are installed
+and checked (see "Tool versions"). Build ui-kit/, the three scripts and
 tools/sample/, prove them on the sample, commit and STOP.
 
 ## Approvals and feedback
@@ -20,24 +20,26 @@ tools/sample/, prove them on the sample, commit and STOP.
   aligned_alloc is in 07-07 with alignment. Memory pools are 08-10, after structs.
 - 2026-12-30: Git uses the local identity "C Book <c-book@localhost>"; none existed.
 - 2026-12-30: The scripts run in WSL Ubuntu; git runs on Windows. Files use LF endings.
-- 2026-12-30: Recommended distribution is Ubuntu 26.04 LTS. Secondary sources say it
-  ships GCC 15 and glibc 2.43. Confirm with gcc --version in step 3a.
+- 2026-12-30: Recommended distribution is Ubuntu 26.04 LTS. Confirmed:
+  GCC 15.2.0 and glibc 2.43.
 
-## Tool versions (checked 2026-12-30, Windows 11)
-| Tool | Found | Needed for |
+## Tool versions (checked 2026-12-30)
+Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is missing.
+| Tool | Version | Probe |
 |---|---|---|
-| WSL | not installed (virtualisation is on, disk space is fine) | everything below |
-| gcc, g++ | missing | all code; g++ for 13-17 |
-| gdb | missing | step-through values, Parts 5, 12, 19 |
-| valgrind | missing | Parts 7, 12 |
-| sanitizers | cannot check without gcc | all PC code |
-| make, cmake, ninja | missing | Parts 9, 11, 14 onward |
-| arm-none-eabi-gcc, newlib, gdb-multiarch | missing | Parts 16-19, 21 |
-| qemu-system-arm | missing | Parts 16-19, 21 |
-| clang-tidy, cppcheck, clang-format, strace | missing | Parts 12, 20 |
-| Python | 3.12.10 on Windows; WSL python3 not available yet | tools |
+| gcc, g++ | 15.2.0 (real GCC) | C17 and -std=c23 programs compile |
+| glibc | 2.43 | - |
+| sanitizers | with GCC 15.2.0 | ASan and UBSan each caught a planted bug; TSan build runs |
+| gdb, gdb-multiarch | 17.1 | batch mode, breakpoint and backtrace work |
+| valgrind | 3.26.0 | clean program runs |
+| make, cmake, ninja | 4.4.1, 4.2.3, 1.13.2 | version only |
+| arm-none-eabi-gcc | 14.2.1 | newlib-nano program links for Cortex-M3 |
+| qemu-system-arm | 10.2.1 | lists mps2-an385; no program run on it yet |
+| clang-tidy, clang-format | 21.1.8 | version only |
+| cppcheck, strace | 2.19.0, 6.19 | version only |
+| Python | 3.14.4 in WSL, venv works; 3.12.10 on Windows | - |
 | Git | 2.56.0 on Windows | commits |
-| Claude Code | 2.1.358, supports omitClaudeMd | newbie agent |
+| Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Untested items
 (none yet: no code has been written)
