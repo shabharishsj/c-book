@@ -84,11 +84,19 @@ def code_lines(node, first=1, last=None):
 class Page:
     def __init__(self, chapter, book):
         self.ch, self.book, self.count = chapter, book, 0
-        self.ids = {"main", "side", "menu", "core", "theme", "progress"}
+        self.ids = {"main", "side", "menu", "core", "theme", "progress", "toc"}
 
     def uid(self, prefix):
         self.count += 1
         return f"{prefix}{self.count}"
+
+    def heading(self, n):
+        """A heading with its own id, so that the "On this page" list can link to it."""
+        slug = re.sub(r"\W+", "-", n.title.lower()).strip("-")
+        while slug in self.ids:
+            slug += "-again"
+        self.ids.add(slug)
+        return f'<h{n.level} id="{slug}">{inline(n.title)}</h{n.level}>'
 
     def nodes(self, nodes):
         """Render nodes. A [Deeper] or [Expert] heading folds away everything under it."""
@@ -102,15 +110,11 @@ class Page:
                                               and nodes[i].level <= n.level):
                     i += 1
                 out.append(f'<details class="tier tier-{n.tier.lower()}"><summary>'
-                           f'<h{n.level}>{inline(n.title)}</h{n.level}>'
+                           f'{self.heading(n)}'
                            f'<span class="tag">{n.tier}</span></summary>'
                            f'{self.nodes(nodes[start:i])}</details>')
             elif n.kind == "heading":
-                slug = re.sub(r"\W+", "-", n.title.lower()).strip("-")
-                while slug in self.ids:
-                    slug += "-again"
-                self.ids.add(slug)
-                out.append(f'<h{n.level} id="{slug}">{inline(n.title)}</h{n.level}>')
+                out.append(self.heading(n))
             elif n.kind == "text":
                 out.append(self.links(md(n.text)))
             elif n.kind == "box":

@@ -8,6 +8,9 @@ terms taught by then for the pilot. Commit and STOP for feedback.
 
 ## Approvals and feedback
 - 2026-12-30: Outline and design plan (step 2) approved, no changes asked for.
+- 2026-12-30: After seeing the kit on a 1440p monitor, asked for the wide-window layout: 20px
+  text (this replaces SPEC.md's 17-18px in windows of 1600px or more), wider code and
+  activities, and an "On this page" list.
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions

@@ -101,6 +101,10 @@ use lines with one right order.
   variables at the top of style.css. Text contrast is at least 4.5:1 in both modes.
 - System fonts, 18px (17px on phones), about 70 characters a line. Every box has an icon and a
   label, so colour is never the only signal.
+- Windows of 1600px or more: text is 20px, code, step-through, memory, find-bug and diagrams are
+  wider than the text, and an "On this page" list of the `##` sections stands on the right.
+  Step-through then shows code and values side by side. Blocks inside boxes stay narrow, so
+  put big step-throughs outside boxes.
 - One style.css, one script.js, no per-page CSS, no modules, fetch() or CDN. book.js is
   generated data for the contents list. Works by double-clicking html/index.html.
 - Outputs were recorded earlier; the page never claims to run C.

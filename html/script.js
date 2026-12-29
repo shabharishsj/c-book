@@ -40,6 +40,7 @@
   document.addEventListener("DOMContentLoaded", function () {
     topBar();
     contents();
+    onThisPage();
     ticks();
     progress();
     copyButtons();
@@ -106,6 +107,43 @@
 
   function markRead() {
     all("li[data-slug]").forEach((li) => li.classList.toggle("read", !!saved.read[li.dataset.slug]));
+  }
+
+  // Links to the sections of this chapter. Only wide windows have room to show it.
+  function onThisPage() {
+    const toc = one("#toc");
+    if (!toc) return;
+    const openTier = function (heading) {
+      const tier = heading && heading.closest(".tier");
+      if (tier) tier.open = true;
+    };
+    const links = all("main > h2, main > .tier > summary > h2").map(function (heading) {
+      const link = make("a", { href: "#" + heading.id, textContent: heading.textContent });
+      const folded = heading.closest(".tier");
+      link.onclick = () => openTier(heading);
+      toc.append(make("li", { className: folded ? "folded" : "" }, link));
+      return [heading, link];
+    });
+    if (!links.length) return;
+    toc.replaceChildren(make("p", { textContent: "On this page" }), make("ol", {}, ...toc.children));
+    openTier(location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1))));
+    const mark = function () {
+      const shown = links.filter(([heading]) => heading.getClientRects().length);
+      const atEnd = scrollY > 0 && innerHeight + scrollY >= root.scrollHeight - 2;
+      const here = atEnd ? shown[shown.length - 1]
+        : shown.filter(([heading]) => heading.getBoundingClientRect().top < 130).pop();
+      links.forEach(function (pair) {
+        if (pair === here) pair[1].setAttribute("aria-current", "true");
+        else pair[1].removeAttribute("aria-current");
+      });
+    };
+    let waiting = false;
+    addEventListener("scroll", function () {
+      if (waiting) return;
+      waiting = true;
+      requestAnimationFrame(() => { waiting = false; mark(); });
+    }, { passive: true });
+    mark();
   }
 
   function ticks() {
