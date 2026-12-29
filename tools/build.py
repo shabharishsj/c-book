@@ -26,6 +26,16 @@ except ImportError:
              "  python3 -m venv tools/.venv && tools/.venv/bin/pip install mistune")
 
 markdown = mistune.create_markdown(escape=True, plugins=["table", "strikethrough"])
+plain_codespan = markdown.renderer.codespan
+
+
+def codespan(text):
+    """Short code in a sentence stays on one line. Longer code may wrap, for phones."""
+    html = plain_codespan(text)
+    return html.replace("<code>", '<code class="whole">', 1) if len(text) <= 24 else html
+
+
+markdown.renderer.codespan = codespan
 
 LABELS = {                                          # box -> (icon as an SVG path, label)
     "mental-model": ("M12 4l9 5-9 5-9-5zM3 14l9 5 9-5", "Mental model"),

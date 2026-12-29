@@ -25,6 +25,8 @@ hard passage, the reader's feedback), commit, then write 01-02 (Set up your comp
   in windows of 1600px or more everything is 10% smaller than before, and text is 16-17px. This
   replaces the 20px text above and SPEC.md's 17-18px. Code blocks look as they did at 90%.
 - 2026-12-30: Liked optional extras such as the XOR swap in [Deeper] and [Expert] sections.
+- 2026-12-30: Disliked text that stopped short of the code panel and code split over two lines.
+  Text is now a little wider and ends at the same edge as the program below it.
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions

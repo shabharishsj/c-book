@@ -112,7 +112,9 @@ use lines with one right order.
   only signal.
 - Windows of 1600px or more: code, output, step-through,
   memory, find-bug and timelines fill the middle. Running text, and boxes that hold only text
-  or questions, stay at about 75 characters a line. The right column shows progress,
+  or questions, stop at --measure (44rem, or 48rem from
+  2200px: about 85 characters a line). A program beside its output has that same width, so the
+  edges line up. Code of up to 24 characters in a sentence never splits over two lines. The right column shows progress,
   the `##` sections ("On this page") and this chapter's exercises, built by script.js.
 - Where there is room, a program stands beside its output, and a step-through beside its values.
   This needs the output blocks directly below the program, with no text in between.
