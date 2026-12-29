@@ -1,10 +1,10 @@
 # Progress
 
 ## Next step
-**Step 3b: write Chapter 1 (01-01) and the pilot of the swap example** (SPEC.md, WORKFLOW
-3b). Step 3a is finished: the kit and scripts work, see ui-kit/KIT.md. Put the pilot in
-tools/sample/00-04-pilot-swap.md. Run the newbie review on both, giving the newbie the
-terms taught by then for the pilot. Commit and STOP for feedback.
+**Waiting for approval** of step 3b: Chapter 1 (content/01-01-your-first-program.md) and the swap
+pilot (tools/sample/00-04-pilot-swap.md). Both are checked, reviewed and built.
+After approval: save ui-kit/VOICE.md (under 80 lines: one approved easy passage, one approved
+hard passage, the reader's feedback), commit, then write 01-02 (Set up your computer).
 
 ## Approvals and feedback
 - 2026-12-30: Outline and design plan (step 2) approved, no changes asked for.
@@ -64,7 +64,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Untested items
-- Book content: none yet.
+- Book content: 01-01 names a website (onlinegdb.com). Its Language list and Run button were
+  seen on 2026-12-30, but no program was run there.
 - Kit: only Edge was tried with pages opened from disk; Firefox, Safari and a screen reader
   were not. QEMU has not run a program yet (needed before Part 16).
 
@@ -77,21 +78,28 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 ## Analogies (one per concept, for the whole book)
 | Concept | Analogy | Where it breaks down | First used |
 |---|---|---|---|
+| program | a recipe | a cook uses common sense, a computer does what you wrote | 01-01 |
+| swapping with temp | drinks in two cups need an empty third cup | - | 06-02 (pilot) |
+| pointer | a slip of paper with a locker number; the variable is the locker | a pointer is itself in a locker | 06-01, 06-02 (pilot) |
+| pass by value | a photocopy of what is in the locker | - | 04-02, 06-02 (pilot) |
 
 ## Terms taught
 | Chapter | Terms |
 |---|---|
+| 01-01 | program, source code, compiler, standard library, input and output, function, main, braces, printing, statement, backslash, escape sequence (`\n`, `\"`, `\\`), [Expert] C standard |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
 |---|---|---|---|
+| 01-01 | the compiler translates everything before anything runs | each printf starts a new line; "it compiles" means "it is right" | finished demo |
+| 06-02 (pilot) | pass an address to let a function change your variable | swapping the pointers swaps the values | broken program |
 
 ## Outline
 Status: todo, writing (last finished section), written, tested, reviewed.
 "Note" lines are teaching-order rules copied from SPEC.md.
 
 ### Part 1: Start
-- 01-01-your-first-program | Your first program | todo
+- 01-01-your-first-program | Your first program | reviewed
   - Note: Get one program running within minutes (offer an optional online compiler), then local setup in 01-02. History, standards and compiler comparison wait until 01-08.
 - 01-02-set-up-your-computer | Set up your computer | todo
 - 01-03-the-terminal | The terminal | todo

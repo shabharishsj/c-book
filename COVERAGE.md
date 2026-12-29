@@ -6,10 +6,10 @@ A few topics appear twice on purpose: a "first look" early and the full lesson l
 Before finishing a chapter, check its text against its lines here and update them.
 
 ## Part 1: Start
-01-01 | todo | one program running within minutes
-01-01 | todo | optional online compiler
-01-01 | todo | first program line by line
-01-01 | todo | what a program is
+01-01 | reviewed | one program running within minutes
+01-01 | reviewed | optional online compiler
+01-01 | reviewed | first program line by line
+01-01 | reviewed | what a program is
 01-02 | todo | setup on Windows with WSL
 01-02 | todo | setup on Linux
 01-02 | todo | setup on macOS with a Linux container or VM
