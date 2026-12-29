@@ -1,0 +1,55 @@
+# Voice: approved passages
+
+Compare every chapter with this file before the newbie review. Both passages were approved by
+the reader on 2026-12-30. Copy the manner, not the words.
+
+## Easy passage (from 01-01, "Where lines end")
+> Many people expect three lines. There are two, because `printf` does not start a new line for
+> you. It prints exactly what is between the quotes and stops there. The next `printf` carries on
+> from the same spot.
+>
+> So a new line on the screen comes from `\n`, not from a new `printf`. It works in the other
+> direction as well. One `printf` can print several lines:
+
+What makes it work:
+- The reader predicted first, so the text can start from the likely wrong answer.
+- What happened, then why, then the rule. The next example follows at once.
+- Short, plain sentences. No praise, no jokes, no "simply".
+
+## Hard passage (from the swap pilot, "Send addresses instead" and "Watch the pointers work")
+> The function needs to reach the variables in `main`. What tells you where a variable is? Its
+> address. So let `main` pass the addresses, and let `swap` follow them.
+>
+> [the program and its output]
+>
+> Three things changed, and they belong together:
+>
+> 1. **The parameters.** `int *x` says that `x` is a pointer to an `int`. It holds an address.
+> 2. **The call.** `swap(&a, &b)` passes the address of `a` and the address of `b`.
+> 3. **The body.** `*x` means "the variable that `x` points to". During this call, that is `a`.
+>
+> [table: each line of code, and what it does in this call]
+>
+> Check two things as you move through the stages. The value stored in `x` is the address of `a`,
+> digit for digit. And the arrows never move: `x` points to `a` from start to finish. What changes
+> is the value at the *end* of the arrow.
+
+What makes it work:
+- The need comes first, the new syntax second.
+- General code is translated into this one call, with real names and values.
+- It tells the reader exactly what to look at in a diagram.
+- The same idea is seen in several ways: code, table, analogy, memory diagram, step-through.
+
+## Reader's feedback
+- Approved the writing of 01-01 and the pilot without changes.
+- Likes optional extras such as the XOR swap: keep putting them in [Deeper] and [Expert].
+- Dislikes code split over two lines and text that stops short of the code panel. Keep code
+  inside sentences short.
+- Wants calm, modern, minimal pages: no added colour, no decoration.
+
+## Habits to keep
+- Speak to "you". Say what to notice after each program.
+- Honest about limits: where an analogy breaks down, what a tool cannot tell you, what may
+  look different on the reader's computer.
+- Mistakes are normal, never embarrassing. Show the real message and how to read it.
+- A term is bold once, where it is explained.

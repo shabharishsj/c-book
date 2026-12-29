@@ -1,10 +1,7 @@
 # Progress
 
 ## Next step
-**Waiting for approval** of step 3b: Chapter 1 (content/01-01-your-first-program.md) and the swap
-pilot (tools/sample/00-04-pilot-swap.md). Both are checked, reviewed and built.
-After approval: save ui-kit/VOICE.md (under 80 lines: one approved easy passage, one approved
-hard passage, the reader's feedback), commit, then write 01-02 (Set up your computer).
+**Write 01-02** (Set up your computer). Last finished section: none.
 
 ## Approvals and feedback
 - 2026-12-30: Outline and design plan (step 2) approved, no changes asked for.
@@ -27,6 +24,8 @@ hard passage, the reader's feedback), commit, then write 01-02 (Set up your comp
 - 2026-12-30: Liked optional extras such as the XOR swap in [Deeper] and [Expert] sections.
 - 2026-12-30: Disliked text that stopped short of the code panel and code split over two lines.
   Text is now a little wider and ends at the same edge as the program below it.
+- 2026-12-30: Approved step 3b (Chapter 1 and the swap pilot), no changes asked for. The style is
+  saved in ui-kit/VOICE.md.
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions
