@@ -29,10 +29,10 @@ Before finishing a chapter, check its text against its lines here and update the
 01-07 | reviewed | how to think through a problem
 01-07 | reviewed | steps before code
 01-07 | reviewed | tracing by hand
-01-08 | todo | short history of C
-01-08 | todo | uses of C
-01-08 | todo | what the C standard is
-01-08 | todo | GCC vs Clang vs MSVC
+01-08 | reviewed | short history of C
+01-08 | reviewed | uses of C
+01-08 | reviewed | what the C standard is
+01-08 | reviewed | GCC vs Clang vs MSVC
 01-99 | todo | part project and mixed revision quiz
 
 ## Part 2: Basics (first pass)

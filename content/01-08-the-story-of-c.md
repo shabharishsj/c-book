@@ -41,8 +41,8 @@ It could also travel. When Unix had to move to a different kind of computer, mos
 written again. This is called **portability**, and you know its basis already: source code is translated again for each kind of
 processor.
 
-That is the idea behind C to this day. **C is close to the machine, but not tied to one machine.** You work with bytes and
-addresses yourself, and nothing happens behind your back. In return, C trusts you. It does not check much, and it lets you make
+That is the idea behind C to this day. **C is close to the machine, but not tied to one machine.** You decide yourself how
+the bytes in memory are used, and little happens behind your back. In return, C trusts you. It does not check much, and it lets you make
 mistakes that other languages prevent.
 
 ```quiz
@@ -104,7 +104,8 @@ The committee still works, and from time to time it publishes a new version. The
 | **C17** | 2018 | corrections, but no new features |
 | C23 | 2024 | the newest version, with many small improvements |
 
-The names C17 and C23 are a little early: these documents were published in 2018 and 2024.
+The table shows the year of publication. C17 and C23 appeared a year later than their names say, because the names come from
+the year in which the work was nearly finished.
 
 This book uses **C17**. It is supported by all important compilers, and nearly everything in it is also true for C11 and C23. The new things in C23
 have [chapters of their own](13-18-c23-new-keywords.md) in Part 13.
@@ -116,7 +117,8 @@ say what you want.
 ### An old program meets a new compiler
 
 The standard changes slowly and carefully, so old code usually still works. But not always. This program is written in the style of
-the 1970s, when you could leave out `int`:
+the 1970s. Compare its third line with `int main(void)`. The word `int` says that `main` hands back a whole number, and in those days
+you could leave it out:
 
 ```c file=old.c should-fail
 #include <stdio.h>
@@ -127,13 +129,15 @@ main()
 }
 ```
 
+With the usual command, and `-std=c17` in it, GCC refuses:
+
 ```output for=old.c tool=compiler
 old.c:3:1: error: return type defaults to ‘int’ [-Wimplicit-int]
     3 | main()
       | ^~~~
 ```
 
-"Defaults to int" describes the old rule: if you wrote no type, C assumed `int`. C99 removed that rule. If you tell
+"Defaults to `int`" describes the old rule: if you did not say what `main` hands back, C assumed `int`. C99 removed that rule. If you tell
 GCC to follow the first standard, the program works:
 
 ```console
@@ -190,8 +194,8 @@ compiler did on one day? "It works on my computer" is not a rule.
 :::
 
 ::: fun-fact A new B
-In his own history of the language, Dennis Ritchie describes B as BCPL squeezed into 8K bytes of memory, about the size of a page or
-two of text. Everything had to be tiny. That is one reason why C is so short to write: `{` and `}` in place of words, `int` in place of "integer".
+In his own history of the language, Dennis Ritchie describes B as BCPL squeezed into 8K bytes of memory. That is about 8000 characters, or
+a few pages of text. Everything had to be tiny. That is one reason why C is so short to write: `{` and `}` in place of words, `int` in place of "integer".
 Fifty years later, the memory is a million times larger, and we still type the short names.
 :::
 
@@ -291,15 +295,16 @@ You will probably never meet this by accident. But it shows why the version belo
 
 ## What "conforming" means [Expert]
 
+A compiler together with its library is called an *implementation*. If it does everything that the standard asks for, it is *conforming*. It may have
+extensions, as long as they do not change what a correct program does.
+
 The standard describes two kinds of environment for C programs. A **hosted** one has an operating system and the whole standard library. A PC is
 one. A **freestanding** one needs only a small part of the library, and the name and form of the first function are decided by the implementation. Many chips
 work like that. You will return to this in [Part 16](16-08-startup-code.md).
 
-A compiler together with its library is called an *implementation*. If it does everything that the standard asks for, it is *conforming*. It may have
-extensions, as long as they do not change what a correct program does.
-
-One detail concerns this book. `-std=c17` turns off those GNU extensions that conflict with the standard, but it does not reject all others.
-That is why `-Wpedantic` is needed as well. With `-std=gnu17`, all extensions are on. The chapters about Linux and firmware use that, and they
+One detail concerns this book. A few of GCC's extensions would change the meaning of a correct program, such as the one with the trigraph. `-std=c17`
+switches those off. The harmless ones keep working, and GCC does not mention them. That is why `-Wpedantic` is needed as well: it
+warns when you use one. With `-std=gnu17`, all extensions are on. The chapters about Linux and firmware use that, and they
 say so.
 
 ## Exercises [Core]

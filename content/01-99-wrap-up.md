@@ -1,0 +1,301 @@
+# Part 1 wrap-up
+
+Eight chapters ago, you may never have seen a line of C. Now you can write a program, build it, run it, and repair it when GCC complains.
+Before Part 2 begins, use all of that once in a small project of your own, and then find out what stayed in your memory.
+
+::: goals
+- Build a complete program from a drawing, in small steps
+- Use escape sequences, exit statuses and the terminal without looking them up
+- Find out which chapters of Part 1 deserve a second look
+:::
+
+## What you can do now [Core]
+
+This picture holds most of Part 1:
+
+```flow alt="Plan on paper, write hello.c in the editor, compile with gcc. If there are messages, fix the first one and compile again. If not, run the program and check its output against the plan."
+Plan -> Edit and save -> gcc -> Any message? -no-> Run -> Compare with the plan
+Any message? -yes-> Fix the first one -> gcc
+```
+
+Go through the list and be honest. If you hesitate at a line, open that chapter for five minutes.
+
+| Can you ... | If not, look here |
+|---|---|
+| write a program that prints two lines, from an empty file? | [Your first program](01-01-your-first-program.md) |
+| type the whole `gcc` command, and say what each part does? | [Set up your computer](01-02-set-up-your-computer.md) |
+| say where you are in the terminal, and move somewhere else? | [The terminal](01-03-the-terminal.md) |
+| explain the difference between a program and a process? | [How computers run programs](01-04-how-computers-run-programs.md) |
+| name the three things to read first in a GCC message? | [Reading error messages](01-05-reading-error-messages.md) |
+| read `1011` and `0x2c`? | [Binary and hex](01-06-binary-and-hex.md) |
+| trace a list of steps on paper? | [How to think through a problem](01-07-how-to-think-through-a-problem.md) |
+| say what `-std=c17` refers to? | [The story of C](01-08-the-story-of-c.md) |
+
+You do not have to know every detail by heart. It is enough to know that something exists and where to find it.
+
+## Project: a card about you [Core]
+
+You will write a program that prints a small card, like a business card. First you build the card of an invented person, Ada Byte, because the
+script can check that one. Then you change it into your own.
+
+This is the finished card. It is the plan, so look at it closely before you type anything:
+
+```
++------------------------------+
+|  ADA BYTE                    |
+|  "Small steps, every day."   |
+|                              |
+|  Learning: C (C17)           |
+|  Started:  2026 = 0x7ea      |
+|                              |
+|    /\_/\                     |
+|   ( o.o )                    |
+|    > ^ <                     |
++------------------------------+
+```
+
+### Step 1: understand it
+
+Answer these questions on paper:
+
+- How many lines does the card have, and how many characters are in each line?
+- Which lines are the same?
+- Which characters need a backslash in C?
+
+::: tip Every line is equally long
+The right edge is straight only if every line has the same number of characters: 32. Count them on the screen, not in your code. `\"` is two
+characters in the code, but only one on the card. So lines with escape sequences look too long in the editor, and that is correct.
+:::
+
+### Step 2: build it in pieces
+
+1. Go to `my-work`, make the folder `01-99`, and create `ex1.c` in it.
+2. Write the frame of the program, with `#include`, `main`, the braces and `return 0;`. Compile it.
+3. Print the top edge and the bottom edge. Compile, run and look.
+4. Print one empty line of the card between them. Is the right edge straight?
+5. Copy that line and put the text in, one line at a time. Each letter that you add replaces one space.
+6. Leave the cat for the end. It has the most backslashes.
+
+::: project 1 Ada's card
+Print the card exactly as shown above. Save the program as `my-work/01-99/ex1.c`. To check it, type
+`python3 ../../tools/try.py 01-99 1` in that folder.
+
+::: hint
+Begin with the two lines that have no text: the edge, `+`, 30 times `-` and `+`, and the empty line, `|`, 30 spaces and `|`.
+:::
+
+::: hint
+If the right edge jumps in one line, count the characters in the *output* of that line. Then add or remove spaces before the last `|`.
+:::
+
+::: hint
+The ears of the cat are `/\_/\`. In C, you write `/\\_/\\`.
+:::
+
+::: solution
+```c file=ex1.c
+#include <stdio.h>
+
+int main(void)
+{
+    printf("+------------------------------+\n");
+    printf("|  ADA BYTE                    |\n");
+    printf("|  \"Small steps, every day.\"   |\n");
+    printf("|                              |\n");
+    printf("|  Learning: C (C17)           |\n");
+    printf("|  Started:  2026 = 0x7ea      |\n");
+    printf("|                              |\n");
+    printf("|    /\\_/\\                     |\n");
+    printf("|   ( o.o )                    |\n");
+    printf("|    > ^ <                     |\n");
+    printf("+------------------------------+\n");
+    return 0;
+}
+```
+
+```output for=ex1.c
++------------------------------+
+|  ADA BYTE                    |
+|  "Small steps, every day."   |
+|                              |
+|  Learning: C (C17)           |
+|  Started:  2026 = 0x7ea      |
+|                              |
+|    /\_/\                     |
+|   ( o.o )                    |
+|    > ^ <                     |
++------------------------------+
+```
+:::
+:::
+
+### Step 3: make it yours
+
+Now copy the program, so that Ada's card stays as it is:
+
+```console setup="mkdir 01-99; cp ex1.c 01-99; cd 01-99"
+$ cp ex1.c me.c
+$ ls *.c
+ex1.c  me.c
+```
+
+Change `me.c`. Here are some ideas, from easy to hard:
+
+- your own name, and a sentence that you like, in quotes
+- the year in which *you* started, in decimal and in hex
+- a different animal, or a small house
+- a wider card, for a longer sentence. Which lines have to change? (All of them. That is a good reason to plan the width first.)
+
+There is no right answer, so the script cannot check this one. You can: compile it without a single message, and look at the right edge.
+
+::: mental-model A small house, built from a drawing
+You had a drawing before you wrote code, and you built one piece at a time. After each piece, you compared the house with the drawing. The
+projects at the end of the later parts are larger, but the way of working is the same.
+
+**Where this breaks down:** here you got a finished drawing. From now on, you will more and more often have to make it yourself.
+:::
+
+## One more repair [Core]
+
+::: exercise 2 The broken doorbell
+This program should print `Ding` and `dong!` on two lines and then report a failure with the number 3, because nobody opened the door. It has
+six mistakes, and they come from all over Part 1. GCC finds only some of them. Save it as `ex2.c`.
+
+```c file=ex2-starter.c starter
+#include <studio.h>
+
+int main(void)
+{
+    printf("Ding")
+    return 3;
+    Printf("dong!/n");
+}
+```
+
+::: hint
+Fix the first message, compile, and repeat. When GCC is silent, compare the output with the task.
+:::
+
+::: hint
+Look at the order of the lines. What happens to a statement after `return`?
+:::
+
+::: hint
+Look at the direction of the slash in the last text, and at the end of the first text.
+:::
+
+::: solution
+```c file=ex2.c exit=3
+#include <stdio.h>
+
+int main(void)
+{
+    printf("Ding\n");
+    printf("dong!\n");
+    return 3;
+}
+```
+
+```output for=ex2.c
+Ding
+dong!
+```
+
+The six mistakes: `studio.h` in place of `stdio.h`; no `\n` after `Ding`; no `;` at the end of that line; `return` before the last
+`printf`; a capital `P`; and `/n` in place of `\n`.
+:::
+:::
+
+::: mistake Losing count of the mistakes
+Did you stop when GCC was silent? Many people do. But silence means only that the program follows the rules of C. In the doorbell, GCC says nothing about
+the missing `\n`, the `/n` or the line after `return`.
+
+**How to avoid it:** have the expected output ready before you run the program, and compare every line and the exit status.
+:::
+
+## Mixed quiz [Core]
+
+These questions come from the whole of Part 1, in no special order. Try to answer before you look at the choices.
+
+```quiz
+Q: You type `./card`, and the shell says `No such file or directory`. The file `card.c` is in the folder. What is most likely?
+- [x] You have not compiled it yet :: Yes. `card.c` is only the source code. There is no program called `card`.
+- [ ] The program has an error in it :: Then GCC would have told you, when you compiled.
+- [ ] You need `sudo` :: Running your own program never needs that.
+why: `gcc` makes the program from the source file. Before that, there is nothing to run.
+
+Q: What does `printf("a\\nb\n");` print?
+- [ ] `a` and `b` on two lines :: Read the text in pairs. `\\` is a backslash, and then comes an ordinary `n`.
+- [x] `a\nb` on one line :: Yes. `\\` prints one backslash, `n` is just a letter, and the last `\n` ends the line.
+- [ ] `a\\nb` on one line :: Two backslashes in the code print one.
+why: Inside quotes, `\\` is one escape sequence. The `n` after it has nothing to do with it.
+
+Q: You are in `/home/ada/c-book/my-work/01-05`. Which command takes you to `/home/ada/c-book/tools`?
+- [ ] `cd ../tools` :: One step up is `my-work`, and it has no `tools`.
+- [x] `cd ../../tools` :: Yes. Two steps up is the book folder.
+- [ ] `cd /tools` :: A path that starts with `/` begins at the top of the tree.
+why: Go up once for each folder you want to leave, and then down.
+
+Q: Which of these numbers is the same as `0x1a`?
+- [ ] 11 :: `a` is 10, and the `1` is worth 16.
+- [ ] `00011100` :: That is `0x1c`. The right half should be `1010`.
+- [x] 26 :: Yes. 16 + 10.
+why: `0x1a` is 1 x 16 + 10, or `00011010`.
+
+Q: `./check && ./start` prints only the text of `check`. What do you know?
+- [ ] `check` crashed :: It may have ended quite normally. It only did not return 0.
+- [x] `check` returned a number other than 0 :: Yes. So the shell did not start `start`.
+- [ ] `start` printed nothing :: It did not even run.
+why: `&&` starts the second command only after an exit status of 0.
+
+Q: GCC shows a warning in line 9 and, below it, an error in line 14. What do you do first?
+- [ ] Fix line 14, because an error is worse :: The error may be a consequence of the problem in line 9.
+- [x] Look at line 9 :: Yes. The first message first, whatever its kind.
+- [ ] Run the program and see what happens :: Because of the error, there is no new program.
+why: GCC reads from top to bottom, so begin where the trouble begins.
+
+Q: Where is your program while it runs?
+- [ ] Only on the disk :: The file stays there, but the processor works with what is in memory.
+- [x] In memory, as a process :: Yes. When it ends, Linux takes the memory back.
+- [ ] In the terminal :: The terminal shows the output. It does not run the program.
+why: Starting a program loads it into memory. A process is the running program with its memory.
+
+Q: A path in a garden is 20 metres long, and there is a lamp every 5 metres, also at both ends. How many lamps are there?
+- [ ] 4 :: That is the number of gaps. Draw it.
+- [x] 5 :: Yes. Four gaps, and one lamp more.
+- [ ] 6 :: Test the smallest case: 5 metres need two lamps, 10 metres need three.
+why: It is the fence again. This kind of mistake is called off-by-one.
+
+Q: You compile a correct program with `-std=c17` and later with `-std=c23`. What do you expect?
+- [x] Nearly always the same result :: Yes. Most of the language did not change.
+- [ ] Two completely different programs :: The versions of the standard differ in details, not in the basics.
+- [ ] An error, because a file can have only one version :: The option belongs to the command, not to the file.
+why: New versions of the standard take care not to break old code. The exceptions are rare.
+
+Q: What does the backslash do in `printf("\"");`?
+- [ ] It is printed in front of the quote :: Only `\\` prints a backslash.
+- [x] It says that the quote after it belongs to the text :: Yes. Without it, the text would end there.
+- [ ] It starts a new line :: That is `\n`.
+why: A `"` normally ends the text. `\"` prints one instead.
+```
+
+If you had eight or more right at the first try, go on. If not, that is no disaster. Look at the explanations, sleep, and try once more
+tomorrow. What you recall after a day stays much longer.
+
+## Summary [Core]
+
+::: summary
+- You plan first, then you write and compile in small pieces.
+- You fix the first message first, and you compare the output with the plan.
+- You check the exit status when it matters.
+- From Part 2 on, each chapter adds one new tool to this way of working.
+
+| Command | Use |
+|---|---|
+| `gcc -std=c17 -Wall -Wextra -Wpedantic me.c -o me` | build |
+| `./me` | run |
+| `echo $?` | see the exit status |
+| `python3 ../../tools/try.py 01-99 1` | check exercise 1 of this chapter |
+:::
+
+So far, your programs always say the same thing. In Part 2 they learn to store values, to calculate with them and to print the results.
