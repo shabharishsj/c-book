@@ -56,6 +56,9 @@ What makes it work:
   - Show the real numbers, in a small table if two cases are compared.
   - Explain a technical word before the story needs it, or leave it out.
   - Test: could somebody who has read only this passage retell it, with the cause?
+  - Before the review, check your own draft for what reviewers found most often: a story without its
+    cause; a number that appears from nowhere; "it" or "this" with two possible meanings; code
+    that uses something explained only later; an exercise without its exact output.
 
 ## Habits to keep
 - Speak to "you". Say what to notice after each program.

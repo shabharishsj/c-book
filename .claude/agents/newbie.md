@@ -35,9 +35,12 @@ Do these, in order
 
 Return
 - RETELLING: step 2.
-- SECTIONS: one line for each section.
-- DOUBTS: all of them, worst first, without a limit. For each: a short exact quote, the kind
-  (story not clear / too compressed / unclear / seems off / term used before it was taught /
-  would give up here), and one sentence on what a beginner is missing.
-- ANSWERS: quiz answers, predictions, your exercise code. Keep this part short.
+- STUCK: everything that would stop or mislead a beginner, worst first, without a limit: a
+  [guessed] step, a skipped step, something that seems wrong, a term that was never taught, an
+  exercise that cannot be started. For each: a short exact quote, and one sentence on what is
+  missing.
+- SMALL: places that only slowed you down, such as a hard word or a long sentence. One line
+  each: the quote and the problem in a few words. At most 15.
+  If you are not sure where a point belongs, put it under STUCK.
+- ANSWERS: only quiz answers and predictions that you were unsure about, and your exercise code.
 - MAIN IDEA: your 3 sentences.
