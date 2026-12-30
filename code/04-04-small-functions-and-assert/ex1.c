@@ -9,6 +9,7 @@ int middle(int a, int b)
 int main(void)
 {
     assert(middle(2, 6) == 4);
+    assert(middle(3, 8) == 5);
     assert(middle(3, 6) == 4);
     assert(middle(-3, 0) == -1);
     assert(middle(5, 5) == 5);

@@ -117,10 +117,10 @@ Before finishing a chapter, check its text against its lines here and update the
 04-03 | reviewed | lifetime
 04-03 | reviewed | shadowing and -Wshadow
 04-03 | reviewed | global variables
-04-04 | todo | breaking a problem into functions
-04-04 | todo | assert, first use
-04-04 | todo | __func__
-04-04 | todo | _Noreturn
+04-04 | reviewed | breaking a problem into functions
+04-04 | reviewed | assert, first use
+04-04 | reviewed | __func__
+04-04 | reviewed | _Noreturn
 04-05 | todo | recursion
 04-05 | todo | call stack, first look
 04-05 | todo | recursion vs loops

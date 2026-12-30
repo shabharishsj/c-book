@@ -366,9 +366,9 @@ if (scanf("%d", &month) == 1) {
 
 Some shorter ones:
 
-- **`assert(x = 5)`.** One `=` here changes `x`, and the condition is always true. GCC warns you, but not in every case.
-- **Several conditions in one `assert`.** If `assert(a > 0 && b > 0)` fails, you do not know which one it was. Write two.
-- **Comparing a `double` with `==`.** `assert(average(1, 3) == 0.333)` will fail. Test whether the difference is small.
+- **`assert(x = 5)`.** One `=` here changes `x`, and the condition is always true. In an `if`, GCC warns you about this, but not in an `assert`. So look twice.
+- **Several unrelated conditions in one `assert`.** If `assert(width > 0 && height > 0)` fails, you do not know which one it was. Write two. (For the two limits of *one* variable, as with the month, one is fine.)
+- **Comparing a `double` with `==`.** `assert(average(1, 3) == 0.333)` will fail. Test whether the result lies in a small range around the right one: `assert(a > 0.333 && a < 0.334)`.
 - **Functions that are too small.** `int add_one(int n)` helps nobody. A function should save the reader a thought.
 
 ::: wondering
@@ -408,7 +408,7 @@ int main(void)
 [main] 12
 ```
 
-This is handy when you are searching for a mistake and want to see which functions are called, and with what. If you copy the line into another function, the name is right there, too.
+This is handy when you are searching for a mistake and want to see which functions are called, and with what. If you copy the line into another function, it prints the name of that function by itself.
 
 There are also `__FILE__` and `__LINE__`, the name of the file and the number of the line. `assert` uses all three.
 
@@ -449,7 +449,7 @@ int main(void)
 Error 7. The program ends.
 ```
 
-Without `_Noreturn`, GCC would warn that `divide` can reach its end without a `return`. With it, GCC knows that this never happens. If such a function does come back after all, the behaviour is undefined. The header `stdnoreturn.h` offers the nicer spelling `noreturn`. In C23, the attribute `[[noreturn]]` takes its place.
+Without `_Noreturn`, GCC would warn that `divide` can reach its end without a `return`. With it, GCC knows that this never happens. If such a function does come back after all, the behaviour is undefined. The header `stdnoreturn.h` offers the nicer spelling `noreturn`. In C23, a new spelling, `[[noreturn]]`, takes its place.
 
 `assert(condition)` is not a function, by the way, but a *macro*: before the translation, the compiler replaces it by a piece of code. That is why it can show the text of your condition. You will write macros yourself in [Part 9](09-10-macros.md).
 
@@ -473,7 +473,7 @@ int middle(int a, int b)
 int main(void)
 {
     assert(middle(2, 6) == 4);
-    /* assert(middle(3, 6) == 4.5); */
+    /* assert(middle(3, 8) == 5.5); */
     assert(middle(3, 6) == 4);
     /* assert(middle(-3, 0) == -2); */
     assert(middle(5, 5) == 5);
@@ -509,6 +509,7 @@ int middle(int a, int b)
 int main(void)
 {
     assert(middle(2, 6) == 4);
+    assert(middle(3, 8) == 5);
     assert(middle(3, 6) == 4);
     assert(middle(-3, 0) == -1);
     assert(middle(5, 5) == 5);
