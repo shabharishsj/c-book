@@ -36,9 +36,9 @@ So on the left stands the type that you get at the end. On the right stands the 
 In short: *right as far as possible, then left, then out.* It is called the **right-left rule**, or the spiral rule, because the path goes round the name like a spiral.
 
 ```flow alt="Begin at the name. First read everything on the right, square or round brackets. Then read the stars on the left. Is there a round bracket around all of this? Then go out of it, and look to the right again. If not, read the type. Finished."
-start at the name -> right: read [ ] and ( ) -> left: read the stars -> brackets around all this?
-brackets around all this? -yes-> go out of them -> right: read [ ] and ( )
-brackets around all this? -no-> read the type: finished
+Begin at the name -> Look right: read each `[ ]` and `( )` -> Look left: read each star -> Is there a pair of round brackets around all this?
+Is there a pair of round brackets around all this? -yes-> Go out of it -> Look right: read each `[ ]` and `( )`
+Is there a pair of round brackets around all this? -no-> Read the type on the left: finished
 ```
 
 Try it with these, from easy to difficult:
@@ -58,6 +58,19 @@ Let us take the third and the fourth one apart slowly.
 **`int *a[5]`**: The name is `a`. On the right stands `[5]`: "an array of 5". Further to the right, there is nothing. On the left stands `*`: "pointers to". Then the type: "int". So: *a is an array of 5 pointers to int.*
 
 **`int (*a)[5]`**: The name is `a`. On the right stands a closing bracket, so there is nothing for now. On the left stands `*`: "a pointer to". Then comes the opening bracket. Go out of it. On the right stands `[5]`: "an array of 5". On the left, the type: "int". So: *a is a pointer to an array of 5 int.*
+
+Here are both of them once more, step by step:
+
+```layers alt="int star a in brackets 5: right, array of 5. Left, star, pointers to. Type, int. And int, brackets star a, brackets 5: right, nothing. Left, star, a pointer to. Out of the brackets, right, an array of 5. Type, int."
+Step | `int *a[5]` | `int (*a)[5]`
+1 | `a`: a is | `a`: a is
+2 | right, `[5]`: an array of 5 | right: nothing, there is a `)`
+3 | left, `*`: pointers to | left, `*`: a pointer to
+4 | no brackets around it | out of the brackets, right, `[5]`: an array of 5
+5 | the type: int | the type: int
+```
+
+Only the order of "array" and "pointer" is different. And that makes them two completely different things.
 
 ::: mental-model Unpacking a parcel
 A declaration is like a parcel with several layers of wrapping paper. The name lies in the innermost place. You unpack from the *inside to the outside*. Each `[ ]`, each `( )` and each star is one layer, and round brackets show where a layer ends.
