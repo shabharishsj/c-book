@@ -64,7 +64,7 @@ The numbers on your computer will be different, but the second way is always cle
 
 ## The long way to memory [Core]
 
-A processor today can carry out several instructions in a billionth of a second. The memory chips cannot keep up. Until a number arrives from there, the processor could do some hundreds of other things. It would do nothing but wait.
+A processor today can carry out several instructions in a *nanosecond*, a billionth of a second. The memory chips cannot keep up. Until a number arrives from there, some hundreds of instructions could have been carried out. If the processor always had to fetch everything from there, it would spend nearly all its time waiting.
 
 So between them, there are small, very fast memories, the **caches**. What is fetched from the memory is kept there for a while, in the hope that it will soon be needed again:
 
@@ -77,17 +77,17 @@ So between them, there are small, very fast memories, the **caches**. What is fe
 | main memory (RAM) | 8 to 64 GB | about 100 nanoseconds |
 | fast storage (SSD) | 1 TB | about 100,000 nanoseconds |
 
-(These are orders of magnitude. The exact values are different for each processor.)
+(These numbers only show how large the differences are. The exact values are different for each processor.)
 
-The most important thing about it for you: the cache never fetches a single number. It always fetches a **cache line** of mostly 64 bytes. So if you read `grid[0][0]`, the next 15 `int`s arrive at the same time, for free.
+For your programs, one property of the caches is especially important: they never fetch a single number. They always fetch a **cache line**, a piece of mostly 64 bytes that begins at an address divisible by 64. 16 `int`s fit into one line. So if you read the first `int` of a line, the next 15 arrive at the same time, without any further waiting.
 
 ```layers alt="The numbers in the order in which they are read. Along the row, the first one has to be fetched, the 2nd to the 16th have arrived with it, and the 17th has to be fetched again. Down the column, each number lies in a line of its own and has to be fetched."
 Number | 1st | 2nd | 3rd | ... | 16th | 17th
-Along the row | wait | free | free | free | free | wait
+Along the row | wait | is there | is there | is there | is there | wait
 Down the column | wait | wait | wait | wait | wait | wait
 ```
 
-That solves the riddle. Along the rows, one of 16 accesses has to wait. Down the columns, the next number is 16,000 bytes further. Every access needs a new line. And until you come to the second column, the first lines have long been pushed out again. (The second way is not 16 times slower, because the processor does not only wait. It works on several accesses at the same time.)
+That solves the riddle. Along the rows, one of 16 accesses has to wait. Down the columns, the next number is 16,000 bytes further. Every access needs a new line. And one column touches 4000 lines, together 256 KB. That is too much for the small cache of level 1. So when you come to the second column, the first lines have long been pushed out of it, and have to be fetched again from a slower station. (Still, the second way is not 16 times slower. The processor can work on several accesses at the same time, and the larger caches help.)
 
 This is called **locality**. A program is fast if it
 
@@ -116,7 +116,7 @@ For most programs, three habits are enough:
 
 1. **The last index runs in the inner loop.** `grid[r][c]`: outside `r`, inside `c`.
 2. **Arrays are the first choice.** They lie without gaps, and the processor even guesses that you will go on in the same direction, and fetches the next lines in advance.
-3. **Keep together what is used together.** If you need only the age from a million records of people, an array of ages is better than an array with everything.
+3. **Keep together what is used together.** Suppose that you store the name, the address and the age of a million people. If you often need only the ages, put them into an array of their own. Then each cache line contains 16 ages, and no names in between that nobody needs at the moment.
 
 But the order of the steps is always: first write it correctly and simply. Then *measure* whether it is too slow, and where. Only then change something. For a grid of 10 x 10, all of this does not matter, because it fits completely into the cache.
 
@@ -131,23 +131,33 @@ Real place in the memory chip | `0x1a40052c` | `0x3f91752c`
 Value there | 5 | 99
 ```
 
-(The real places are only an example.) The addresses that a program sees are **virtual**. For each access, the processor translates them into a **physical** address, that of the real memory chip. For this, there is a table for each process. It is divided into **pages** of 4096 bytes:
+(The real places are only an example.) The addresses that a program sees are **virtual**. For each access, the processor translates them into a **physical** address, that of the real memory chip.
 
-```flow alt="A program uses a virtual address. The page table of this process says in which physical page it lies. If there is an entry, the access is made. If not, the operating system decides: provide a page, or stop the program."
-The program uses a virtual address -> Is there an entry for it in the page table of this process? -yes-> The processor goes to the physical address in the RAM [good]
-Is there an entry for it in the page table of this process? -no-> Was this area promised to the program, for example by `malloc`? -yes-> The system provides a page, and the program goes on
-Was this area promised to the program, for example by `malloc`? -no-> Segmentation fault: the program is stopped [bad]
+For this, all memory is divided into **pages** of 4096 bytes. The bytes 0 to 4095 are page 0, the next 4096 bytes are page 1, and so on. For each running program (a *process*), there is a table, the **page table**. It says for each virtual page in which physical page it really lies. An address is translated in three steps:
+
+1. Divide it by 4096. The result is the number of the page, and the remainder is the place in the page.
+2. Look up the number of the page in the table. There stands the number of the physical page.
+3. The place in the page stays the same.
+
+For example, the virtual address 8200 is place 8 in page 2, because 2 * 4096 + 8 = 8200. If the table says that page 2 lies in the physical page 5, the real address is 5 * 4096 + 8 = 20488. (In the table above, you can see it as well: the last three hex digits, `52c`, are the same in both addresses. They are the place in the page.)
+
+And this is what happens with each access:
+
+```flow alt="A program uses a virtual address. Is there an entry in the page table of this process that allows this access? Then it is made. If not, the operating system decides. Was the area promised to the program? Then it provides a page. If not, it stops the program."
+The program uses a virtual address -> Is there an entry in the page table of this process that allows this access? -yes-> The processor goes to the physical address in the memory chip [good]
+Is there an entry in the page table of this process that allows this access? -no-> Was this access promised to the program, for example by `malloc`? -yes-> The system provides a page, and the program goes on
+Was this access promised to the program, for example by `malloc`? -no-> Segmentation fault: the program is stopped [bad]
 ```
 
 This explains many things that you have already seen:
 
 - **Programs cannot disturb each other.** There is simply no virtual address in your program that leads to the memory of another one.
 - **`NULL` crashes.** For the page around the address 0, there is never an entry.
-- **Read-only data** are pages whose entry says "read only".
+- **Read-only data** are pages whose entry says "read only". A write to them is refused.
 - **There can be huge gaps** between heap and stack. Only the pages that are used need an entry.
 - **Libraries are shared.** The code of `printf` exists only once in the memory. In every process, an entry leads to it.
 
-And there is one more effect: memory is provided *only when you use it*. `malloc` with 100 MB first gives you only the promise: the system notes down that this area belongs to you. The pages come with the first write. (You need not understand the function `resident_mb`. It reads from the system how much real memory the program occupies.)
+And there is one more effect: memory is provided *only when you use it*. `malloc` with 100 MB first gives you only the promise: the system notes down that this area belongs to you. The pages come with the first write. (You need not understand the function `resident_mb`. It reads from the system how much real memory the program occupies. In `main`, `100UL` is the number 100 with the type `unsigned long`, so that the multiplication has enough room.)
 
 ```c file=promise.c varying-output
 #include <stdio.h>
@@ -214,11 +224,11 @@ On a small microcontroller, most of this does not exist:
 | memory | gigabytes | 8 to 512 KB of RAM |
 | addresses | virtual, with a table for each process | real. Address 0x20000000 is a certain place on the chip. |
 | protection | every process on its own | mostly none. Every pointer reaches everything. |
-| access through `NULL` | crash | often reads the first word of the program memory, *without any error* |
+| access through `NULL` | crash | often reads the beginning of the memory in which the program lies, *without any error* |
 | cache | several levels | mostly none, and so the time of an access is predictable |
-| program | in the RAM | runs directly from the flash |
+| program | is loaded into the RAM | runs directly from the flash, the memory that keeps its content without power |
 
-That sounds like a disadvantage, and in many ways it is. But there is also something liberating about it: you can say for every byte of memory what it is good for. And you can say for every access how long it takes. For a machine that has to brake in time, this is worth more than speed.
+That sounds like a disadvantage, and in many ways it is. But there is also something liberating about it: you can say for every byte of memory what it is good for. And you can say for every access how long it takes. For the brakes of a car, this is worth more than speed.
 
 Larger chips have a cache after all, and with it, new problems: if a hardware unit writes to the memory by itself, there may still be old data in the cache. ([Part 18](18-04-barriers-dma-and-cache.md))
 :::
@@ -264,7 +274,7 @@ int main(void)
 Some shorter ones:
 
 - **Measuring only once.** The first run is often slower, because the caches are still empty. Measure several times.
-- **"My program needs 4 GB!"** Look at the *resident* memory in the task manager and not at the virtual one. That is only the promise.
+- **"My program needs 4 GB!"** Tools such as `top` show two numbers for each program. *Virtual* is what has been promised to it. *Resident* is what it really occupies. Look at the resident one.
 - **Trusting that memory after `malloc` is really there.** Linux promises more than it has. If it becomes really scarce, it ends a process.
 - **Tables that are too large.** A table with ready-made results is only fast if it fits into the cache. Sometimes, calculating is faster than looking up.
 
@@ -277,7 +287,7 @@ Some shorter ones:
 :::
 
 ::: tip The rule of thumb with the zeros
-Remember four numbers: cache 1, memory 100, SSD 100,000, and a message to the other side of the world 100,000,000 nanoseconds. If a program is slow, the first question is not "how many additions?" but "how often does it go one station further out than necessary?"
+Remember four numbers, in nanoseconds: cache 1, memory 100, and SSD 100,000. The fourth one is new: a message to a computer on the other side of the world and back takes more than 100,000,000. If a program is slow, the first question is not "how many additions?" but "how often does it go one station further out than necessary?"
 :::
 
 ::: fun-fact A nanosecond in the hand
@@ -285,12 +295,12 @@ The computer pioneer Grace Hopper often had to explain to generals and managers 
 
 Hundreds of people have taken such a "nanosecond" home with them. Some of them are in a museum today. Later, when computers became faster, she handed out ground pepper: each grain a picosecond, a thousandth of it.
 
-With the wire in your hand, you understand at once why a cache has to be close to the processor. For 100 nanoseconds, she would have had to bring 30 metres.
+With the wire in your hand, you understand one reason why the first cache lies directly beside the processor, on the same chip. A signal has to go there and back, and even 15 centimetres would cost a whole nanosecond. (For the memory chips, the way is only a small part of the 100 nanoseconds. Most of the time is needed in the chips themselves.)
 :::
 
 ## A more useful example [Deeper]
 
-Often, one can keep the rows and columns, and only change the order in which one goes through them. This section is for readers who know the multiplication of matrices from mathematics. The others can skip it. One learns the three loops in the order `i, j, k`. In the innermost one, `b[k][j]` jumps from row to row. If one exchanges the two inner loops, all accesses run along the rows:
+Often, one only has to change the order of the loops, and the calculation stays the same. This section is for readers who know the multiplication of matrices from mathematics. The others can skip it. In books, the three loops usually stand in the order `i, j, k`. In the innermost one, `b[k][j]` jumps from row to row. If one exchanges the two inner loops, all accesses run along the rows:
 
 ```c file=matrix.c
 #include <assert.h>
@@ -340,9 +350,9 @@ Try it with `N = 1000`, and measure both parts. The difference is considerable, 
 
 ## Details [Expert]
 
-- The translation itself needs a cache as well, the **TLB**. It holds some hundred to some thousand entries. If you jump through a large area with steps of 4096 bytes, each access misses this one, too. For large data, there are *huge pages* of 2 MB.
-- A cache is not completely free in where it puts a line. Addresses at a distance of a certain power of two compete for the same few places. So a grid with 4096 columns can be much slower than one with 4097.
-- If two cores of the processor write to different variables in the same cache line, the line wanders back and forth between them (*false sharing*). For this, one needs `alignas(64)`.
+- The translation itself needs a cache as well, the **TLB**. It holds some hundred to some thousand entries. If you jump through a large area with steps of 4096 bytes, each access needs a new page, and this cache does not help any more, either. For large data, there are *huge pages* of 2 MB.
+- A cache cannot put a line just anywhere. For each address, there are only a few places in the cache that are allowed, often 8. Addresses that are exactly 4096 bytes apart (or a multiple of it) mostly share the same few places. In a grid whose rows have such a length, a whole column therefore fights for 8 places. So a grid with 4096 columns can be much slower than one with 4097.
+- A processor has several *cores*, each of which can run a program. If two of them write to different variables in the same cache line, the line wanders back and forth between them (*false sharing*). For this, one needs `alignas(64)`.
 - If a process creates a copy of itself, both share all pages at first. Only when one of them writes is this page copied (*copy on write*).
 - The size of a page is not the same everywhere. Apple's processors use 16 KB. `sysconf(_SC_PAGESIZE)` tells you.
 - With `perf stat -e cache-misses ./program`, Linux counts the misses, if the hardware and the rights allow it. In a virtual machine, this is often not possible. (It was not tried out for this book.)
@@ -417,7 +427,7 @@ In both cases, 4 fetches. But the first program read 16 numbers with them, and t
 :::
 
 ::: exercise 2 Complete the translation
-This program translates virtual addresses with a tiny page table. A page has 4096 bytes. `table[n]` contains the number of the physical page for the virtual page `n`, or -1 if there is none. Complete `translate`. It hands back the physical address or -1. Save the program as `ex2.c`.
+This program translates virtual addresses with a tiny page table. It follows the three steps from this chapter. `table[n]` contains the number of the physical page for the virtual page `n`, or -1 if there is none. Complete `translate`. It hands back the physical address or -1. Save the program as `ex2.c`.
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -495,7 +505,7 @@ Page 0 has no entry: that is the crash with `NULL`.
 :::
 
 ::: exercise 3 Repair the slow and wrong table
-This program should find the largest value of each *row* and print the sum of them. It is slow, because both of its loops go down the columns, and it is also wrong. Repair everything: the order in both places, and the comparison. It should print `sum of the largest: 5498500`. Save it as `ex3.c`.
+This program should find the largest value of each *row* and print the sum of them. It has two pairs of loops, one for filling and one for searching. It is slow, because both pairs go down the columns, and it is also wrong. Repair everything: the order in both places, and the comparison. It should print `sum of the largest: 5498500`. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -575,9 +585,9 @@ sum of the largest: 5498500
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that turns a large grid round its diagonal: `to[c][r] = from[r][c]`. One of the two is always read or written down the columns. The remedy: work in *blocks* of 16 x 16. Such a block touches only 16 rows, so about 16 to 32 lines on each side. They all fit into the cache, and each of them is used completely before it is pushed out.
+Write a program `ex4.c` that exchanges the rows and the columns of a large grid: the first row becomes the first column, the second row the second column, and so on. (In mathematics, one calls this *transposing*.) So `to[c][r] = from[r][c]`. One of the two is always read or written down the columns. The remedy: work in *blocks* of 16 x 16. In each grid, such a block touches 16 rows, and in each row 16 `int`s, so one cache line, or two if it does not begin at the border of a line. That is at most 32 lines for each grid. They all fit into the cache, and each of them is used completely before it is pushed out.
 
-Write two functions, `transpose_simple` and `transpose_blocks`, for a grid of 1000 x 1000 `int`s. (1000 is not divisible by 16. Think of the edge.) Fill the source with `r * 1000 + c`. Check with `memcmp` that both results are equal, and with `assert` that `to[7][3]` is 3007. Print `Both are equal.` After that, measure both for yourself.
+Write two functions, `void transpose_simple(int to[N][N])` and `void transpose_blocks(int to[N][N])`, for a grid of 1000 x 1000 `int`s. You need three `static` grids: the source `from`, and one target for each function. (1000 is not divisible by 16. Think of the edge.) Fill the source with `r * 1000 + c`. Check with `memcmp` that both results are equal, and with `assert` that `to[7][3]` is 3007. Print `Both are equal.` After that, measure both for yourself.
 
 ::: hint
 Four nested loops: two over the beginnings of the blocks, in steps of 16, and two within the block.
@@ -644,7 +654,7 @@ Both are equal.
 :::
 
 ::: challenge 5 Building a cache
-Simulate a small cache and count its hits. It has 8 places, and each holds a line of 64 bytes. The line with the number `n` (address divided by 64) can lie only at the place `n % 8`. If it is there, that is a hit. If not, it is fetched, and pushes out what was there before.
+Simulate a small cache and count its hits. It has 8 places, and each holds a line of 64 bytes. The line with the number `n` (address divided by 64) can lie only at the place `n % 8`. If it is there, that is a *hit*. If not, that is a *miss*: it is fetched, and pushes out what was there before.
 
 Write `bool cache_access(size_t address)`, which hands back whether it was a hit, and `void cache_clear(void)`. With it, compare the two orders for a grid of 32 x 32 `int`s (4 bytes each) that begins at the address 0. Print the hits for both, out of 1024:
 
