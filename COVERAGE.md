@@ -595,8 +595,8 @@ Before finishing a chapter, check its text against its lines here and update the
 13-14 | reviewed | memory ordering basics
 13-15 | reviewed | calling conventions and ABI
 13-15 | reviewed | reading simple assembly
-13-16 | todo | inline assembly
-13-16 | todo | operands and clobbers
+13-16 | reviewed | inline assembly
+13-16 | reviewed | operands and clobbers
 13-17 | todo | C with C++
 13-17 | todo | extern "C"
 13-17 | todo | where the languages differ

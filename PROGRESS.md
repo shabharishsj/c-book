@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 13-16 (Inline assembly)**: inline assembly, operands and clobbers (COVERAGE). The barrier `__asm__ volatile ("" : : : "memory")` is already known from 13-07 and 13-14.
+**Write 13-17 (C and C++ together)**: C with C++, `extern "C"`, where the languages differ (COVERAGE). C++ examples use `g++ -std=c++17`.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -119,6 +119,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 13-16, inline assembly and the inlining decisions of GCC, Nadav Amit, October 2018 (read): gcc.gnu.org/pipermail/gcc/2018-October/227480.html (quote, 379 functions, macros as repair); gcc.gnu.org/onlinedocs/gcc/Size-of-an-asm.html (newlines and separators are counted, asm inline). That asm inline came with GCC 9: search result, lkml.iu.edu/1909.0/04764.html
 - 13-15, Compiler Explorer, Matt Godbolt, 22 May 2012, renamed 30 April 2014 (only search result, pages refused): xania.org/202206/happy-birthday-ce, blog.jetbrains.com/clion/2017/10/godbolting-your-cpp-code
 - 13-14, the declaration "Double-Checked Locking is Broken" (read, undated): cs.umd.edu/~pugh/java/memoryModel/DoubleCheckedLocking.html
 - 13-13, compare and swap and the initials of Charlie Salisbury, about 1970: only from posts of Lynn Wheeler and the talk page (search result: groups.google.com/g/comp.arch/c/1zNPUHo8YoI, wikipedia Talk:Compare-and-swap); the box says that there is no document. en.wikipedia.org/wiki/Compare-and-swap (read).
@@ -302,6 +303,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - Browser check of Part 11, 2026-12-31: links, a quiz, all kinds of its diagrams, dark mode and phone width were fine.
 - Browser checks of Parts 1 to 10, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
   mode and phone width were fine in the built-in browser.
+- 13-16: the Cortex-M functions are compiled, not run. godbolt.org is described as the way for Arm computers, not tried. The examples for x86-64 do not work on Arm (uname -m: aarch64).
 - 13-11: ThreadSanitizer of GCC 15 crashes with `thrd_create`, so 13-11 and 13-12 have a header `tsan-threads.h` that maps <threads.h> to pthreads.
 - 12-06: libFuzzer (needs Clang) and AFL++ are described, not run.
 - 12-02: attaching GDB to a running program (`gdb -p`) is NOT TESTED: Ubuntu allows it only with sudo.
@@ -476,6 +478,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | atomic | the ticket machine at an office | it protects only its one number | 13-13 |
 | memory ordering | letters between two towns; a registered parcel is a release | letters get lost, writes only arrive late | 13-14 |
 | assembly | a cook with a few bowls and a storeroom far away | the instructions contain no purpose | 13-15 |
+| inline assembly | a secretary who copies a sentence in a foreign language, with a form: comes out, is needed, is disturbed | the compiler never asks back | 13-16 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -630,6 +633,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-13 | atomic, `atomic_int`, `atomic_load`, `atomic_store`, `atomic_exchange`, `atomic_fetch_add`, compare-and-exchange (weak, strong), lock-free, [Deeper] `atomic_flag`, spinlock, [Expert] ABA problem |
 | 13-14 | store buffer, memory order, `_explicit`, relaxed, release, acquire, seq_cst (default), fence, `atomic_signal_fence`, double-checked locking, queue without a lock for two, [Deeper] synchronizes with, happens before |
 | 13-15 | instruction, register, label, calling convention, ABI, link register, `lea`, usual tricks of the compiler, `objdump -d -S`, [Deeper] frame with -O0, [Expert] red zone of the ABI |
+| 13-16 | inline assembly, `__asm__`, template, operand, constraint (`r`, `a` to `d`, `m`, `i`, `=`, `+`, `=&`), clobber, `"cc"`, flags, `"memory"`, `__asm__ volatile`, AT&T notation, `cpuid`, `rdtsc`, `wfi`, `cpsid i`, `primask`, critical section with interrupts, CMSIS, intrinsic, `<cpuid.h>`, [Deeper] `asm inline`, a function in a `.s` file, [Expert] `"=@cco"`, `asm goto`, basic asm |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -781,6 +785,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-13 | one operation on one variable; an atomic variable only once per line | no data race means no mistake | one changed word |
 | 13-14 | a mutex contains everything; keep the default order | there is one common order of events | think it through, and be wrong |
 | 13-15 | jump backwards is a loop; reading is for understanding, measuring for deciding | fewer instructions are faster | riddle: a division without a division |
+| 13-16 | GCC only copies the text, and believes the form | the compiler checks or understands the instruction | finished demo: the name of the processor |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -998,7 +1003,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 13-13-atomics | Atomics | reviewed
 - 13-14-memory-ordering | Memory ordering | reviewed
 - 13-15-reading-assembly | Reading assembly | reviewed
-- 13-16-inline-assembly | Inline assembly | todo
+- 13-16-inline-assembly | Inline assembly | reviewed
 - 13-17-c-and-cpp-together | C and C++ together | todo
 - 13-18-c23-new-keywords | C23 new keywords | todo
   - Note: C23 chapters: state the minimum GCC or library version per feature and test it with a probe.
