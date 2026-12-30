@@ -21,7 +21,9 @@ price:
 	ret
 ```
 
-(The long option only switches off some additional lines for the debugger. `endbr64` is a protection against certain attacks and does no calculation.) Where is the multiplication by 4? Where is the variable `total`? Where are the 2 and the 3? One single instruction, `lea`, does everything, and a 6 stands there that you have never written.
+(You need not learn this command. `-S` says: stop after the assembly. `-O1` switches on the optimiser at its lowest level, `-O0` switches it off, and `-O2` does more. `-o -` prints the result on the screen. `grep` then picks out the line that begins with `price:` and the three lines after it. The other options only make the output shorter and easier to read.)
+
+`endbr64` is a protection against certain attacks and does no calculation, and `ret` is the return. Where is the multiplication by 4? Where is the variable `total`? Where are the 2 and the 3? One single instruction, `lea`, does everything. It means: take the register `rdi`, in which the argument `count` arrives, times 4, plus 6, and put the result into the register `eax`, in which a function hands back its result. And the 6, you have never written.
 
 Somebody has *understood* your function, and then said it in a completely different way. In this chapter, you follow this one line through the whole compiler, and look at every stage.
 
@@ -47,7 +49,7 @@ There are two ways to bridge this gap:
 | mistakes in line 90 | reported before the start | often only when line 90 is reached |
 | typical | C, C++, Rust | shell scripts, Python |
 
-The border is not sharp. Python first translates into an intermediate code of its own, and then runs this. And the JavaScript in your browser is translated into machine code while it is running, as soon as a part is needed often. C is normally compiled. That is why the finished program needs neither GCC nor your source code any more.
+The border is not sharp. Python first translates the text into simpler steps of its own, and then its interpreter carries out these. And the JavaScript in your browser is translated into machine code while it is running, as soon as a part is needed often. C is normally compiled. That is why the finished program needs neither GCC nor your source code any more.
 
 ## The stages [Core]
 
@@ -55,7 +57,7 @@ The border is not sharp. Python first translates into an intermediate code of it
 The text of your program -> Stage 1: Cut it into words, the *tokens* -> Stage 2: Find the structure: build a *tree* -> Stage 3: Check whether it makes sense: *types* -> Stage 4: Write it as a list of tiny steps, the *intermediate code* -> Stage 5: Improve these steps -> Stage 6: Write instructions of your processor: *assembly*
 ```
 
-(In front of it, the preprocessor does its work with `#include` and `#define`. And behind it come assembler and linker. All that is in [How the build works](09-03-how-the-build-works.md).)
+(Before stage 1, the preprocessor does its work with `#include` and `#define`. And after stage 6 come assembler and linker. All that is in [How the build works](09-03-how-the-build-works.md).)
 
 ### 1. Cutting into words: tokens
 
@@ -71,7 +73,9 @@ The lexer has one simple rule: **take as many characters as possible.** So `a+++
 
 Now comes the **parser**. It knows the grammar of C, and builds a tree from the row of tokens. Such a tree is called a *syntax tree*:
 
-```flow tree alt="The syntax tree of count times 4 plus 2 times 3. At the top is the plus. On its left is a multiplication with count and 4, on its right a multiplication with 2 and 3."
+(Read it from the top to the bottom: to get the upper value, one first needs the values below it.)
+
+```flow tree alt="The syntax tree of count times 4 plus 2 times 3. At the top is the variable total, which gets the result of the plus. On its left is a multiplication with count and 4, on its right a multiplication with 2 and 3."
 `total` gets this value -> `+` adds its two sides -> `*` multiplies `count` and 4 -> `count`
 `*` multiplies `count` and 4 -> `4`
 `+` adds its two sides -> `*` multiplies 2 and 3 -> `2`
@@ -101,7 +105,7 @@ $ gcc -std=c17 -c -fdump-tree-original=/dev/stdout price.c
 }
 ```
 
-(The line with `total` appears twice, because GCC lists first the declarations and then the steps. Your function still has only one `total`.)
+(The line with `total` appears twice: once in the list of the variables, and once as a step. Your function still has only one `total`.)
 
 Look: `2 * 3` has already become `6`. Something that never changes can be calculated once by the compiler, and then nobody has to do it any more. This is called **constant folding**. It is so simple that GCC does it along the way, even without optimisation.
 
@@ -125,11 +129,11 @@ int price (int count)
 
 (Names such as `_1` and those with `D.` and a number are auxiliary variables that GCC has invented.) It still looks a bit like C, but there is no complicated expression left.
 
-Why this detour, and not straight to machine code? Because of the numbers. GCC understands C, C++, Fortran, Ada and more, and writes code for dozens of processors. With a common language in the middle, everybody has to do only *their* half: C → middle, and middle → ARM. And everything that is improved in the middle is good for all of them.
+Why this detour, and not straight to machine code? GCC understands several languages, such as C, C++ and Fortran, and writes code for dozens of kinds of processors, for example those in PCs and those in phones. Suppose that there are 5 languages and 20 processors. If each language were translated directly for each processor, one would need 5 times 20, so 100 different translators. With a common language in the middle, one needs only 5 for the way in and 20 for the way out. And everything that is improved in the middle is good for all of them.
 
 ### 5. Improving
 
-Now the optimiser goes to work, in more than two hundred steps, and each of them does one small thing: remove what nobody needs, pull calculations out of loops, insert small functions directly. What it may do and what not is the topic of [the next chapter](09-02-what-the-optimiser-may-do.md). Without the option `-O`, hardly any of this happens.
+Now the optimiser goes to work, in more than two hundred steps, and each of them does one small thing: remove what nobody needs, pull calculations out of loops, put the content of a small function directly in the place where it is called. What it may do and what not is the topic of [the next chapter](09-02-what-the-optimiser-may-do.md). Without the option `-O`, hardly any of this happens.
 
 ### 6. Writing assembly
 
@@ -151,14 +155,14 @@ price:
 	ret
 ```
 
-You need not be able to read this. But compare it with the GIMPLE above: `sal eax, 2` shifts by two bits to the left, so times 4. `add eax, 6` is the `+ 6`. And the many `mov` fetch values from the stack and put them back, exactly as you wrote it, with a real variable `total` at the place `rbp-4`.
+You need not be able to read this. But compare it with the GIMPLE above: `sal eax, 2` shifts by two bits to the left, so times 4. `add eax, 6` is the `+ 6`. And the many `mov` fetch values from the stack and put them back, exactly as you wrote it, with a real variable `total` on the stack, at the place `-4[rbp]`.
 
-With `-O1`, all this became `lea eax, 6[0+rdi*4]`. This instruction was actually made for calculating addresses, such as `&a[i]`: a number times 4, plus a distance. The compiler has noticed that your price has the same form.
+With `-O1`, all this became `lea eax, 6[0+rdi*4]`. This instruction was actually made for calculating addresses. For an array of `int`, the address of `a[i]` is `i` times 4, plus the address of the beginning. Your price is `count` times 4, plus 6. The compiler has noticed that this has the same form. The instruction only calculates, and does not care whether the result is an address.
 
 ::: mental-model A translator of instructions for assembly
-Imagine somebody who translates the instructions for a cupboard. They read letters and recognise words. From the words, they build sentences. They check whether the sentence makes sense ("Screw the door into the glue" cannot be right). Then they *forget the wording*, keep only the meaning, and write it down in the other language as a native speaker would say it. And if step 3 and step 7 can be done at once, they combine them.
+Imagine somebody who translates the instructions for a cupboard. They read letters and recognise words. From the words, they build sentences. They check whether the sentence makes sense ("Screw the door into the glue" cannot be right). Then they *forget the wording*, keep only the meaning, and write it down in the other language as a native speaker would say it. And if two steps for building the cupboard can be done at once, they combine them.
 
-**Where this breaks down:** a human translator asks back if the author has obviously made a mistake: "Do you really mean 200 screws?" A compiler translates it faithfully.
+**Where this breaks down:** a human translator asks back if the author has obviously made a mistake: "Do you really mean 200 screws?" A compiler does not ask. It keeps the meaning of what you have written, even if it is nonsense.
 :::
 
 ```quiz
@@ -228,10 +232,12 @@ type-error.c:3:21: error: invalid operands to binary * (have ‘char *’ and �
 
 | Stage | It reports | Typical words in the message |
 |---|---|---|
-| lexer (it delivers one token after the other to the parser, so it is already "in function main") | a character or a word that does not exist | "missing terminating", "invalid suffix", "stray" |
+| lexer | a character or a word that does not exist | "missing terminating", "invalid suffix", "stray" |
 | parser | a sentence that is not C | "expected ... before ..." |
 | types | a sentence without meaning | "undeclared", "incompatible", "invalid operands" |
 | improving | something strange on the way through the program (it follows the values from step to step, and so notices such things) | "may be used uninitialized", "used after free" |
+
+(Why does even the message of the lexer say "In function 'main'"? In reality, the first stages work hand in hand: whenever the parser needs the next token, it asks the lexer for one.)
 
 There are two practical rules in this:
 
@@ -263,18 +269,18 @@ int main(void)
 average: 11
 ```
 
-No error, no warning. For the compiler, `ada + bob / 2` is a perfectly good sentence. That it is not an average, it cannot know: you have never told it what `average` *means*. For it, this is only a name.
+No error, no warning. For the compiler, `ada + bob / 2` is a perfectly good sentence. But the average of 7 and 8 is 7.5, or 7 as an `int`, and not 11. Here, `bob / 2` is calculated first, and round brackets are missing: `(ada + bob) / 2`. The compiler cannot know this. You have never told it what `average` *means*. For it, this is only a name.
 
 A compiler cannot find:
 
 - **Mistakes in thinking.** It checks whether what you have written is allowed, and not whether it is what you wanted.
 - **Mistakes that depend on values.** `a[i]` is right for `i = 3` and wrong for `i = 30`. If `i` comes from the keyboard, nobody can know this beforehand.
-- **Everything in general, even in principle.** Alan Turing proved in 1936 that there can be no method that says for *every* program whether it will ever come to an end. So a compiler must either overlook some mistakes, or sometimes warn although everything is right. GCC does a bit of both.
+- **Everything in general, even in principle.** Alan Turing proved in 1936 that there can be no method that says for *every* program whether it will ever come to an end. That is important here. Suppose that a mistake stands behind a loop. Is it ever reached? To know this, the compiler would have to know whether the loop ends. So there will always be programs for which it cannot be sure. Then it must either overlook a mistake, or warn although everything is right. GCC does a bit of both.
 
 Therefore, you need the other tools as well: `assert`, tests, sanitizers, Valgrind. They look at the *running* program. The compiler is the first net, and not the last one.
 
 ::: in-firmware Two compilers in one
-The compiler for a microcontroller is mostly the same GCC. It runs on your PC, but its last stage writes instructions for a *different* processor, for example an ARM Cortex-M. This is called a *cross compiler*. All the stages in front of it are identical. That is why the messages, the warnings and the optimisation are the same as the ones you already know. You will install one in [Part 16](16-07-cross-compiling.md).
+The compiler for a small chip is mostly the same GCC. It runs on your PC, but its last stage writes instructions for a *different* processor. This is called a *cross compiler*. All the stages in front of it are identical. That is why the messages, the warnings and the optimisation are the same as the ones you already know. You will install one in [Part 16](16-07-cross-compiling.md).
 :::
 
 ## Mistakes everyone makes [Core]
@@ -336,9 +342,9 @@ int main(void)
 366 366
 ```
 
-**What you see:** no warning at all, but 2023 was not a leap year.
+**What you see:** no warning at all, but 2023 was not a leap year. (A year is a leap year if it can be divided by 4. The full centuries are an exception, such as 1900, but not if they can be divided by 400, such as 2000.)
 
-**Why:** `||` in place of `&&`. Both are good C.
+**Why:** the first `||` should be a `&&`. As it is written, every year that cannot be divided by 100 counts as a leap year, and so 2023 does, too. For the compiler, both are good C.
 
 **Fixed:** `(year % 4 == 0 && year % 100 != 0) || year % 400 == 0`
 
@@ -347,15 +353,15 @@ int main(void)
 
 Some shorter ones:
 
-- **Ignoring warnings because the program runs.** Each one is a place at which somebody who has read very much C raises an eyebrow. Have zero of them. Then you notice every new one.
-- **Reading only the last message.** With many errors, the first one is at the top. `gcc ... 2>&1 | head` shows only the beginning.
+- **Ignoring warnings because the program runs.** Each one names a place that experience has shown to be suspicious. Repair them all. If there are zero, you notice every new one at once.
+- **Reading only the last message.** With many errors, the first one is at the top. `gcc ... 2>&1 | head` shows only the beginning. (`2>&1` sends the messages the same way as normal output, so that `|` can hand them to `head`, which shows the first ten lines.)
 - **`a+++b` and similar puzzles.** The lexer decides, and it does not guess what you mean. Separate the parts with spaces: `a++ + b`.
 - **Blaming the compiler.** Bugs in compilers exist, but they are rare. As long as the sanitizers find something, it is your program.
 
 ::: wondering
 **Is GCC written in C itself?** Yes, for a long time in C, and today in C++. So a compiler translates the next version of itself. How the first one came about is described in [the story of C](01-08-the-story-of-c.md).
 
-**Does every compiler have exactly these stages?** All large ones have something similar. Clang calls its intermediate code LLVM IR. Small compilers leave out the middle.
+**Does every compiler have exactly these stages?** All large ones have something similar. Clang, the other well-known compiler for C, calls its intermediate code LLVM IR. Small compilers leave out the middle.
 
 **How long does this all take?** For a small file, some hundredths of a second. For large programs with thousands of files, minutes to hours. That is why one translates only what has changed. See [Part 11](11-05-make-basics.md).
 :::
@@ -367,9 +373,9 @@ On the website Compiler Explorer (godbolt.org), you write C on the left and see 
 ::: bug-story Six months
 At the beginning of the 1950s, programs were written in machine code or something very near to it. In 1954, John Backus and a small team at IBM planned something that hardly anybody believed in: one would write down a *formula*, and a program would turn it into machine code that is as good as that of an experienced person. The language was called FORTRAN.
 
-They travelled round and told their customers about it. The listeners, Backus wrote later, were mostly sceptical. They had heard too many such promises. When would it be finished? In six months. And this, he admits with an exclamation mark, stayed the answer until it really was finished: in April 1957, more than two years later.
+At that time, writing machine code by hand was slow and expensive work. The team travelled round and told IBM's customers about the plan. The listeners, Backus wrote later, were mostly sceptical. They had heard too many such promises. When would it be finished, people asked. In six months. And this, he admits with an exclamation mark, stayed the answer until it really was finished: in April 1957, more than two years later.
 
-But it was worth it. When the first translated pieces came out of the machine, the team sat over them at night and was astonished at its own creation. The compiler had rearranged calculations in a way that made the programs fast, and that they, as programmers, would not have thought of themselves.
+But it was worth it. When the compiler had translated the first small programs, the team studied the machine code at night and was astonished at its own creation. The compiler had rearranged calculations in a way that made the programs fast, and that they, as programmers, would not have thought of themselves.
 
 You have just experienced the same thing, with `lea`.
 :::
@@ -384,14 +390,14 @@ a * b;
 
 A multiplication whose result nobody uses? Or the declaration of a pointer `b` to the type `a`? It depends on whether `a` is a variable or was created with `typedef`. The grammar alone cannot decide this. So the parser has to look up in the list of known names while it is still building the tree. Among people who write compilers, this is known as the "typedef problem". It is the reason why the names from `typedef` must be known *before* they are used.
 
-For similar reasons, C has the rule that everything must be declared before its use: the first compilers read the source text once from top to bottom, and had no memory left for a second round. The rule has remained to this day.
+So C has the rule that everything must be declared before its use. This also had a practical reason: the first compilers read the source text only once, from top to bottom, because the computers had too little memory to keep it all. The rule has remained to this day.
 
 ## The exact rules [Expert]
 
-- The standard does not describe any compiler. It only speaks of eight *translation phases*, and of what a program has to do. How an implementation does it is its business.
-- It demands a **diagnostic** (a message) for every violation of a syntax rule or a *constraint* (a rule that the standard lists under this heading, for example "both operands must be numbers"). Whether it is called an error or a warning is up to the implementation. After it, it may even translate the program. GCC does this with some old errors, unless you write `-pedantic-errors`.
+- The standard does not describe any compiler. It only says in which order certain things take effect (it calls this the *translation phases*, and there are eight of them), and what a program has to do. How an implementation does it is its business.
+- It demands a **diagnostic** (a message) for every violation of a syntax rule or a *constraint* (a rule that the standard lists under this heading, for example "both operands must be numbers"). Whether it is called an error or a warning is up to the compiler. It may even translate the program after the message. GCC does this with some rules that very old programs often break, unless you write `-pedantic-errors`.
 - For undefined behaviour, *no* message is demanded.
-- "Take as many characters as possible" is known as *maximal munch*. That is why `x = y/*p;` begins a comment and does not divide by `*p`.
+- "Take as many characters as possible" is known as *maximal munch*. That is why `x = y/*p;` does not divide by `*p`. The lexer takes the characters `/*` together, and they begin a comment.
 - Constant expressions *must* be evaluated by the compiler where the standard demands them: array sizes, `case`, `_Static_assert`, start values of static variables. Everywhere else, it may.
 
 ## Exercises [Core]
@@ -456,7 +462,7 @@ And `10 - 4 - 3` is 3 and not 9, because the parser builds the tree from the lef
 :::
 
 ::: exercise 2 Complete the lexer
-This program cuts an expression into tokens. Complete `next_token`: it skips spaces, and copies the next token to `token`. A token is a number (several digits), a name (letters and digits, beginning with a letter), or a single other character. It returns the place behind the token, or `NULL` at the end of the text. Save it as `ex2.c`.
+This program cuts an expression into tokens. Complete `next_token`: it skips spaces, and copies the next token to `token`. A token is either a row of letters and digits, such as `13`, `total` or `x2`, or a single other character. (A real lexer would report `2x` as a mistake. Here, it may be one token.) At most 31 characters of a token are stored. It returns the place behind the token, or `NULL` at the end of the text. Save it as `ex2.c`.
 
 ```c file=ex2-starter.c starter
 #include <ctype.h>
@@ -491,11 +497,11 @@ The output should be:
 ```
 
 ::: hint
-First the spaces: `while (isspace((unsigned char)*text)) text++;`. Then look at the first character and decide between three cases.
+First the spaces: `while (isspace((unsigned char)*text)) text++;`. Then look at the first character. There are three cases: the end mark, a letter or digit, or something else.
 :::
 
 ::: hint
-Names and numbers can be read by the same loop: as long as `isalnum` says yes, and there is room. For this exercise, `2x` may be one token.
+Names and numbers can be read by the same loop: as long as `isalnum` says yes, and there is room.
 :::
 
 ::: solution
@@ -642,7 +648,7 @@ error
 
 (The lines with the expressions are typed.) There may be spaces between the parts. A line has at most 200 characters. You may assume that the numbers are small.
 
-Write three functions that call each other, one for each level of the grammar:
+How does the program know that `*` comes before `+`? The trick is to describe a calculation in three levels. `2+3*4` is a *sum* of two parts, `2` and `3*4`. Each part of a sum is a *product*. And each part of a product, a *factor*, is either a number or a whole sum in round brackets. Write one function for each level. Each one reads its part of the text and hands back its value:
 
 - `sum`: one or more `product`, with `+` or `-` between them
 - `product`: one or more `factor`, with `*` between them
@@ -781,7 +787,7 @@ Take your parser from exercise 4, and let it *translate* in place of calculating
 | Instruction | What it does |
 |---|---|
 | `push 5` | puts a number onto the stack |
-| `add`, `sub`, `mul` | takes the two topmost numbers, and puts the result back |
+| `add`, `sub`, `mul` | takes the last two numbers, and puts the result there. `sub` subtracts the last one from the one before it. |
 
 For the input `2+3*4`, the program prints
 
