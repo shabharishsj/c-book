@@ -2,14 +2,14 @@
 
 In April 2010, the space probe Voyager 2 suddenly sent nonsense. It had been on its way for 33 years, and was almost 14 billion kilometres from Earth. A radio signal needs about 13 hours for this distance, one way.
 
-Voyager 2 has several small computers. One of them prepares the measurements before they are sent to Earth. The engineers asked the probe to send them everything that was in the memory of this computer, and compared it, bit by bit, with what should be there. One single bit was different: a 1 stood where a 0 belonged. Nobody knows why. Perhaps a tiny particle from
+Voyager 2 has several small computers. One of them prepares the measurements before they are sent to Earth. The engineers asked the probe to send them everything that was in the memory of this computer, and compared it, bit by bit, with what should be there. One single bit was different: a 1 stood where a 0 belonged. Through this one bit, the computer put the measurements together in a wrong way, and on Earth, nobody could read them any more. Nobody knows how it happened. Perhaps a tiny particle from
 space had hit it. They sent a command that set this one bit back to 0, and a few days later, Voyager 2 sent sensible measurements again.
 
 How do you change *one* bit and leave all the others alone? C has six operators for that. On a PC, you can live without them for a long time. In firmware, you will use them every day.
 
 ::: goals
 - Predict the result of `&`, `|`, `^` and `~`
-- Switch single bits on and off, test them and turn them round
+- Switch single bits on and off, test them and flip them
 - Move bits with `<<` and `>>`, and know the limits
 - Store several small values in one byte
 :::
@@ -32,19 +32,28 @@ In words:
 - **`&`**: 1 only if *both* are 1.
 - **`|`**: 1 if *at least one* is 1.
 - **`^`**: 1 if they are *different*. It is called "exclusive or", or *XOR*.
-- **`~`** has only one operand. It turns round *every* bit.
+- **`~`** has only one operand. It *flips* every bit: each 0 becomes a 1, and each 1 becomes a 0.
 
 Written below each other, it looks like a calculation from school, but without carrying anything over to the next place:
 
-```layers alt="Place by place. a is 1 1 0 0 1 0 1 0. b is 0 0 0 0 1 1 1 1. a and b: 0 0 0 0 1 0 1 0. a or b: 1 1 0 0 1 1 1 1. a exclusive or b: 1 1 0 0 0 1 0 1."
+```layers alt="Place by place. a is 1 1 0 0 1 0 1 0. b is 0 0 0 0 1 1 1 1. a and b: 0 0 0 0 1 0 1 0. a or b: 1 1 0 0 1 1 1 1. a exclusive or b: 1 1 0 0 0 1 0 1. a flipped: 0 0 1 1 0 1 0 1."
 `a` | 1 | 1 | 0 | 0 | 1 | 0 | 1 | 0
 `b` | 0 | 0 | 0 | 0 | 1 | 1 | 1 | 1
 `a & b`: both | 0 | 0 | 0 | 0 | 1 | 0 | 1 | 0
 `a \| b`: at least one | 1 | 1 | 0 | 0 | 1 | 1 | 1 | 1
 `a ^ b`: different | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 1
+`~a`: flipped | 0 | 0 | 1 | 1 | 0 | 1 | 0 | 1
 ```
 
-Look closely at `b`, `0000 1111`. It works like a stencil, a sheet with holes that you lay on a paper before you paint. Where it has zeros, `&` makes everything 0, but `|` and `^` leave everything as it is. Where it has ones, `&` leaves everything as it is, `|` makes everything 1, and `^` turns it round. In a moment, this will be the whole trick.
+Look closely at `b`, `0000 1111`, and at what it does to the bits of `a`:
+
+| | Where `b` has a 0 | Where `b` has a 1 |
+|---|---|---|
+| `a & b` | the result is 0 | the bit of `a` stays as it is |
+| `a \| b` | the bit of `a` stays as it is | the result is 1 |
+| `a ^ b` | the bit of `a` stays as it is | the bit of `a` is flipped |
+
+So with a well-chosen `b`, you can change certain bits of `a` and leave all the others alone. Everything in this chapter is built on that.
 
 ```c file=four.c
 #include <stdint.h>
@@ -70,17 +79,17 @@ int main(void)
 0x35
 ```
 
-(`%02X` prints hex with capital letters.) Why does the last line need a cast? By [the first rule of conversions](04-08-integer-conversions.md), `a` becomes an `int` before anything else happens. So `~` turns round all *32* bits, and the result is `0xFFFFFF35`. The cast keeps only the lowest eight.
+(`%02X` prints hex with capital letters.) Why does the last line need a cast? By [the first rule of conversions](04-08-integer-conversions.md), `a` becomes an `int` before anything else happens. In front of its eight bits, there are now 24 zeros. `~` flips all *32* bits, so these zeros become ones, and the result is `0xFFFFFF35`. The cast keeps only the lowest eight. In the other three lines, the 24 bits in front are 0 in the result as well, so no cast is needed.
 
-Do not confuse them with their big brothers:
+Do not confuse `&`, `|` and `~` with `&&`, `||` and `!`:
 
 | Works on bits | Works on true and false |
 |---|---|
 | `5 & 2` is 0 (`101` and `010`) | `5 && 2` is 1 (both are true) |
 | `5 \| 2` is 7 | `5 \|\| 2` is 1 |
-| `~5` turns round all bits | `!5` is 0 |
+| `~5` flips all bits | `!5` is 0 |
 
-And the big ones stop as soon as the result is known. The small ones always work out both sides.
+And `&&` and `||` stop as soon as the result is known. `&` and `|` always work out both sides.
 
 ```quiz
 Q: What is `0x3C & 0x0F`?
@@ -94,8 +103,8 @@ why: `0011 1100` and `0000 1111`: only where both have a 1 is there a 1 in the r
 
 The two other operators *shift* all bits to the left or to the right:
 
-- `x << n` moves all bits by `n` places to the **left**. Zeros come in on the right.
-- `x >> n` moves all bits by `n` places to the **right**. What falls off on the right is gone.
+- `x << n` moves all bits by `n` places to the **left**. Zeros come in on the right. What no longer has room on the left is gone.
+- `x >> n` moves all bits by `n` places to the **right**. What falls off on the right is gone. With unsigned numbers, zeros come in on the left.
 
 | Expression | Bits | Value |
 |---|---|---|
@@ -117,7 +126,7 @@ The most important use is this one: **`1 << n` is a number in which only bit `n`
 
 ### The limits
 
-Shifting has stricter rules than you might think:
+Shifting has stricter rules than you might think. (The *width* of a type is the number of its bits: 32 for an `int` on a PC.)
 
 | Situation | What C says |
 |---|---|
@@ -125,7 +134,7 @@ Shifting has stricter rules than you might think:
 | `<<` of a signed number, if the result does not fit | **undefined** |
 | `<<` of a negative number | **undefined**, also in C23 |
 | `>>` of a negative number | implementation-defined |
-| unsigned numbers, with a distance from 0 to the width minus 1 | always fine; what falls off is gone |
+| unsigned numbers, shifted by 0 to 31 places (with 32 bits) | always fine; what falls off is gone |
 
 The last line contains the advice. **Use unsigned types for everything that has to do with bits.** For a literal, write `1U`:
 
@@ -149,16 +158,18 @@ shift-limit.c:6:19: warning: left shift count >= width of type [-Wshift-count-ov
       |                   ^~
 ```
 
-## Masks: on, off, test, turn round [Core]
+`1U << 31` is fine: the 1 lands on the last place on the left. But bit 32 does not exist. The message says: the number of places ("shift count") is as large as the width of the type, or larger. The behaviour is undefined.
 
-Now the parts come together. A pattern that marks the interesting bits is called a **mask**. With a mask and one operator, you can do four things. You need these four lines so often that you should know them by heart:
+## Masks: on, off, flip, test [Core]
+
+Now the parts come together. A pattern that marks the interesting bits is called a **mask**. With a mask and one operator, you can do four things. You need these four lines so often that you should know them by heart. (`x |= mask` is short for `x = x | mask`, as `x += 1` is short for `x = x + 1`. The same goes for `&=` and `^=`.)
 
 | Task | Code | Why it works |
 |---|---|---|
 | **set** a bit (to 1) | `x \|= mask;` | "or" with 1 gives 1, "or" with 0 changes nothing |
 | **clear** a bit (to 0) | `x &= ~mask;` | "and" with 0 gives 0, "and" with 1 changes nothing |
-| **turn round** a bit | `x ^= mask;` | "exclusive or" with 1 turns round, with 0 changes nothing |
-| **test** a bit | `(x & mask) != 0` | everything except this bit is deleted; what is left? |
+| **flip** a bit | `x ^= mask;` | "exclusive or" with 1 flips, with 0 changes nothing |
+| **test** a bit | `(x & mask) != 0` | all other bits become 0. If anything is left, the bit was 1 |
 
 For clearing, look at `~mask`. If the mask is `0000 1000`, then `~mask` is `1111 0111`: ones everywhere, except at the one place. With `&`, only this place becomes 0.
 
@@ -208,14 +219,16 @@ int main(void)
 0x08  kitchen 0, hall 0, stairs 0, garden 1
 ```
 
-Two remarks on this program. The masks are `enum` constants, and those always have the type `int`. For the lowest bits, that does no harm, because the sign bit is far away. And `~LAMP_KITCHEN` is an `int` with 32 bits. The cast to `uint8_t` says that only eight of them are meant, and with it, `-Wconversion` is silent. If `x` and the mask are both `unsigned int` or `uint32_t`, you need no cast.
+Two remarks on this program. The masks are `enum` constants, and those always have the type `int`, so they are signed. For small masks, that does no harm. Only bit 31 would be a problem, because it is the sign bit.
 
-Several masks can be joined with `|`: `LAMP_KITCHEN | LAMP_GARDEN` marks both bits. And each step changes only the marked lamps. The others keep their state, although nobody has to know which one it is.
+And why is there a cast in the line with `~`, but not in the others? `~LAMP_KITCHEN` has 32 bits, with ones in front. That does not fit into a `uint8_t`, and `-Wconversion` reports it. The cast says that only the lowest eight bits are meant. `LAMP_KITCHEN | LAMP_GARDEN` is 9, and that fits. If the variable *and* the mask are both `unsigned int`, as in `x &= ~(1U << 3);`, you need no cast. If only the mask is signed, because it is an `enum` constant, `-Wconversion` still reports `~`. The bits are right all the same: -2, for example, has the same 32 bits as 4294967294.
 
-::: mental-model A stencil and a spray can
-A mask is a stencil with holes. You lay it on the row of bits, and whatever you do goes only through the holes. `|` sprays ones through them. `& ~` wipes the places clean. `^` turns over what it finds. Below the closed parts of the stencil, nothing changes.
+Several masks can be joined with `|`: `LAMP_KITCHEN | LAMP_GARDEN` marks both bits. And each step changes only the marked lamps. The others stay as they are, on or off. The program does not even have to know which of them are on.
 
-**Where this breaks down:** with a real stencil, you have to take care that the paint does not run. Here, the edges are perfectly sharp. But for `&`, you need the *opposite* stencil, `~mask`, and people forget that.
+::: mental-model A sheet with holes
+A mask is like a sheet of paper that you lay on the row of bits. Where the mask has a 1, there is a hole. You can change only what you see through the holes. With `x |= mask`, you write a 1 into each hole. With `x &= ~mask`, you write a 0 into each hole. With `x ^= mask`, you flip what you see in each hole. Under the paper, nothing changes.
+
+**Where this breaks down:** with a real sheet, you would use the same one for all three. In C, clearing needs the *opposite* mask, `~mask`, because `&` changes the places with a 0. People forget the `~` very often.
 :::
 
 Try it out. The task is to clear bit 6 without touching anything else:
@@ -228,7 +241,7 @@ mask: 0x40
 goal: 0xA5
 ```
 
-How should you write masks? In C17, you have two good ways: in hex, `0x08`, or as a shift, `1U << 3`. The shift tells the reader the number of the bit at once. Literals in binary, such as `0b00001000`, belong to the standard only since C23. GCC accepts them earlier, as an extension.
+How should you write masks? In C17, you have two good ways: in hex, `0x08`, or as a shift, `1U << 3`. The shift tells the reader the number of the bit at once. Literals in binary, such as `0b00001000`, belong to the standard only since C23. GCC accepts them in older versions of C as well, but that is an addition of GCC.
 
 ## Several values in one byte [Core]
 
@@ -295,7 +308,7 @@ The pattern is always the same. To pack: shift each value to its place, and join
 For a group of `n` bits, you need a mask with `n` ones: `(1U << n) - 1`. For four bits, `1U << 4` is `1 0000`, and one less is `0 1111`, or `0x0F`. (It works for every `n` that is smaller than the width of the type.)
 
 ::: in-firmware This is what programming a chip looks like
-A chip has *registers*: places in memory whose bits are connected with the hardware. Bit 5 of a certain register is a wire that leads to a lamp. If the bit is 1, the lamp is on. In the same register, the other bits belong to other wires. If you want to switch the lamp on, you may not write a new number into the register, because then you would also switch everything else. You write
+A chip has *registers*: places in memory whose bits are connected with the hardware. Bit 5 of a certain register is a wire that leads to a lamp. If the bit is 1, the lamp is on. In the same register, the other bits belong to other wires. If you want to switch only the lamp on, you must not simply store a new number in the register, because then you would also switch everything else. You write
 
 `PORT |= 1U << 5;`
 
@@ -381,24 +394,26 @@ Some shorter ones:
 
 **Why not simply use eight `bool` variables?** On a PC, that is usually better, because it is easier to read. Packed bits make sense if the hardware or a file format demands them, if there are very many of them, or if you want to change several at once.
 
-**How many bits can I use?** As many as the type has. For more than 32, take `uint64_t` and the literal `1ULL`.
+**How many bits can I use?** As many as the type has. For more than 32, take `uint64_t` and the literal `1ULL`, a 1 of the type `unsigned long long`.
 :::
 
 ::: tip Turn it into words
-Read the four lines aloud: "or in", "and out", "flip", "and, is anything left?" After a week, your fingers will know them.
+Read the four lines aloud: `x |= mask` is "switch on", `x &= ~mask` is "switch off", `x ^= mask` is "flip", and `(x & mask) != 0` is "is it on?". After a week, you will not have to think about them any more.
 :::
 
-::: fun-fact Twice is not at all
-`^` has a remarkable property. If you use the same mask twice, you are back at the beginning: `(x ^ key) ^ key` is `x`. The oldest use of this is secret writing. If the key is as long as the message, really random, and used only once, nobody can break it, not even with the fastest computer. That was proved by Claude Shannon in the 1940s, the same man who made the word *bit* known.
+::: fun-fact A secret message with ^
+`^` has a remarkable property. If you use the same mask twice, you are back at the beginning: `(x ^ key) ^ key` is `x`. With that, you can send a secret message. You and your friend both know the same number, the key. You send `message ^ key`. For everybody else, that is a meaningless number. Your friend uses `^` with the same key once more, and gets the message back. For example, the message is 5 and the key is 12: 5 ^ 12 is 9, and 9 ^ 12 is 5 again.
 
-Also, `x ^ x` is always 0. Some old programs used that to exchange two variables without a third one: `a ^= b; b ^= a; a ^= b;`. It works. But it is harder to read than a third variable, and it is not faster.
+If the key is as long as the message, really random, and used only once, nobody can break it, not even with the fastest computer. That was proved by Claude Shannon in the 1940s, the same man who made the word *bit* known.
+
+Some old programs also used it to exchange two variables without a third one: `a ^= b; b ^= a; a ^= b;`. With `a` = 5 and `b` = 12, `a` first becomes 9 (that is 5 ^ 12). Then `b` becomes 12 ^ 9 = 5, and `a` becomes 9 ^ 5 = 12. It works. But it is harder to read than a third variable, and it is not faster.
 :::
 
 ## Moving to the right with a sign [Deeper]
 
-For unsigned numbers, `>>` always brings in zeros on the left. For negative numbers, there are two possibilities: bring in zeros, or repeat the sign bit. In the second case, `-8 >> 1` gives -4, so the number stays negative. GCC does this, and practically all other compilers do as well. But the standard leaves the choice to them.
+For unsigned numbers, `>>` always brings in zeros on the left. For negative numbers, there are two possibilities: bring in zeros, or repeat the sign bit. With 8 bits, -8 is `1111 1000`. If the sign bit is repeated, `-8 >> 1` is `1111 1100`, and that is -4, so the number stays negative. GCC does this, and practically all other compilers do as well. But the standard leaves the choice to them.
 
-There is still a difference to the division: `-7 / 2` is -3, because it cuts towards zero, and `-7 >> 1` is -4, because it always goes downwards.
+There is still a difference to the division: `-7 / 2` is -3, because it cuts towards zero, and `-7 >> 1` is -4: `1111 1001` becomes `1111 1100`. The exact result would be -3.5, and the shift always takes the next *smaller* whole number.
 
 ```c file=signed-shift.c
 #include <stdio.h>
@@ -416,15 +431,15 @@ int main(void)
 2147483644
 ```
 
-The last line has the same 32 bits as -7. Because the type is unsigned, a zero comes in on the left.
+4294967289 is 4294967296 - 7, so it has the same 32 bits as -7. But the type is unsigned. So a zero comes in on the left, and the result is a large positive number.
 
 ## Small types and the ~ operator [Expert]
 
 The promotion to `int` has consequences for all bit operators. For a `uint8_t x`, the comparison `~x == 0xF0` is never true, not even for `x` equal to `0x0F`, because `~x` has 24 more ones on its left. Write `(uint8_t)~x`.
 
-`x << 8` with a `uint8_t` is an `int`, so nothing gets lost. But a `uint8_t` with the value 128 or more, shifted by 24 places, reaches the sign bit of the `int`, and that is undefined behaviour. If you join four bytes into a 32-bit number, convert the highest one first: `((uint32_t)high << 24) | ...`.
+`x << 8` with a `uint8_t` is an `int`, so the bits still have room, as long as you do not store the result in a `uint8_t` again. But a `uint8_t` with the value 128 or more, shifted by 24 places, reaches the sign bit of the `int`, and that is undefined behaviour. If you join four bytes into a 32-bit number, convert the byte that belongs to the front *before* you shift it: `((uint32_t)high << 24) | ...`.
 
-A shift by the full width is undefined because the processors differ. The processor in most PCs uses only the lowest five bits of the distance, so there, `x << 32` often gives `x` itself. Many processors in small chips give 0.
+A shift by the full width is undefined because the processors differ. The processor in most PCs looks only at the lowest five bits of the number of places. 32 is `10 0000`, and its lowest five bits are 0. So there, `x << 32` often gives `x` itself. Many processors in small chips give 0.
 
 Rotating the bits, so that those that fall off come in again on the other side, has no operator of its own in C. The usual form is `(x << n) | (x >> (32 - n))` for a `uint32_t` and `n` from 1 to 31. GCC recognises it and makes one instruction of it. C23 has functions for this and for counting bits, in the header `stdbit.h`.
 
@@ -460,7 +475,7 @@ int main(void)
 0xA0
 ```
 
-Save it as `ex1.c`. Change only the *masks* in the first three lines (not the operators), so that they print `0x0A`, `0xDA` and `0x50`.
+Save it as `ex1.c`. Change only the *masks* in the first three `printf` lines (not the operators), so that they print `0x0A`, `0xDA` and `0x50`.
 
 ::: hint
 `0x0A` is the right half of `x`. `0xDA` is `1101 1010`: which bit is new?
@@ -599,8 +614,8 @@ All tests passed.
 :::
 :::
 
-::: exercise 3 Repair the rights
-A program stores what a user may do in single bits. The user begins as an administrator who may read. Then the right of an administrator is taken away, and after that, the right to write is added. It should print the two lines below. It has four mistakes. GCC warns about one of them. Save it as `ex3.c`.
+::: exercise 3 Repair the permissions
+A program stores in single bits what a user is allowed to do, the *rights* of the user. The user begins as an administrator who may read. Then the right of an administrator is taken away, and after that, the right to write is added. It should print the two lines below. It has four mistakes. GCC warns about one of them. Save it as `ex3.c`.
 
 ```
 read 1, write 0, admin 0
@@ -760,7 +775,7 @@ Red belongs 16 places to the left, green 8 places, and blue stays where it is.
 :::
 
 ::: hint
-255 minus a value turns round all eight bits of it. Which mask covers all 24 bits of a colour? The format is `0x%06X`, with a cast to `unsigned int`.
+255 minus a value is the same as flipping all eight bits of it. Which mask covers all 24 bits of a colour? The format is `0x%06X`, with a cast to `unsigned int`.
 :::
 
 ::: solution
@@ -859,7 +874,7 @@ Red, green, blue: 0 0 256
 ```quiz
 Q: How do you clear bit 4 of `x` without changing the others?
 - [ ] `x &= 1U << 4;` :: This clears all bits *except* bit 4.
-- [ ] `x ^= 1U << 4;` :: This turns it round. If it was 0, it becomes 1.
+- [ ] `x ^= 1U << 4;` :: This flips it. If it was 0, it becomes 1.
 - [x] `x &= ~(1U << 4);` :: Yes. The opposite mask has a 0 only at this place.
 why: "And" with 0 clears, and "and" with 1 leaves alone.
 
@@ -876,7 +891,7 @@ Q: Which test for bit 5 is right?
 why: After the `&`, only one question is left: is anything still there?
 
 Q: Why should you use unsigned types for bit operations?
-- [x] For them, shifts are fully defined, and no sign bit gets in the way :: Yes.
+- [x] As long as the number of places is allowed, a shift always has a defined result, and there is no sign bit :: Yes.
 - [ ] They are faster :: There is no difference.
 - [ ] Signed types do not allow `&` and `|` :: They do. But shifts can become undefined.
 why: With signed numbers, there are several undefined or implementation-defined cases.
@@ -887,7 +902,7 @@ why: With signed numbers, there are several undefined or implementation-defined 
 ::: summary
 - `&`, `|`, `^` and `~` work on each bit on its own. `<<` and `>>` move all bits.
 - A mask marks the bits you mean. `1U << n` marks bit `n`, counted from 0.
-- Set with `|=`, clear with `&= ~`, turn round with `^=`, test with `(x & mask) != 0`.
+- Set with `|=`, clear with `&= ~`, flip with `^=`, test with `(x & mask) != 0`.
 - Use unsigned types, and never shift by the width of the type or more.
 - Always put brackets around bit operations.
 
@@ -895,7 +910,7 @@ why: With signed numbers, there are several undefined or implementation-defined 
 |---|---|
 | set bit `n` | `x \|= 1U << n;` |
 | clear bit `n` | `x &= ~(1U << n);` |
-| turn round bit `n` | `x ^= 1U << n;` |
+| flip bit `n` | `x ^= 1U << n;` |
 | test bit `n` | `(x & (1U << n)) != 0` |
 | the lowest 4 bits | `x & 0x0FU` |
 | the next 4 bits | `(x >> 4) & 0x0FU` |
