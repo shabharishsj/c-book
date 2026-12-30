@@ -31,7 +31,7 @@ outside: 5
 doubled: 10
 ```
 
-There are three: the parameter in line 3, the variable in line 10, and the one in line 13. (Strictly speaking, the last one is even a new one in each iteration.) They do not disturb each other, and the program is correct, but it is not nice.
+There are three: the parameter in line 3, the variable in line 10, and the one in line 13. (Strictly speaking, the last one is even a new one in each iteration.) They do not disturb each other, and the program is correct. But it is hard to read, because the reader must always ask: which `n` is this?
 
 Two questions bring order into this. *Where* in the program can a name be used? And *when* does the variable exist? That sounds like the same question, but it is not.
 
@@ -80,10 +80,10 @@ These places all follow the same idea:
 |---|---|
 | in a block | up to the closing brace of this block |
 | as a parameter | the whole body of the function |
-| in the head of a `for` | the head and the body of the loop |
+| in the round brackets of a `for` | the brackets and the body of the loop |
 | outside of all functions | from there to the end of the file |
 
-In a picture, each scope lies inside of a larger one. From the inside, you can use everything that is further outside:
+You will see a name outside of all functions in a moment, under "Global variables". In a picture, each scope lies inside of a larger one. From the inside, you can use everything that is further outside:
 
 ```flow tree alt="The file contains the functions. The function main contains a block of an if. In the block, you can use the variables of the block, those of main, and names that belong to the file. In main, you cannot use the variables of the block."
 The file: names outside of all functions -> `main`: its own variables, and the names of the file -> A block in `main`: its own variables, those of `main`, and the names of the file
@@ -92,7 +92,7 @@ The file: names outside of all functions -> Another function: its own variables,
 
 That is why many functions can use `i` or `n` or `result` without knowing of each other. It is one of the reasons why functions make large programs possible.
 
-**Declare each variable in the smallest block that is enough.** Then a reader does not have to remember it for longer, and it cannot be used by accident in the wrong place.
+**Declare each variable in the smallest block that is enough.** And declare it only when you have a first value for it. Then a reader has to remember it for only a few lines, and it cannot be used by accident in the wrong place.
 
 ## Lifetime: when does the variable exist? [Core]
 
@@ -128,7 +128,7 @@ call number 1
 
 It never gets beyond 1. In each call, there is a new variable that starts at 0. At the end of the call, it is gone, together with its value. Such variables are called **automatic**, because their memory comes and goes by itself.
 
-But is the lifetime not just the same as the scope? Look at what happens during a call:
+But is the lifetime not just the same as the scope? Look at what happens during the call `doubled(n)` in the first program. (In the table, `main::n` means "the `n` of `main`". It is not C code.)
 
 ```step-through for=many-n.c vars="main::n, doubled::n"
 17 | We are in `main`, just before the call. | main::n = 5 ; doubled::n = -
@@ -139,11 +139,11 @@ But is the lifetime not just the same as the scope? Look at what happens during 
 While `doubled` runs, the variable of `main` is *alive*, but its name cannot be used there. It is out of scope, but not dead. It waits.
 
 ::: mental-model Offices and name plates
-Each function call gets an office of its own, with its own lockers. The names on the lockers count only in this office. In the next office, there can be a locker with the same name. When you go from one office to another, the first one is not cleared out. It waits for you to come back. Only when the work there is finished is the office emptied.
+Each function call gets an office of its own, with its own lockers. The names on the lockers count only in this office. In the next office, there can be a locker with the same name. When you go from one office to another, the first one is not cleared out. It waits for you to come back. Only when the work there is finished do you give the office back, and with it all its lockers.
 
 *Scope* is the question "which name plates can I read from here?", and *lifetime* is "does the locker still exist?"
 
-**Where this breaks down:** a real office is cleaned before the next person moves in. In C, nobody cleans. The next call gets the same place in memory, with whatever is still lying around. That is why a variable without a first value may contain things that somebody else has left there.
+**Where this breaks down:** a real office is cleaned before the next person moves in. In C, nobody cleans. The next call may get the same place in memory, and the old values may still lie there. That is why a variable without a first value may contain things that somebody else has left there.
 :::
 
 ```quiz
@@ -233,11 +233,11 @@ int main(void)
 3 calls
 ```
 
-Now it counts to 3. A global variable without a first value starts at 0. That is guaranteed, and it is different from the variables in functions.
+Now it counts to 3. (If you write only `int calls;` outside of all functions, it starts at 0 as well. That is guaranteed for global variables, and not for the variables in functions.)
 
 This looks very practical. No parameters, no `return`, every function gets at everything. Why not do it always?
 
-Because *every* function gets at everything. Look at this program, and ask yourself what it prints:
+Because *every* function gets at everything. In this program, `price` is the normal price of something. `with_tax` adds 20 percent to any amount. What does the program print?
 
 ```c file=surprise.c
 #include <stdio.h>
@@ -263,28 +263,29 @@ int main(void)
 60
 ```
 
-Nobody who reads `with_tax(50)` in `main` expects that it changes the general price. You have to read the function to find out. In a program with 200 functions, you would have to read all of them to know who changes `price`.
+Nobody who reads `with_tax(50)` in `main` expects that it also changes `price`. You have to read the function to find out. In a program with 200 functions, you would have to read all of them to know who changes `price`.
 
-With parameters and return values, you see at the call what goes in and what comes out. A global variable is a secret door.
+With parameters and return values, you see at the call what goes in and what comes out. With a global variable, a value can change without any sign of it at the call.
 
 | | Parameters and `return` | Global variable |
 |---|---|---|
 | What does the function use? | you see it in its first line | you must read the body |
-| Who can change it? | only the function that declared it | everybody |
-| Can I test the function alone? | yes, with any values | only if I prepare the variable first |
+| Who can change the variable? | only the function in which it was declared | every function |
+| Can I try out the function alone? | yes, I call it with any values | only if I set the variable first |
 
-So keep to this rule: **values travel through parameters and return values. A global variable is the exception, and it needs a reason.** Good reasons are rare: something that really exists only once and that nearly everything needs.
+So keep to this rule: **values travel through parameters and return values. A global variable is the exception, and it needs a reason.** Good reasons are rare: something that really exists only once and that nearly every function needs, for example a setting such as "print more details".
 
 ::: bug-story More than ten thousand global variables
-In 2007, a car made by Toyota had an accident in the USA. The driver said later that the car had sped up by itself. One person died. Was the driver at fault, or the car? In a modern car, a program decides how much power the engine gives. So in 2013, a court had to look at this program.
+In 2007, a car made by Toyota had an accident in the USA. The driver was hurt, and the passenger died. The driver said that the car had sped up by itself. Was it the driver's mistake, or the car's? In a modern car, the pedal is not connected to the engine directly. A program reads the pedal, and then it decides how much power the engine gives. So if a wrong value gets into this program, the car could speed
+up without the pedal. The driver and the family of the passenger went to court, and in 2013, the court had to look at this program.
 
-An expert had studied it for many months. He told the court that it contained more than 11,000 global variables. Any part of the program could change them, so nobody could say with certainty which part influenced which other part, and nobody could test the program completely. The court decided against Toyota.
+An expert had studied it for many months. He told the court that it contained more than 11,000 global variables. Any part of the program could change them, so nobody could say with certainty which part influenced which other part, and nobody could test the program completely. The court decided against Toyota, and the company had to pay.
 
 Whether the program really caused this accident was never proved beyond doubt. But the expert's argument holds for every program: the more global variables there are, the less anybody can say about it.
 :::
 
 ::: in-firmware Why firmware has more of them
-In firmware, you will meet more global variables than on the PC. An interrupt function, which the hardware calls by itself, gets no arguments. If it wants to tell the rest of the program something, it needs a variable that both can see. That is one of the good reasons. But even there, one keeps such variables few, small and well guarded. [Part 18](18-03-sharing-data-with-interrupts.md) shows how.
+In firmware, you will meet more global variables than on the PC. There are functions that are called by the hardware itself, for example when somebody presses a button. (They are called *interrupt functions*.) Such a function gets no arguments. If it wants to tell the rest of the program something, it needs a variable that both can see. That is one of the good reasons. But even there, one keeps such variables few and small, and takes care that the two sides do not disturb each other. [Part 18](18-03-sharing-data-with-interrupts.md) shows how.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -355,7 +356,7 @@ too-deep.c:12:20: error: ‘price’ undeclared (first use in this function)
 too-deep.c:12:20: note: each undeclared identifier is reported only once for each function it appears in
 ```
 
-**Why:** there are two variables called `price`, and both have ended before the `printf`.
+**Why:** there are two variables called `price`, one in each block. The scope of each ends at the closing brace of its block. So at the `printf`, no name `price` is known. ("Identifier" in the last line is GCC's word for a name.)
 
 **Fixed:** declare it once, in front of the `if`, and only assign to it in the blocks. Or, shorter: `int price = age >= 18 ? 12 : 5;`
 
@@ -364,12 +365,12 @@ too-deep.c:12:20: note: each undeclared identifier is reported only once for eac
 
 Some shorter ones:
 
-- **Global variables with short names.** An `int i;` at the top of the file is dangerous. If you forget a declaration in a function, it silently uses the global one.
+- **Global variables with short names.** An `int i;` at the top of the file is dangerous. If you forget to declare your own `i` in a function, the function uses the global one, and GCC says nothing.
 - **The same name for a global variable and a parameter.** The parameter hides it. `-Wshadow` warns you.
 - **Declaring all variables at the beginning of the function.** In very old C, one had to. Today, declare them where you need them, with their first value.
 
 ::: wondering
-**Does it cost time to create a variable again in each iteration?** No. In practice, the compiler sets aside the memory for all variables of a function in one step when it begins. But that is only how it is done behind the scenes. For your program, the rule still holds: with each entry into the block, the variable is new, and its old value is gone.
+**Does it cost time to create a variable again in each iteration?** No. In practice, a function usually gets the memory for all its variables in one step, when it is called. But that is only how it is done behind the scenes. For your program, the rule still holds: with each entry into the block, the variable is new, and its old value is gone.
 
 **Can a function remember something from one call to the next without a global variable?** Yes, with the word `static`. It gives a variable a long lifetime and a small scope. It is in [the last chapter of this part](04-15-storage-durations.md).
 
@@ -382,7 +383,7 @@ Put your hand over everything except one function. Can you still understand it? 
 
 ## The word scope in the standard [Deeper]
 
-The C standard has four kinds of scope. You know two of them: *block scope* and *file scope*. The names of parameters in a prototype have *function prototype scope*, which ends at the closing round bracket. That is why they need not be the same as in the definition. And labels for [`goto`](03-08-loops-you-can-trust.md) have *function scope*: they can be used in the whole function, even before the place where they
+The C standard has four kinds of scope. You know two of them. *Block scope* is the scope of everything that is declared in a block, and of the parameters of a function. *File scope* is the scope of global variables and of functions. The names of parameters in a prototype have *function prototype scope*, which ends at the closing round bracket. That is why they need not be the same as in the definition. And labels for [`goto`](03-08-loops-you-can-trust.md) have *function scope*: they can be used in the whole function, even before the place where they
 stand.
 
 A detail that surprises: the scope of a name begins directly after it, *before* its first value is worked out. So in `int n = n + 1;` in an inner block, the `n` on the right is already the new variable. It has no value yet, and reading it is undefined behaviour. GCC warns you, with `-Wall`.
@@ -391,7 +392,7 @@ Two variables that are alive at the same time always have different places in me
 
 ## Lifetimes that differ from the scope [Expert]
 
-For automatic variables, the lifetime begins when the block is *entered*, not when the declaration is reached. So if you jump into the middle of a block with `goto` or `switch`, the variable exists, but its first value has never been stored. (Arrays with a variable length are an exception. For them, the lifetime begins at the declaration, and such a jump is not allowed.)
+For automatic variables, the lifetime begins when the block is *entered*, not when the declaration is reached. So if you jump into the middle of a block, the variable exists, but its first value has never been stored. This can happen with `goto`, and also in a `switch`: a line such as `int n = 5;` in front of the first `case` is always jumped over. (There is one exception: [arrays whose length is a variable](05-04-grids.md). For them, the lifetime begins at the declaration, and such a jump is not allowed.)
 
 In Part 6, you will be able to keep the *address* of a variable. An address does not know when the variable ends. If you use it afterwards, the behaviour is undefined, although no name was used out of its scope. This is one of the most frequent serious mistakes in C, and it is only possible because scope and lifetime are two different things.
 
@@ -440,7 +441,7 @@ Which word turns an assignment into the declaration of a new variable?
 :::
 
 ::: hint
-Without the word `int` in front of them, `x = 2;` and `x = 3;` change the variable that is visible there.
+Without the word `int` in front of them, `x = 2;` and `x = 3;` change the variable that already has this name there.
 :::
 
 ::: solution
@@ -479,7 +480,7 @@ It is shorter now, but not better: everything changes everything.
 :::
 
 ::: exercise 2 Complete the counter
-The program reads numbers until it meets a 0, and it should print how many of them were even. Save it as `ex2.c`. The variable `even` is missing. Declare it in the right place, and count.
+The program reads numbers until it meets a 0, and it should print how many of them were even. Save it as `ex2.c`. The variable `even` is missing. Declare it in the right place, count, and print it in place of the 0 in the last `printf`. For the numbers `4 7 10 3 8 0`, it should print `even: 3`.
 
 ```c file=ex2-starter.c starter input="4 7 10 3 8 0\n"
 #include <stdio.h>
@@ -545,7 +546,7 @@ even: 0
 :::
 
 ::: exercise 3 Repair the shopping basket
-This program should print `total: 60`. Two things go wrong. In `main`, `price` is used in the wrong place, and in `add`, the sum gets lost. Save it as `ex3.c`, repair it, and get rid of the global variable altogether.
+This program should print `total: 60`. Two things go wrong. In `main`, `price` is used in a place where it is not known, and in `add`, the sum gets lost. Save it as `ex3.c`, repair it, and get rid of the global variable altogether.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -570,7 +571,7 @@ int main(void)
 ```
 
 ::: hint
-Where does `price` live, and where is it used?
+What is the scope of `price`, and where is it used?
 :::
 
 ::: hint
@@ -732,10 +733,10 @@ int main(void)
 630 min: 11 h, price 15
 ```
 
-For each function, ask first: what does it need, and what does it produce? [The chapter on writing functions](04-01-writing-functions.md) helps with the names.
+For each function, ask first: what does it need, and what does it produce? Then give it a name that says what it hands back, as in [the chapter on writing functions](04-01-writing-functions.md).
 
 ::: hint
-`work_out_hours` needs the minutes and produces the hours. So it could be `int started_hours(int minutes)`.
+`work_out_hours` needs the minutes and produces the hours. So it could be `int started_hours(int minutes)`. (61 minutes are two started hours: a full one, and one that has only begun.)
 :::
 
 ::: hint
