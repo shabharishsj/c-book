@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 13-03 (Bytes behind the values)**. Draft exists; story: Excel 2007 and 77.1 x 850 (read).
+**Write 13-04 (Strict aliasing)**. Draft exists; story: Python and PEP 3123 (read: peps.python.org/pep-3123).
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). Its content file is made by tools/tmp/p12/99/gen.py from tmpl.md and 11-99.
@@ -119,6 +119,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 13-03, Excel 2007 and 77.1 times 850, September 2007 (read): joelonsoftware.com/2007/09/26/explaining-the-excel-bug (the number 12 is quoted there from Microsoft)
 - 13-02, h264ref and GCC 4.8, April 2012 (read): gcc.gnu.org/gcc-4.8/changes.html; bug 53073 only through the search result (inbox.sourceware.org/gcc-bugs, gcc.gnu.org/ml/gcc-bugs/2012-04/msg01845.html)
 - 13-01, Unix ported to the Interdata 7/32 and 8/32 by two independent groups, 1977 (read): usenix.org/conference/1998-usenix-annual-technical-conference/20th-anniversary-first-port-unix, en.wikipedia.org/wiki/Interdata_7/32_and_8/32
 - 12-99, the planted mistakes for Linux, University of Minnesota, August 2020 to April 2021 (read): lwn.net/Articles/854645, lwn.net/Articles/853717. The page of the university (403) could not be read.
@@ -449,6 +450,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | hunting mistakes | developers who read 190 old changes again | - | 12-99 |
 | portability | a recipe that travels: eggs, cups, order, minus five minutes | a compiler does not ask back | 13-01 |
 | the optimiser | a detective who believes every word of the witness | a compiler does not ask back | 13-02 |
+| object representation | a letter: text, margins and a coffee stain | nobody who works with the value sees the stain | 13-03 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -590,6 +592,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 12-99 | option `-l`, library `support`, `THERMOSTAT_ANALYZE`, `valgrind --track-fds=yes`, `ulimit -n`, planted mistakes, estimate of what is left |
 | 13-01 | implementation, locale-specific, extension, `-pedantic-errors`, `gcc -dM -E`, hosted and freestanding, `__STDC_HOSTED__`, C2Y (name), [Deeper] Annex F and J, `__STDC_IEC_559__`, [Expert] strictly conforming, conforming |
 | 13-02 | catalogue of undefined behaviour, check before the operation, `__builtin_add_overflow`, `INT_MIN / -1`, `-fno-aggressive-loop-optimizations`, [Deeper] `__builtin_unreachable`, value ranges, [Expert] constraint, Annex L |
+| 13-03 | object representation, type punning, parts of a `float`, trap representation (C23: non-value representation), [Deeper] next `double`, ULP, `nextafter`, [Expert] value bits, padding bits |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -728,6 +731,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 12-99 | large amounts, untested modes and untidy input are the gaps in tests | all tests pass, so it is right | true story |
 | 13-01 | ask who decides; write assumptions down with `_Static_assert` | it works here, so it is right | puzzle with two results |
 | 13-02 | undefined behaviour is information that the compiler uses everywhere | only reading one too many is harmless | code with a surprise |
+| 13-03 | bytes only through `unsigned char`; compare structures member by member | equal values have equal bytes | riddle |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -932,7 +936,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 ### Part 13: Advanced C
 - 13-01-portability | Portability | reviewed
 - 13-02-undefined-behaviour-in-depth | Undefined behaviour in depth | reviewed
-- 13-03-bytes-behind-the-values | Bytes behind the values | todo
+- 13-03-bytes-behind-the-values | Bytes behind the values | reviewed
 - 13-04-strict-aliasing | Strict aliasing | todo
 - 13-05-compatible-types-and-generic | Compatible types and _Generic | todo
 - 13-06-advanced-bitwise-work | Advanced bitwise work | todo

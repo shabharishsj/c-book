@@ -560,9 +560,9 @@ Before finishing a chapter, check its text against its lines here and update the
 13-02 | reviewed | undefined behaviour in full detail
 13-02 | reviewed | how the optimiser uses it
 13-02 | reviewed | a catalogue of common cases
-13-03 | todo | object representation
-13-03 | todo | trap representations
-13-03 | todo | type punning with memcpy and unions
+13-03 | reviewed | object representation
+13-03 | reviewed | trap representations
+13-03 | reviewed | type punning with memcpy and unions
 13-04 | todo | effective type
 13-04 | todo | strict aliasing
 13-04 | todo | -fno-strict-aliasing
