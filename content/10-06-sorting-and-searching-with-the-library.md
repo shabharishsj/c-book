@@ -11,7 +11,7 @@ static int compare(const void *a, const void *b)
 
 If `a` is smaller, the difference is negative. If both are equal, it is 0. If `a` is larger, it is positive. This is exactly what the sorting function of the library wants to know. It is short, it is clever, and it passes every test that people usually write.
 
-It is also wrong. For certain numbers, it says "smaller" when the opposite is true, and then the whole list comes out in a muddle. Can you see for which ones? The answer comes in the second section. In 2024, functions of this kind became the subject of a security report about a library that has been in use for more than thirty years.
+It is also wrong. For certain numbers, it says "smaller" when the opposite is true, and then the whole list comes out in a muddle. Can you see for which ones? The answer comes in the second section. There, you will also read how such a small function can not only give a wrong order, but even crash a program.
 
 ::: goals
 - Sort any array with `qsort`
@@ -61,7 +61,7 @@ int main(void)
 -3 7 7 19 42
 ```
 
-`qsort` does not know what is in the array. It sees only a row of blocks, all of the same size. So whenever it needs to know which of two blocks belongs further to the front, it calls your function. It hands over two *addresses*, and expects a number:
+`qsort` does not know what is in the array. It sees only a row of elements, all of the same size. So whenever it needs to know which of two elements belongs further to the front, it calls your function. It hands over two *addresses*, and expects a number:
 
 | `compare(a, b)` hands back | Meaning |
 |---|---|
@@ -69,8 +69,9 @@ int main(void)
 | 0 | as far as the order is concerned, both are equal |
 | more than 0 | `a` belongs behind `b` |
 
-```flow alt="qsort takes two elements, calls compare with their addresses, and moves them according to the result. This repeats until the order is right."
-qsort picks two elements -> compare(address, address) -> negative, 0 or positive -> qsort moves blocks -> qsort picks two elements
+```flow alt="qsort takes two elements, calls compare with their addresses, and moves them if they are in the wrong order. This repeats until the whole array is sorted."
+qsort picks two elements -> compare(address, address) -> negative, 0 or positive -> wrong order? -yes-> qsort moves them
+wrong order? -no-> qsort leaves them
 ```
 
 A comparison function always has three parts: turn both `const void *` into pointers to the real type, look at the elements, and hand back the verdict.
@@ -124,7 +125,7 @@ Look at what the function answers on this computer for each of the three pairs (
 | 2000000000 and 5 | 1999999995 | 5 comes before 2000000000 |
 | 2000000000 and -2000000000 | too large, became negative | 2000000000 comes before -2000000000 |
 
-This is a circle. Each number is supposed to come before the next one, and the last one before the first. No order in the world fits these three answers. The assistant with the boxes is standing in front of exactly this shelf.
+Write the answers one behind the other: -2000000000 comes before 5, 5 comes before 2000000000, and 2000000000 comes before -2000000000 again. This is a circle. No order in the world fits these three answers. The assistant with the boxes is standing in front of exactly this shelf.
 
 The compiler says nothing about it, and with small numbers, everything works. The mistake waits until the first really large value comes.
 
@@ -140,7 +141,7 @@ A comparison gives 1 or 0. So there are only three cases:
 | equal | 0 | 0 | 0 |
 | x is smaller | 0 | 1 | -1 |
 
-There is nothing here that could overflow, and it works for every type that can be compared with `<`. If it seems too clever to you, write it with `if`. That is just as good:
+There is nothing here that could overflow, and it works for all types of numbers. (For strings, there is `strcmp`.) If it seems too clever to you, write it with `if`. That is just as good:
 
 ```c
 if (*x < *y) {
@@ -152,16 +153,25 @@ if (*x > *y) {
 return 0;
 ```
 
-For `double`, the subtraction has a second fault. `return (int)(a - b);` turns a difference of 0.3 into 0, so "equal".
+For an array of `double`, the subtraction is wrong for another reason. The comparison function hands back an `int`. So the difference of the two numbers has to be converted, and the conversion cuts off everything behind the point. For 1.5 and 1.2, the difference is 0.3, and this becomes 0. So the function says "equal", although 1.5 is larger.
 
 ::: bug-story Contradictions in the library
 In February 2002, the makers of the mail program Postfix wrote a short note about a correction. On the operating system Solaris, their program had sometimes crashed inside `qsort`. The reason was a comparison function of theirs that contradicted itself. After they had repaired this function, the crashes were gone.
 
 More than twenty years later, researchers at the security company Qualys read this old note, and were surprised. A contradiction should give a wrong *order*. But why a *crash*? They wanted to know whether this could also happen on Linux, and read the source code of `qsort` in glibc, the C library of most Linux systems.
 
-It could. While sorting, `qsort` moves an element towards the front as long as `compare` says "smaller". Normally, this ends at the latest at the first element, because nothing is smaller than the smallest one. But a function that contradicts itself can say "smaller" even there. Then `qsort` went on, out of the array, and wrote over memory that did not belong to it. (This happened only if the computer had too little memory at the same moment, because `qsort` used this method only then.) As an example of such a function, the report names `return a - b`: the one from the beginning of this chapter. Qualys published the report in January 2024. All versions of glibc since 1992 were affected.
+It could. In glibc, `qsort` had two different methods for sorting:
 
-Whose fault was it? The makers of glibc said: the program's. The standard demands a comparison function without contradictions, and promises nothing for others. They are right. But by then, they had also changed `qsort` so that it stays inside the array in any case.
+- **Method 1** was the normal one. It needed additional memory, and asked for it with `malloc`.
+- **Method 2** was for emergencies. If `malloc` handed back `NULL`, because no memory was left, `qsort` used a method that needs no additional memory.
+
+The danger was in method 2. At the end, it does something that you would also do with playing cards in your hand. It takes an element, and compares it with its neighbour in front. If `compare` says "smaller", it goes one place further to the front, and compares with the next neighbour, and so on. It stops as soon as `compare` no longer says "smaller".
+
+But `qsort` never checked whether it had already arrived at the *beginning of the array*. Its makers had thought: this is not necessary. The smallest element stands at the very front, and nothing is smaller than the smallest one. So the walk always ends there. This is true, as long as `compare` tells the truth. If it contradicts itself, it can say "smaller" even there. Then `qsort` walked on, out of the array, and changed memory that belonged to something else.
+
+That is why the program crashed. And it can be worse than a crash: an attacker who chooses the numbers skilfully may change important data of the program. As an example of a dangerous comparison function, the report names `return a - b`, the one from the beginning of this chapter. Qualys published the report in January 2024. All versions of glibc since 1992 were affected.
+
+Whose fault was it? The makers of glibc said: the program's. The standard demands a comparison function without contradictions, and promises nothing for others. They are right. But shortly before the report, they had also changed `qsort`, so that it now stops at the beginning of the array in any case.
 
 The lesson is for you as the *caller*: a wrong answer in a comparison function can not only give a wrong order. It can destroy memory, far away from the line with the mistake.
 :::
@@ -176,7 +186,7 @@ why: There must be three different answers: negative, 0 and positive. With some 
 
 ## Structures, and more than one criterion [Core]
 
-A list of results should be sorted by points, the highest first. If two people have the same number, their names decide:
+A list of results should be sorted by points, the highest first. If two people have the same number of points, their names decide, in alphabetical order:
 
 ```c file=scores.c
 #include <stdio.h>
@@ -225,7 +235,7 @@ Tom     95
 
 The pattern works for any number of criteria: **if the most important one differs, it decides. Only if it is equal, ask the next one.** For the opposite direction, swap the two answers, here -1 and 1.
 
-What if you leave out the last line, and hand back 0 for equal points? Then the order of Ada and Mia is *unspecified*. `qsort` does not promise to keep the original order. A sorting function that does promise this is called **stable**, and `qsort` is not. So if the order of equal elements matters to you, there must be no equal elements: add one more criterion.
+What if you leave out the last line, and hand back 0 for equal points? Then the order of Ada and Mia is *unspecified*. `qsort` does not promise to keep the original order. A sorting function that does promise this is called **stable**, and `qsort` is not. So if the order matters to you, your function should never hand back 0 for two different elements. Add one more criterion, such as the name here.
 
 ### A list of strings
 
@@ -258,10 +268,16 @@ int main(void)
 apple fig pear
 ```
 
-Why is `x` a pointer to a pointer? `qsort` hands over the address *of an element*, and the elements are themselves pointers, `const char *`. So `x` leads to an element, and `*x` *is* the element: the address of the first letter. This is what `strcmp` wants:
+Why is `x` a pointer to a pointer? Go step by step:
+
+1. `words` is an array with three elements. Each element is a `const char *`: the *address* of a text such as `"pear"`. The letters themselves are somewhere else in memory.
+2. `qsort` always hands over the address of an element. For an array of `int`, you get the address of an `int`. Here, you get the address of a `const char *`.
+3. So `x` is the address of an element. With `*x`, you get the element itself. This is the address of the text, and this is what `strcmp` wants.
+
+In the diagram, each line shows a place in memory: its name, its address, and the value that is stored there. `a` and `b` are the two parameters. The texts are in an area of their own at the bottom:
 
 ```memory-diagram title="What compare_strings gets for the first two words"
-# a and b point to the elements, and the elements point to the letters
+# a leads to words[0], and words[0] leads to the letters of pear
 [compare_strings]
 a | 7000 | 5000 -> main.words[0]
 b | 7008 | 5008 -> main.words[1]
@@ -323,7 +339,7 @@ int main(void)
 - If you need the index, subtract the start of the array.
 - If several elements are equal, you get any one of them.
 
-How much does it save? Count the calls of the comparison function:
+How much does it save? This program fills a list with the numbers 0, 2, 4, 6 and so on, and searches for a number that is not in it. It counts how often the comparison function is called until `bsearch` gives up. First, it uses only the first 10 elements, then the first 100, and so on:
 
 ```c file=steps.c
 #include <stdio.h>
@@ -352,7 +368,7 @@ int main(void)
         list[i] = i * 2;
     }
     for (size_t count = 10; count <= MANY; count *= 10) {
-        int missing = -1;
+        int missing = -1;                       /* not in the list */
 
         calls = 0;
         if (bsearch(&missing, list, count, sizeof *list, compare_ints) == NULL) {
@@ -375,7 +391,7 @@ int main(void)
 
 For ten times as many elements, there are only three or four comparisons more. A loop from front to back would need a million.
 
-But sorting also takes time. For a *single* search, sorting first is not worth it: a simple loop is faster. It is worth it if you search often, or if the table never changes, and you can write it down already sorted.
+But sorting also takes time. For a *single* search, sorting first is not worth it: a simple loop is faster. There are two cases in which it is worth it. Either you search very often in the same list. Or the table never changes, so that you can write it into your source code in the right order from the beginning.
 
 ### Searching a table by name
 
@@ -435,9 +451,9 @@ A sorted table in the source code is quickly spoiled: somebody adds a line at th
 :::
 
 ::: in-firmware Sorted tables in flash memory
-A table with `static const` lies in the flash memory of a chip, and costs no RAM. Sorted and searched with `bsearch`, it is ideal for commands, error texts, or the values of a sensor characteristic curve.
+A table with `static const` lies in the flash memory of a chip, and costs no RAM. Sorted and searched with `bsearch`, it is ideal for commands or error texts. (Some very small chips need an additional keyword for this, which you will meet in Part 16.)
 
-With `qsort`, be careful on small chips. The standard does not say how it works inside. Some versions need a good deal of stack, or even request memory with `malloc`. For the twenty readings of a sensor, a short selection sort from [Arrays and functions](05-03-arrays-and-functions.md) is a good choice: you know exactly what it needs.
+With `qsort`, be careful on small chips. The standard does not say how it works inside. Some versions need a lot of memory on the stack (the memory for local variables and function calls), or even request some with `malloc`. For the twenty readings of a sensor, a short selection sort from [Arrays and functions](05-03-arrays-and-functions.md) is a good choice: you know exactly what it needs.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -469,11 +485,20 @@ pear apple fig
 
 **What you see:** the words are not sorted, and there is no warning.
 
-**Why:** `a` is the address of the *pointer*, and not of the letters. `strcmp` compares the bytes of two addresses as if they were text. With `void *`, the compiler cannot notice this.
+**Why:** `a` is the address of an *element*. In this element, there are no letters, but an address: eight bytes such as `04 60 55 55 ...`. `strcmp` takes these bytes for letters, and compares them. So the elements are sorted by where the texts happen to lie in memory. Here, `"pear"` lies in front, so nothing changes. On your computer, the order can be a different one. With `void *`, the compiler cannot notice the mistake.
 
-**Fixed:** `const char *const *x = a;` and then `strcmp(*x, *y)`.
+**Fixed:** the function needs two more lines, as above:
 
-**How to avoid it:** say aloud what an element is: "a pointer to `char`". Then `a` is the address of one of these. If the array were `char words[3][8]`, the elements would be the letters themselves, and `strcmp(a, b)` would be right.
+```c
+const char *const *x = a;
+const char *const *y = b;
+
+return strcmp(*x, *y);
+```
+
+**How to avoid it:** say aloud what an element is: "a pointer to `char`". Then `a` is the address of one of these. 
+
+**When it is right without the star:** in an array such as `char words[3][8]`, there are no pointers. Each element is a row of 8 characters, with the letters directly in it. So the address of an element is also the address of its first letter, and `strcmp(a, b)` is right.
 :::
 
 ::: mistake Searching in disorder
@@ -484,7 +509,9 @@ pear apple fig
 
 static int compare(const void *key, const void *element)
 {
-    return strcmp(key, *(const char *const *)element);
+    const char *const *command = element;
+
+    return strcmp(key, *command);
 }
 
 int main(void)
@@ -492,9 +519,10 @@ int main(void)
     const char *const commands[] = {"start", "stop", "status", "help"};
 
     for (int i = 0; i < 4; i++) {
-        printf("%-6s %s\n", commands[i],
-               bsearch(commands[i], commands, 4, sizeof commands[0], compare)
-               != NULL ? "found" : "NOT found");
+        const void *found = bsearch(commands[i], commands, 4,
+                                    sizeof commands[0], compare);
+
+        printf("%-6s %s\n", commands[i], found != NULL ? "found" : "NOT found");
     }
     return 0;
 }
@@ -509,7 +537,7 @@ help   NOT found
 
 **What you see:** some words are found, and others are not, although all of them are in the table.
 
-**Why:** `bsearch` throws away one half with each step, and relies on the order. In an unsorted table, it throws away the half with the right word in it.
+**Why:** `bsearch` relies on the order. Follow the search for `stop`. `bsearch` begins in the middle, here with `status`. `stop` comes *after* `status` in the alphabet. So `bsearch` believes that it can only be further back, and throws away everything in front. But `stop` is in front. Only `help` is left, and that is not the right word. `status` itself is found, because the search begins there.
 
 **Fixed:** `{"help", "start", "status", "stop"}`
 
@@ -519,8 +547,8 @@ help   NOT found
 Some shorter ones:
 
 - **Sorting numbers as text.** `strcmp("10", "9")` is negative, because `1` comes before `9`.
-- **The wrong size.** With an array of pointers, `sizeof words[0]` is 8, not the length of a word. Always write `sizeof array[0]`.
-- **`qsort(list, 100, ...)`, with only 40 elements filled.** Then the empty ones are sorted with them. Hand over the number that is really used.
+- **The wrong size**, for example `strlen(words[0])` or `sizeof words`. The third argument is the size of *one element*. Always write `sizeof array[0]`, then it is right for every type.
+- **`qsort(list, 100, ...)`, with only 40 elements filled.** Then the 60 unused elements are sorted with them. If they contain 0, these zeros suddenly stand at the front. Hand over the number that is really used.
 - **Changing the elements in the comparison function.** It may only look at them.
 - **Sorting `double` values with a NaN among them.** NaN is neither smaller nor larger nor equal, so the answers contradict each other. Remove NaN first.
 
@@ -529,7 +557,7 @@ Some shorter ones:
 
 **Why does the comparison function take `const void *`?** So that one single `qsort` works for all types. `const`, because the function should only look.
 
-**Can I add an element to a sorted array without sorting everything again?** Yes: find the place, move everything behind it by one place with `memmove`, and put the new element into the gap.
+**Can I add an element to a sorted array without sorting everything again?** Yes, if the array has room for one more. Find the place where the new element belongs. Move everything from there on by one place towards the back, with `memmove`. Then put the new element into the gap.
 :::
 
 ## Sorting something else than the elements [Deeper]
@@ -589,7 +617,7 @@ Linz    Graz
 Vienna  Vienna
 ```
 
-The table itself stays untouched, and may even be `const`. Databases call such a list of pointers an *index*.
+The table itself stays untouched, and may even be `const`. This is like the index at the back of a book. It lists the words in alphabetical order, and says on which page each one is. The pages themselves stay in their order.
 
 This also gives you a stable sort. If two elements are equal, let their places in the table decide. The end of `by_people` would then look like this:
 
@@ -604,16 +632,26 @@ Here, `*x` and `*y` are addresses in the same array `cities`, so they may be com
 
 ### Handing over something extra
 
-Perhaps the comparison needs additional information, for example, by which column to sort. With `qsort`, only a global variable helps. That is unpleasant, and dangerous with several threads. Glibc has `qsort_r`, which hands one more pointer through to your function. It was also added to the 2024 edition of POSIX. But be careful: on macOS and FreeBSD, there has long been a function of the same name whose arguments stand in a *different order*. So it is not portable without precautions.
+Perhaps the user chooses by which column a table is sorted. Then the comparison function must know this choice. But `qsort` calls it with only two arguments, the two elements. So with `qsort`, the choice has to be in a global variable that the function reads.
+
+Glibc has a second function for this, `qsort_r`. It takes one more argument, an address of your choice. `qsort_r` does nothing with it, except that it hands it on to your comparison function in each call, as a third parameter:
+
+```c
+int compare(const void *a, const void *b, void *extra);
+
+qsort_r(list, count, sizeof list[0], compare, &column);
+```
+
+It was also added to the 2024 edition of POSIX. But be careful: on macOS, there has long been a function of the same name whose arguments stand in a *different order*. A program that is to run on both needs two versions of this call.
 
 ## The exact rules [Expert]
 
-- The comparison function must be consistent: the same two objects always give the same answer, independent of where they lie in the array. For `qsort`, it must describe a total order: for any two elements, there is exactly one answer, and there are no circles. Otherwise, the behaviour is undefined.
+- The comparison function must be consistent: the same two objects always give the same answer, independent of where they lie in the array. For `qsort`, the answers must also fit together: if A comes before B, and B before C, then A must come before C. This is called a *total order*. Otherwise, the behaviour is undefined.
 - For `bsearch`, the array does not have to be sorted completely. It is enough if first come all elements that are smaller than the key, then all that are equal to it, and then all that are larger.
-- The standard does not say how many comparisons are needed, and not whether additional memory is requested. For a long time, glibc has used a merge sort that requests additional memory with `malloc`, and a different method if it does not get any. That was the case in the story above.
-- A count of 0 is allowed. The address must be valid even then, and in C17 it may not be `NULL`.
-- `bsearch` takes a `const void *` and hands back a `void *` without `const`. In C23, the result keeps the `const` of the array.
-- C11 has `qsort_s` and `bsearch_s` in Annex K, with an additional pointer for information of your own. Hardly any library has them in this form.
+- The standard does not say how many comparisons are needed, and not whether additional memory is requested. You have seen in the story that glibc had two methods, one of them with `malloc`. Other libraries do it in other ways.
+- A count of 0 is allowed. Then nothing is sorted, and nothing is found. But the address of the array must be valid all the same. In C17, `qsort(NULL, 0, ...)` is undefined behaviour.
+- `bsearch` hands back a `void *` without `const`, even if your array is `const`. So the compiler does not stop you from changing a constant element with it. Store the result in a pointer to `const`, as in the examples. In C23, this gap is closed: for a `const` array, the result is also `const`.
+- Annex K of C11 describes `qsort_s` and `bsearch_s`, which also hand on an additional pointer. Hardly any library has them.
 
 ## Exercises [Core]
 
@@ -845,7 +883,7 @@ What does `bsearch` demand of the array? And what does it hand back for `tea`?
 :::
 
 ::: hint
-The third is in the last line of `compare`: it never says "smaller".
+The first hint was about two of the mistakes. The third one is in the last line of `compare`: which answers can it give, and which one is missing?
 :::
 
 ::: solution
@@ -1013,6 +1051,8 @@ barn
 
 If there is none, print `no suggestion` and return 1. Without exactly one argument, print `Usage: ex5 BEGINNING` on `stderr`, and return 2.
 
+Print the suggestions, and return 0.
+
 Do not go through the whole table. `bsearch` does not help directly, because it gives *any* one of several matches, and you need the first. So write a binary search of your own:
 
 `static size_t first_not_less(const char *const *list, size_t count, const char *text)`
@@ -1020,11 +1060,11 @@ Do not go through the whole table. `bsearch` does not help directly, because it 
 It hands back the index of the first word that is not smaller than `text`, or `count` if there is none. From there on, print as long as the words begin with the text.
 
 ::: hint
-Two borders, `low = 0` and `high = count`. What must always be true: everything in front of `low` is smaller than `text`, and everything from `high` on is not smaller. The loop runs as long as `low < high`.
+Use two indexes, `low` and `high`. Between them lies the part of the table in which the answer can still be. In the beginning, this is the whole table: `low = 0` and `high = count`. In each turn, look at the word in the middle. If it is smaller than `text`, the answer lies *behind* it. Otherwise, the answer is this word, or one in front of it. So one half can be dropped each time. The loop runs as long as `low < high`.
 :::
 
 ::: hint
-In the middle, `middle = low + (high - low) / 2`: if this word is smaller than `text`, then `low = middle + 1`, otherwise `high = middle`. At the end, both are equal, and this is the answer. "Begins with" is `strncmp(word, text, strlen(text)) == 0`.
+The middle is `middle = low + (high - low) / 2`. If this word is smaller than `text`, continue with `low = middle + 1`, otherwise with `high = middle`. When the loop ends, both are equal, and this is the answer. "Begins with" is `strncmp(word, text, strlen(text)) == 0`.
 :::
 
 ::: solution
@@ -1149,7 +1189,7 @@ why: Each comparison halves what is left.
 - `qsort(array, count, sizeof array[0], compare)` sorts everything. What "smaller" means, you decide.
 - The comparison function gets the *addresses* of two elements, and hands back negative, 0 or positive.
 - Never subtract. `(x > y) - (x < y)` cannot overflow.
-- Several criteria: the most important one that differs decides. Only the last one may give 0.
+- Several criteria: the most important one that differs decides. Only if all criteria are equal, the answer is 0.
 - `qsort` does not keep the order of equal elements.
 - `bsearch` finds things in about 20 steps among a million, but only in a sorted array. The result is an address, or `NULL`.
 

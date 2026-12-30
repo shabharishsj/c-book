@@ -24,7 +24,7 @@ int main(void)
         list[i] = i * 2;
     }
     for (size_t count = 10; count <= MANY; count *= 10) {
-        int missing = -1;
+        int missing = -1;                       /* not in the list */
 
         calls = 0;
         if (bsearch(&missing, list, count, sizeof *list, compare_ints) == NULL) {
