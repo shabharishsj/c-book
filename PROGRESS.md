@@ -70,7 +70,7 @@ The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10
 - 2026-12-30: Variadic functions moved from Part 13 to 10-10, because the vprintf family
   needs them. ThreadSanitizer moved from Part 12 to 13-11, next to data races.
   aligned_alloc is in 07-07 with alignment. Memory pools are 08-10, after structs.
-- 2026-12-30: Git uses the local identity "C Book <c-book@localhost>"; none existed.
+- 2026-12-31: Git commits carry the name of the owner, Shabharish S J, with the private GitHub address (.git/config). Before: "C Book".
 - 2026-12-30: The scripts run in WSL Ubuntu; git runs on Windows. Files use LF endings.
 - 2026-12-30: Recommended distribution is Ubuntu 26.04 LTS. Confirmed:
   GCC 15.2.0 and glibc 2.43.
