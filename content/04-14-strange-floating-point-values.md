@@ -1,6 +1,6 @@
 # Strange floating point values
 
-Can a value be different from itself? Look at the last line of this program:
+Can a value be different from itself? Look at the last `printf` of this program:
 
 ```c file=strange.c
 #include <stdio.h>
@@ -24,9 +24,9 @@ inf
 0
 ```
 
-A division by zero, and nothing crashes. `x` is something called `inf`, and it is larger than everything else. And `y` is not equal to `y`.
+A division by zero, and nothing crashes. `x` is something called `inf`, and it is larger than everything else. And `y` is something so strange that it is not equal to itself: `y == y` gives 0, so "false".
 
-These are not mistakes. The people who made the standard for floating-point numbers thought about them for years. Special values travel through a calculation and report at the end that something was wrong on the way. But you have to recognise them, because otherwise they do it silently.
+These are not mistakes. The people who made the standard for floating-point numbers thought about them for years. These special values travel through a calculation, and at the end, you can see from them that something was wrong on the way. But only if you look for them. The program does not stop, and no message appears.
 
 ::: goals
 - Say when infinity and NaN arise, and what they do
@@ -37,7 +37,7 @@ These are not mistakes. The people who made the standard for floating-point numb
 
 ## Infinity [Core]
 
-What should a `double` do with a result that is larger than 1.8 x 10^308? A whole number type would overflow, and the behaviour would be undefined. The floating-point standard IEEE 754 has a value of its own for it: **infinity**. It is printed as `inf`, and there is a positive and a negative one.
+What should a `double` do with a result that is larger than 1.8 x 10^308? With an `int`, the behaviour would be undefined. The floating-point standard IEEE 754 has a value of its own for it: **infinity**. It is printed as `inf`, and there is a positive and a negative one.
 
 It arises in two ways:
 
@@ -86,16 +86,18 @@ And what is 0.0 / 0.0? Is it 0, because the upper number is 0? Is it infinite, b
 
 | Calculation | Why there is no answer |
 |---|---|
-| `0.0 / 0.0` | every number would be right |
-| `inf - inf` | one infinity can be larger than the other |
-| `0.0 * inf` | the two pull in opposite directions |
-| the square root of a negative number | there is no such real number |
+| `0.0 / 0.0` | 6 / 2 is 3, because 3 x 2 is 6. But *every* number x 0 is 0, so every number would be right |
+| `inf - inf` | `inf` only says "too large". Nobody knows how large the two numbers really were, so nobody knows the difference |
+| `0.0 * inf` | 0 times anything is 0, but `inf` times anything is `inf`. Both cannot be true |
+| the square root of a negative number | no number gives a negative result when it is multiplied by itself |
 
 NaN has two properties that you must know.
 
 **1. It is contagious.** Every calculation in which a NaN takes part gives NaN again. That is on purpose. If one of a thousand measurements is NaN, the average is NaN as well, and you notice that something was wrong.
 
 **2. It is not equal to anything, not even to itself.** Every comparison with it is false: `<`, `>`, `<=`, `>=` and `==`. Only `!=` is true.
+
+(In the program, `NAN` is a name from `math.h` for this value. `isnan(...)` asks "is it NaN?". More about it in a moment.)
 
 ```c file=nan.c
 #include <math.h>
@@ -144,7 +146,7 @@ Warm enough.
 The program believes that it is warm, although it knows nothing at all. The `else` catches everything that is "not less", and that includes "no idea".
 
 ::: mental-model A note that says "unknown"
-In a list of measurements, somebody has written "unknown" on one line. If you want the sum, the honest answer is: unknown. Is this value larger than 20? One cannot say yes. Is it smaller? One cannot say yes to that either. Are two values that are both "unknown" equal? Nobody knows, so also not yes.
+In a list of measurements, somebody has written "unknown" on one line. If you want the sum, the honest answer is: unknown. Is this value larger than 20? One cannot say yes. Is it smaller? One cannot say yes to that either. Are two values that are both "unknown" equal? Nobody knows, so also not yes. In C, `==` means "yes, they are equal", and `!=` is simply the opposite of its answer.
 
 **Where this breaks down:** a person who reads "unknown" stops and asks. A program goes on calculating, and passes the note on. If nobody looks at the end, it drives a motor with it.
 :::
@@ -165,7 +167,7 @@ The header `math.h` has three names for testing. They hand back 0 for "no", and 
 |---|---|
 | `isnan(x)` | NaN |
 | `isinf(x)` | positive and negative infinity |
-| `isfinite(x)` | all normal numbers, so neither of the two |
+| `isfinite(x)` | all other values, so every real number, also 0 |
 
 `isfinite` is the most useful one. It says: "this is a number that I can use."
 
@@ -217,9 +219,9 @@ measurement 2 is not usable
 average: 21.33
 ```
 
-Look at `is_plausible`. It asks for what is *allowed*. So it answers "no" for NaN and for both infinities, without naming them. If you had written `!(celsius < -50.0 || celsius > 100.0)`, a NaN would have been accepted. That is the reason for the rule "ask for what is allowed".
+Look at `is_plausible`. It asks for what is *allowed*. So it answers "no" for NaN and for both infinities, without naming them. Suppose that you had asked for what is forbidden: `!(celsius < -50.0 || celsius > 100.0)`. With NaN, both comparisons are false, so the `||` is false, and the `!` makes it true. The NaN would have been accepted. That is the reason for the rule "ask for what is allowed".
 
-`average` shows a second, useful side: a function can use NaN *on purpose* as an answer for "there is no result". Unlike -1 or 0, it can never be confused with a real value.
+The line with `double average = ...` shows a second, useful side: if no value was usable, `average` gets NaN *on purpose*. It means "there is no result". A function can hand it back in the same way. Unlike -1 or 0, it can never be confused with a real value.
 
 ```flow alt="A value comes in. Is it inside the allowed range? If yes, calculate with it. If no, report it and leave it out. NaN and infinity are never inside."
 A value comes in: 21.5, NaN, `inf` or 900 -> Is it inside of the allowed range? -yes-> Calculate with it: 21.5 [good]
@@ -227,7 +229,7 @@ Is it inside of the allowed range? -no-> Report it, and do not use it: NaN, `inf
 ```
 
 ::: in-firmware NaN and the motor
-In a control loop, the output of each round is the input of the next one. If a single NaN gets in, it stays for ever: everything that is calculated from it is NaN again. When it is finally converted into a whole number for the motor, the behaviour is undefined. So a controller always tests its inputs, limits its output, and has a plan for "no valid measurement": stop the motor, and give an alarm.
+A program that controls a motor runs in a loop, many times a second: measure the speed, compare it with the wanted speed, and change the power a little. Each round uses values from the round before. If a single NaN gets in, it stays for ever: everything that is calculated from it is NaN again. When it is finally converted into a whole number for the motor, the behaviour is undefined. So such a program always tests what it has measured, limits the power to the allowed range, and has a plan for "no valid measurement": stop the motor, and give an alarm.
 :::
 
 ## The limits: float.h [Core]
@@ -259,14 +261,19 @@ step above 1.0:   float 1.192093e-07, double 2.220446e-16
 
 | Name | Meaning |
 |---|---|
-| `DBL_DIG` | so many decimal digits always survive being stored (for `float`, only 6 are guaranteed, the 7th mostly survives) |
+| `DBL_DIG` | 15: a decimal number with up to 15 digits can be stored in a `double` and printed again without any change. For a `float`, 6 digits are guaranteed |
 | `DBL_MAX` | the largest finite value |
 | `DBL_MIN` | the smallest *positive* value with full precision |
 | `DBL_EPSILON` | the distance from 1.0 to the next larger number |
 
-Two of these names mislead people. `DBL_MIN` is not the most negative number. (That is `-DBL_MAX`.) And `DBL_EPSILON` is not a general tolerance. It is the distance of the marks *near 1.0*. For values around 1000, it is much too small, and for values around 0.000001, much too large.
+Two of these names mislead people. `DBL_MIN` is not the most negative number. (That is `-DBL_MAX`.) And `DBL_EPSILON` is not a general tolerance. It is the distance between two neighbouring values *near 1.0*, so between two marks on the ruler from the last chapter. For values around 1000, it is much too small, and for values around 0.000001, much too large.
 
-But it is good for relative comparisons. One single rounding error is at most half of `DBL_EPSILON`, multiplied by the size of the number. After ten steps, allow about ten times as much. If `larger` is the larger one of the two sizes, as in [the last chapter](04-13-how-floating-point-works.md), the test is `magnitude(a - b) <= larger * 10.0 * DBL_EPSILON`.
+But it is good for relative comparisons, as in [the last chapter](04-13-how-floating-point-works.md). There, you allowed a millionth of the larger number. With `DBL_EPSILON`, you can say it more exactly:
+
+- One rounding error is at most `larger * DBL_EPSILON / 2`.
+- After ten additions, there can be ten such errors. So allow about `larger * 10.0 * DBL_EPSILON`.
+
+The whole test is then `magnitude(a - b) <= larger * 10.0 * DBL_EPSILON`, with the function `magnitude` from the last chapter, which takes away the minus sign.
 
 ## Mistakes everyone makes [Core]
 
@@ -298,7 +305,7 @@ everything is fine
 
 **Fixed:** `if (isnan(x))`
 
-**How to avoid it:** never compare with `NAN`. Use `isnan`, or better `isfinite`.
+**How to avoid it:** never compare with `NAN`. Use `isnan`. Or ask the other way round, `if (!isfinite(x))`. That also finds infinity.
 :::
 
 ::: mistake Looking for the largest value with NaN in the data
@@ -330,22 +337,22 @@ found: 0
 
 **Why:** the first value was NaN. Every comparison with it is false, so it is never replaced. (If the NaN came later, it would be ignored. The result depends on the order.)
 
-**Fixed:** sort out the values that are not finite before you compare. As a start value, `-INFINITY` is good: every real number is larger.
+**Fixed:** leave out the values that are not finite, and compare only the others. As a start value, `-INFINITY` is good: every real number is larger.
 
-**How to avoid it:** check at the entrance. Then nothing can happen inside.
+**How to avoid it:** check each value when it comes in. Then all later calculations are safe.
 :::
 
 Some shorter ones:
 
 - **`isnan(x) == 1`.** Any number except 0 means yes. Write `if (isnan(x))`.
-- **Relying on `-ffast-math`.** This option tells GCC that there is no NaN and no infinity. Then `isnan` may always say "no".
+- **Using `isnan` together with `-ffast-math`.** Some people use this option to make programs faster. But it tells GCC that NaN and infinity never occur. Then `isnan` may always say "no".
 - **`x / y` with a check for `y == 0.0` only.** If `y` is tiny, the result can still become infinite. Test the result with `isfinite`.
 - **Printing `nan` for the user.** Turn it into a sentence that people understand.
 
 ::: wondering
 **Why does `printf` sometimes show `-nan`?** A NaN has a sign bit as well, but it means nothing. Which one you get depends on the processor. Treat both the same.
 
-**Is there also a negative zero?** Yes. `-0.0` and `0.0` are equal, but they are stored differently, and `1.0 / -0.0` is `-inf`. It arises, for example, when a tiny negative number is rounded to 0. It is hardly ever important. If `printf` shows `-0.0`, this is the reason.
+**Is there also a negative zero?** Yes, because the sign has a bit of its own. `-0.0 == 0.0` is true, but the sign bit is different, and a division looks at the sign: `1.0 / -0.0` is `-inf`. It arises, for example, when a tiny negative number is rounded to 0. It is hardly ever important. If `printf` shows `-0.0`, this is the reason.
 
 **Can the user type these values?** Yes! `scanf` with `%lf` accepts the words `nan` and `inf`. That is one more reason to ask for what is allowed.
 :::
@@ -355,7 +362,7 @@ If a program prints `nan` at the end, do not search at the end. NaN is contagiou
 :::
 
 ::: bug-story When the processor calculated wrongly
-In 1994, the mathematician Thomas Nicely was adding up very small fractions. He calculated the same sum in two ways, and on different computers, and the results did not agree. For months, he looked for the mistake: in his program, in the compiler, in the computer. In the end, only one suspect was left: the new Pentium processor, made by Intel. For certain numbers, its division was
+In 1994, the mathematician Thomas Nicely was working on a question about prime numbers. For that, he had to add up very many small fractions. To be sure, he calculated the same sum in two ways, and on different computers. The results on one of them did not agree with the others. For months, he looked for the mistake: in his program, in the compiler, in the computer. In the end, only one suspect was left: the new Pentium processor, made by Intel. For certain numbers, its division was
 wrong. For example:
 
 | 4,195,835 divided by 3,145,727 | |
@@ -363,9 +370,9 @@ wrong. For example:
 | the right result | 1.33382 |
 | what the processor gave | 1.33374 |
 
-The reason: for dividing, the processor uses a table inside the chip, and in this table, a few entries were missing. Intel first said that this did not matter for most people. Later, it exchanged the processors for everybody who asked. That cost 475 million dollars.
+The reason: for dividing, the processor used a table inside the chip, a little like the multiplication table from school. In this table, a few entries were missing. Intel first said that this did not matter for most people. That made many people angry, and the newspapers wrote about it. So Intel exchanged the processors for everybody who asked. That cost 475 million dollars.
 
-In nearly all cases, the mistake is in your own program. But Nicely found the truth because he did what you have learned here: he had calculated the result in two ways, and he did not explain the difference away.
+In nearly all cases, the mistake is in your own program. But Nicely had calculated the result in two ways. That is why he noticed the mistake at all, and he did not stop until he knew the reason. That is a good habit for you, too: if a result is important, calculate it in a second way.
 :::
 
 ## Subnormal numbers [Deeper]
@@ -396,7 +403,7 @@ int main(void)
 4.940656e-324
 ```
 
-The mantissa has 52 bits behind the point, and each halving moves the 1 one place to the right. After 52 halvings, it stands in the last place. The 53rd gives 0. The last line shows the smallest positive `double` of all. (4503599627370496 is 2 to the power of 52.) That is called *underflow*.
+The mantissa has 52 bits behind the point, and each halving moves the 1 one place to the right. After 52 halvings, it stands in the last place. The 53rd gives 0. The last line shows the smallest positive `double` of all. (4503599627370496 is 2 to the power of 52.) If a result is so small that it loses digits or becomes 0, that is called *underflow*.
 
 Thanks to these numbers, for two finite numbers, `a - b` is 0 only if `a` and `b` are really equal. So after the test `if (a != b)`, you can be sure that `1.0 / (a - b)` is not a division by zero. (The result may still be too large, and then it is `inf`.) Without them, the difference of two tiny numbers could be rounded to 0.
 
@@ -404,7 +411,7 @@ On some processors, calculations with subnormal numbers are much slower. In prog
 
 ## Hexadecimal floating literals [Expert]
 
-In decimal, you can write 0.1 only approximately as it is stored. In hex, every value can be written exactly. C has a form for it: first a hex number, which may have digits after the point, then a `p`, and then the exponent of 2, written in decimal. The first hex digit after the point counts sixteenths:
+If you write `0.1`, something slightly different is stored. In hex, every value can be written exactly. C has a form for it: first a hex number, which may have digits after the point, then a `p`, and then the exponent of 2, written in decimal. The first hex digit after the point counts sixteenths. `printf` prints a value in this form with `%a`:
 
 ```c file=hexfloat.c
 #include <stdio.h>
@@ -426,11 +433,11 @@ int main(void)
 12.0
 ```
 
-`0x1.ap+2` means: the hex number 1.a, or 1 + 10/16, multiplied by 2 to the power of 2. That is 1.625 x 4 = 6.5. In the same way, `0x1.8p3` is (1 + 8/16) x 8 = 12. And in the third line, you can see the endless `1001` of 0.1, and how the last digit was rounded up to `a`.
+The first line, `0x1p+0`, is 1 x 2 to the power of 0, so 1. `0x1.ap+2` means: the hex number 1.a, or 1 + 10/16, multiplied by 2 to the power of 2. That is 1.625 x 4 = 6.5. In the same way, `0x1.8p3` is (1 + 8/16) x 8 = 12. And in the third line, you can see that 0.1 has no end in binary: the 9 comes again and again, and a hex 9 is `1001`. At the end, you see how the last digit was rounded up to `a`.
 
-`%a` and such literals are used where exactly the same bits must arrive: in tables of mathematical libraries, in tests, and for storing values as text without any loss. If you want to use decimal digits for that, you need 17 for a `double`. `float.h` calls this number `DBL_DECIMAL_DIG`.
+`%a` and such literals are used where exactly the same bits must arrive: in tables of mathematical libraries, in tests, and for storing values as text without any loss. If you want to use decimal digits for that, you need 17 for a `double`. (This is the other direction from the 15 above. 15 digits always *fit into* a `double`. But to tell two neighbouring `double`s apart, you sometimes need 17.) `float.h` calls this number `DBL_DECIMAL_DIG`.
 
-A compiler that promises to follow IEEE 754 completely defines the name `__STDC_IEC_559__`. The details are in an appendix of the C standard, Annex F. The header `fenv.h` allows you to ask whether a division by zero, an overflow or an inexact result has occurred since the last check. The processor keeps notes of that. It is in [Part 10](10-11-rare-numeric-headers.md).
+Two more facts, only so that you have heard of them. A compiler that promises to follow IEEE 754 completely defines the name `__STDC_IEC_559__`, and the details are in an appendix of the C standard, Annex F. And the header `fenv.h` allows you to ask whether a division by zero, an overflow or an inexact result has occurred since the last check. The processor keeps notes of that. It is in [Part 10](10-11-rare-numeric-headers.md).
 
 ## Exercises [Core]
 
@@ -506,7 +513,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the safe division
-`safe_divide` should hand back the quotient, or the value `otherwise` if the quotient is not a finite number, for whatever reason. Save the program as `ex2.c` and complete the function.
+`safe_divide` should hand back `a` divided by `b`, or the value `otherwise` if the result is not a finite number, for whatever reason. Save the program as `ex2.c` and complete the function.
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -571,7 +578,7 @@ With whole numbers, you must check *before* the division. With floating-point nu
 :::
 :::
 
-::: exercise 3 Repair the wind gauge
+::: exercise 3 Repair the wind meter
 This program should print the highest wind speed of the measurements 12.5, NaN, 30.0 and 18.0, and the message about the unusable one:
 
 ```
@@ -753,7 +760,7 @@ No result.
 :::
 
 ::: challenge 5 Find epsilon yourself
-How far apart are the marks of a `double` at a given place? Write a function `double gap(double x)` for positive `x`. It finds, by halving again and again, the smallest power of two that still changes `x` when it is added. (Think of [the loop with a condition at the top](03-05-repeating-with-while.md).)
+How far apart are the marks of a `double` at a given place? Write a function `double gap(double x)` for positive `x`. It hands back the distance from `x` to the next larger `double`. This distance is always a power of two. So begin with a large power of two as the step, and halve it again and again. Stop when half of the step no longer changes `x` when it is added. (Think of [the loop with a condition at the top](03-05-repeating-with-while.md).)
 
 Check it with `assert(gap(1.0) == DBL_EPSILON)`. Then print the gap at 1, at 1000, at 1e15 and at 1e16, each on a line of its own with `%g`, a format that chooses the shortest form by itself:
 
@@ -769,7 +776,7 @@ Begin with a step that is as large as `x` or larger, but a power of two. As long
 :::
 
 ::: hint
-To get a power of two that is large enough, begin with 1.0 and double it until it is at least `x`. For rounding reasons, "still changes" means here: `x + step / 2 > x`.
+To get a power of two that is large enough, begin with 1.0 and double it until it is at least `x`. The condition of the second loop is `x + step / 2.0 > x`. With half a step, the exact sum lies in the middle between two values. For our four numbers, it is rounded back to `x`, and the loop ends with the right step.
 :::
 
 ::: solution
@@ -836,7 +843,7 @@ why: Ask for what is allowed, and use the ready-made names.
 Q: An average of 1000 measurements is `nan`. What happened?
 - [ ] One of them was 0 :: Zero is a normal number, and it does no harm in a sum.
 - [ ] The rounding errors were too large :: Rounding errors never make a NaN out of normal numbers.
-- [x] At least one of them was not usable, or no value was counted at all :: Yes. A single NaN is enough.
+- [x] At least one of them was NaN, or no value was counted at all, and 0.0 was divided by 0 :: Yes. A single NaN is enough.
 why: NaN passes itself on to every result.
 
 Q: What does `DBL_MIN` mean?
