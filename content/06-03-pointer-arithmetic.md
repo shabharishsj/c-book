@@ -2,7 +2,14 @@
 
 In February 2017, a security researcher at Google found strange things in the results of the search engine: passwords, private messages and keys, in the middle of quite harmless web pages. They came from Cloudflare, a company through which a large part of all web traffic runs. Its servers read pages and changed them on the way, with a pointer that went through the text from the beginning to the end.
 
-The question "am I at the end?" was asked like this: is the pointer *equal* to the end? In one rare case, the pointer moved forward by two characters at once and jumped over the end. From then on, it was never *equal* to the end again. It went on and on, through the memory of the server, and copied what it found there into the page. This happened more than a million times before somebody noticed it.
+The question "am I at the end?" was asked like this: is the pointer *equal* to the end? In one rare case, the pointer moved forward by two characters at once. Here is what happened then, with a text of 6 characters:
+
+```layers alt="The pointer takes the places 3, 4 and 5, one by one. From 5, it makes a step of two and lands on 7. The end is 6. So the question, is it equal to 6, gets the answer no at each place, also at 7, 8 and all later ones."
+The pointer is at | 3 | 4 | 5 | 7 | 8 | 9 | ...
+Equal to the end, 6? | no | no | no | no | no | no | no
+```
+
+It had jumped over the end. From then on, it was never *equal* to the end again. It went on and on, through the memory of the server, and copied what it found there into the page. This happened more than a million times before somebody noticed it.
 
 `>=` in place of `==` would have caught it. In this chapter, you learn how one walks through an array with a pointer, and how one does it without jumping over the end.
 
@@ -235,9 +242,9 @@ What makes sense, and what does not?
 And one condition holds for `-`, `<`, `>`, `<=` and `>=`: both must belong to **the same array** (the place behind the end counts as well). For pointers to different variables, these operations are undefined. Only `==` and `!=` are allowed for all.
 
 ```flow alt="May I calculate with this pointer? The new address must lie between the first element and the place behind the last one. Then the address is allowed. If it is not the place behind the last one, the star is allowed as well."
-new address p + n -> outside of the array? -yes, by more than one place-> undefined, even without a star [bad]
-outside of the array? -directly behind the last element-> compare only, no star
-outside of the array? -no-> the star is allowed [good]
+You calculate a new address, `p + n` -> Where is it? -at an element of the array-> You may follow it: `*(p + n)` [good]
+Where is it? -directly behind the last element-> You may store and compare it, but not follow it
+Where is it? -anywhere else-> Undefined, even without a star [bad]
 ```
 
 ::: in-firmware Walking over the registers
