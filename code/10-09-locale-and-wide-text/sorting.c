@@ -28,7 +28,9 @@ int main(void)
 {
     const char *words[COUNT] = {"Zebra", "apfel", "Äpfel", "Birne", "zoo"};
 
-    setlocale(LC_ALL, "");
+    if (setlocale(LC_ALL, "") == NULL) {
+        return 1;
+    }
     qsort(words, COUNT, sizeof words[0], by_bytes);
     show("strcmp:", words);
     qsort(words, COUNT, sizeof words[0], by_language);

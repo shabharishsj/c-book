@@ -18,5 +18,9 @@ int main(void)
         printf("%s\n", day);
     }
     printf("target = %.1f, read: %g\n", 21.5, strtod("21.5", NULL));
+
+    setlocale(LC_NUMERIC, "");              /* one line for the screen */
+    printf("%.1f\n", 21.5);
+    setlocale(LC_NUMERIC, "C");
     return 0;
 }

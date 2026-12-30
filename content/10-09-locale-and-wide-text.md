@@ -34,9 +34,11 @@ $ LOCPATH=$PWD LC_ALL=de_DE.UTF-8 ./report
 Freitag, 15 Januar 2027: 21,5 degrees
 ```
 
-Nobody has translated the program. `printf` has printed a comma in place of the point, and `strftime` knows the German names of days and months, all by themselves. (What the line with `localedef` and the word `LOCPATH` do, you will see in a moment.)
+Nobody has translated the program. And still, the second run prints a German date, and 21,5 with a comma, as people in Germany write it. The reason is the line with `setlocale` at the beginning of `main`. It tells the library: "use the habits of the user's country." (What the line with `localedef` and the word `LOCPATH` do, you will see in a moment.)
 
-It looks like a gift. But think one step further. What happens if this program writes the 21.5 into a settings file, and reads it in again tomorrow? In this chapter, you learn what the locale changes, how to profit from it, and how to stop it from destroying your data. After that comes the second half of the wide functions from [Wide characters](06-15-wide-characters.md).
+It looks like a gift. But this program could also write the 21.5 into a file. In Germany, `21,5` would then be in the file. If somebody in England opens the same file with the same program, it expects a point, and reads the number wrongly.
+
+In this chapter, you learn what changes from country to country, how to profit from it, and how to stop it from destroying your data. After that comes the second half of the functions for wide characters, which you know from [Wide characters](06-15-wide-characters.md).
 
 ::: goals
 - Say which functions change with the locale
@@ -48,6 +50,8 @@ It looks like a gift. But think one step further. What happens if this program w
 
 ## What the locale changes [Core]
 
+A **locale** is a collection of habits of one language and one country: how numbers are written, what the days are called, which letters there are, and in which order they stand in a dictionary. Such collections are stored as files on your computer. A program can load one of them, and then `printf`, `strtod`, `strftime` and some other functions behave accordingly.
+
 When a C program starts, it always uses the locale `"C"`: a point in numbers, English names, only ASCII letters. Only `setlocale` changes this. It has two parameters:
 
 - the **category**, so *what* is to be changed,
@@ -56,7 +60,7 @@ When a C program starts, it always uses the locale `"C"`: a point in numbers, En
 | Category | Changes | Affected functions |
 |---|---|---|
 | `LC_CTYPE` | what a letter is, encoding | `isalpha`, `toupper`, `mbstowcs`, `%ls` |
-| `LC_NUMERIC` | the decimal point | `printf`, `scanf`, **`strtod`** |
+| `LC_NUMERIC` | the decimal point | `printf`, `scanf`, `strtod` |
 | `LC_TIME` | names of days and months | `strftime` |
 | `LC_COLLATE` | the order of words | `strcoll` |
 | `LC_MONETARY` | how sums of money look | `localeconv` |
@@ -66,9 +70,9 @@ When a C program starts, it always uses the locale `"C"`: a point in numbers, En
 
 Not every locale is installed on every computer. `locale -a` prints a list. On a fresh Ubuntu, you often see only `C`, `C.utf8` and `POSIX`. For this chapter, you can build others in your own folder, without `sudo`:
 
-1. `localedef -i de_DE -f UTF-8 ./de_DE.UTF-8` creates the German one in the current folder.
+1. `localedef -i de_DE -f UTF-8 ./de_DE.UTF-8` creates the German one. The option `-i` names the language and the country, and `-f` the encoding. The last word is the name of a new folder, which is created in the current folder, with the finished locale in it.
 2. `LOCPATH=$PWD` in front of a command tells this one program to look for locales in the current folder. (Do not `export` it: the other locales of your computer might then no longer be found.)
-3. `LC_ALL=de_DE.UTF-8` in front of a command chooses the locale for it. This environment variable has the same name as the category, and is stronger than `LANG`.
+3. `LC_ALL=de_DE.UTF-8` in front of a command chooses the locale for it. This is an environment variable. It has the same name as the category in C, because it also means "all categories". If both `LANG` and `LC_ALL` are set, `LC_ALL` wins.
 
 Where no locale is named in front of a command, the book uses `C.UTF-8`, as on a fresh Ubuntu. If your computer is set to another language, you will see that one there.
 
@@ -84,41 +88,75 @@ This is right for everything that a *guest* sees. In the kitchen, it would be a 
 
 ## The trap: numbers in files [Core]
 
-This program writes a number into a file, and reads one from a file that somebody has sent:
+This small program can do two things. With the argument `write`, it writes the number 21.5 into the file `target.txt`. With `read`, it reads the number from this file again:
 
-```c file=trap.c quiet
+```c file=trap.c quiet args="write"
 #include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
-int main(void)
+static int write_target(void)
 {
-    char *end = NULL;
+    FILE *file = fopen("target.txt", "w");
 
-    if (setlocale(LC_ALL, "") == NULL) {
+    if (file == NULL) {
         return 1;
     }
-    printf("target = %.1f\n", 21.5);
+    fprintf(file, "%.1f\n", 21.5);
+    return fclose(file) == 0 ? 0 : 1;
+}
 
-    double x = strtod("21.5", &end);
+static int read_target(void)
+{
+    FILE *file = fopen("target.txt", "r");
+    char line[40] = "";
+    char *end = NULL;
+
+    if (file == NULL || fgets(line, sizeof line, file) == NULL) {
+        return 1;
+    }
+    fclose(file);
+    line[strcspn(line, "\n")] = '\0';
+
+    double x = strtod(line, &end);
 
     printf("read: %g, left over [%s]\n", x, end);
     return 0;
 }
+
+int main(int argc, char *argv[])
+{
+    if (argc != 2 || setlocale(LC_ALL, "") == NULL) {
+        return 1;
+    }
+    return strcmp(argv[1], "write") == 0 ? write_target() : read_target();
+}
 ```
 
+First, somebody with the usual settings writes the file. Then they send it to somebody in Germany, who reads it:
+
 ```console setup="gcc -std=c17 trap.c -o trap; localedef -i de_DE -f UTF-8 ./de_DE.UTF-8"
-$ ./trap
-target = 21.5
-read: 21.5, left over []
-$ LOCPATH=$PWD LC_ALL=de_DE.UTF-8 ./trap
-target = 21,5
+$ ./trap write
+$ cat target.txt
+21.5
+$ LOCPATH=$PWD LC_ALL=de_DE.UTF-8 ./trap read
 read: 21, left over [.5]
 ```
 
-In the German locale, `strtod` waits for a comma. It takes the 21, and stops at the point. A thermostat that is set to 21.5 degrees in England would be at 21 in Germany. And a file written in Germany contains `21,5`, and cannot be read in England.
+The file contains `21.5`. But with the German settings, `strtod` expects a comma. It reads the 21, and stops at the point. The other half of the degree is lost. In the opposite direction, it is the same:
 
-The mistake is nasty, because the author never sees it. In their country, everything works. The reports come from abroad, and sound unbelievable.
+```console continue
+$ LOCPATH=$PWD LC_ALL=de_DE.UTF-8 ./trap write
+$ cat target.txt
+21,5
+$ ./trap read
+read: 21, left over [,5]
+```
+
+Now there is a comma in the file, and the reader without German settings gets only the 21.
+
+This mistake is nasty, because the author of the program never sees it. On their own computer, writing and reading use the same settings, and everything works. The complaints come from users in other countries, or from users who have changed the language of their computer. They sound unbelievable: "your program always forgets the half degrees."
 
 The solution: take over the user's settings, but **leave the numbers as they are**:
 
@@ -143,6 +181,10 @@ int main(void)
         printf("%s\n", day);
     }
     printf("target = %.1f, read: %g\n", 21.5, strtod("21.5", NULL));
+
+    setlocale(LC_NUMERIC, "");              /* one line for the screen */
+    printf("%.1f\n", 21.5);
+    setlocale(LC_NUMERIC, "C");
     return 0;
 }
 ```
@@ -151,9 +193,12 @@ int main(void)
 $ LOCPATH=$PWD LC_ALL=de_DE.UTF-8 ./half
 Freitag
 target = 21.5, read: 21.5
+21,5
 ```
 
-The day is German, and the numbers have a point. If you want to show a number with a comma to people, do it only there, where the text is made for the screen.
+The day is German, and the numbers have a point. So files are safe.
+
+But now people also see a point, although they are used to a comma. For many programs, this does no harm. If you do want the comma on the screen, do as the last three lines of the program: switch `LC_NUMERIC` to the user's settings, print this one text, and switch back to `"C"` at once.
 
 ```flow alt="Who reads this text? If it is a person: the settings of the user, printf with a comma, strftime, strcoll. If it is a program: the locale C, numbers with a point, strcmp."
 who reads this text? -a person-> the user's settings: day names, strcoll
@@ -161,22 +206,22 @@ who reads this text? -a program-> always the same: a point, strcmp
 ```
 
 ::: tip Which start is right for my program?
-A tool that is read by other programs, a server, or a device: no `setlocale` at all. Then everything is the same everywhere. A program for people with text in all languages: `setlocale(LC_ALL, "")`, and directly afterwards `setlocale(LC_NUMERIC, "C")`. Both in the first lines of `main`, and never in a library: the program decides, not one of its parts.
+A tool that is read by other programs, a server, or a device: no `setlocale` at all. Then everything is the same everywhere. A program for people, with text in all languages: `setlocale(LC_ALL, "")`, and directly afterwards `setlocale(LC_NUMERIC, "C")`. Both belong in the first lines of `main`. Never call `setlocale` in a library that you write for others. It would change the numbers in the whole program, and the author of the program would not know why.
 :::
 
-::: bug-story No class without a dot
+::: bug-story The missing dot on the i
 PHP is a language in which many websites are written. In PHP, you can give names to the parts of your program. For some of these names, capital and small letters make no difference: `InfoOracle` and `infooracle` mean the same part. PHP does this with a simple trick. It turns every name into small letters, both when it stores the name and when it looks for it. Then both are always equal.
 
 In July 2002, somebody reported a strange fault. Their website could be shown in several languages. In English, Spanish, French and Greek, everything worked. As soon as they switched it to Turkish, it stopped with an error: the part `InfoOracle` did not exist. But it did.
 
 This is what had happened:
 
-1. PHP read the program, still with the normal settings. It stored the name in small letters: `infooracle`.
+1. When the website started, PHP read the source code of the website. In it, there was a part with the name `InfoOracle`. PHP stored the name in small letters: `infooracle`. At this time, the normal settings were still valid.
 2. The website switched to Turkish, with `setlocale`.
 3. Now PHP looked for `InfoOracle`, and turned it into small letters again. But in Turkish, the small letter of `I` is not `i`. Turkish has two different letters: `I` and `ı` without a dot belong together, and so do `İ` and `i` with a dot.
-4. So this time, the name did not become `infooracle`. PHP looked for the changed name, and did not find it.
+4. So this time, the `I` did not become an `i`. PHP looked for a name that began with a different character, and there was no such name in its list.
 
-The fault was repaired, but came back in a later version. The lasting solution was a function that knows only the 26 letters from `A` to `Z`, and pays no attention to any language.
+The makers of PHP repaired this. The solution was a function of their own for small letters, which knows only the 26 letters from `A` to `Z`, and pays no attention to any language.
 
 The lesson: names in a program, commands and keys in files are not language. Never treat them with the rules of a country.
 :::
@@ -224,7 +269,9 @@ int main(void)
 {
     const char *words[COUNT] = {"Zebra", "apfel", "Äpfel", "Birne", "zoo"};
 
-    setlocale(LC_ALL, "");
+    if (setlocale(LC_ALL, "") == NULL) {
+        return 1;
+    }
     qsort(words, COUNT, sizeof words[0], by_bytes);
     show("strcmp:", words);
     qsort(words, COUNT, sizeof words[0], by_language);
@@ -248,8 +295,8 @@ The order really depends on the country. In Swedish, `Ä` is a letter of its own
 
 Two rules for this:
 
-- **For a list that people read, `strcoll`.** For a table that your program searches with `bsearch`, `strcmp`. Otherwise, the table is suddenly no longer in order on another computer.
-- `strcoll` is slower. If a large list is to be sorted, `strxfrm` turns each word once into a form for which `strcmp` then gives the same order.
+- **For a list that people read, use `strcoll`.** For a table that your program searches with `bsearch`, use `strcmp`. You have written such a table into the source code in a certain order. With `strcmp`, this order is right on every computer. With `strcoll`, it would be right in one country and wrong in another, and `bsearch` would miss some entries.
+- **`strcoll` is slow**, because it has to look up the rules for each letter. If you sort a very long list, there is a trick. `strxfrm(out, word, size)` calculates a kind of code for a word. If you compare two of these codes with `strcmp`, you get the same answer as from `strcoll` for the words. So calculate the code once for each word, and then sort by the codes.
 
 ## Letters of all languages: wctype.h [Core]
 
@@ -263,7 +310,7 @@ Two rules for this:
 | `isprint`, `isgraph`, `iscntrl`, `isxdigit` | `iswprint`, `iswgraph`, `iswcntrl`, `iswxdigit` |
 | `toupper`, `tolower` | `towupper`, `towlower` |
 
-They take a `wint_t`. This is a type that has room for each wide character and for `WEOF`, the wide end of the file. The trap with `unsigned char` does not exist here.
+They take a `wint_t`. This is a type that has room for each wide character, and in addition for `WEOF`. This value plays the same role for wide characters as `EOF` for bytes: "there is nothing more". The trap with `unsigned char` does not exist here.
 
 ```c file=classify.c
 #include <locale.h>
@@ -302,9 +349,7 @@ Grüße, Ωmega 7!
 
 German, Greek, everything is recognised. Note the `!= 0`: as with `ctype.h`, "yes" is any number.
 
-One step further, `iswctype(c, wctype("alpha"))` asks the same question by a *name* that you hand over as a string. This is useful if the user is to choose the class, for example in a search tool that knows patterns such as `[[:alpha:]]`. `towctrans(c, wctrans("toupper"))` is the counterpart for changes.
-
-And what about the Turkish `i`? It depends on the locale, even with wide characters:
+And what about the Turkish `i`? It depends on the locale, even with wide characters. (`%lc` prints one single wide character, as `%ls` prints a whole wide text.)
 
 ```c file=turkish.c quiet
 #include <locale.h>
@@ -343,7 +388,7 @@ For nearly every function from `string.h`, there is a wide sister in `wchar.h`. 
 | `strtol`, `strtod` | `wcstol`, `wcstod` | `end` is a `wchar_t *` |
 | `strftime` | `wcsftime` | the size counts elements |
 | `snprintf` | `swprintf` | **a different result, see below** |
-| `fgets`, `fputs`, `getchar` | `fgetws`, `fputws`, `getwchar` | turn the stream to wide |
+| `fgets`, `fputs`, `getchar` | `fgetws`, `fputws`, `getwchar` | the stream is then only for wide text |
 
 ```c file=wide.c
 #include <locale.h>
@@ -382,11 +427,11 @@ as a number: 42
 
 `wcslen` counts `größe` as 5 letters. `strlen` would count 7 bytes for the same word in UTF-8.
 
-You print wide text most simply with `printf` and `%ls`. There is also `wprintf`, but do not mix the two: as you know from [Buffering](09-17-buffering.md), a stream decides at its first use whether it is narrow or wide, and stays that way.
+You print wide text most simply with `printf` and `%ls`. There is also `wprintf`. But do not use `printf` and `wprintf` in the same program: as you know from [Buffering](09-17-buffering.md), a stream decides at its first use whether it is narrow or wide, and stays that way. The same is true for `fgets` and `fgetws` on `stdin`.
 
 ### Columns that do not line up
 
-A frequent reason to deal with wide text is a table. `printf("%-10s|")` fills up to 10 *bytes*. As soon as a name contains an umlaut, the column gets crooked:
+A frequent reason to deal with wide text is a table. `printf("%-10s|", name)` fills the name up with spaces to 10 *bytes*. A `ü` or an `ë` has two bytes, but takes up only one place on the screen. As soon as a name contains such a letter, the columns are no longer straight:
 
 ```c file=columns.c
 #include <locale.h>
@@ -416,14 +461,14 @@ Jürgen   |      Jürgen    |
 Zoë      |      Zoë       |
 ```
 
-On the left, the `|` stands where 10 *bytes* are full. On the right, the program counts letters, and fills the gap itself: `%*s` with an empty text prints as many spaces as `gap` says.
+On the left, the `|` stands where 10 *bytes* are full. On the right, the program counts letters, and calculates how many spaces are missing. It prints them with `%*s`: the `*` takes the width from the next argument, here `gap`, and the text is empty. So only the spaces are printed. (Here, no name is longer than 10 letters. A negative `gap` would also print spaces, so check for it.)
 
-For many scripts, even this is not enough. A Chinese character takes up two columns on a terminal, and some signs none at all. POSIX has `wcswidth` for this.
+For some languages, even this is not enough. A Chinese character is twice as wide on a terminal as a Latin letter. POSIX has a function for this: `wcswidth(text, count)` hands back how many columns the first `count` characters of a wide text take up.
 
 ::: in-firmware One country is enough
-Libraries for small chips usually know only the locale `"C"`. `setlocale` is there, but it cannot do anything. This is an advantage: a protocol over a cable can never depend on where the device stands.
+Libraries for small chips usually know only the locale `"C"`. `setlocale` exists there, but hands back `NULL` for every other country. This is an advantage: a protocol over a cable can never depend on where the device stands.
 
-Texts for a display are handled in another way. Each language has a table of texts, and the program chooses the table: `texts[language][TEXT_TOO_HOT]`. The point or the comma is then also an entry in this table.
+Texts for a display are handled in another way. The program contains a table with one row for each language and one column for each text. `texts[GERMAN][TOO_HOT]` is then the German text for "too hot". The decimal sign can be a column of this table as well. The program prints the 21, then the sign from the table, and then the 5.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -490,25 +535,25 @@ too-short.c:8:13: note: ‘snprintf’ output 11 bytes into a destination of siz
 
 **What you see:** `snprintf` says how long the text would have been. `swprintf` says only -1. GCC even warns about the first call, but not about the second.
 
-**Why:** the two have been designed at different times. For `swprintf`, "does not fit" is an error. The content of the array is then not reliable.
+**Why:** the two have been designed at different times. For `swprintf`, "does not fit" is an error. The standard does not say what is in the array then. So do not print it.
 
-**Fixed:** check `b < 0`. To find out the length, there is only the way to try with a larger array.
+**Fixed:** check `b < 0`. If you do not know how much room you need, take an array twice as large and try again, until it fits.
 
-**How to avoid it:** build the text with `snprintf` in UTF-8, and convert it to wide characters only if you need single letters.
+**How to avoid it:** build the text with `snprintf`, as an ordinary text in UTF-8. Convert it with `mbstowcs` only if you need the single letters.
 :::
 
 Some shorter ones:
 
-- **`setlocale` in a library.** It changes the numbers of the whole program behind its back.
+- **`setlocale` in a library.** It changes the numbers everywhere in the program, also in parts that do not know about it.
 - **Keeping the address that `setlocale` hands back.** The next call can overwrite the text. Copy it if you want to go back to it later.
 - **`strcoll` for keys and commands.** Take `strcmp`.
 - **`sizeof wide` as the limit** for `swprintf` or `fgetws`. That is the number of bytes, so four times too many. Right: `sizeof wide / sizeof wide[0]`.
-- **Turning a text into capital letters to compare it.** For `ß`, there are two capital letters: `SS`. No function that looks at one character at a time can do this right.
+- **Turning a text into capital letters to compare it.** In German, the capital form of the one letter `ß` is usually written as two letters, `SS`. `towupper` can only make one character out of one character, so it cannot do this right.
 
 ::: wondering
 **Does the locale translate my own texts, too?** No. For this, there are other tools. On Linux, `gettext` is usual: you write `_("Too hot")`, and the program looks up the translation in a file.
 
-**Is `C.UTF-8` a country?** No. It is the locale `"C"` with a point and English names, but with the encoding UTF-8. For servers, it is the usual choice.
+**What is `C.UTF-8`?** It is nearly the same as `"C"`, so numbers have a point, and names are English. The only difference: it knows all letters of Unicode, and not only ASCII. For servers, it is the usual choice.
 
 **When do I need a large library?** As soon as you really have to handle text in all languages: right order, right capital letters, right line breaks. The library ICU is widely used for this.
 :::
@@ -544,26 +589,97 @@ $ LOCPATH=$PWD LC_ALL=en_IN.UTF-8 ./conventions
 point [.], thousands [,], money [₹] [INR ]
 ```
 
-In German, point and comma have exactly the opposite roles from English. `1.500` is one and a half in one country, and fifteen hundred in the other. The structure also has a member `grouping`, because not all countries form groups of three: in India, one million is written `10,00,000`.
+`currency_symbol` is the sign that people use in their own country, and `int_curr_symbol` is the international short form.
+
+In German, point and comma have exactly the opposite roles from English. So `1.500` means one and a half in England, and one thousand five hundred in Germany.
+
+Not all countries form groups of three digits. In India, one million is written `10,00,000`. That is why there is a member `grouping`. It is a string, but does not contain letters. Each `char` in it is a small number: how many digits are in the last group, in the one before it, and so on.
 
 ### Several languages at the same time
 
-A web server answers a person in Berlin and one in Delhi in the same second. `setlocale` cannot do this, because it changes the whole program. POSIX has a solution: `newlocale` creates a locale as an object, `uselocale` switches it on for the current thread only, and `freelocale` frees it. There are also functions that take the locale directly as an argument, such as `strcoll_l`. In standard C, there is nothing of the kind.
+A web server answers a person in Berlin and one in Delhi in the same second. `setlocale` cannot do this, because it changes the whole program. POSIX has a solution. `newlocale` loads a locale, and hands back a kind of handle for it. `uselocale` switches to this locale, but only for the part of the program (the thread) that calls it. At the end, `freelocale` frees it:
+
+```c file=two-locales.c quiet std=gnu17
+#include <locale.h>
+#include <stdio.h>
+
+int main(void)
+{
+    locale_t german = newlocale(LC_ALL_MASK, "de_DE.UTF-8", (locale_t)0);
+
+    if (german == (locale_t)0) {
+        printf("German is not installed.\n");
+        return 0;
+    }
+    printf("%.1f\n", 21.5);
+
+    locale_t old = uselocale(german);
+
+    printf("%.1f\n", 21.5);
+    uselocale(old);
+    printf("%.1f\n", 21.5);
+    freelocale(german);
+    return 0;
+}
+```
+
+```console setup="gcc -std=gnu17 two-locales.c -o two-locales; localedef -i de_DE -f UTF-8 ./de_DE.UTF-8"
+$ LOCPATH=$PWD ./two-locales
+21.5
+21,5
+21.5
+```
+
+In standard C, there is nothing of the kind.
+
+### Asking for a kind of letter by its name
+
+`wctype.h` has two more pairs of functions. With them, the name of the question is a *string*. `wctype("alpha")` looks up the question with the name `alpha`, and `iswctype(c, ...)` asks it for the character `c`:
+
+```c file=by-name.c
+#include <locale.h>
+#include <stdio.h>
+#include <wctype.h>
+
+int main(void)
+{
+    const char *const names[] = {"alpha", "upper", "digit"};
+
+    if (setlocale(LC_ALL, "") == NULL) {
+        return 1;
+    }
+    for (int i = 0; i < 3; i++) {
+        printf("%s: %s\n", names[i],
+               iswctype(L'Ä', wctype(names[i])) ? "yes" : "no");
+    }
+    printf("%lc\n", towctrans(L'Ä', wctrans("tolower")));
+    return 0;
+}
+```
+
+```output for=by-name.c
+alpha: yes
+upper: yes
+digit: no
+ä
+```
+
+`iswctype(c, wctype("alpha"))` is the same as `iswalpha(c)`. The other pair, `towctrans` and `wctrans`, does the same for changes. This is useful only if the name comes from outside, for example in a search program in which the user can write `alpha` for "any letter".
 
 ## The exact rules [Expert]
 
 - At the start, the program behaves as if `setlocale(LC_ALL, "C")` had been called.
 - `setlocale(LC_ALL, NULL)` changes nothing, and only hands back the current name. The text must not be changed by you, and later calls may overwrite it.
-- `isdigit` and `isxdigit` do not depend on the locale, and `iswdigit` and `iswxdigit` do not either. All others do.
+- Of the functions in `ctype.h` and `wctype.h`, only four do not depend on the locale: `isdigit`, `isxdigit`, `iswdigit` and `iswxdigit`.
 - It is implementation-defined which locales exist, and what they are called. Only `"C"` and `""` are certain.
-- `wctype` hands back 0 for an unknown name of a class. Guaranteed are the twelve names of the functions, without `isw`.
-- `wchar_t` contains the numbers of Unicode only if the compiler defines `__STDC_ISO_10646__`. GCC on Linux does.
+- `wctype` hands back 0 for a name that it does not know. It always knows the names of the twelve questions `iswalpha`, `iswdigit` and so on, written without the `isw`.
+- The standard does not demand that the values of `wchar_t` are the numbers of Unicode. If they are, the macro `__STDC_ISO_10646__` is defined. On Linux, this is so.
 - `setlocale` is not required to be safe if other threads are running at the same time.
-- With `printf`, the flag `'` (as in `%'d`) separates the thousands according to the locale. It belongs to POSIX, not to standard C.
+- `printf("%'d", 1234567)` separates the thousands according to the locale. The `'` belongs to POSIX, not to standard C. In the locale `"C"`, it does nothing.
 
 ## Exercises [Core]
 
-These exercises need no other locale than the one of your computer. Save your answers in `my-work/10-09/`, and check them from there with
+These exercises need no other locale than the one of your computer. (It must use UTF-8, as nearly every Linux does today. `echo $LANG` shows it.) Save your answers in `my-work/10-09/`, and check them from there with
 `python3 ../../tools/try.py 10-09 1`.
 
 ::: exercise 1 Predict, then change
@@ -728,7 +844,7 @@ For India, the rule would have to be different: a group of three at the end, and
 :::
 
 ::: exercise 3 Repair the greeting
-The program should greet people with their names in capital letters, and say how many letters the name has. For the argument `Zoë`, it should print `HELLO, ZOË! (3 letters)`. There are four mistakes. Save it as `ex3.c`.
+The program should greet people with their names in capital letters, and say how many letters the name has. For the argument `Zoë`, it should print `HELLO, ZOË! (3 letters)`. If the name is not valid UTF-8 or too long, it should print `not usable` on `stderr`, and return 1. There are four mistakes. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter args="Zoë"
 #include <ctype.h>
@@ -756,14 +872,12 @@ int main(int argc, char *argv[])
 }
 ```
 
-If the name is not valid UTF-8 or too long, the program should print `not usable` on `stderr`, and return 1.
-
 ::: hint
 Which call must stand at the beginning of every program that converts text? And in which unit does `mbstowcs` count?
 :::
 
 ::: hint
-`mbstowcs` has two results that you must check: `(size_t)-1` and a number that is as large as the array. And `toupper` is for bytes.
+`mbstowcs` has two results that you must check. `(size_t)-1` means: not valid. And if the result is as large as the array, the text did not fit completely, and the end mark is missing. And `toupper` is for bytes.
 :::
 
 ::: solution
@@ -824,9 +938,9 @@ Jürgen     |  6
 Zoë        |  3
 ```
 
-- The names stand on the left, in a column that is 10 *letters* wide. Then come a space, a line `|`, and the number of letters with a width of 3.
+- The names stand on the left, in a column that is 10 *letters* wide. Then come a space, the character `|`, and the number of letters with a width of 3.
 - If a name has more than 10 letters, print the first 9 and then a `…` (one character, `L'…'`). The number is that of the whole name.
-- Lines have at most 78 bytes. Pass over empty lines. If a line is not valid UTF-8, print `line N: not valid` on `stderr`, and go on.
+- You may rely on the lines having at most 78 bytes. Pass over empty lines. If a line is not valid UTF-8, print `line N: not valid` on `stderr`, and go on.
 
 ::: hint
 For each line: `fgets`, cut off the end with `strcspn`, `mbstowcs`. Then you have the letters and their number.
@@ -908,7 +1022,7 @@ Write `ex5.c`, which checks its only argument. It must also work for letters out
 
 - Print `palindrome` and return 0, or print `no palindrome` and return 1.
 - A text without any letters or digits is no palindrome.
-- For a wrong number of arguments, more than 200 letters or invalid UTF-8, print `Usage: ex5 TEXT` on `stderr`, and return 2.
+- For a wrong number of arguments, more than 200 characters or invalid UTF-8, print `Usage: ex5 TEXT` on `stderr`, and return 2.
 
 ::: hint
 Two indexes, one from the front and one from the back. Each one jumps over everything that is not a letter or a digit (`iswalnum`). Compare with `towlower`.
@@ -1018,7 +1132,7 @@ Q: Which function do you use to sort a list of names that people will read?
 - [ ] `wcscmp` :: This compares numbers of characters, like `strcmp`.
 why: "Alphabetical" is different from country to country.
 
-Q: `printf("%-8s|", "Zoë")` gives a line that stands one place too far to the left. Why?
+Q: `printf("%-8s|", "Zoë")` is printed in a table. In this row, the `|` stands one place too far to the left. Why?
 - [ ] `printf` does not know the `ë` :: It prints the bytes as they are.
 - [ ] The terminal is set wrongly :: The terminal is right.
 - [x] `printf` counts bytes, and `ë` has two of them :: Yes. So it fills up with one space too few.
