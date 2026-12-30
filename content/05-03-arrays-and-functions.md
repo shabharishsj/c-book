@@ -63,6 +63,8 @@ list | 1040 | 1000 -> main.numbers[0]
 count | 1048 | 3
 ```
 
+`list` contains only the address 1000. And `list[2]` means: from this address, go two elements further. So it is exactly the place that is called `numbers[2]` in `main`.
+
 This change from "whole array" to "address of the first element" is called **decay**: the array "decays" to an address. It happens nearly everywhere where you write the name of an array alone. What such an address is exactly, and what else you can do with it, is the topic of [Part 6](06-01-addresses-and-pointers.md). For now, one sentence is enough:
 
 **A function that gets an array works on the original.**
@@ -188,7 +190,7 @@ promise.c:7:21: error: assignment of read-only location ‘*list’
       |                     ^
 ```
 
-This function would find the right number, but on the way, it would destroy the first element of its caller. With `const`, it does not get that far.
+(GCC writes `*list` for `list[0]`. Both mean the first element.) This function would find the right number, but on the way, it would destroy the first element of its caller. With `const`, it does not get that far.
 
 So make it a habit: **every array parameter gets a `const`, unless the function is supposed to change the array.** In a well-written program, the prototype alone tells you who changes what:
 
@@ -327,7 +329,7 @@ int main(void)
 ```
 
 ::: in-firmware Buffer and length
-Look into any driver for a chip, and you will find this pair everywhere: `uart_send(const uint8_t data[], size_t length)`. The first parameter says where the bytes begin, and the second one, how many there are. Many of the worst security holes in devices come from a length that did not fit the array. So a good driver function checks the length first, before it touches a single byte.
+Look into any driver for a chip, and you will find this pair everywhere: `uart_send(const uint8_t data[], size_t length)`. It sends bytes over a wire. The first parameter says where the bytes begin, and the second one, how many there are. Many of the worst security holes in devices come from a length that did not fit the array. So a good driver function checks the length first, before it touches a single byte.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -371,6 +373,8 @@ int main(void)
 :::
 
 ::: mistake Handing back a local array
+In this program, you see a `*` that you do not know yet. `int *` means "address of an `int`". You do not need more than that here.
+
 ```c file=return-array.c broken
 #include <stdio.h>
 
@@ -385,13 +389,15 @@ int main(void)
 {
     int *numbers = make_list();
 
-    printf("%s\n", numbers == NULL ? "nothing" : "something");
+    if (numbers == NULL) {        /* NULL: "no address" */
+        printf("no array arrived\n");
+    }
     return 0;
 }
 ```
 
 ```output for=return-array.c
-nothing
+no array arrived
 ```
 
 ```output for=return-array.c tool=compiler
@@ -401,9 +407,9 @@ return-array.c:7:12: warning: function returns address of local variable [-Wretu
       |            ^~~~
 ```
 
-**What you see:** a warning. (Ignore the `*` for the moment. It is one more way to write "address of an `int`".)
+**What you see:** a warning, and no array arrives. GCC hands back "no address" in this case. Other compilers hand back the old address, and that is even worse.
 
-**Why:** the array lives only until the function ends. What is handed back would be the address of a house that has been torn down.
+**Why:** the array lives only until the function ends. Its address would lead to a house that has been torn down.
 
 **Fixed:** the *caller* creates the array and hands it over, and the function fills it, as `keep_range` does.
 
@@ -464,7 +470,7 @@ int main(void)
 
 This is called a **lookup table**. It replaces a long `switch`, and on a chip, a `const` table of this kind can lie in the large flash memory in place of the small RAM.
 
-`_Static_assert(sizeof days / sizeof days[0] == 12, "one entry per month");` directly below it checks already when compiling that no month is missing.
+You already know `_Static_assert` from [the chapter on constants](04-11-values-and-constants.md). Here, it would be useful in the line below the table: `_Static_assert(sizeof days / sizeof days[0] == 12, "one entry per month");` Then the compiler itself checks that no month is missing.
 
 ## Where decay does not happen [Expert]
 
@@ -472,7 +478,7 @@ The name of an array becomes the address of the first element in all expressions
 
 - after `sizeof`: `sizeof a` is the size of the whole array
 - after `&`: `&a` is the address of the *whole* array. It is the same place in memory, but it has a different type.
-- a string literal that initialises an array: `char s[] = "abc";`
+- a text in quotes that initialises an array of `char`: `char s[] = "abc";` (see [Strings](05-05-strings.md))
 
 A parameter `int list[]` is, by definition, the same as `int *list`. The standard rewrites it ("adjusted"). So `list` in the function is a normal variable that holds an address, and you could even assign to it.
 
@@ -652,7 +658,7 @@ All tests passed.
 :::
 
 ::: exercise 3 Repair the average
-`average` should work out the average of all elements, and leave the array alone. The program should print `5.0`, and below it `8 4 3`. There are three mistakes. Save it as `ex3.c`.
+`average` should work out the average of all elements, and leave the array alone. The program should print `5.3`, and below it `8 4 4`. There are three mistakes. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -669,7 +675,7 @@ double average(int list[])
 
 int main(void)
 {
-    int marks[] = {8, 4, 3};
+    int marks[] = {8, 4, 4};
 
     printf("%.1f\n", average(marks));
     printf("%d %d %d\n", marks[0], marks[1], marks[2]);
@@ -703,7 +709,7 @@ double average(const int list[], int count)
 
 int main(void)
 {
-    int marks[] = {8, 4, 3};
+    int marks[] = {8, 4, 4};
 
     printf("%.1f\n", average(marks, 3));
     printf("%d %d %d\n", marks[0], marks[1], marks[2]);
@@ -712,8 +718,8 @@ int main(void)
 ```
 
 ```output for=ex3.c
-5.0
-8 4 3
+5.3
+8 4 4
 ```
 :::
 :::

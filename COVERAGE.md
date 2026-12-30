@@ -186,9 +186,9 @@ Before finishing a chapter, check its text against its lines here and update the
 05-02 | reviewed | array initialisers
 05-02 | reviewed | out-of-bounds access
 05-02 | reviewed | counting elements with sizeof
-05-03 | todo | array-to-pointer decay, first look
-05-03 | todo | passing an array and its length
-05-03 | todo | sum, find and maximum patterns
+05-03 | reviewed | array-to-pointer decay, first look
+05-03 | reviewed | passing an array and its length
+05-03 | reviewed | sum, find and maximum patterns
 05-04 | todo | 2D arrays
 05-04 | todo | nested initialisers
 05-04 | todo | row order in memory

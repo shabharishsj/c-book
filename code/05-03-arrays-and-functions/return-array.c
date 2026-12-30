@@ -11,6 +11,8 @@ int main(void)
 {
     int *numbers = make_list();
 
-    printf("%s\n", numbers == NULL ? "nothing" : "something");
+    if (numbers == NULL) {        /* NULL: "no address" */
+        printf("no array arrived\n");
+    }
     return 0;
 }

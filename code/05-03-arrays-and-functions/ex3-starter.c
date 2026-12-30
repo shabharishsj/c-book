@@ -12,7 +12,7 @@ double average(int list[])
 
 int main(void)
 {
-    int marks[] = {8, 4, 3};
+    int marks[] = {8, 4, 4};
 
     printf("%.1f\n", average(marks));
     printf("%d %d %d\n", marks[0], marks[1], marks[2]);
