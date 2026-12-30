@@ -1,6 +1,6 @@
 # Conditional compilation
 
-Half of this program is nonsense. It is translated without a single complaint:
+Three lines of this program are nonsense. It is compiled without a single complaint:
 
 ```c file=nonsense.c
 #include <stdio.h>
@@ -23,7 +23,7 @@ Everything is fine.
 
 The compiler has never seen these three lines. The preprocessor has cut them out, before the actual work began. They have not been skipped *while running*, as with `if (0)`. They are simply *not there*, neither for the compiler nor in the finished program.
 
-With this pair of scissors, one source text can become many different programs: one for Linux and one for Windows, one with checks and one without, one for the large device and one for the small one.
+`#if` works like a pair of scissors. With it, one source text can become many different programs: one for Linux and one for Windows, one with checks and one without, one for the large device and one for the small one.
 
 ::: goals
 - Leave out parts of a program while translating, and choose between variants
@@ -36,14 +36,14 @@ With this pair of scissors, one source text can become many different programs: 
 
 | Directive | Meaning |
 |---|---|
-| `#if expression` | keep what follows if the expression is not 0 |
+| `#if expression` | keep what follows, up to the next `#elif`, `#else` or `#endif`, if the expression is not 0 |
 | `#ifdef NAME` | ... if there is a macro `NAME`, no matter with which content |
 | `#ifndef NAME` | ... if there is none |
 | `#elif expression` | otherwise, if ... |
 | `#else` | otherwise |
-| `#endif` | end. Each `#if` needs one. |
+| `#endif` | end. Each `#if`, `#ifdef` and `#ifndef` needs one. |
 
-In the expression of `#if`, only whole numbers, operators and macros are allowed, and also `defined(NAME)`, which is 1 or 0. There are no variables there, no `sizeof` and no `enum` constants! The preprocessor does not know any C.
+In the expression of `#if`, only whole numbers, operators and macros are allowed, and also `defined(NAME)`, which is 1 or 0. The preprocessor does not know any C. It does not understand `sizeof`, and reports an error. And it does not know your variables and `enum` constants. Every name that is not a macro simply counts as **0**, without any message!
 
 The most common use is a **switch**. This program prints additional information, but only if one wants it:
 
@@ -144,7 +144,7 @@ The most important ones:
 | `__FILE__`, `__LINE__`, `__DATE__`, `__TIME__` | place and time of the translation |
 | `__SIZEOF_POINTER__`, `__BYTE_ORDER__` | properties of the target (GCC and Clang) |
 
-GCC knows hundreds of them. This is how you see all of them. (`-dM` prints the macros in place of the text, and the single `-` means "read from the keyboard or the pipe". `echo |` delivers an empty program.)
+GCC knows hundreds of them. `echo | gcc -std=c17 -dM -E -` prints them all. (`-dM` prints the macros in place of the text, and the single `-` means "read from the keyboard or the pipe". `echo |` delivers an empty program.) Here, `wc -l` counts the lines, and `grep -E` picks out three. In the quotation marks, `|` means "or":
 
 ```console continue
 $ echo | gcc -std=c17 -dM -E - | wc -l
@@ -186,7 +186,7 @@ why: Cut out before, or not entered later.
 
 ## What -std=c17 hides [Core]
 
-A program that works on every Linux tutorial page:
+`strdup` makes a copy of a text in memory from `malloc`. On many pages about Linux, you will find programs that use it like this:
 
 ```c file=hidden.c should-fail
 #include <stdio.h>
@@ -212,9 +212,9 @@ hidden.c:6:18: error: implicit declaration of function ‘strdup’; did you mea
 
 `strdup` is in `string.h`, that is certain. Why does the compiler not find it?
 
-Because `strdup` is not a part of C17. (It comes from POSIX, the standard of the Unix systems, and got into C only with C23.) With `-std=c17`, you have said: "I want *exactly* this standard." So the header files keep everything else to themselves. This is done with `#if`, in the middle of `string.h`.
+Because `strdup` is not a part of C17. (It comes from POSIX. This is a standard for operating systems such as Linux and macOS, with many more functions than C has. `strdup` got into C only with C23.) With `-std=c17`, you have said: "I want *exactly* this standard." So the header files keep everything else to themselves. This is done with `#if`, in the middle of `string.h`.
 
-With a **feature test macro**, you say what else you would like to have. It must stand *before the first* `#include`:
+With a **feature test macro**, you say what else you would like to have. It must stand *before the first* `#include`. (The number `200809L` is a date, September 2008: "the POSIX standard of that year". `free` gives back the memory of the copy.)
 
 ```c file=visible.c
 #define _POSIX_C_SOURCE 200809L
@@ -245,21 +245,21 @@ There are these ways:
 |---|---|
 | `-std=c17` | only standard C |
 | `#define _POSIX_C_SOURCE 200809L` | additionally POSIX 2008: `strdup`, `getline`, `nanosleep`, ... |
-| `#define _DEFAULT_SOURCE` | additionally the usual extensions from BSD and others |
-| `#define _GNU_SOURCE` | everything that the GNU library has |
+| `#define _DEFAULT_SOURCE` | additionally other functions that are usual on Unix systems |
+| `#define _GNU_SOURCE` | everything that the C library of Linux has |
 | `-std=gnu17` | C17 with the extensions of GCC, and `_DEFAULT_SOURCE` with it |
 
-How do you know which one a function needs? It is in its manual page, `man strdup`, under "Feature Test Macro Requirements".
+How do you know which one a function needs? It is in its manual page. Type `man strdup`, look for "Feature Test Macro Requirements", and leave with the key `q`.
 
-And why not simply always `-std=gnu17`? You can do that. But with `-std=c17`, you notice at once when you leave the standard, and so when your program ties itself to Linux. This book does it this way on purpose. In Part 15, which is about Linux, you will need POSIX all the time.
+And why not simply always `-std=gnu17`? You can do that. But with `-std=c17`, you notice at once when you use something that is not in the C standard. Such a program may not work on another system, for example on Windows. This book does it this way on purpose. In Part 15, which is about Linux, you will need POSIX all the time.
 
 ## Keep it under control [Core]
 
-`#if` is easy to write, and hard to live with. Three switches already mean eight different programs. Who tests all eight? With twenty switches, there are a million of them.
+`#if` is easy to write, and hard to live with. Each switch can be on or off. So three switches already mean 2 × 2 × 2 = 8 different programs. Who tests all eight? With twenty switches, there are a million of them.
 
-And it destroys readability. Whoever has read a function with five `#ifdef` in the middle of an expression never forgets it. So here are four rules that have proved their worth:
+And a function with five `#ifdef` in it is very hard to read. So here are four rules that help:
 
-**1. Not in the middle of functions.** Put the differences into functions or files of their own. In place of this:
+**1. Not in the middle of functions.** Put the differences into functions or files of their own. Suppose that a program must wait for 10 milliseconds. On Windows, one calls the function `Sleep` for this, and on Linux `nanosleep`. (How they work does not matter here.) In place of this:
 
 ```c part
 void wait_a_bit(void)
@@ -272,7 +272,7 @@ void wait_a_bit(void)
 }
 ```
 
-write two files (both lines wait for 10 thousandths of a second): `wait_linux.c` and `wait_windows.c`, with the same function `wait_a_bit`. And only one of them is in the command. The header file is the same for both. The rest of the program knows nothing of any difference.
+write two files, `wait_linux.c` and `wait_windows.c`. Each contains a function `wait_a_bit`, one with `nanosleep` and one with `Sleep`. Both have the same header file `wait.h`, with the prototype. On Linux, one builds with `gcc main.c wait_linux.c`, and on Windows with `gcc main.c wait_windows.c`. The rest of the program knows nothing of any difference.
 
 **2. A normal `if` where it is possible.** If both variants are valid C, write a constant:
 
@@ -284,11 +284,13 @@ if (VERBOSE) {
 }
 ```
 
-The compiler removes it as well with `-O2`. But it *reads* it each time, and reports mistakes in it.
+With `-O2`, the compiler removes the `printf` from the finished program here as well. But it has *read* the line before, and has reported any mistake in it.
 
-**3. `#if NAME` in place of `#ifdef NAME`**, and always define the switch, with 0 or 1. Then `-Wundef` can report a spelling mistake: an unknown name in `#if` is simply 0, without any message.
+**3. `#if NAME` in place of `#ifdef NAME`**, and always define the switch, with 0 or 1. An unknown name in `#if` is simply 0, without any message. But with the option `-Wundef`, GCC reports it, and so you find spelling mistakes.
 
-**4. A comment behind every `#endif`** that is further away than one screen: `#endif /* DEBUG */`.
+**4. A comment behind the `#endif`** if its `#if` is so far above that one cannot see both at once: `#endif /* DEBUG */`.
+
+And if the difference is only small, for example another name for the same function? Then a header file is the right place, as with `TRACE` above: one `#if` there, with a macro for each case. The rest of the program only uses the macro.
 
 ```flow alt="Two variants are needed. Can both be decided at run time without a disadvantage? Then a normal if. If not: are they whole functions? Then a file for each variant. Otherwise a small macro or #if in one header file."
 Is a normal `if` enough? -yes-> Use `if`: then the compiler checks both variants [good]
@@ -297,7 +299,7 @@ Are whole functions different? -no-> Use `#if` in one place, in a header file
 ```
 
 ::: in-firmware One source text, ten devices
-A manufacturer sells the same thermostat with and without a display, with two different sensors, for 230 and 110 volts. It is *one* source text. A file `config.h` contains the switches: `#define HAS_DISPLAY 1`, `#define SENSOR SENSOR_DS18B20`. And in it, combinations that make no sense are stopped at once: `#if HAS_TOUCH && !HAS_DISPLAY`, `#error "touch without a display"`. In this way, code for a display that is not there takes up no single byte in the flash memory. But every variant must be built and tested by the automatic build each night. Otherwise, the rarest one is broken without anybody noticing.
+A manufacturer sells the same thermostat with and without a display, with two different sensors, for 230 and 110 volts. It is *one* source text. A file `config.h` contains the switches, for example `#define HAS_DISPLAY 1` and `#define HAS_BUZZER 0`. The code for a display that is not there is cut out, and does not take up a single byte in the small memory of the chip. Combinations that make no sense are stopped with `#error`, for example a touch screen without a display. But every variant must be built and tested by the automatic build each night. Otherwise, the rarest one is broken without anybody noticing.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -341,7 +343,7 @@ typo.c:9:5: warning: ‘SAFTEY_CHECK’ is not defined, evaluates to ‘0’ [-W
 
 **Fixed:** correct the name.
 
-**How to avoid it:** `#if` in place of `#ifdef`, always define both cases, and use `-Wundef`.
+**How to avoid it:** always compile with `-Wundef`. It works only with `#if`, and not with `#ifdef`. So use `#if`, and always define the switch, as 1 or as 0.
 :::
 
 ::: mistake The other variant is broken
@@ -380,22 +382,22 @@ miles.c:12:28: error: ‘kilometres’ undeclared (first use in this function)
 
 **Fixed:** `km` there as well.
 
-**How to avoid it:** translate all variants regularly, or use a normal `if`. What is not translated goes rotten.
+**How to avoid it:** translate all variants regularly, or use a normal `if`. In parts that are never compiled, mistakes collect.
 :::
 
 Some shorter ones:
 
 - **`#define DEBUG 0` and `#ifdef DEBUG`.** The macro *exists*, so the branch is active. `#if DEBUG` asks for the value.
-- **`#if SIZE == LARGE` with `enum` constants.** The preprocessor does not know them, and both are 0. So the condition is always true!
+- **`#if SIZE == LARGE`, if both names come from an `enum`.** The preprocessor does not know them, and both are 0. So the condition is always true!
 - **`_POSIX_C_SOURCE` after the first `#include`.** Too late. The header files have already decided.
-- **Commenting out large pieces with `/* */`.** If there is a comment in them, it ends too early. `#if 0` can be nested. (Best is to delete it: the version control remembers it.)
+- **Commenting out large pieces with `/* */`.** If there is already a comment in this piece, the new comment ends at its `*/`, and so too early. `#if 0` does not have this problem. (Best is to delete it: the version control remembers it.)
 
 ::: wondering
 **Can I ask with `#if` whether a header file exists?** Since C23, and with GCC already before that: `#if __has_include(<threads.h>)`.
 
 **What is the `L` in `201710L`?** The number is of type `long`. In an `#if`, it does not matter, because everything is calculated there in the largest integer type.
 
-**Does `#if` make the program faster?** The running program yes, because the test disappears. But an `if` with a constant disappears just as well with `-O2`.
+**Does `#if` make the program faster?** Hardly. The test is not in the program any more. But an `if` with a constant disappears just as well with `-O2`.
 :::
 
 ::: tip Print your configuration
@@ -405,16 +407,18 @@ If a program has many switches, let it say how it was built. A command `version`
 ::: bug-story CPU_HOTPLUG and HOTPLUG_CPU
 The Linux kernel can be adapted to nearly every computer in the world, from the watch to the supercomputer. For that, it has more than ten thousand switches, all with names such as `CONFIG_SMP`. In the source text, there are tens of thousands of `#ifdef` lines that ask for them.
 
-One of these switches says whether processors may be added and removed while the computer is running. It is called `CONFIG_HOTPLUG_CPU`. In one place, a developer had written a function that clears up the memory when a processor is removed, and put an `#ifdef` around it: `CONFIG_CPU_HOTPLUG`.
+One of these switches says whether processors may be added and removed while the computer is running. It is called `CONFIG_HOTPLUG_CPU`.
 
-Look closely. Two words are swapped. Such a switch does not exist, so the preprocessor cut out the function, on every computer in the world. No message, no warning. The kernel worked. Only, each time a processor was removed, a bit of memory was lost.
+Each time a processor is added, one part of the kernel needs a piece of memory for it. When the processor is removed, this memory must be given back. The lines for this were there. They stood in the middle of a function, in a `switch`, and there was an `#ifdef` around them: `#ifdef CONFIG_CPU_HOTPLUG`.
 
-Such cases were not found by chance, but systematically: researchers at the university of Erlangen wrote a program that compares all `#ifdef` lines with the list of the switches that really exist. They called it "undertaker", because it searches for dead code. It found a great number of places that could *never* be translated, or that were always translated although they were meant to be optional.
+Look closely. Two words are swapped. A switch of this name does not exist, so the preprocessor cut out the lines on every computer. The rest of the function was still valid C, and so there was no message and no warning. The kernel worked. But if a certain other setting was switched on as well, a bit of memory was lost each time a processor was removed. In 2009, a developer noticed it, and swapped the two words.
+
+How many more such places are there? Nobody can check tens of thousands of lines by hand. So researchers at the university of Erlangen wrote a program that compares all `#ifdef` lines with the list of the switches that really exist. They published it in 2011 and called it "undertaker", because it searches for dead code. It finds parts that can *never* be compiled, and parts that are always compiled although they were meant to be optional.
 :::
 
 ## Talking to the compiler: #pragma and #line [Deeper]
 
-**`#pragma`** hands an instruction over to the compiler. The standard hardly says anything about its content: what a compiler does not know, it ignores. You have already met `#pragma once`. A second useful one switches off a warning at *one* place:
+**`#pragma`** hands an instruction over to the compiler. The standard hardly says anything about its content: what a compiler does not know, it ignores. You have already met `#pragma once`. A second useful one switches off a warning at *one* place. In this example, it is the warning `-Wformat-nonliteral`, which one can switch on additionally. It complains if the format of `printf` is not written directly in the call:
 
 ```c file=pragma.c
 #include <stdio.h>
@@ -460,13 +464,13 @@ recipe.txt:500
 
 ## The exact rules [Expert]
 
-- In `#if`, first all macros are replaced (not those behind `defined`). After that, every remaining name becomes 0, even names that are keywords of C. (In C23, `true` is an exception.) Then it is calculated with `intmax_t` or `uintmax_t`.
+- In `#if`, first all macros are replaced (not those behind `defined`). After that, every remaining name becomes 0, even names that are keywords of C. (In C23, `true` is an exception.) Then it is calculated with the largest integer types.
 - The parts that are left out are still cut into words (tokens), because the preprocessor has to find the `#endif`. That is why GCC warns if there is a single apostrophe in them, as in `don't`: it looks like the beginning of a character constant.
 - C23 has introduced `#elifdef`, `#elifndef` and `#warning`. GCC knew the last one long before.
-- `__DATE__` and `__TIME__` cause each build to give a different file. Whoever wants *reproducible* builds avoids them.
-- Names of feature test macros such as `_GNU_SOURCE` are reserved. The user defines them all the same, because the documentation of the library asks for it.
-- `#pragma STDC FP_CONTRACT`, `FENV_ACCESS` and `CX_LIMITED_RANGE` are the only pragmas that the standard fixes itself.
-- An unknown pragma is ignored, and `-Wall` warns about it. If a pragma changes the meaning, this is implementation-defined.
+- `__DATE__` and `__TIME__` cause each build to give a different file. Some projects want the same source text to give exactly the same file each time, so that everybody can check it. They avoid these two macros.
+- Names such as `_GNU_SOURCE` begin with an underscore and a capital letter, and normally you must not define such names. Feature test macros are the exception, because the documentation of the library asks for it.
+- The standard itself fixes only three pragmas: `#pragma STDC FP_CONTRACT`, `FENV_ACCESS` and `CX_LIMITED_RANGE`. All three are about calculating with floating-point numbers.
+- An unknown pragma is ignored, and `-Wall` warns about it. What a known pragma does is implementation-defined, so each compiler decides it.
 
 ## Exercises [Core]
 
@@ -558,7 +562,7 @@ ABEF
 :::
 
 ::: exercise 2 Complete the configuration
-Complete `config.h` for a device. The switches can be set with `-D`. If they are not, the default values hold. Work in the folder `ex2`, with `config.h` and the program below as `main.c`. (This book puts `ex2-` in front of the name. You write `#include "config.h"`.)
+Complete `config.h` for a device. The switches can be set with `-D`. If they are not, the default values hold. Make a folder `ex2`. Save the program below there as `main.c`, and change its line to `#include "config.h"`. Then write `config.h` beside it. (The names with `ex2` are only needed in this book.)
 
 - `HAS_DISPLAY`, default 1
 - `LINES`, default 2
@@ -730,7 +734,7 @@ Write one macro that does the work: `TRACE_PRINT(letter, ...)`. The other three 
 :::
 
 ::: hint
-The empty form: `((void)0)`. And string literals next to each other are joined: `"[" letter "] "`.
+The empty form: `((void)0)`. And string literals next to each other are joined: `"[" letter "] "`. For the front, the text and the new line, use three calls of `printf` in a `do { ... } while (0)`.
 :::
 
 ::: solution
@@ -846,14 +850,14 @@ linux
 end
 ```
 
-A `#define` in a part that is left out must not have any effect. For an `#else` or `#endif` without a beginning, or if an `#endif` is missing at the end, print `unbalanced` and return 1. At most 20 levels, and 50 names of at most 31 characters.
+The `#` is always the first character of the line, and there are no other directives. A `#define` in a part that is left out must not have any effect. For an `#else` or `#endif` without a beginning, or if an `#endif` is missing at the end, print `unbalanced` and return 1. At most 20 levels, and 50 names of at most 31 characters.
 
 ::: hint
-A stack with a structure for each open `#ifdef`: is this branch active, and was the surrounding text active at all?
+A stack with a structure for each open `#ifdef`: is this branch active, was the surrounding text active at all, and was the condition behind `#ifdef` true?
 :::
 
 ::: hint
-A line is printed if the topmost level is active, or if there is none. For a new `#ifdef`: `active = parent_active && defined`. For `#else`: `active = parent_active && !was_true`.
+A line is printed if the topmost level is active, or if there is none. For a new `#ifdef`: `active = parent_active && condition`. The condition is "the name exists", and for `#ifndef` "it does not exist". For `#else`: `active = parent_active && !condition`.
 :::
 
 ::: solution
@@ -1042,7 +1046,7 @@ Q: When is a normal `if` better than `#if`?
 - [x] If both variants are valid C on this system :: Yes. Then the compiler checks both of them each time.
 - [ ] Never, `#if` is faster :: With a constant, the compiler removes the `if` as well.
 - [ ] If one variant needs a header file that does not exist here :: Then only `#if` helps.
-why: What is translated each time does not go rotten.
+why: What is compiled each time cannot be broken without a message.
 ```
 
 ## Summary [Core]

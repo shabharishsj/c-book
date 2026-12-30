@@ -168,7 +168,7 @@ Part 10 has clear text already, and its missing diagrams are done. Go on with 11
 - [x] 09-09-sharing-names-between-files (1)
 - [x] 09-10-macros (1)
 - [x] 09-11-clever-macros (1)
-- [ ] 09-12-conditional-compilation (1)
+- [x] 09-12-conditional-compilation (1)
 - [ ] 09-13-designing-modules (1)
 - [ ] 09-14-making-libraries (1)
 - [ ] 09-15-errno-and-reporting-errors (1)
