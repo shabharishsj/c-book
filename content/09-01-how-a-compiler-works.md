@@ -52,7 +52,7 @@ The border is not sharp. Python first translates into an intermediate code of it
 ## The stages [Core]
 
 ```flow alt="The text of the program is cut into tokens. From them, the parser builds a tree. Then the types are checked. After that, it is turned into intermediate code, improved, and written out as assembly."
-text --> tokens --> tree --> types checked --> intermediate code --> improved --> assembly
+The text of your program -> Stage 1: Cut it into words, the *tokens* -> Stage 2: Find the structure: build a *tree* -> Stage 3: Check whether it makes sense: *types* -> Stage 4: Write it as a list of tiny steps, the *intermediate code* -> Stage 5: Improve these steps -> Stage 6: Write instructions of your processor: *assembly*
 ```
 
 (In front of it, the preprocessor does its work with `#include` and `#define`. And behind it come assembler and linker. All that is in [How the build works](09-03-how-the-build-works.md).)
@@ -71,14 +71,11 @@ The lexer has one simple rule: **take as many characters as possible.** So `a+++
 
 Now comes the **parser**. It knows the grammar of C, and builds a tree from the row of tokens. Such a tree is called a *syntax tree*:
 
-```flow alt="The syntax tree of count times 4 plus 2 times 3. At the top is the plus. On its left is a multiplication with count and 4, on its right a multiplication with 2 and 3."
-declare total --> plus
-plus --> times (first)
-plus --> times (second)
-times (first) --> count
-times (first) --> 4
-times (second) --> 2
-times (second) --> 3
+```flow tree alt="The syntax tree of count times 4 plus 2 times 3. At the top is the plus. On its left is a multiplication with count and 4, on its right a multiplication with 2 and 3."
+`total` gets this value -> `+` adds its two sides -> `*` multiplies `count` and 4 -> `count`
+`*` multiplies `count` and 4 -> `4`
+`+` adds its two sides -> `*` multiplies 2 and 3 -> `2`
+`*` multiplies 2 and 3 -> `3`
 ```
 
 This is the moment in which "multiplication before addition" becomes reality. Nobody applies this rule later any more: it is built into the *form* of the tree. What is deeper down is calculated first. Round brackets do not appear in the tree either. They have done their job when it is built.
