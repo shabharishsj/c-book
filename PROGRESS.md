@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Review 09-09** (drafted, passes the check), then write 09-10.
+**Review 09-10 and 09-11** (drafted, both pass the check), then write 09-12.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat (v5, 09-99) starts from the solution of 08-99. No warm-up; include true stories.
 
@@ -83,6 +83,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 09-12, CONFIG_CPU_HOTPLUG in place of CONFIG_HOTPLUG_CPU: blog.linuxplumbersconf.org/2014/ocw/system/presentations/1863/original/rothberg.pdf, www4.cs.fau.de/Publications/2010/sincero_tartler_eurosys-life.pdf
+- 09-11, X macros from the 1960s: drdobbs.com/the-new-c-x-macros/184401387
 - 09-10, Bournegol and the obfuscated C contest: research.swtch.com/shmacro, en.wikipedia.org/wiki/Bourne_shell, tuhs.org/pipermail/tuhs/2022-February/025450.html
 - 09-09, the SQLite amalgamation: sqlite.org/amalgamation.html, sqlite.org/src (tool/mksqlite3c.tcl)
 - 09-07, Google v. Oracle, 5 April 2021: en.wikipedia.org/wiki/Google_LLC_v._Oracle_America,_Inc., eff.org/deeplinks/2021/04/victory-fair-use-supreme-court-reverses-federal-circuit-oracle-v-google
@@ -609,7 +611,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Note: inline basics come before headers.
 - 09-07-header-files | Header files | reviewed
 - 09-08-headers-in-bigger-programs | Headers in bigger programs | reviewed
-- 09-09-sharing-names-between-files | Sharing names between files | todo
+- 09-09-sharing-names-between-files | Sharing names between files | reviewed
   - Note: Teach full linkage together with multiple files.
 - 09-10-macros | Macros | todo
 - 09-11-clever-macros | Clever macros | todo

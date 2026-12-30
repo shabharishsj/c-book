@@ -72,11 +72,11 @@ You have already met both several times, always with a short explanation. Now co
 | `static int volume;` | outside | internal | only this file |
 | `int area(int w);` | outside | external | all files |
 | `static int area(int w);` | outside | internal | only this file |
-| `extern int volume;` | anywhere | external (mostly) | says: it is somewhere |
+| `extern int volume;` | anywhere | external (unless a `static` one of this name stands above it) | says: it is somewhere |
 | `int volume;` | in a function | none | only this block |
 | `static int volume;` | in a function | none | only this block, but it lives for ever |
 
-If you want to know what the compiler has understood, ask `nm`: a capital letter means external, a small one internal, and what does not appear at all has none.
+If you want to know what the compiler has understood, ask `nm`: a capital letter means external, and a small one that the name stays in this file. Normal local variables do not appear at all. (A `static` variable *in a function* does appear, with a small letter and a number behind its name, such as `calls.0`. It needs a fixed place in memory, after all. But nobody can use this name.)
 
 ```console
 $ gcc -std=c17 -c radio.c knob.c screen.c
@@ -148,7 +148,7 @@ int main(void)
 
 For **functions**, you never need the word `extern`. A prototype without a body is a declaration in any case. `extern int area(int w);` and `int area(int w);` mean exactly the same.
 
-For **constant tables**, the same pattern is right: `extern const char *const month_names[12];` in the header, and the definition with the names in one `.c` file. A small trap is that in C, a `const` variable outside of functions has *external* linkage. (In C++, it is internal.)
+For **constant tables**, the same pattern is right: `extern const char *const month_names[12];` in the header, and the definition with the names in one `.c` file. If a table is needed only in one file, write `static const`: without `static`, a `const` variable is public in C as well, and can collide with others. (In C++, it is private by itself.)
 
 ## But should one? [Core]
 
@@ -158,7 +158,7 @@ A shared variable is like a whiteboard in a corridor. Everybody can read it, eve
 - Must it be in a certain range?
 - Must something else happen when it changes, for example the screen be redrawn?
 
-If you can answer only one of these questions with a rule, then the rule does not belong into the head of the reader, but into a function:
+If there is even one such rule, it does not belong into the head of the reader, but into a function:
 
 ```c file=brightness.h
 #ifndef BRIGHTNESS_H
@@ -210,7 +210,7 @@ do several files need the value? -yes-> can it be passed as a parameter? -yes-> 
 can it be passed as a parameter? -no-> static variable with access functions
 ```
 
-The very best solution is often the first "yes": a `struct thermostat *` that is handed from function to function. Then there can also be two of them.
+The very best solution is often to pass it on: a `struct thermostat *` that is handed from function to function. Then there can also be two of them.
 
 ## The four meanings of static [Core]
 
@@ -228,7 +228,7 @@ The first two are about the **name**: who can see it? The third one is about the
 The fourth one is rare: a promise by the caller, which GCC checks a little.
 
 ::: in-firmware What the interrupt shares
-In firmware, there is one case in which one cannot do without shared variables: an interrupt function is called by the hardware, and one cannot hand anything over to it. So it writes into a variable, and the main program reads it. It is then `static` in the file of the driver, and *both* are in this file: the interrupt function and the functions with which the rest of the program fetches the data. And it needs `volatile`, because it changes without the main program seeing it. You will see this pattern in [UART with interrupts](17-09-uart-with-interrupts.md).
+In firmware, there is one case in which one cannot do without shared variables: an interrupt function is called by the hardware, and one cannot hand anything over to it. So it writes into a variable, and the main program reads it. It is then `static` in the file of the driver, and *both* are in this file: the interrupt function and the functions with which the rest of the program fetches the data. And it needs the word `volatile` from [What the optimiser may do](09-02-what-the-optimiser-may-do.md), because it changes without the main program seeing it. You will see this pattern in [UART with interrupts](17-09-uart-with-interrupts.md).
 :::
 
 ## Mistakes everyone makes [Core]
@@ -334,7 +334,7 @@ Three properties are often mixed up. They are independent of each other:
 
 - **Scope**: in which part of the *source text* does the name hold? In a block, in the file from here on, in the prototype.
 - **Linkage**: do two declarations of the name mean the same thing?
-- **Storage duration**: how long does the object *live*? For the block, for the program, from `malloc` to `free`, for a thread.
+- **Storage duration**: how long does the object *live*? For the block, for the program, from `malloc` to `free`, for a thread (see Part 15).
 
 | | Scope | Linkage | Lifetime |
 |---|---|---|---|
@@ -459,7 +459,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the number dispenser
-`main.c` and `id.h` are finished. Write `id.c`. Nobody from outside may reach its variables. Work in the folder `ex2`. (Write `#include "id.h"`.)
+`main.c` and `id.h` are finished. Write `id.c`. Nobody from outside may reach its variables. Work in the folder `ex2`, with `main.c`, `id.h` and `id.c`. (This book puts `ex2-` in front of the names. You write `#include "id.h"`.)
 
 ```c file=ex2-id.h
 #ifndef ID_H
@@ -796,7 +796,7 @@ screen: colour -> undefined
 knob: volume -> radio
 ```
 
-If a name is public in two files, print `volume: defined twice` for the second one, before everything else, and return 1 in the end. If something is undefined, return 1 as well. At most 100 lines, and names of at most 31 characters.
+If a name is public more than once, print `volume: defined twice` for each one after the first, before everything else, and return 1 in the end. If something is undefined, return 1 as well. At most 100 lines, and names of at most 31 characters.
 
 ::: hint
 First read everything into an array of structures: kind, name, file. Then two passes: first the double definitions, and then the uses.

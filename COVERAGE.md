@@ -379,9 +379,9 @@ Before finishing a chapter, check its text against its lines here and update the
 09-08 | reviewed | forward declarations
 09-08 | reviewed | self-contained headers
 09-08 | reviewed | standard headers vs libraries (why math.h may still need -lm)
-09-09 | todo | full linkage: internal, external, none
-09-09 | todo | static and extern across files
-09-09 | todo | extern variables in headers
+09-09 | reviewed | full linkage: internal, external, none
+09-09 | reviewed | static and extern across files
+09-09 | reviewed | extern variables in headers
 09-10 | todo | macros and their traps
 09-10 | todo | do { } while (0)
 09-10 | todo | #undef
