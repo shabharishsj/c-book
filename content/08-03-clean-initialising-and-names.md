@@ -31,7 +31,15 @@ contrast 300
 timeout 0 s
 ```
 
-The line with `night` used to be `{2, 10, 300}`, and GCC warned that a value was missing. So your colleague wrote a 0 behind it, and the warning was gone. Now the contrast is 300, and the screen switches off after 0 seconds.
+The line with `night` used to be `{2, 10, 300}`, and GCC warned that a value was missing. So your colleague wrote a 0 behind it, and the warning was gone. So the numbers moved into the wrong members:
+
+```layers alt="The members in order: volume, brightness, contrast, timeout. Yesterday the values were 2, 10 and 300 for volume, brightness and timeout. Today, 2, 10, 300, 0 are given in order, so 300 goes to contrast, and timeout gets 0."
+Member | `volume` | `brightness` | `contrast` | `timeout`
+Yesterday: `{2, 10, 300}` | 2 | 10 | (did not exist) | 300
+Today: `{2, 10, 300, 0}` | 2 | 10 | 300 | 0
+```
+
+Now the contrast is 300, and the screen switches off after 0 seconds.
 
 A list of naked numbers says nothing about what it means. This chapter shows how to write start values and types so that such a thing cannot happen.
 
@@ -271,9 +279,9 @@ Both are fine. Keep to what the project does, and do not mix them.
 One thing, however, is discouraged by nearly everybody: **hiding a pointer in a `typedef`**. After `typedef struct point *PointPtr;`, one no longer sees that `PointPtr a = b;` copies only an address. And `const PointPtr p` does not mean what you think (see below).
 
 ```flow alt="Should I use typedef? For function pointers: yes. For a pointer to a structure: no. For an ordinary structure: do as the project does."
-what is the type? -a function-> typedef
-what is the type? -a structure-> as the project does
-what is the type? -a pointer to data-> no typedef
+What should get a short name? -a structure-> Do it as the project does
+What should get a short name? -a kind of function-> Use `typedef`: it is much easier to read [good]
+What should get a short name? -a pointer to data-> No `typedef`: a pointer should look like a pointer [bad]
 ```
 
 ::: in-firmware Configurations in the program
