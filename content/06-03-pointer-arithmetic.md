@@ -9,7 +9,7 @@ The pointer is at | 3 | 4 | 5 | 7 | 8 | 9 | ...
 Equal to the end, 6? | no | no | no | no | no | no | no
 ```
 
-It had jumped over the end. From then on, it was never *equal* to the end again. It went on, through the memory of the server, and copied what it found there into the page. One server works for many websites. So in its memory lay the messages and passwords of completely different people. Google's search engine then stored such pages like all others. When somebody noticed it, more than a million pages with such foreign data had been sent out.
+It had jumped over the end. From then on, it was never *equal* to the end again. It went on, through the memory of the server, and copied what it found there into the page. One server works for many websites. So in its memory lay the messages and passwords of completely different people. Google's search engine then stored such pages like all others. Before somebody noticed it, this had happened more than a million times.
 
 With the question "is the pointer *at or behind* the end?", so `>=` in place of `==`, the walk would have stopped there. But the real mistake was the step before: the pointer should never have got behind the end. In this chapter, you learn how one walks through an array with a pointer, and how one does it without jumping over the end.
 
