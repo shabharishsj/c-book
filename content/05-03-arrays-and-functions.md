@@ -37,6 +37,8 @@ in clear_number: 0
 0 0 0
 ```
 
+(`int list[]`, with empty brackets, is how you write a parameter for an array. In the call, you write only the name of the array: `clear_list(numbers, 3)`.)
+
 In the function, `n` became 0, but the 7 in `main` has survived. The array has not. Is the rule wrong? No, it still holds, but you need to know *what* is copied. It is not the array.
 
 ::: goals
@@ -50,7 +52,7 @@ In the function, `n` became 0, but the 7 in `main` has survived. The array has n
 
 An array can have a million elements. Copying it with each call would take time and memory. So C does something different: it hands over only the information **where the array begins**, that is, the address of the first element. This address is copied, and so the old rule holds.
 
-But with it, the function can reach the *real* elements. There is only one array, and it belongs to the caller:
+But with this address, the function can reach the *real* elements. There is only one array, and it belongs to the caller:
 
 ```memory-diagram title="The function works on the array of main"
 # During the call of clear_list
@@ -65,18 +67,18 @@ count | 1048 | 3
 
 `list` contains only the address 1000. And `list[2]` means: from this address, go two elements further. So it is exactly the place that is called `numbers[2]` in `main`.
 
-This change from "whole array" to "address of the first element" is called **decay**: the array "decays" to an address. It happens nearly everywhere where you write the name of an array alone. What such an address is exactly, and what else you can do with it, is the topic of [Part 6](06-01-addresses-and-pointers.md). For now, one sentence is enough:
+This change from "whole array" to "address of the first element" is called **decay**: the array "decays" to an address. It happens nearly everywhere where you write the name of an array alone. (The most important exception is `sizeof numbers`: there, the whole array is meant. That is why `sizeof` works in the function in which the array was declared.) What such an address is exactly, and what else you can do with it, is the topic of [Part 6](06-01-addresses-and-pointers.md). For now, one sentence is enough:
 
 **A function that gets an array works on the original.**
 
 That is practical, because a function can fill an array, sort it or change it. And it is dangerous, because it can also do that when you do not expect it.
 
 ::: mental-model The address of the house
-You want a painter to look at your street. You do not send the painter a copy of all the houses. You write the address of the first house on a slip of paper. If the painter paints a door red, it *is* red, and not on a photo.
+You want a painter to work in your street. You do not send the painter a copy of all the houses. You write the address of the first house on a slip of paper. If the painter paints a door red, your real door is red.
 
 On the slip of paper, there is no information about how many houses belong to you. The painter has to be told.
 
-**Where this breaks down:** a painter would see where your street ends. A function sees nothing. If it is told "5 houses", but there are only 3, it paints other people's houses.
+**Where this breaks down:** a painter would see where your street ends. A function cannot see where your array ends. If it is told "5 houses", but there are only 3, it paints other people's houses.
 :::
 
 ## The length has to come along [Core]
@@ -116,11 +118,11 @@ wrong-size.c:3:24: note: declared here
       |                    ~~~~^~~~~~
 ```
 
-In the function, `sizeof list` is the size of an *address*, and this is 8 bytes on a 64-bit computer. 8 / 4 is 2. The array has 10 elements, though, and the result would be 2 for *every* array. GCC notices it, and the warning says exactly that: `sizeof` on an array parameter returns the size of `int *`, which is the type "address of an `int`".
+In the function, `sizeof list` is the size of an *address*, and on your PC, this is 8 bytes. `sizeof list[0]` is the size of one `int`, 4 bytes. 8 / 4 is 2. The array has 10 elements, though, and the result would be 2 for *every* array of `int`, whether it has 3 elements or a million. GCC notices it, and the warning says exactly that: `sizeof` on an array parameter returns the size of `int *`, which is the type "address of an `int`".
 
 You may even write a number into the brackets of the parameter: `int list[10]`. It has no effect. The compiler ignores it. It is no more than a note for people.
 
-So the rule is: **with each array, hand over its length.** Always as a pair, and always calculated where the array was declared:
+So the rule is: **with each array, hand over its length.** Always as a pair. It is best to let the compiler calculate it, in the function in which the array was declared:
 
 ```c file=total.c
 #include <stdio.h>
@@ -155,7 +157,9 @@ int main(void)
 
 That the length is separate also has an advantage: the same function works for each size, and even for only a part of an array, as in the last line.
 
-The type for the length is `size_t`. Many programs use `int` instead, and for small arrays, both are fine. In this book, you will see both. With `size_t`, take care when you count backwards: it never gets below 0.
+(In some short examples below, the length is written as a number, such as `find(rooms, 4, 109)`, so that the line stays short. In a real program, do not do that.)
+
+The type for the length is `size_t`. Many programs use `int` instead, and for small arrays, both are fine. In this book, you will see both. With `size_t`, take care when you count backwards: it never gets below 0, but goes round to the largest value.
 
 ```quiz
 Q: `void f(int a[5])` is called with an array of 3 elements. What happens?
@@ -210,7 +214,7 @@ Begin with the value for "nothing", and add each element. For a sum, this is 0. 
 
 ### Find the largest
 
-Begin with the *first* element, and not with 0. Otherwise it goes wrong if all values are negative. And the array must not be empty:
+Begin with the *first element* as the largest so far, and not with the value 0. Otherwise it goes wrong if all values are negative. (In the program, `best` begins with 0. That is not a value, but the *index* of the first element.) And the array must not be empty:
 
 ```c file=largest.c
 #include <assert.h>
@@ -244,11 +248,11 @@ int main(void)
 warmest: -3, on day 2
 ```
 
-This function hands back the *index* and not the value. From the index, the caller gets the value for free. The other way round, it would have to search again.
+This function hands back the *index* and not the value. If you know the index, you also have the value: `frost[where]`. If you only knew the value, you would have to search for the index again. (Day 1 has the index 0. That is why the program prints `where + 1`.)
 
 ### Search
 
-Look at one element after the other, and stop as soon as you have found it. What do you hand back if it is not there? An index that cannot exist. Usually, that is -1:
+Look at one element after the other, and stop as soon as you have found it. What do you hand back if it is not there? An index that cannot exist. Usually, that is -1. So here, the type must be `int`, because a `size_t` cannot be negative:
 
 ```c file=search.c
 #include <stdio.h>
@@ -338,7 +342,9 @@ goes to | `to[0]` | - | `to[1]` | `to[2]` | - | `to[3]`
 ```
 
 ::: in-firmware Buffer and length
-Look into any driver for a chip, and you will find this pair everywhere: `uart_send(const uint8_t data[], size_t length)`. It sends bytes over a wire. The first parameter says where the bytes begin, and the second one, how many there are. Many of the worst security holes in devices come from a length that did not fit the array. So a good driver function checks the length first, before it touches a single byte.
+The part of a program that talks to the hardware is called a *driver*. In every driver, you find this pair: `uart_send(const uint8_t data[], size_t length)`. It sends bytes over a wire. The first parameter says where the bytes begin, and the second one, how many there are.
+
+If the length is too large, the function sends whatever lies behind the array, as in the [Heartbleed](05-02-arrays.md) story. If it is a function that *receives* bytes, it overwrites the memory behind the array. So a good driver function checks the length first, before it touches a single byte.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -427,15 +433,15 @@ return-array.c:7:12: warning: function returns address of local variable [-Wretu
 
 Some shorter ones:
 
-- **`f(numbers[3])` in place of `f(numbers)`.** This hands over a single element. GCC reports that an `int` does not fit.
+- **`f(numbers[0])` in place of `f(numbers)`.** This hands over a single `int` and not the array. GCC reports that the function expects an address and gets an `int`.
 - **`f(int numbers[])` in the call.** The type and the brackets belong only in the declaration of the function.
 - **The wrong length.** `total(week, sizeof week)` hands over the number of bytes, and so the function runs far beyond the end.
 - **The largest value, beginning with 0.** For -7, -3 and -12, you get 0, a value that does not exist in the list.
 
 ::: wondering
-**Why does `scanf("%d", &n)` need a `&`, but an array does not?** Because the name of an array already becomes the address of its beginning. For a single variable, you have to ask for the address with `&`. It is the same thing in both cases: the function gets a place, and can change it.
+**Why does `scanf("%d", &n)` need a `&`, but `clear_list(numbers, 3)` does not?** Because the name of an array already becomes the address of its beginning. For a single variable, you have to ask for the address with `&`. It is the same thing in both cases: the function gets a place, and can change it.
 
-**Can I protect my array if the function has no `const`?** Only by making a copy and handing that over. Or you look for a better function.
+**Can I protect my array if the function has no `const`?** Not directly. Make a copy of the array first, with a loop, and hand over the copy.
 
 **Why -1, and not simply 0, for "not found"?** Because 0 is a valid index: the first element. A value for "nothing" must be one that can never be a real answer.
 :::
@@ -479,23 +485,23 @@ int main(void)
 28 31
 ```
 
-This is called a **lookup table**. It replaces a long `switch`, and on a chip, a `const` table of this kind can lie in the large flash memory in place of the small RAM.
+This is called a **lookup table**. It replaces a long `switch`, and on a chip, a `const` table of this kind can stay in the large memory for the program, and does not use up the small memory for variables.
 
 You already know `_Static_assert` from [the chapter on constants](04-11-values-and-constants.md). Here, it would be useful in the line below the table: `_Static_assert(sizeof days / sizeof days[0] == 12, "one entry per month");` Then the compiler itself checks that no month is missing.
 
 ## Where decay does not happen [Expert]
 
-The name of an array becomes the address of the first element in all expressions, with three exceptions:
+An array becomes the address of its first element in all expressions, with three exceptions:
 
 - after `sizeof`: `sizeof a` is the size of the whole array
-- after `&`: `&a` is the address of the *whole* array. It is the same place in memory, but it has a different type.
-- a text in quotes that initialises an array of `char`: `char s[] = "abc";` (see [Strings](05-05-strings.md))
+- after `&`: `&a` is the address of the *whole* array. It is the same place in memory, but its type says "address of 5 `int`s" and not "address of one `int`". That makes a difference when you calculate with it, in [Part 6](06-04-arrays-versus-pointers.md).
+- a text in quotes with which you initialise an array of `char`: `char s[] = "abc";`. A text is an array of characters, too, and here, its letters are copied. (You will meet this soon, in [Strings](05-05-strings.md).)
 
-A parameter `int list[]` is, by definition, the same as `int *list`. The standard rewrites it ("adjusted"). So `list` in the function is a normal variable that holds an address, and you could even assign to it.
+A parameter `int list[]` is, by definition, the same as `int *list`. So `list` in the function is not an array, but a normal variable that holds an address. You could even store another address in it: `list = other;` is allowed there, and for a real array, it is an error.
 
 There is a way to write into the parameter how many elements there must be *at least*: `int list[static 10]`. If the caller hands over fewer, the behaviour is undefined, and GCC can warn about it. It is a rare notation, but you may come across it in system code.
 
-If `const int list[]` is a parameter, the *elements* are protected, and not the variable `list` itself. The precise rules for that come in [the chapter on const](06-05-const-correctness.md).
+If `const int list[]` is a parameter, the *elements* are protected: `list[0] = 5;` is an error. The variable `list` itself is not protected: `list = other;` is still allowed. The precise rules for that come in [the chapter on const](06-05-const-correctness.md).
 
 ## Exercises [Core]
 
@@ -699,7 +705,7 @@ The first mistake: GCC names it. The second one: a `const` would find it. The th
 :::
 
 ::: hint
-You need a parameter for the length, a local variable for the sum, and a `double` in the division.
+You need a parameter for the length, a local variable for the sum, and a `double` in the division. If the sum begins with 0, the loop has to begin with the first element.
 :::
 
 ::: solution
@@ -736,14 +742,14 @@ int main(void)
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` with a function `void reverse(int list[], size_t count)`. It turns the order of the elements round, *in the same array*, without a second one. Test it with an even number, with an odd number, with one element and with none. For comparing, write a function `bool equal(const int a[], const int b[], size_t count)`. At the end, print `All tests passed.`
+Write a program `ex4.c` with a function `void reverse(int list[], size_t count)`. It turns the order of the elements round, *in the same array*, without a second one. Test it with an even number, with an odd number, with one element and with none. (For "none", hand over any array and the length 0. Nothing may change then.) How do you test it? Next to each array, write a second one with the result that you expect. After `reverse`, compare the two with a function `bool equal(const int a[], const int b[], size_t count)`. At the end, print `All tests passed.`
 
 ::: hint
 Exchange the first element with the last one, the second one with the last but one, and so on. When do you have to stop?
 :::
 
 ::: hint
-For exchanging, you need a third variable, as with two cups of drinks. And if you go on to the end in place of the middle, everything is turned round twice.
+For exchanging, you need a third variable, as with two cups of drinks. And if you go on to the end in place of the middle, everything is turned round twice. If you use `count - 1`, think of a length of 0: a `size_t` cannot become -1.
 :::
 
 ::: solution
@@ -802,7 +808,7 @@ All tests passed.
 ::: challenge 5 The first step to sorting
 Write a function `void sort(int list[], size_t count)` that sorts an array from the smallest to the largest value, with nothing but what you have in this chapter. The idea is called *selection sort*: look for the smallest element, and exchange it with the first one. Then look for the smallest among the *remaining* ones, and exchange it with the second one, and so on.
 
-`main` reads up to 20 numbers, until the input ends or something comes that is not a number. Then it sorts them and prints them in one line, each followed by a space. Check the result with an `assert` and your function from exercise 2.
+`main` reads up to 20 numbers, until the input ends or something comes that is not a number. Then it sorts them and prints them in one line, each followed by a space. Copy your function `is_sorted` from exercise 2 into the program, and check the result with an `assert`. Save it as `ex5.c`.
 
 ```
 Numbers: 5 2 9 2 x
@@ -905,7 +911,7 @@ why: That is why a function can change an array, but not a single `int`.
 
 Q: Why does each function with an array need a second parameter for the length?
 - [x] Because the address contains no information about the length :: Yes. `sizeof` gives only the size of an address there.
-- [ ] Because C is old, and nobody does it any more :: Everybody does it, also in new code.
+- [ ] It is an old habit, and new programs no longer do it :: Everybody does it, also in new code.
 - [ ] So that the compiler can check each index :: It does not do that even then.
 why: Address and length always belong together, and you have to hand over both.
 

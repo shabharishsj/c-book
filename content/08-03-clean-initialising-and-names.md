@@ -280,7 +280,7 @@ One thing, however, is discouraged by nearly everybody: **hiding a pointer in a 
 
 ```flow alt="Should I use typedef? For function pointers: yes. For a pointer to a structure: no. For an ordinary structure: do as the project does."
 What should get a short name? -a structure-> Do it as the project does
-What should get a short name? -a kind of function-> Use `typedef`: it is much easier to read [good]
+What should get a short name? -a function type-> Use `typedef`: it is much easier to read [good]
 What should get a short name? -a pointer to data-> No `typedef`: a pointer should look like a pointer [bad]
 ```
 

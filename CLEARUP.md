@@ -117,7 +117,7 @@ array, binary search), 10-08 (the router story), 10-10 (the `%n` attack), 10-05 
 - [x] 04-99-wrap-up (1)
 - [x] 05-01-find-your-crash (1)
 - [x] 05-02-arrays (2)
-- [ ] 05-03-arrays-and-functions (2)
+- [x] 05-03-arrays-and-functions (2)
 - [ ] 05-04-grids (2)
 - [ ] 05-05-strings (2)
 - [ ] 05-06-strings-by-hand (2)

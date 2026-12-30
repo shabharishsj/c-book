@@ -11,7 +11,16 @@ $ stat -c '%A %a' report.txt
 -rwxr-x--- 750
 ```
 
-Nine answers, *one* small number. 750 is not seven hundred and fifty here, but octal: `111 101 000` in binary. Each bit is one answer.
+Nine answers, *one* small number. 750 is not seven hundred and fifty here, but octal: each digit stands for three bits.
+
+```layers alt="The nine answers. The owner has the bits 1 1 1, which is the digit 7: read, write and execute. The group has 1 0 1, the digit 5: read and execute. All others have 0 0 0, the digit 0: nothing."
+Who | owner | group | all others
+read, write, execute | r w x | r - x | - - -
+in binary | 111 | 101 | 000
+as a digit | 7 | 5 | 0
+```
+
+Each bit is one answer.
 
 This chapter gives *names* to numbers. First to numbers that stand for one of several possibilities, such as "red, yellow or green". And then to single bits that can be combined as you like.
 
@@ -263,9 +272,9 @@ Flags are a row of light switches in the hall. Each one is on or off, independen
 This is how you decide:
 
 ```flow alt="Can several be true at the same time? If no, an enum that counts 0, 1, 2. If yes: does one often pass them to functions or store them all together? Then flags, one bit each. Otherwise separate bool variables."
-can several be true at the same time? -no-> an enum: 0, 1, 2, 3
-can several be true at the same time? -yes-> often passed to functions or stored all together? -yes-> flags: one bit each
-often passed to functions or stored all together? -no-> separate bool variables
+Can several of them be true at the same time? -no-> A normal `enum`: 0, 1, 2, 3
+Can several of them be true at the same time? -yes-> Do you often hand them over or store them all together? -yes-> Flags: one bit each
+Do you often hand them over or store them all together? -no-> Separate `bool` variables
 ```
 
 Flags are practical as parameters. Which call do you understand without looking it up?
