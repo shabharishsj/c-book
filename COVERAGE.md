@@ -61,10 +61,10 @@ Before finishing a chapter, check its text against its lines here and update the
 02-05 | reviewed | mixing int and double
 02-05 | reviewed | first rounding surprise
 02-05 | reviewed | first look at casts
-02-06 | todo | characters and ASCII
-02-06 | todo | char
-02-06 | todo | character constants
-02-06 | todo | simple escape sequences
+02-06 | reviewed | characters and ASCII
+02-06 | reviewed | char
+02-06 | reviewed | character constants
+02-06 | reviewed | simple escape sequences
 02-07 | todo | bool
 02-07 | todo | stdbool.h
 02-07 | todo | comparison operators

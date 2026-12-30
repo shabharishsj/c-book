@@ -211,7 +211,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 02-03-printing-with-printf | Printing with printf | reviewed
 - 02-04-arithmetic | Arithmetic | reviewed
 - 02-05-numbers-with-a-decimal-point | Numbers with a decimal point | reviewed
-- 02-06-characters | Characters | todo
+- 02-06-characters | Characters | reviewed
 - 02-07-true-false-and-comparing | True, false and comparing | todo
 - 02-08-when-c-makes-no-promise | When C makes no promise | todo
   - Note: Introduce undefined behaviour early; full detail is in 13-02.

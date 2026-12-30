@@ -104,7 +104,7 @@ Line by line:
 - One step after A comes B.
 - From A to C, it is two steps. That is the answer to the question at the beginning.
 - A small letter always stands 32 places after its capital letter. So `letter + 32` turns a capital into a small letter, and `letter - 32` goes back. (Later you will use ready-made functions for this. They also know what to do with a `?`.)
-- A `char` variable can be changed like an `int`: from A to B, and then to D.
+- The first line only *calculated* `letter + 1`. The variable is still A. The last statements change it: `letter++` makes it B, and `letter += 2` makes it D.
 
 ### The digit and the number
 
@@ -158,9 +158,9 @@ Some characters have no key or no picture. For these, C uses the backslash, as y
 | `'\\'` | 92 | one backslash |
 | `'\''` | 39 | one single quote |
 | `'\"'` | 34 | one double quote; `'"'` works as well |
-| `'\0'` | 0 | the character with the number 0; it marks the end of texts |
+| `'\0'` | 0 | the character with the number 0; C uses it behind the scenes to mark the end of texts |
 
-The rule for quotes is easy: you need the backslash only for the quote that would otherwise end the text. So write `'\''` but `"it's"`, and `"\""` but `'"'`.
+The rule for quotes is easy: only the kind of quote that stands at both ends needs a backslash inside. Between single quotes, that is the single one: `'\''`, but `'"'`. Between double quotes, it is the double one: `"\""`, but `"it's"`.
 
 A tab, `\t`, jumps to the next column. In a terminal, there is one every eight characters:
 
@@ -188,7 +188,7 @@ Charles	79
 
 Tabs are quick, but as soon as a name has eight letters or more, the columns are crooked. The width in `%-10s` is more reliable.
 
-The last one in the table, `'\0'`, looks useless. It will become very important in [the chapter on strings](05-05-strings.md). Do not confuse it with `'0'`, the digit, whose number is 48.
+The last one in the table, `'\0'`, looks useless. You do not have to write it at the end of a text, because the compiler puts it there. It will become very important in [the chapter on strings](05-05-strings.md). Do not confuse it with `'0'`, the digit, whose number is 48.
 
 ::: fun-fact Why the last number is 127
 The last character in ASCII is number 127, and its name is DEL, "delete". Why is it not next to the other special characters, at the beginning?
@@ -198,7 +198,7 @@ meant: "ignore this". So a mistake could be deleted by punching *more* holes.
 :::
 
 ::: in-firmware Sending a 5
-Chips often send their results over a wire to a PC, one byte at a time. Suppose that the result is 5. If you send the byte 5, the terminal on the PC gets the character number 5, and that one has no picture. You see nothing, or a strange sign. You have to send `'5'`, so `5 + '0'`, the byte 53.
+Chips often send their results over a wire to a PC, one byte at a time. (How that works comes much later. Here, only the bytes matter.) Suppose that the result is 5. If you send the byte 5, the terminal on the PC gets the character number 5, and that one has no picture. You see nothing, or a strange sign. You have to send `'5'`, so `5 + '0'`, the byte 53.
 
 If a device "sends nothing", look at the bytes in hex. Often they are all there, only without the `+ '0'`.
 :::
@@ -225,7 +225,7 @@ quotes.c:5:18: error: initialization of ‘char’ from ‘char *’ makes integ
       |                  ^~~
 ```
 
-**Why:** `"B"` is a text, although it has only one letter. A text is something different from a character, and it does not fit into a `char`. The words "pointer" and "cast" in the message belong to later chapters. When you see this message next to a `char`, look at the quotes.
+**Why:** `"B"` is a text, although it has only one letter. A text is something different from a character, and it does not fit into a `char`. The message uses many words from later chapters, and it mentions a cast. A cast is *not* the solution here. When you see this message next to a `char`, look at the quotes.
 
 **Fixed:** `char grade = 'B';`
 
@@ -261,9 +261,9 @@ int main(void)
 
 Some shorter ones:
 
-- **Several characters in single quotes**, such as `'AB'`. GCC warns: `multi-character character constant`. You probably wanted double quotes.
+- **Several characters in single quotes**, such as `'AB'`. GCC warns: `multi-character character constant`. C allows it, but each compiler may decide what the value is, so it is useless. You probably wanted double quotes.
 - **`'/n'` in place of `'\n'`.** That is the same mistake: two characters in single quotes.
-- **`%s` for a `char`.** The program will probably crash. GCC warns you.
+- **`%s` for a `char`.** `printf` then looks for a text at a place in memory where there is none, and Linux will probably stop the program. GCC warns you.
 - **An empty character**, `''`. There is no such thing, and GCC reports an error. A space is `' '`.
 - **An umlaut or an accent in single quotes**, such as `'é'`. On Linux, it takes two bytes, so GCC says "multi-character" here as well.
 
@@ -292,9 +292,9 @@ This is the rest of the list. Most of them come from the time of mechanical prin
 | `\r` | 13 | back to the beginning of the same line |
 | `\?` | 63 | a question mark; helps against trigraphs |
 
-`\r` is worth knowing for two reasons. Programs use it to overwrite a line, for example to show a percentage that counts up. And files from Windows end each line with `\r\n`, but files from Linux only with `\n`. If a text looks right but does not compare as equal, an invisible `\r` is often the reason.
+`\r` is worth knowing for two reasons. Programs use it to overwrite a line, for example to show a percentage that counts up. And files from Windows end each line with `\r\n`, but files from Linux only with `\n`. If two texts look the same but a program says that they differ, an invisible `\r` is often the reason.
 
-You can also give the number of any character directly: in hex after `\x`, or with up to three octal digits.
+You can also give the number of any character directly: in hex after `\x`, or with up to three digits in octal, the number system with only eight digits. In octal, 65 is written `101`.
 
 ```c file=numbers.c
 #include <stdio.h>
@@ -447,7 +447,7 @@ HAL is the computer in the film *2001: A Space Odyssey*. The author of the story
 :::
 
 ::: exercise 3 Repair the program
-This program should print these three lines. It has four mistakes. Save it as `ex3.c`.
+This program should print these three lines. It has four mistakes: two in the variables, and two in the `printf` lines. Save it as `ex3.c`.
 
 ```
 Seat: C7
