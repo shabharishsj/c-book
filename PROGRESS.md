@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 05-01** (Find your crash).
+**Write 05-02** (Arrays), after the newbie review of 05-01 (drafted, passes the check).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 The thermostat project of 05-99 starts from the solution of 04-99. No warm-up; include true stories.
 
@@ -83,6 +83,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 05-02, Heartbleed, April 2014: heartbleed.com, owasp.org/www-community/vulnerabilities/Heartbleed_Bug, en.wikipedia.org/wiki/Heartbleed
+- 05-01, Deep Space 1 Remote Agent, May 1999: jpl.nasa.gov/news/remote-agent-experiment-meets-all-objectives, ai.jpl.nasa.gov rax-results-isairas99.pdf
 - 04-99, Therac-25, 1985-87: Leveson and Turner 1993, classes.cs.uchicago.edu/archive/2022/spring/33100-1/papers/therac25.pdf
 - 04-15, Mars Polar Lander, 1999: cs.washington.edu/homes/leveson/accidents/mpl_report_1.pdf and mpiat_summary.pdf
 - 04-13, Vancouver index 1982-83: en.wikipedia.org/wiki/Vancouver_Stock_Exchange; Kahan and IEEE 754: drdobbs.com/architecture-and-design/184410314

@@ -44,7 +44,7 @@ Room 20.4, target 20.0, heating on, 18 min in total
 Goodbye.
 ```
 
-All rules of [version 1](03-99-wrap-up.md) stay the same.
+All rules of [version 1](03-99-wrap-up.md) stay the same: the start values, the limits, the speed at which the room gets warmer and colder, and all messages. Keep that page open next to this one.
 
 ### What is new on the inside
 
@@ -55,14 +55,14 @@ These are the functions:
 | Function | What it does | Kind |
 |---|---|---|
 | `bool decide(int room, int target, bool heating)` | should the heating be on in this minute? | decision |
-| `int next_room(int room, bool heating)` | how warm is it one minute later? | decision |
-| `int to_tenths(double degrees)` | 20.55 becomes 206 | decision |
+| `int next_room(int room, bool heating)` | how warm is it one minute later? | calculation |
+| `int to_tenths(double degrees)` | 20.55 becomes 206 | calculation |
 | `void print_status(...)` | one line on the screen | output |
 | `int read_target(int old)` | asks, and hands back the new target or the old one | input |
 | `int read_minutes(void)` | asks, and hands back 0 if the input is not possible | input |
 | `void skip_line(void)` | throws away the rest of the line | input |
 
-The first three are the brain. They read nothing and print nothing. The same arguments always give the same result. That is why you can test them in a millisecond, without anybody typing.
+The first three are the brain, and from here on, they are simply called the decisions. They read nothing and print nothing. The same arguments always give the same result. That is why you can test them in a millisecond, without anybody typing.
 
 ```layers alt="The program has three layers. At the top, main with the menu and the state. Below it, input and output. At the bottom, the decisions, which know nothing of the others."
 main | the menu | room, target, heating, minutes
@@ -92,20 +92,21 @@ There is one difficulty. In each minute, *two* things change, the room and the h
 2. **`skip_line` and `print_status`.** They are the easiest: cut the lines out, and put a call in their place. The status line now exists only once.
 3. **`to_tenths`, `decide` and `next_room`**, each with its tests. Write the tests first.
 4. **`read_target` and `read_minutes`.**
-5. **Names for the numbers.** 5, 50, 600: what do they mean? Give them names with an `enum`.
-6. **The minutes in total.** Now it is easy: one variable, one line in the loop, one more argument.
+5. **Names for the numbers.** 5, 50, 600: what do they mean? (Half a degree of hysteresis, the coldest possible room, the longest waiting time.) Give them names with an `enum`.
+6. **The minutes in total** and the new title. Now it is easy: one variable, one line in the loop, one more argument.
 
 ::: tip Keep the old one as a judge
-Store the output of the old version for a fixed input in a file, and compare after each step:
+Keep the finished program of version 1 under the name `old`, and call the one you are working on `new`. Give both the same input, store what they print, and compare after each step:
 
-```c
-/* in the terminal:
-   echo "w 30 s q" | ./old > old.txt
-   echo "w 30 s q" | ./new > new.txt
-   diff old.txt new.txt */
+```console setup="gcc ex1.c -o old; gcc ex1.c -o new"
+$ printf 's\nw\n30\nt\n25\nx\nq\n' | ./old > old.txt
+$ printf 's\nw\n30\nt\n25\nx\nq\n' | ./new > new.txt
+$ diff old.txt new.txt
 ```
 
-`diff` prints only the lines that are different. If it prints nothing, you have broken nothing. (After step 6, the status line is different on purpose.) Input can be written with spaces only as long as nothing throws away the rest of the line, so here `s` and `q` are lost, and the program ends because there is no more input. For the comparison, that does not matter.
+`|` sends the output of the first command to the second one, as if somebody typed it. `>` writes the output into a file in place of the screen. And `diff` prints only the lines that are different. Here it prints nothing, so nothing was broken.
+
+Change the title and the status line only at the very end. From then on, `diff` shows exactly these lines.
 :::
 
 ::: project 1 The new shape
@@ -395,7 +396,7 @@ The program has become longer, not shorter. But look at what you have won:
 
 - `main` now reads like a table of contents. You can find each thing by its name.
 - The status line exists only once.
-- Fourteen tests run at each start, in less time than a blink.
+- All the tests run at each start, in less time than a blink.
 - The rule of the hysteresis, the heart of the device, stands in one place and is only a few lines long. On a real chip, you could use `decide` without changing a letter.
 
 The last point is the most important one. Input and output are different on every device. The decisions stay the same.
@@ -599,7 +600,7 @@ why: The exit status tells other programs whether it worked.
 
 | Building block | Where it is in the thermostat |
 |---|---|
-| a decision without side effects | `decide`, `next_room`, `to_tenths` |
+| a decision that only calculates | `decide`, `next_room`, `to_tenths` |
 | tests at each start | `run_tests` with `assert` |
 | new value or old value | `target = read_target(target);` |
 | 0 as "not possible" | `read_minutes` |
