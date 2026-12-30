@@ -39,7 +39,7 @@ There is a simple test for it. Ask for each decision in your program that could 
 | What changes | How many files should it be? |
 |---|---|
 | a different sensor | 1: `sensor.c` |
-| 48 stored values in place of 12 | 1: `history.c` |
+| 48 stored values in place of 12 | 1 module: `history` (its `.h` or `.c` file) |
 | readings in a file in place of an array | 1: `history.c` |
 | the display gets a second line | 1: `display.c` |
 | a completely new function for the user | the new file, and the place that calls it |
@@ -81,7 +81,8 @@ enum { HISTORY_SIZE = 4 };
 
 struct history {
     int values[HISTORY_SIZE];
-    int added;
+    int next;                   /* the place for the next one */
+    int count;
 };
 
 /* Stores a value. If the history is full, the oldest one is forgotten. */
@@ -102,13 +103,16 @@ bool history_average(const struct history *h, int *average);
 
 void history_add(struct history *h, int value)
 {
-    h->values[h->added % HISTORY_SIZE] = value;
-    h->added++;
+    h->values[h->next] = value;
+    h->next = (h->next + 1) % HISTORY_SIZE;
+    if (h->count < HISTORY_SIZE) {
+        h->count++;
+    }
 }
 
 int history_count(const struct history *h)
 {
-    return h->added < HISTORY_SIZE ? h->added : HISTORY_SIZE;
+    return h->count;
 }
 
 bool history_average(const struct history *h, int *average)
@@ -161,7 +165,7 @@ What makes it good?
 3. **It says what happens in the special case.** Empty? Full? This is in the comment, and not only in the code.
 4. **A failure cannot be overlooked.** `history_average` hands back a `bool`. If it returned 0 for "no values", nobody could tell it from a real average of 0.
 5. **`const` where nothing is changed.** The reader need not look it up.
-6. **It is small.** Three functions. There is no `history_get_added` "just in case".
+6. **It is small.** Three functions. There is no `history_get_next_place` "just in case".
 
 And one point where one could argue: the structure is open. That is a decision. As an opaque type, nobody could touch the members, but one would need `malloc`. For a small program, the sentence "do not touch the members" is enough.
 
@@ -171,7 +175,7 @@ A good interface makes the right thing easy, and the wrong thing difficult. A fe
 
 | Easy to misuse | Better | Why |
 |---|---|---|
-| `void set_time(int, int, int);` | `void set_time(struct time t);` | nobody can swap hour and minute without noticing |
+| `void set_time(int, int, int);` | `void set_time(struct time t);` | with `.hour = 7, .minute = 30`, nobody can swap them without noticing |
 | `open(name, true, false)` | `open(name, OPEN_READ)` | one can read the call |
 | `int get_level(void);` returns -1 for an error | `bool get_level(int *level);` | -1 could be a real value one day |
 | `char *name(void);` | `const char *name(void);`, with "do not free" | it is clear to whom it belongs |
@@ -385,7 +389,7 @@ int main(void)
 The user wanted a second sequence that begins at 1 again. Save it as `ex1.c`, and change the module so that there can be any number of sequences: with a `struct sequence`, whose address is the first parameter. The last line should be 1.
 
 ::: hint
-Which design mistake is this? You have read about it with `strtok`.
+The state is a secret variable of the module. How many of them can there be? `strtok` has the same problem: one cannot cut two texts at the same time.
 :::
 
 ::: hint
@@ -434,7 +438,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the module from its header
-The header file is the contract. Write `stock.c` so that it is fulfilled, special cases included. Work in the folder `ex2`, with `main.c`, `stock.h` and `stock.c`. (Write `#include "stock.h"`.)
+The header file is the contract. Write `stock.c` so that it is fulfilled, special cases included. Work in the folder `ex2`, with `main.c`, `stock.h` and `stock.c`. (This book puts `ex2-` in front of the names. You write `#include "stock.h"`.)
 
 ```c file=ex2-stock.h
 #ifndef STOCK_H
@@ -542,7 +546,7 @@ int stock_free(const struct stock *s)
 :::
 
 ::: exercise 3 Repair the interface
-This module works, but its interface invites mistakes. The user has fallen into three traps. Change the *interface* so that these mistakes are no longer possible, and `main` accordingly. The program should print `12:30`, `no alarm`, `alarm 07:00`. Save everything in one file, `ex3.c`.
+This module works, but its interface invites mistakes. The user has fallen into three traps: twice, the numbers are in the wrong order, and once, a special value was printed as if it were a time. Change the *interface* so that these mistakes are no longer possible, and `main` accordingly. The program should print `12:30`, `no alarm`, `alarm 07:00`. Save everything in one file, `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -663,7 +667,7 @@ The old interface had everything that makes trouble: two different orders of the
 :::
 
 ::: exercise 4 From an empty file
-Divide this program into modules. It reads the prices of articles, and prints a bill. At the moment, everything is in one function, and three decisions are mixed: how the articles are stored, how the discount is calculated, and what the bill looks like.
+Divide this program into modules. It reads the prices of articles, and prints a bill. At the moment, everything is in one function, and three decisions are mixed: what an article is and how it is read, how the discount is calculated, and what the bill looks like.
 
 ```c file=ex4-before.c input="lamp 2500 2\nbulb 300 10\n"
 #include <stdio.h>
@@ -859,9 +863,12 @@ Write a module for a set of whole numbers, with this header file:
 /* A set of whole numbers. Each one is in it at most once. */
 struct set;
 
-struct set *set_new(void);                      /* NULL if there is no memory */
+/* NULL if there is no memory. The caller must give it to set_free. */
+struct set *set_new(void);
 void set_free(struct set *s);                   /* NULL is allowed */
-bool set_add(struct set *s, int value);         /* false: no memory */
+
+/* false: no memory. If the value is there already, nothing happens: true. */
+bool set_add(struct set *s, int value);
 bool set_contains(const struct set *s, int value);
 size_t set_count(const struct set *s);
 

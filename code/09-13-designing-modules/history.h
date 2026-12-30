@@ -10,7 +10,8 @@ enum { HISTORY_SIZE = 4 };
 
 struct history {
     int values[HISTORY_SIZE];
-    int added;
+    int next;                   /* the place for the next one */
+    int count;
 };
 
 /* Stores a value. If the history is full, the oldest one is forgotten. */

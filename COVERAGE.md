@@ -396,12 +396,12 @@ Before finishing a chapter, check its text against its lines here and update the
 09-12 | reviewed | _Pragma
 09-12 | reviewed | predefined macros
 09-12 | reviewed | feature-test macros and what -std=c17 hides
-09-13 | todo | multiple files
-09-13 | todo | coupling
-09-13 | todo | cohesion
-09-13 | todo | code reuse
-09-13 | todo | data abstraction
-09-13 | todo | API design
+09-13 | reviewed | multiple files
+09-13 | reviewed | coupling
+09-13 | reviewed | cohesion
+09-13 | reviewed | code reuse
+09-13 | reviewed | data abstraction
+09-13 | reviewed | API design
 09-14 | todo | static libraries
 09-14 | todo | shared libraries
 09-14 | todo | using your own library

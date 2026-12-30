@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>errno and reporting errors - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="09-15" data-slug="09-15-errno-and-reporting-errors">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 9: Larger programs and how they are built <i>/</i> <b>errno and reporting errors</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 09-15</p>
+<h1>errno and reporting errors</h1>
+<p>This program deletes a file with the function <code class="whole">remove</code> from <code class="whole">stdio.h</code>. It says exactly why it did not work:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">why.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">if</span> (<span class="t-fn">remove</span>(<span class="t-str">&quot;no-such-file.txt&quot;</span>) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="8">        <span class="t-fn">printf</span>(<span class="t-str">&quot;error number %d: %s\n&quot;</span>, errno, <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (<span class="t-fn">remove</span>(<span class="t-str">&quot;/etc&quot;</span>) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="11">        <span class="t-fn">printf</span>(<span class="t-str">&quot;error number %d: %s\n&quot;</span>, errno, <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic why.c -o why</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic why.c -o why">Copy</button></div><div class="cmd"><code>./why</code><button type="button" class="copy" data-copy="./why">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>error number 2: No such file or directory
+error number 13: Permission denied</samp></pre></figure></div></div></div>
+<p><code class="whole">remove</code> returned -1 both times. From this alone, nobody could tell why. The reason has come by a second way: through a mysterious variable with the name <code class="whole">errno</code>, which you have never declared, and which somebody has filled behind your back.</p>
+<p>You met it for a moment in <a href="06-13-safe-input.html">Safe input</a>, with <code class="whole">strtol</code>. In the coming chapters, in which you open and read files, something can go wrong in every single line. So now is the right time to look at the whole matter: how do functions of the library report errors, how do you read this properly, and how do you do it in your own functions?</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Read <code class="whole">errno</code> at the right moment, and only then</li>
+<li>Turn error numbers into understandable messages, with <code class="whole">perror</code> and <code class="whole">strerror</code></li>
+<li>Choose a way of reporting errors for your own functions</li>
+<li>Clean up properly when something fails in the middle</li>
+</ul>
+</section>
+
+<h2 id="two-channels">Two channels</h2>
+<p>Most functions of the library report an error in two parts:</p>
+<ol>
+<li><strong>That</strong> something went wrong, is said by the <strong>return value</strong>.</li>
+<li><strong>What</strong> went wrong, is said by <strong><code class="whole">errno</code></strong>.</li>
+</ol>
+<p>The first channel is different for each function, and one has to look it up:</p>
+<table>
+<thead>
+<tr>
+  <th>Function</th>
+  <th>Failure</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">malloc</code>, <code class="whole">fopen</code></td>
+  <td><code class="whole">NULL</code></td>
+</tr>
+<tr>
+  <td><code class="whole">remove</code>, <code class="whole">fclose</code></td>
+  <td>not 0</td>
+</tr>
+<tr>
+  <td><code class="whole">printf</code></td>
+  <td>a negative number</td>
+</tr>
+<tr>
+  <td><code class="whole">scanf</code></td>
+  <td>fewer values than expected, or <code class="whole">EOF</code></td>
+</tr>
+<tr>
+  <td><code class="whole">strtol</code></td>
+  <td>a special case: see below</td>
+</tr>
+</tbody>
+</table>
+<p>The second one is always the same: a whole number in <code class="whole">errno</code>. The header file <code class="whole">errno.h</code> contains names for the numbers:</p>
+<table>
+<thead>
+<tr>
+  <th>Name</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">ENOENT</code></td>
+  <td>no such file or folder (&quot;no entry&quot;)</td>
+</tr>
+<tr>
+  <td><code class="whole">EACCES</code></td>
+  <td>no permission</td>
+</tr>
+<tr>
+  <td><code class="whole">EEXIST</code></td>
+  <td>exists already</td>
+</tr>
+<tr>
+  <td><code class="whole">EISDIR</code></td>
+  <td>is a folder</td>
+</tr>
+<tr>
+  <td><code class="whole">ENOMEM</code></td>
+  <td>not enough memory</td>
+</tr>
+<tr>
+  <td><code class="whole">ENOSPC</code></td>
+  <td>no space left on the disk</td>
+</tr>
+<tr>
+  <td><code class="whole">EINVAL</code></td>
+  <td>an argument makes no sense (&quot;invalid&quot;)</td>
+</tr>
+<tr>
+  <td><code class="whole">ERANGE</code></td>
+  <td>the result does not fit</td>
+</tr>
+<tr>
+  <td><code class="whole">EIO</code></td>
+  <td>an error of the device (&quot;input/output&quot;)</td>
+</tr>
+<tr>
+  <td><code class="whole">EINTR</code></td>
+  <td>interrupted by a signal</td>
+</tr>
+</tbody>
+</table>
+<p>The C standard only fixes three of them: <code class="whole">EDOM</code>, <code class="whole">ERANGE</code> and <code class="whole">EILSEQ</code>. The others come from POSIX, and exist on every Unix system. The <em>numbers</em> can be different everywhere. So always compare with the name: <code class="whole">if (errno == ENOENT)</code>.</p>
+
+<h2 id="the-three-rules">The three rules</h2>
+<p><code class="whole">errno</code> is simple, but treacherous. With three rules, you are on the safe side:</p>
+<p><strong>Rule 1: Only look at <code class="whole">errno</code> when the return value has said that something went wrong.</strong> After a success, anything can be in it. The library <em>never</em> sets it back to 0, and it may even change it although everything was fine.</p>
+<p><strong>Rule 2: Look at once.</strong> The next call of any function can overwrite it, even a <code class="whole">printf</code>. If you need it later, store it: <code class="whole">int error = errno;</code>.</p>
+<p><strong>Rule 3: If the return value is ambiguous, set <code class="whole">errno = 0</code> before the call.</strong> This is so for <code class="whole">strtol</code>: 0 or <code class="whole">LONG_MAX</code> can be an error or a real result. Only here does one ask <code class="whole">errno</code> directly.</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">rules.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-fn">remove</span>(<span class="t-str">&quot;no-such-file.txt&quot;</span>);
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-com">/* breaks rule 1: remove(&quot;...&quot;) above has nothing to do with this */</span>
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> written = <span class="t-fn">printf</span>(<span class="t-str">&quot;Hello\n&quot;</span>);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (errno != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="13">        <span class="t-fn">printf</span>(<span class="t-str">&quot;printf has failed? %s, but %d characters were written\n&quot;</span>,
+</span><span class="ln" data-n="14">               <span class="t-fn">strerror</span>(errno), written);
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic rules.c -o rules</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic rules.c -o rules">Copy</button></div><div class="cmd"><code>./rules</code><button type="button" class="copy" data-copy="./rules">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Hello
+printf has failed? No such file or directory, but 6 characters were written</samp></pre></figure></div></div></div>
+<p><code class="whole">printf</code> was successful. But in <code class="whole">errno</code> is still the old reason from <code class="whole">remove</code>. Whoever asks only <code class="whole">errno</code> sees ghosts.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The note on the fridge</span></p><p>In a shared flat, there is a note on the fridge. Whoever breaks something writes on it what it was. Nobody ever wipes the note clean.</p>
+<p>If you hear a crash in the kitchen (the return value), you go to the fridge and read what has happened. This works, if you go <em>at once</em>. If you come an hour later, somebody else may have written something new on it. And if you read the note without having heard a crash, then you are upset about a cup that was broken last week.</p>
+<p><strong>Where this breaks down:</strong> in a flat, several people see the same note. In a program with several threads, everybody has their own <code class="whole">errno</code>, and that is a good thing.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A function has succeeded. What is in <code class="whole">errno</code>?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q1"> <span>Anything, perhaps the reason of an earlier error</span><span class="fb" hidden>Yes. So do not look.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>0</span><span class="fb" hidden>The library never sets it to 0.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The number of the last function</span><span class="fb" hidden><code class="whole">errno</code> knows no functions, only reasons.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>First the return value, and only for a failure <code class="whole">errno</code>.</p></details></fieldset>
+
+<h2 id="for-people-perror-and-strerror">For people: perror and strerror</h2>
+<p><strong><code class="whole">strerror(number)</code></strong> gives the text for an error number. <strong><code class="whole">perror(&quot;text&quot;)</code></strong> prints your text, a colon, the reason and a new line, on <code class="whole">stderr</code>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">perror.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">char</span> *name = argc &gt; <span class="t-num">1</span> ? argv[<span class="t-num">1</span>] : <span class="t-str">&quot;old-letters.txt&quot;</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (<span class="t-fn">remove</span>(name) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="10">        <span class="t-key">int</span> error = errno;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">        <span class="t-fn">perror</span>(name);
+</span><span class="ln" data-n="13">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;cannot delete \&quot;%s\&quot;: %s\n&quot;</span>, name, <span class="t-fn">strerror</span>(error));
+</span><span class="ln" data-n="14">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic perror.c -o perror</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic perror.c -o perror">Copy</button></div><div class="cmd"><code>./perror</code><button type="button" class="copy" data-copy="./perror">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>old-letters.txt: No such file or directory
+cannot delete &quot;old-letters.txt&quot;: No such file or directory</samp></pre></figure></div></div></div>
+<p><code class="whole">perror</code> is quickly written. The second way needs more letters, but says more. A good error message answers three questions:</p>
+<ol>
+<li><strong>What</strong> were you trying to do? (&quot;cannot delete&quot;)</li>
+<li><strong>With what?</strong> (the name of the file)</li>
+<li><strong>Why</strong> did it not work? (<code class="whole">strerror</code>)</li>
+</ol>
+<p>Compare &quot;Error 2&quot;, &quot;file error&quot; and &quot;cannot delete &quot;old-letters.txt&quot;: No such file or directory&quot;. Only with the last one can the user do something.</p>
+<p>And they belong on <strong><code class="whole">stderr</code></strong>, not on <code class="whole">stdout</code>. If somebody writes <code class="whole">./program &gt; result.txt</code>, the message still appears on the screen, and does not end up in the middle of the data. After that, the program ends with a value that is not 0, so that a script notices it as well.</p>
+
+<h2 id="your-own-functions">Your own functions</h2>
+<p>How do you report errors from your own functions? There are four usual ways:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">styles.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* 1. bool: it worked or it did not. The result comes by a pointer. */</span>
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">divide</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (b == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="9">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    *result = a / b;
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-com">/* 2. An enum: if there are several reasons that the caller has to tell apart. */</span>
+</span><span class="ln" data-n="16"><span class="t-key">enum</span> tank_error { TANK_OK, TANK_FULL, TANK_BAD_AMOUNT };
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">enum</span> tank_error <span class="t-fn">tank_fill</span>(<span class="t-key">int</span> *litres, <span class="t-key">int</span> amount)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (amount &lt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="21">        <span class="t-key">return</span> TANK_BAD_AMOUNT;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (*litres + amount &gt; <span class="t-num">100</span>) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> TANK_FULL;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    *litres += amount;
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> TANK_OK;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-com">/* 3. As the library does it: -1, and the reason in errno. */</span>
+</span><span class="ln" data-n="31"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">set_speed</span>(<span class="t-key">int</span> *speed, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">if</span> (value &lt; <span class="t-num">0</span> || value &gt; <span class="t-num">50</span>) {
+</span><span class="ln" data-n="34">        errno = EINVAL;
+</span><span class="ln" data-n="35">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    *speed = value;
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">}
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="42">{
+</span><span class="ln" data-n="43">    <span class="t-key">int</span> result = <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">    <span class="t-key">int</span> litres = <span class="t-num">80</span>;
+</span><span class="ln" data-n="45">    <span class="t-key">int</span> speed = <span class="t-num">0</span>;
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47">    <span class="t-key">if</span> (!<span class="t-fn">divide</span>(<span class="t-num">7</span>, <span class="t-num">0</span>, &amp;result)) {
+</span><span class="ln" data-n="48">        <span class="t-fn">printf</span>(<span class="t-str">&quot;cannot divide\n&quot;</span>);
+</span><span class="ln" data-n="49">    }
+</span><span class="ln" data-n="50">    <span class="t-key">if</span> (<span class="t-fn">tank_fill</span>(&amp;litres, <span class="t-num">30</span>) == TANK_FULL) {
+</span><span class="ln" data-n="51">        <span class="t-fn">printf</span>(<span class="t-str">&quot;tank is full\n&quot;</span>);
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-key">if</span> (<span class="t-fn">set_speed</span>(&amp;speed, <span class="t-num">99</span>) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="54">        <span class="t-fn">perror</span>(<span class="t-str">&quot;set_speed&quot;</span>);
+</span><span class="ln" data-n="55">    }
+</span><span class="ln" data-n="56">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="57">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic styles.c -o styles</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic styles.c -o styles">Copy</button></div><div class="cmd"><code>./styles</code><button type="button" class="copy" data-copy="./styles">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>cannot divide
+tank is full
+set_speed: Invalid argument</samp></pre></figure></div></div></div>
+<p>The fourth way: <code class="whole">NULL</code> for functions that hand back a pointer.</p>
+<table>
+<thead>
+<tr>
+  <th>Situation</th>
+  <th>Choose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>only one possible reason, or the caller does not care about it</td>
+  <td><code class="whole">bool</code></td>
+</tr>
+<tr>
+  <td>several reasons, and the caller reacts differently to them</td>
+  <td>an enum with <code class="whole">..._OK</code> as 0</td>
+</tr>
+<tr>
+  <td>it is a thin layer over functions of the library</td>
+  <td><code class="whole">-1</code> and <code class="whole">errno</code></td>
+</tr>
+<tr>
+  <td>the result is a pointer</td>
+  <td><code class="whole">NULL</code></td>
+</tr>
+</tbody>
+</table>
+<p>More important than the choice is that you do it <strong>in the same way everywhere</strong> in a project. And that it is written in the header file.</p>
+<p>What about functions in which <em>nothing</em> can go wrong unless the caller makes a mistake? For this, there is <code class="whole">assert</code>. The difference is important:</p>
+<ul>
+<li><strong>A mistake in the program</strong> (index outside of the array, <code class="whole">NULL</code> where none is allowed): <code class="whole">assert</code>. It should never happen, and if it does, the programmer must repair it.</li>
+<li><strong>An error of the world</strong> (file is missing, disk is full, wrong input): report it. It <em>will</em> happen, even with a perfect program.</li>
+</ul>
+
+<figure class="diagram flow" role="img" aria-label="Something is wrong. Could it happen even if the program is perfect? If no, assert. If yes: can this function deal with it itself? Then do so. If not, report it to the caller, who knows more."><div aria-hidden="true"><div class="flow-row"><span class="node ask">could it happen in a perfect program?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">assert</span></div><div class="flow-row"><span class="node ask">could it happen in a perfect program?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node ask">can this function deal with it sensibly?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">deal with it</span></div><div class="flow-row"><span class="node ask">can this function deal with it sensibly?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">report it to the caller</span></div></div></figure>
+<p>And who prints the message? Normally <strong>the uppermost function</strong>, often <code class="whole">main</code>. The one at the bottom does not know whether a missing file is a catastrophe or quite normal. It only reports.</p>
+
+<h2 id="when-it-fails-in-the-middle">When it fails in the middle</h2>
+<p>A function gets memory, then once more, then a third thing. What if the second step fails? Then the first must be given back. If the third fails, the first <em>and</em> the second. You know the usual form from <a href="07-04-ownership-and-memory-bugs.html">Ownership and memory bugs</a>: one single way out.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">cleanup.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> report {
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> *title;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> *values;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* Returns false and sets errno if there is not enough memory.</span>
+</span><span class="ln" data-n="13"><span class="t-com">   Then *r is empty. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">report_init</span>(<span class="t-key">struct</span> report *r, <span class="t-key">const</span> <span class="t-key">char</span> *title, size_t count)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">int</span> error = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    *r = (<span class="t-key">struct</span> report){<span class="t-num">0</span>};
+</span><span class="ln" data-n="19">    r-&gt;title = <span class="t-fn">malloc</span>(<span class="t-fn">strlen</span>(title) + <span class="t-num">1</span>);
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (r-&gt;title == NULL) {
+</span><span class="ln" data-n="21">        <span class="t-key">goto</span> fail;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-fn">strcpy</span>(r-&gt;title, title);
+</span><span class="ln" data-n="24">    r-&gt;values = <span class="t-fn">calloc</span>(count, <span class="t-key">sizeof</span> *r-&gt;values);
+</span><span class="ln" data-n="25">    <span class="t-key">if</span> (r-&gt;values == NULL) {
+</span><span class="ln" data-n="26">        <span class="t-key">goto</span> fail;
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">fail:
+</span><span class="ln" data-n="31">    error = errno;              <span class="t-com">/* free could change it */</span>
+</span><span class="ln" data-n="32">    <span class="t-fn">free</span>(r-&gt;values);
+</span><span class="ln" data-n="33">    <span class="t-fn">free</span>(r-&gt;title);
+</span><span class="ln" data-n="34">    *r = (<span class="t-key">struct</span> report){<span class="t-num">0</span>};
+</span><span class="ln" data-n="35">    errno = error;
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="40">{
+</span><span class="ln" data-n="41">    <span class="t-key">struct</span> report r = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">    <span class="t-key">if</span> (!<span class="t-fn">report_init</span>(&amp;r, <span class="t-str">&quot;Rain&quot;</span>, (size_t)-<span class="t-num">1</span>)) {
+</span><span class="ln" data-n="44">        <span class="t-fn">printf</span>(<span class="t-str">&quot;no report: %s\n&quot;</span>, <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-key">if</span> (<span class="t-fn">report_init</span>(&amp;r, <span class="t-str">&quot;Rain&quot;</span>, <span class="t-num">12</span>)) {
+</span><span class="ln" data-n="47">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: ok\n&quot;</span>, r.title);
+</span><span class="ln" data-n="48">        <span class="t-fn">free</span>(r.values);
+</span><span class="ln" data-n="49">        <span class="t-fn">free</span>(r.title);
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="52">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic cleanup.c -o cleanup</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic cleanup.c -o cleanup">Copy</button></div><div class="cmd"><code>./cleanup</code><button type="button" class="copy" data-copy="./cleanup">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>no report: Cannot allocate memory
+Rain: ok</samp></pre></figure></div></div></div>
+<p>Pay attention to one detail: before clearing up, <code class="whole">errno</code> is <em>stored</em>, and afterwards restored. Otherwise, a function in the clean-up could overwrite the real reason, and the user would read something completely wrong. (<code class="whole">free</code> keeps <code class="whole">errno</code> in newer versions of the library. But you cannot rely on this everywhere.)</p>
+<p>The rule for this kind of functions: <strong>all or nothing.</strong> Either everything has worked, or everything is as it was before.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Nobody reads stderr</span></p><p>A device in a cellar has no screen. &quot;Print an error&quot; does not work there. So one asks: what should the device <em>do</em>? There are three levels. <em>Try again</em>, for example if a sensor does not answer: three times, with a pause. <em>Continue with less</em>: use the last good value, and switch on a warning light. <em>A safe state</em>: heating off, valve closed, and wait. In addition, every error is counted in a table in the memory. When a technician comes one day, they read it out. In contrast to the PC, the worst decision there is to simply stop, without anybody noticing.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">errno too late</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">late.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">log_attempt</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-com">/* an innocent helper function */</span>
+</span><span class="ln" data-n="8">    <span class="t-fn">remove</span>(<span class="t-str">&quot;/etc&quot;</span>);
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;tried: %s\n&quot;</span>, name);
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (<span class="t-fn">remove</span>(<span class="t-str">&quot;no-such-file.txt&quot;</span>) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="15">        <span class="t-fn">log_attempt</span>(<span class="t-str">&quot;no-such-file.txt&quot;</span>);
+</span><span class="ln" data-n="16">        <span class="t-fn">printf</span>(<span class="t-str">&quot;reason: %s\n&quot;</span>, <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic late.c -o late</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic late.c -o late">Copy</button></div><div class="cmd"><code>./late</code><button type="button" class="copy" data-copy="./late">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>tried: no-such-file.txt
+reason: Permission denied</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> the wrong reason. The file does not exist. But the message speaks of something else.</p>
+<p><strong>Why:</strong> between the failure and the look at <code class="whole">errno</code>, another function was called, which itself failed at something.</p>
+<p><strong>Fixed:</strong> <code class="whole">int error = errno;</code> as the very first line after the failure, and then <code class="whole">strerror(error)</code>.</p>
+<p><strong>How to avoid it:</strong> between the call and reading <code class="whole">errno</code>, there may be only the <code class="whole">if</code>.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Swallowing an error</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">swallow.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* 0 if it is not a number */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">read_price</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> (<span class="t-key">int</span>)<span class="t-fn">strtol</span>(text, NULL, <span class="t-num">10</span>);
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> total = <span class="t-fn">read_price</span>(<span class="t-str">&quot;250&quot;</span>) + <span class="t-fn">read_price</span>(<span class="t-str">&quot;1OO&quot;</span>) + <span class="t-fn">read_price</span>(<span class="t-str">&quot;30&quot;</span>);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;total %d\n&quot;</span>, total);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic swallow.c -o swallow</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic swallow.c -o swallow">Copy</button></div><div class="cmd"><code>./swallow</code><button type="button" class="copy" data-copy="./swallow">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>total 281</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> 281. In the middle one, somebody typed the letter O in place of zeros, twice. <code class="whole">strtol</code> stopped at the 1.</p>
+<p><strong>Why:</strong> the comment even promises &quot;0 if it is not a number&quot;, and not even this is true. But above all, nobody <em>can</em> notice the error: the function has no way of saying it.</p>
+<p><strong>Fixed:</strong> <code>bool parse_price(const char *text, int *price)</code> with a check of the end pointer.</p>
+<p><strong>How to avoid it:</strong> if a function can fail, it must be able to <em>say</em> so. An error that is turned into a harmless value does not disappear. It only shows itself later, in a place where nobody understands it any more.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code class="whole">if (errno)</code> in place of a check of the return value.</strong> Rule 1.</li>
+<li><strong><code class="whole">printf(&quot;Error!&quot;)</code></strong> without the reason and without the name of the file. This only helps the person who never sees it.</li>
+<li><strong>Forgetting <code class="whole">return 1</code> after the message.</strong> The program goes on as if nothing had happened.</li>
+<li><strong>Printing the message on every floor.</strong> Then the user reads five messages for one error. One place prints, the others hand on.</li>
+<li><strong><code class="whole">errno</code> as an error number for your own reasons</strong>, for example <code class="whole">errno = 1000</code>. <code class="whole">strerror</code> then says &quot;Unknown error 1000&quot;.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Is <code class="whole">errno</code> a variable?</strong> It behaves like one. In truth, it is mostly a macro that calls a function and gives you the <code class="whole">errno</code> of the current thread. That is why you must never declare it yourself. Always <code class="whole">#include &lt;errno.h&gt;</code>.</p>
+<p><strong>In which language does <code class="whole">strerror</code> answer?</strong> In English, unless the program calls <code class="whole">setlocale</code>. See Part 10.</p>
+<p><strong>Why did one not invent something better?</strong> <code class="whole">errno</code> is from the time around 1970. Newer languages have exceptions, or results with a label, similar to a tagged union. C has kept it, because every program of the last fifty years relies on it.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">The command line knows the numbers as well</span></p><p>If you only find a number in a log, for example <code class="whole">error 28</code>, then the tool <code class="whole">errno</code> helps (package <code class="whole">moreutils</code>), or a small C program with <code class="whole">strerror(28)</code>. Better still, write both into your own logs: number <em>and</em> text.</p>
+</section>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">Not a typewriter</span></p><p>For many years, users of Unix systems received the strangest of all error messages. They tried to print a file, or to send a mail, and the computer answered: &quot;Not a typewriter&quot;.</p>
+<p>The message was genuine. Its number is <code class="whole">ENOTTY</code>, and it comes from the time when a terminal really was a kind of electric typewriter. If somebody used a command on a file that only makes sense for a terminal, there was this error. (&quot;Teletype&quot; was a trademark. That is probably why &quot;typewriter&quot; was written there.)</p>
+<p>But why did it appear with a mail? Because somebody had broken rule 1. When a program wrote its first output, the library quietly checked: am I writing to a terminal? If not, <code class="whole">errno</code> was <code class="whole">ENOTTY</code> after that. This was no error at all, but only a side effect of a question. Later, something went wrong, the program looked at <code class="whole">errno</code> at the wrong moment, and read the old note on the fridge.</p>
+<p>Today, it is called &quot;Inappropriate ioctl for device&quot;, and the library restores <code class="whole">errno</code> after the question. But the number still exists, and in old programs, the typewriter still turns up from time to time.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="error-texts-of-your-own">Error texts of your own</h2><span class="tag">Deeper</span></summary><p>If you use an enum for your errors, the table with the texts belongs into the same module. With an X-macro from <a href="09-11-clever-macros.html">Clever macros</a>, both stay together by themselves:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">own-errors.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> <span class="t-fn">VALVE_ERRORS</span>(X)                          \
+</span><span class="ln" data-n="4">    <span class="t-fn">X</span>(VALVE_OK, <span class="t-str">&quot;no error&quot;</span>)                      \
+</span><span class="ln" data-n="5">    <span class="t-fn">X</span>(VALVE_STUCK, <span class="t-str">&quot;the valve does not move&quot;</span>)    \
+</span><span class="ln" data-n="6">    <span class="t-fn">X</span>(VALVE_NO_POWER, <span class="t-str">&quot;no voltage at the motor&quot;</span>)
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-pre">#define</span> <span class="t-fn">AS_ENUM</span>(name, text) name,
+</span><span class="ln" data-n="9"><span class="t-pre">#define</span> <span class="t-fn">AS_TEXT</span>(name, text) [name] = text,
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">enum</span> valve_error { <span class="t-fn">VALVE_ERRORS</span>(AS_ENUM) VALVE_ERROR_COUNT };
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">valve_error_text</span>(<span class="t-key">enum</span> valve_error error)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> texts[] = { <span class="t-fn">VALVE_ERRORS</span>(AS_TEXT) };
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> ((<span class="t-key">unsigned</span> <span class="t-key">int</span>)error &gt;= VALVE_ERROR_COUNT) {
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> <span class="t-str">&quot;unknown error&quot;</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> texts[error];
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">valve_error_text</span>(VALVE_STUCK));
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">valve_error_text</span>((<span class="t-key">enum</span> valve_error)<span class="t-num">99</span>));
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic own-errors.c -o own-errors</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic own-errors.c -o own-errors">Copy</button></div><div class="cmd"><code>./own-errors</code><button type="button" class="copy" data-copy="./own-errors">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>the valve does not move
+unknown error</samp></pre></figure></div></div></div>
+<p>Large libraries nearly all do it like this: <code class="whole">sqlite3_errstr</code>, <code class="whole">curl_easy_strerror</code>, <code class="whole">zError</code>. Whoever knows the pattern finds the function at once.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li><code class="whole">errno</code> is a modifiable lvalue of the type <code class="whole">int</code> with thread storage duration. Its value at the start of the program is 0 (in the first thread).</li>
+<li>No function of the standard library ever sets <code class="whole">errno</code> to 0. A function whose description does not mention <code class="whole">errno</code> may change it at will, even if there is no error.</li>
+<li><code class="whole">strerror</code> may hand back a pointer to a <code class="whole">static</code> buffer that the next call overwrites. For several threads, there is <code class="whole">strerror_r</code> (POSIX) and <code class="whole">strerror_s</code> (C11, optional).</li>
+<li>Mathematical functions report errors by <code class="whole">errno</code> or by floating-point exceptions, or by both. <code class="whole">math_errhandling</code> says which. For <code class="whole">sqrt(-1.0)</code>, <code class="whole">errno</code> is <code class="whole">EDOM</code> with glibc.</li>
+<li><code class="whole">perror</code> with <code class="whole">NULL</code> or an empty text prints only the reason.</li>
+<li>That <code class="whole">malloc</code> sets <code class="whole">errno</code> to <code class="whole">ENOMEM</code> is guaranteed by POSIX, and not by the C standard. The same holds for <code class="whole">fopen</code>.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/09-15/</code>, and check them from there with
+<code>python3 ../../tools/try.py 09-15 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>What does this program print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">long</span> a = <span class="t-fn">strtol</span>(<span class="t-str">&quot;99999999999999999999&quot;</span>, NULL, <span class="t-num">10</span>);
+</span><span class="ln" data-n="8">    <span class="t-key">long</span> b = <span class="t-fn">strtol</span>(<span class="t-str">&quot;42&quot;</span>, NULL, <span class="t-num">10</span>);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    (<span class="t-key">void</span>)a;
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (errno == ERANGE) {
+</span><span class="ln" data-n="12">        <span class="t-fn">printf</span>(<span class="t-str">&quot;b is out of range: %ld\n&quot;</span>, b);
+</span><span class="ln" data-n="13">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="14">        <span class="t-fn">printf</span>(<span class="t-str">&quot;b is fine: %ld\n&quot;</span>, b);
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>b is out of range: 42</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>. Add one line so that it says <code class="whole">b is fine: 42</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Which of the two calls has set <code class="whole">errno</code>? And who sets it back?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Rule 3.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">long</span> a = <span class="t-fn">strtol</span>(<span class="t-str">&quot;99999999999999999999&quot;</span>, NULL, <span class="t-num">10</span>);
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    errno = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">long</span> b = <span class="t-fn">strtol</span>(<span class="t-str">&quot;42&quot;</span>, NULL, <span class="t-num">10</span>);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    (<span class="t-key">void</span>)a;
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (errno == ERANGE) {
+</span><span class="ln" data-n="15">        <span class="t-fn">printf</span>(<span class="t-str">&quot;b is out of range: %ld\n&quot;</span>, b);
+</span><span class="ln" data-n="16">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="17">        <span class="t-fn">printf</span>(<span class="t-str">&quot;b is fine: %ld\n&quot;</span>, b);
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>b is fine: 42</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/09-15/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-15 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-15 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-15#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the reader</span></h3><p>Complete <code class="whole">parse_price</code>. It should tell five cases apart. A price is a whole number from 0 to 100000, and nothing else may be in the text. Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> price_error {
+</span><span class="ln" data-n="7">    PRICE_OK,
+</span><span class="ln" data-n="8">    PRICE_EMPTY,        <span class="t-com">/* no digits at all */</span>
+</span><span class="ln" data-n="9">    PRICE_GARBAGE,      <span class="t-com">/* something else behind the number */</span>
+</span><span class="ln" data-n="10">    PRICE_NEGATIVE,
+</span><span class="ln" data-n="11">    PRICE_TOO_LARGE     <span class="t-com">/* also if it does not even fit into a long */</span>
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-com">/* *price is changed only for PRICE_OK. */</span>
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">enum</span> price_error <span class="t-fn">parse_price</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> *price)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> price = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-fn">assert</span>(<span class="t-fn">parse_price</span>(<span class="t-str">&quot;250&quot;</span>, &amp;price) == PRICE_OK &amp;&amp; price == <span class="t-num">250</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">assert</span>(<span class="t-fn">parse_price</span>(<span class="t-str">&quot;&quot;</span>, &amp;price) == PRICE_EMPTY);
+</span><span class="ln" data-n="26">    <span class="t-fn">assert</span>(<span class="t-fn">parse_price</span>(<span class="t-str">&quot;abc&quot;</span>, &amp;price) == PRICE_EMPTY);
+</span><span class="ln" data-n="27">    <span class="t-fn">assert</span>(<span class="t-fn">parse_price</span>(<span class="t-str">&quot;1OO&quot;</span>, &amp;price) == PRICE_GARBAGE);
+</span><span class="ln" data-n="28">    <span class="t-fn">assert</span>(<span class="t-fn">parse_price</span>(<span class="t-str">&quot;-5&quot;</span>, &amp;price) == PRICE_NEGATIVE);
+</span><span class="ln" data-n="29">    <span class="t-fn">assert</span>(<span class="t-fn">parse_price</span>(<span class="t-str">&quot;100001&quot;</span>, &amp;price) == PRICE_TOO_LARGE);
+</span><span class="ln" data-n="30">    <span class="t-fn">assert</span>(<span class="t-fn">parse_price</span>(<span class="t-str">&quot;99999999999999999999&quot;</span>, &amp;price) == PRICE_TOO_LARGE);
+</span><span class="ln" data-n="31">    <span class="t-fn">assert</span>(<span class="t-fn">parse_price</span>(<span class="t-str">&quot;-99999999999999999999&quot;</span>, &amp;price) == PRICE_NEGATIVE);
+</span><span class="ln" data-n="32">    <span class="t-fn">assert</span>(price == <span class="t-num">250</span>);
+</span><span class="ln" data-n="33">    <span class="t-fn">assert</span>(<span class="t-fn">parse_price</span>(<span class="t-str">&quot;0&quot;</span>, &amp;price) == PRICE_OK &amp;&amp; price == <span class="t-num">0</span>);
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p><code class="whole">errno = 0;</code>, then <code class="whole">strtol</code> with an end pointer.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>With an overflow, <code class="whole">strtol</code> gives <code class="whole">LONG_MAX</code> or <code class="whole">LONG_MIN</code>. Both are outside of the limits anyway. So you may not even need <code class="whole">errno</code> here. Think about why.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> price_error {
+</span><span class="ln" data-n="6">    PRICE_OK,
+</span><span class="ln" data-n="7">    PRICE_EMPTY,        <span class="t-com">/* no digits at all */</span>
+</span><span class="ln" data-n="8">    PRICE_GARBAGE,      <span class="t-com">/* something else behind the number */</span>
+</span><span class="ln" data-n="9">    PRICE_NEGATIVE,
+</span><span class="ln" data-n="10">    PRICE_TOO_LARGE     <span class="t-com">/* also if it does not even fit into a long */</span>
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* *price is changed only for PRICE_OK. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">enum</span> price_error <span class="t-fn">parse_price</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> *price)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="17">    <span class="t-key">long</span> value = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (end == text) {
+</span><span class="ln" data-n="20">        <span class="t-key">return</span> PRICE_EMPTY;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (*end != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="23">        <span class="t-key">return</span> PRICE_GARBAGE;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-com">/* an overflow gives LONG_MIN or LONG_MAX, and both are caught here */</span>
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (value &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="27">        <span class="t-key">return</span> PRICE_NEGATIVE;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">if</span> (value &gt; <span class="t-num">100000</span>) {
+</span><span class="ln" data-n="30">        <span class="t-key">return</span> PRICE_TOO_LARGE;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    *price = (<span class="t-key">int</span>)value;
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> PRICE_OK;
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-key">int</span> price = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-fn">assert</span>(<span class="t-fn">parse_price</span>(<span class="t-str">&quot;250&quot;</span>, &amp;price) == PRICE_OK &amp;&amp; price == <span class="t-num">250</span>);
+</span><span class="ln" data-n="41">    <span class="t-fn">assert</span>(<span class="t-fn">parse_price</span>(<span class="t-str">&quot;&quot;</span>, &amp;price) == PRICE_EMPTY);
+</span><span class="ln" data-n="42">    <span class="t-fn">assert</span>(<span class="t-fn">parse_price</span>(<span class="t-str">&quot;abc&quot;</span>, &amp;price) == PRICE_EMPTY);
+</span><span class="ln" data-n="43">    <span class="t-fn">assert</span>(<span class="t-fn">parse_price</span>(<span class="t-str">&quot;1OO&quot;</span>, &amp;price) == PRICE_GARBAGE);
+</span><span class="ln" data-n="44">    <span class="t-fn">assert</span>(<span class="t-fn">parse_price</span>(<span class="t-str">&quot;-5&quot;</span>, &amp;price) == PRICE_NEGATIVE);
+</span><span class="ln" data-n="45">    <span class="t-fn">assert</span>(<span class="t-fn">parse_price</span>(<span class="t-str">&quot;100001&quot;</span>, &amp;price) == PRICE_TOO_LARGE);
+</span><span class="ln" data-n="46">    <span class="t-fn">assert</span>(<span class="t-fn">parse_price</span>(<span class="t-str">&quot;99999999999999999999&quot;</span>, &amp;price) == PRICE_TOO_LARGE);
+</span><span class="ln" data-n="47">    <span class="t-fn">assert</span>(<span class="t-fn">parse_price</span>(<span class="t-str">&quot;-99999999999999999999&quot;</span>, &amp;price) == PRICE_NEGATIVE);
+</span><span class="ln" data-n="48">    <span class="t-fn">assert</span>(price == <span class="t-num">250</span>);
+</span><span class="ln" data-n="49">    <span class="t-fn">assert</span>(<span class="t-fn">parse_price</span>(<span class="t-str">&quot;0&quot;</span>, &amp;price) == PRICE_OK &amp;&amp; price == <span class="t-num">0</span>);
+</span><span class="ln" data-n="50">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="51">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="52">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>All tests passed.</samp></pre></figure></div></div></div>
+<p>If the limits are narrower than those of <code class="whole">long</code>, the check of the limits also catches the overflow. If <em>every</em> <code class="whole">long</code> were allowed, there would be no way around <code class="whole">errno</code>.</p>
+</details><p>Save your program as <code>my-work/09-15/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-15 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-15 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-15#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the clean-up</span></h3><p>This program wants to delete three files that do not exist, and to report the reason for each. It should print the three lines below on the screen, and return 1. There are four mistakes. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">cannot delete <span class="t-str">&quot;a.tmp&quot;</span>: No such file or directory
+</span><span class="ln" data-n="2">cannot delete <span class="t-str">&quot;b.tmp&quot;</span>: No such file or directory
+</span><span class="ln" data-n="3">3 files: 2 not deleted
+</span></code></pre></figure>
+<p>(<code class="whole">/tmp/.</code> cannot be deleted either, but this is to be passed over silently: only <code class="whole">ENOENT</code> is reported.)</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">char</span> *names[] = {<span class="t-str">&quot;a.tmp&quot;</span>, <span class="t-str">&quot;/tmp/.&quot;</span>, <span class="t-str">&quot;b.tmp&quot;</span>};
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> failed = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="11">        <span class="t-fn">remove</span>(names[i]);
+</span><span class="ln" data-n="12">        <span class="t-key">if</span> (errno = ENOENT) {
+</span><span class="ln" data-n="13">            <span class="t-fn">printf</span>(<span class="t-str">&quot;cannot delete &quot;</span>);
+</span><span class="ln" data-n="14">            <span class="t-fn">printf</span>(<span class="t-str">&quot;\&quot;%s\&quot;: &quot;</span>, names[i]);
+</span><span class="ln" data-n="15">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="16">            failed++;
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;3 files: %d not deleted\n&quot;</span>, failed);
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Which value says <em>that</em> something went wrong? And look closely at the condition.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Error messages belong on <code class="whole">stderr</code>. And how does the caller of the program find out that something has failed?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">char</span> *names[] = {<span class="t-str">&quot;a.tmp&quot;</span>, <span class="t-str">&quot;/tmp/.&quot;</span>, <span class="t-str">&quot;b.tmp&quot;</span>};
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> failed = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="11">        <span class="t-key">if</span> (<span class="t-fn">remove</span>(names[i]) != <span class="t-num">0</span> &amp;&amp; errno == ENOENT) {
+</span><span class="ln" data-n="12">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;cannot delete \&quot;%s\&quot;: %s\n&quot;</span>, names[i], <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="13">            failed++;
+</span><span class="ln" data-n="14">        }
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;3 files: %d not deleted\n&quot;</span>, failed);
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> failed == <span class="t-num">0</span> ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>cannot delete &quot;a.tmp&quot;: No such file or directory
+cannot delete &quot;b.tmp&quot;: No such file or directory
+3 files: 2 not deleted</samp></pre></figure></div></div></div>
+<p>The four: the return value of <code class="whole">remove</code> was not looked at, <code class="whole">=</code> in place of <code class="whole">==</code>, messages on <code class="whole">stdout</code>, and always 0 as the result.</p>
+</details><p>Save your program as <code>my-work/09-15/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-15 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-15 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-15#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a program <code class="whole">ex4.c</code> that explains error numbers, like the tool <code class="whole">errno</code>. It gets any number of arguments. For each one:</p>
+<ul>
+<li>a number: print the number and the text</li>
+<li>something else: print a message on <code class="whole">stderr</code>, go on, and return 1 in the end</li>
+</ul>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">$ ./ex4 2 13 x 28
+</span><span class="ln" data-n="2">2 No such file or directory
+</span><span class="ln" data-n="3">13 Permission denied
+</span><span class="ln" data-n="4">x: not a number
+</span><span class="ln" data-n="5">28 No space left on device
+</span></code></pre></figure>
+<p>Without an argument, print a usage line on <code class="whole">stderr</code> and return 1. Numbers below 0 or above 200 count as &quot;not a number&quot;.</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">strerror(number)</code> does all the work. The texts are those of Linux.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Write a function <code>bool parse_number(const char *text, int *number)</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse_number</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> *number)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="10">    <span class="t-key">long</span> value = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (end == text || *end != <span class="t-str">&#x27;\0&#x27;</span> || value &lt; <span class="t-num">0</span> || value &gt; <span class="t-num">200</span>) {
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    *number = (<span class="t-key">int</span>)value;
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">int</span> status = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (argc &lt; <span class="t-num">2</span>) {
+</span><span class="ln" data-n="24">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 number ...\n&quot;</span>);
+</span><span class="ln" data-n="25">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="28">        <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">        <span class="t-key">if</span> (<span class="t-fn">parse_number</span>(argv[i], &amp;number)) {
+</span><span class="ln" data-n="31">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %s\n&quot;</span>, number, <span class="t-fn">strerror</span>(number));
+</span><span class="ln" data-n="32">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="33">            <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="34">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;%s: not a number\n&quot;</span>, argv[i]);
+</span><span class="ln" data-n="35">            status = <span class="t-num">1</span>;
+</span><span class="ln" data-n="36">        }
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> status;
+</span><span class="ln" data-n="39">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 2 13 x 28</code><button type="button" class="copy" data-copy="./ex4 2 13 x 28">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 2 13 x 28; exit status 1)</span></figcaption><pre tabindex="0"><samp>2 No such file or directory
+13 Permission denied
+x: not a number
+28 No space left on device</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 0)</span></figcaption><pre tabindex="0"><samp>0 Success</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 number ...</samp></pre></figure></div></div></div>
+<p>(<code class="whole">fflush</code> makes sure that the lines appear in the right order. Why this is necessary is explained in <span class="soon" title="This chapter is not written yet">Buffering</span>.)</p>
+</details><p>Save your program as <code>my-work/09-15/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-15 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-15 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-15#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Try again, continue, or give up</span></h3><p>A program asks a sensor that does not always answer. We simulate it with a text: <code>./ex5 &quot;OK 21,TIMEOUT,TIMEOUT,OK 22,BROKEN,OK 23&quot;</code>. Each part, separated by commas, is the answer to <em>one</em> question.</p>
+<p>The program wants to have three readings. Its rules:</p>
+<ul>
+<li><code class="whole">OK n</code>: a reading. Print it.</li>
+<li><code class="whole">TIMEOUT</code>: ask again. But after three timeouts in a row, give up this reading, and use the last good one: <code class="whole">reading 2: 21 (old)</code>. If there is no old one: <code class="whole">reading 2: none</code>.</li>
+<li><code class="whole">BROKEN</code>: there is no point in trying again. Print <code class="whole">sensor is broken</code> on <code class="whole">stderr</code>, and end with 1.</li>
+<li>If there are no more answers, this counts like <code class="whole">BROKEN</code>.</li>
+</ul>
+<p>For the example above:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">reading 1: 21
+</span><span class="ln" data-n="2">reading 2: 22
+</span><span class="ln" data-n="3">sensor is broken
+</span></code></pre></figure>
+<p>Divide it into a function <code>enum sensor_result sensor_ask(struct sensor *s, int *value)</code>, which gets only the next answer, a function that tries again, and <code class="whole">main</code>, which decides what is to be done.</p>
+
+<details class="hint"><summary>Hint</summary><p>The structure of the sensor contains a pointer to the place in the text at which the next answer begins.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">strcspn(s-&gt;next, &quot;,&quot;)</code> gives the length of the current answer. Compare with <code class="whole">strncmp</code>, and read the number with <code class="whole">sscanf</code> or <code class="whole">strtol</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { READINGS = <span class="t-num">3</span>, ATTEMPTS = <span class="t-num">3</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> sensor_result { SENSOR_OK, SENSOR_TIMEOUT, SENSOR_BROKEN };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">struct</span> sensor {
+</span><span class="ln" data-n="10">    <span class="t-key">const</span> <span class="t-key">char</span> *next;           <span class="t-com">/* the answers that are still to come */</span>
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* Asks once. *value is changed only for SENSOR_OK. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">enum</span> sensor_result <span class="t-fn">sensor_ask</span>(<span class="t-key">struct</span> sensor *s, <span class="t-key">int</span> *value)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> <span class="t-key">char</span> *answer = s-&gt;next;
+</span><span class="ln" data-n="17">    size_t length = <span class="t-fn">strcspn</span>(answer, <span class="t-str">&quot;,&quot;</span>);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    s-&gt;next += length;
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (*s-&gt;next == <span class="t-str">&#x27;,&#x27;</span>) {
+</span><span class="ln" data-n="21">        s-&gt;next++;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(answer, <span class="t-str">&quot;OK %d&quot;</span>, value) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> SENSOR_OK;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (length == <span class="t-num">7</span> &amp;&amp; <span class="t-fn">strncmp</span>(answer, <span class="t-str">&quot;TIMEOUT&quot;</span>, <span class="t-num">7</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="27">        <span class="t-key">return</span> SENSOR_TIMEOUT;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> SENSOR_BROKEN;
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-com">/* Tries again after a timeout, up to ATTEMPTS times. */</span>
+</span><span class="ln" data-n="33"><span class="t-key">static</span> <span class="t-key">enum</span> sensor_result <span class="t-fn">sensor_read</span>(<span class="t-key">struct</span> sensor *s, <span class="t-key">int</span> *value)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">enum</span> sensor_result result = SENSOR_TIMEOUT;
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; ATTEMPTS &amp;&amp; result == SENSOR_TIMEOUT; i++) {
+</span><span class="ln" data-n="38">        result = <span class="t-fn">sensor_ask</span>(s, value);
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="41">}
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="44">{
+</span><span class="ln" data-n="45">    <span class="t-key">struct</span> sensor sensor = {.next = argc &gt; <span class="t-num">1</span> ? argv[<span class="t-num">1</span>] : <span class="t-str">&quot;&quot;</span>};
+</span><span class="ln" data-n="46">    <span class="t-key">int</span> value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="47">    <span class="t-key">bool</span> have_value = <span class="t-key">false</span>;
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt;= READINGS; i++) {
+</span><span class="ln" data-n="50">        <span class="t-key">switch</span> (<span class="t-fn">sensor_read</span>(&amp;sensor, &amp;value)) {
+</span><span class="ln" data-n="51">        <span class="t-key">case</span> SENSOR_OK:
+</span><span class="ln" data-n="52">            have_value = <span class="t-key">true</span>;
+</span><span class="ln" data-n="53">            <span class="t-fn">printf</span>(<span class="t-str">&quot;reading %d: %d\n&quot;</span>, i, value);
+</span><span class="ln" data-n="54">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="55">        <span class="t-key">case</span> SENSOR_TIMEOUT:
+</span><span class="ln" data-n="56">            <span class="t-key">if</span> (have_value) {
+</span><span class="ln" data-n="57">                <span class="t-fn">printf</span>(<span class="t-str">&quot;reading %d: %d (old)\n&quot;</span>, i, value);
+</span><span class="ln" data-n="58">            } <span class="t-key">else</span> {
+</span><span class="ln" data-n="59">                <span class="t-fn">printf</span>(<span class="t-str">&quot;reading %d: none\n&quot;</span>, i);
+</span><span class="ln" data-n="60">            }
+</span><span class="ln" data-n="61">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="62">        <span class="t-key">case</span> SENSOR_BROKEN:
+</span><span class="ln" data-n="63">            <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="64">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;sensor is broken\n&quot;</span>);
+</span><span class="ln" data-n="65">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="66">        }
+</span><span class="ln" data-n="67">    }
+</span><span class="ln" data-n="68">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="69">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 &#x27;OK 21,TIMEOUT,TIMEOUT,OK 22,BROKEN,OK 23&#x27;</code><button type="button" class="copy" data-copy="./ex5 &#x27;OK 21,TIMEOUT,TIMEOUT,OK 22,BROKEN,OK 23&#x27;">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 &#x27;OK 21,TIMEOUT,TIMEOUT,OK 22,BROKEN,OK 23&#x27;; exit status 1)</span></figcaption><pre tabindex="0"><samp>reading 1: 21
+reading 2: 22
+sensor is broken</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 &#x27;TIMEOUT,TIMEOUT,TIMEOUT,OK 20,TIMEOUT,TIMEOUT,TIMEOUT&#x27;)</span></figcaption><pre tabindex="0"><samp>reading 1: none
+reading 2: 20
+reading 3: 20 (old)</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>sensor is broken</samp></pre></figure></div></div></div>
+<p>Three functions, three responsibilities: one reports, one tries again, and one decides. Each can be exchanged without the others having to know about it.</p>
+</details><p>Save your program as <code>my-work/09-15/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-15 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-15 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-15#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>When may you look at <code class="whole">errno</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>After every call, to be on the safe side</span><span class="fb" hidden>After a success, there may be something old in it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>Directly after a call whose return value has reported an error</span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Once at the end of the program</span><span class="fb" hidden>By then, it has long been overwritten.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>First the crash, then the note, and at once.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which error message is the best one?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">Error 13</code></span><span class="fb" hidden>Nobody knows what was being attempted, and with what.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">Something went wrong!</code></span><span class="fb" hidden>This does not help anybody.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span><code>cannot read &quot;/etc/shadow&quot;: Permission denied</code></span><span class="fb" hidden>Yes: what, with what, and why.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The user should be able to do something after reading it.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>An index is outside of the array, because the caller has made a mistake. What do you use?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">errno = EINVAL</code> and -1</span><span class="fb" hidden>Possible for a public library. But the caller who calculates wrongly will probably not check this either.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span><code class="whole">assert</code></span><span class="fb" hidden>Yes. This is a mistake in the program, and it must be repaired.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Nothing, C reports it by itself</span><span class="fb" hidden>C does not check any indexes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Mistakes of the programmer: <code class="whole">assert</code>. Errors of the world: report them.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does one store <code class="whole">errno</code> before clearing up?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q6"> <span>Because the functions that clear up can overwrite it</span><span class="fb" hidden>Yes. Then the real reason would be lost.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Because it is deleted at the end of the function</span><span class="fb" hidden>It belongs to the whole program.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Because <code class="whole">free</code> needs it</span><span class="fb" hidden><code class="whole">free</code> does not read it.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Every call between the failure and the reading is a danger.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>The return value says <em>that</em> something went wrong, and <code class="whole">errno</code> says <em>what</em>.</li>
+<li>Look at <code class="whole">errno</code> only after a failure, and at once. For <code class="whole">strtol</code> and the like, set it to 0 before.</li>
+<li><code class="whole">strerror(errno)</code> gives the text, and <code class="whole">perror(&quot;...&quot;)</code> prints it on <code class="whole">stderr</code>.</li>
+<li>A good message says what, with what, and why. After it comes a return value that is not 0.</li>
+<li>Your own functions: <code class="whole">bool</code>, an enum, <code class="whole">NULL</code>, or -1 with <code class="whole">errno</code>. The same way everywhere.</li>
+<li>Mistakes in the program: <code class="whole">assert</code>. Errors of the world: report them to the caller.</li>
+<li>All or nothing: if something fails in the middle, clear up and leave everything as it was.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>ask for one reason</td>
+  <td><code class="whole">if (errno == ENOENT)</code></td>
+</tr>
+<tr>
+  <td>keep it</td>
+  <td><code class="whole">int error = errno;</code></td>
+</tr>
+<tr>
+  <td>text for it</td>
+  <td><code class="whole">strerror(error)</code></td>
+</tr>
+<tr>
+  <td>quick message</td>
+  <td><code class="whole">perror(name);</code></td>
+</tr>
+<tr>
+  <td>ambiguous function</td>
+  <td><code>errno = 0; v = strtol(...); if (errno == ERANGE)</code></td>
+</tr>
+<tr>
+  <td>end with an error</td>
+  <td><code class="whole">return 1;</code> in <code class="whole">main</code>, or <code class="whole">exit(EXIT_FAILURE)</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Now you are prepared. In the next chapter, your programs open files, read them and write them. Every one of these steps can fail, and you know how to find out why.</p>
+
+<label class="tick read"><input type="checkbox" data-read="09-15-errno-and-reporting-errors"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="09-14-making-libraries.html"><small>Previous</small>Making libraries</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

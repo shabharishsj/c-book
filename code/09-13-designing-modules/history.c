@@ -2,13 +2,16 @@
 
 void history_add(struct history *h, int value)
 {
-    h->values[h->added % HISTORY_SIZE] = value;
-    h->added++;
+    h->values[h->next] = value;
+    h->next = (h->next + 1) % HISTORY_SIZE;
+    if (h->count < HISTORY_SIZE) {
+        h->count++;
+    }
 }
 
 int history_count(const struct history *h)
 {
-    return h->added < HISTORY_SIZE ? h->added : HISTORY_SIZE;
+    return h->count;
 }
 
 bool history_average(const struct history *h, int *average)
