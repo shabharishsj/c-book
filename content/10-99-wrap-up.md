@@ -39,6 +39,8 @@ Your thermostat gets a clock now. It writes a journal with the time of each read
 
 The thermostat shows the time in place of "minute 27". There are two new commands, `time` and `report`. And there is a second file, the **journal**, in which every reading is kept:
 
+So that you can see everything at once, the commands come from a file here: `wait` with 120 minutes, then `report`, then `quit`. They do not appear in the output, because nobody types them.
+
 ```console setup="gcc -std=c17 ex1.c commands.c report.c journal.c moment.c storage.c device.c history.c -o thermostat -lm"
 $ printf 'wait\n120\nreport\nquit\n' > input.txt
 $ ./thermostat -t "2027-01-15 06:00" < input.txt
@@ -76,13 +78,17 @@ $ head -n 3 thermostat.log
 
 The first number, 1799993400, is 06:10 on this day in the time zone UTC. If your computer is in another time zone, you see a different one, because 06:10 is then a different moment. The two others are the same everywhere.
 
-The option `-t` puts the clock. Without it, the thermostat begins at the real time. When you type `wait`, it is still only the simulated clock that moves on, so that you do not have to sit there for two hours.
+For people, the thermostat always uses *local* time, as a clock on the wall does: when it reads the option `-t`, on the screen, and in the report. So use `localtime` and `mktime`, not `gmtime`. Only the number in the journal does not depend on the time zone.
+
+One more detail: the heating was switched off at 20.6 degrees, but the report says that the highest temperature was 20.5. This is right. The report knows only the readings in the journal, one every ten minutes, and not what happened in between.
+
+The option `-t` sets the clock. Without it, the thermostat begins at the real time. When you type `wait`, it is still only the simulated clock that moves on, so that you do not have to sit there for two hours.
 
 ### Number or text?
 
 Why does the journal not say `2027-01-15 06:10`? Because of the rule from [Time](10-07-time.md): numbers for programs, texts for people. The number is the same in every time zone. It can be compared and subtracted. And there is no hour that exists twice when the clocks are put back in autumn.
 
-For the same reason, there is no `setlocale` in this program. Both files must look the same everywhere.
+For the same reason, there is no `setlocale` in this program. The settings file and the journal must look the same in every country.
 
 | Field | Meaning | Permitted |
 |---|---|---|
@@ -90,15 +96,15 @@ For the same reason, there is no `setlocale` in this program. Both files must lo
 | room | tenths of a degree | -500 to 1000 |
 | minutes on | since the last reading | 0 to 10 |
 
-A line that does not fit is passed over and counted. A journal may contain half a line, for example after a power cut. That is no reason to throw away the rest.
+A good line has exactly three numbers, each in its permitted range, and nothing else except for spaces. Every other line is passed over and counted. A journal may contain half a line, for example after a power cut. That is no reason to throw away the rest.
 
 ### Where the new parts belong
 
-| Module | Task | Knows about |
+| Module | Task | Uses these other modules |
 |---|---|---|
-| `moment` | text to time and back | only `time.h` |
-| `journal` | lines of the file to readings, and back | the form of a line |
-| `report` | readings to statistics, and printing them | mathematics, `journal` for the type |
+| `moment` | text to time and back | none |
+| `journal` | lines of the file to readings, and back | only one constant from `device` |
+| `report` | readings to statistics, and printing them | `journal` for the type of a reading, `moment` for dates and hours |
 | `commands` | two new commands, times in place of minutes | all of these |
 
 ```layers alt="The modules from top to bottom: main, commands, then report, then journal and moment, then storage, device, and history."
@@ -121,8 +127,8 @@ From a list of readings, five things are to be worked out:
 - **Average**: the sum divided by the number.
 - **Median**: sort the values, and take the one in the middle. If the number is even, take the average of the two in the middle. The median is not disturbed by single wild values. If somebody holds a candle to the sensor, the average jumps, and the median hardly notices.
 - **Spread** (*standard deviation*): how far are the values typically from the average? For each value, take the difference from the average and square it. The root of the average of these squares is the spread. 0 means that all are the same.
-- **Heating**: which share of the time was it on? Each reading stands for ten minutes. So divide the sum of the minutes on by the number of readings times 10. Gaps between two runs of the program do not count.
-- **Busiest hour**: add up the minutes of heating for each hour of the day, 0 to 23, over all days. Which hour has the most?
+- **Heating**: which share of the time was it on? Each reading stands for the ten minutes before it. So add up the minutes on, and divide by the number of readings times 10. If the program did not run for a night, there are no readings for this time. So the night is simply not included, and you do not have to do anything about it.
+- **Busiest hour**: for each hour of the day, 0 to 23, add up the minutes of heating. If the journal contains several days, all of them are added, so the sum for the hour from 6 to 7 can be more than 60 minutes. Which hour has the largest sum?
 
 A small example, with the temperatures 20, 20, 21 and 23: the average is 21. The median is 20.5, between the 20 and the 21 in the middle. The differences from the average are -1, -1, 0 and 2, their squares 1, 1, 0 and 4, on average 1.5, and the root of this is about 1.22.
 
@@ -134,7 +140,7 @@ The function that calculates gets an array, and hands back a structure:
 bool report_make(const struct reading *list, size_t count, struct report *r);
 ```
 
-The two structures decide what the modules have to say to each other. The first one is a line of the journal, and the second one is the finished report:
+Two structures carry the data from one module to the next. `struct reading` is one line of the journal, and `struct report` is the finished report:
 
 ```c part
 struct reading {
@@ -158,7 +164,7 @@ struct report {
 };
 ```
 
-`report_make` opens no file, it prints nothing, and it does not ask what time it is. So a test can hand over the four values from above, and check the result. If the report ever shows something strange, you know within a minute whether the calculation is wrong, or the reading, or the printing.
+`report_make` opens no file, it prints nothing, and it does not ask what time it is. So a test can put four readings into an array, with the temperatures 20, 20, 21 and 23 from above and any times, and check whether the average is 21 and the median 20.5. If the report ever shows something strange, you know within a minute whether the calculation is wrong, or the reading, or the printing.
 
 ```flow alt="The file thermostat.log is read by journal_load into an array of readings. report_make calculates a struct report from it. report_print prints it."
 thermostat.log -> journal_load -> array of readings -> report_make -> struct report -> report_print -> text for people
@@ -177,7 +183,26 @@ bool journal_load(const char *name, struct journal *j);
 void journal_free(struct journal *j);
 ```
 
-As with `storage`, `journal_read` works with an open stream, so that a test can use `tmpfile()`. `journal_load` opens the file with this name, and calls `journal_read`. `struct journal` contains the growing array, the number of readings, and the number of lines that were passed over.
+As with `storage`, `journal_read` works with an open stream, so that a test can use `tmpfile()`. `journal_load` opens the file with this name, and calls `journal_read`. `struct journal` contains the readings in an array that grows:
+
+```c part
+/* Start with {0}. */
+struct journal {
+    struct reading *list;
+    size_t count;               /* readings in the list */
+    size_t capacity;            /* so many have room */
+    int skipped;                /* lines that were not usable */
+};
+```
+
+What do the functions with `bool` hand back?
+
+| Function | `false` means |
+|---|---|
+| `moment_parse` | this is not a time, or there is no such day |
+| `journal_append` | the file could not be written, the reason is in `errno` |
+| `journal_read`, `journal_load` | the file could not be read, or there was no memory. A file that does not exist yet is *not* an error: the journal is then empty |
+| `report_make` | there are no readings, or there was no memory (for the median, the temperatures are copied and sorted) |
 
 ### Step by step
 
@@ -187,8 +212,15 @@ As with `storage`, `journal_read` works with an open stream, so that a test can 
 4. **`journal_append`**, and call it whenever `thermostat_tick` reports `EVENT_STORED`. Look at the file with `cat`.
 5. **`journal_read`** and **`report_make`**, each one with tests first.
 6. **The command `report`**.
+7. **The options `-j` and `-t`** in `main`, with the usage message and the exit status 2, and the new title.
 
-::: tip Put the clock forward
+Translate everything with one command. The order of the `.c` files does not matter, but `-lm` must stand at the end:
+
+```
+gcc -std=c17 -Wall -Wextra -Wpedantic *.c -o thermostat -lm
+```
+
+::: tip Try special days
 Try the night of 31 December, or in a country with summer time, the last Sunday in March: `TZ=Europe/Berlin ./thermostat -t "2027-03-28 01:30"`, and then `wait` for 120 minutes. What does the clock show after 01:59? With an option such as `-t`, you see today what will otherwise be seen by your customers.
 :::
 
@@ -199,12 +231,13 @@ Write version 6 in the folder `my-work/10-99/ex1/`, and check it with `python3 .
 - Options, in any order: `-f FILE` for the settings, `-j FILE` for the journal (otherwise `thermostat.log`), `-t "YYYY-MM-DD HH:MM"` for the start time. For an unknown option, a missing value or a time that does not exist, print `Usage: thermostat [-f FILE] [-j FILE] [-t "YYYY-MM-DD HH:MM"]` on `stderr`, and nothing else, and hand back 2.
 - `time` prints the line `It is ...` with the time of the simulated clock.
 - `wait` and `history` show times such as `06:27`.
-- `report` prints five lines, in exactly the form of the example above. The labels are 9 characters wide (`%-9s`), temperatures have one digit after the point, the spread has two, and the share is a whole number of percent. The formats of the times are `%F %H:%M` and `%a %F %H:%M`. If there are several equal extreme values, the first one in the journal counts, and with equally busy hours, the earlier one. If the heating was never on, the last line ends after `0% of the time`.
-- Without any readings, `report` prints `No readings yet.` If lines had to be passed over, `(N lines skipped)` comes first.
-- If the journal cannot be written, print `Journal not written: ` and the reason, but only once. The heating goes on.
+- `report` prints five lines, in exactly the form of the example above. The labels are 9 characters wide (`%-9s`), temperatures have one digit after the point, the spread has two, and the share is a whole number of percent. The formats of the times are `%F %H:%M` and `%a %F %H:%M`. If there are several equal extreme values, the first one in the journal counts, and with equally busy hours, the earlier one. The last hour of the day is `from 23:00 to 00:00`. If the heating was never on, the last line ends after `0% of the time`.
+- Without any readings, `report` prints only `No readings yet.`
+- In both cases: if lines had to be passed over, a line `(N lines skipped)` comes before everything else. Always write `lines` and `readings`, also for 1.
+- If the journal cannot be written, print `Journal not written: ` on `stdout`, and behind it the reason, `strerror(errno)`. Do this only the first time, not again for every reading. The heating goes on.
 
 ::: hint
-For the third field of the journal, remember how large `minutes_on` was at the last reading. The difference is the number you need.
+The third number in the journal: `struct thermostat` has a counter `minutes_on`. It counts all minutes of heating since the start, for example 10 at the first reading and 13 at the second. In the journal, you need the minutes since the *last* reading, so 10 and then 3. So remember in `struct session` how high the counter was at the last reading, beginning with 0, and subtract.
 :::
 
 ::: hint
@@ -1658,26 +1691,26 @@ Go through the solution, and count what you did *not* have to write: a sorting m
 
 Some places deserve a critical look:
 
-- **`report` reads the whole journal into memory.** At one reading every ten minutes, a year has about 52,000 lines. That is about one megabyte, and no problem for a PC. On a chip, you would have to calculate while reading. For the average, this is easy. For the median, it is not.
+- **`report` reads the whole journal into memory.** At one reading every ten minutes, a year has about 52,000 lines. That is about one megabyte, and no problem for a PC. On a chip, you would have to calculate while reading. For the average, this is easy: you need only the sum so far and the number. For the median, you need all values, because they have to be sorted.
 - **The journal grows forever.** Real devices begin a new file every day or every month, and delete the oldest.
-- **`moment_format` and `strftime`.** The names of the days are English, because nobody calls `setlocale`. If you want German names on the screen, `LC_TIME` alone is enough. The files would not be affected.
+- **English names of days.** The report says `Fri`, in every country, because nobody calls `setlocale`. If you want German names on the screen, `LC_TIME` alone is enough. The files would not be affected.
 
 ### Make it yours
 
-- **A weekly programme.** 17 degrees at night, 21 from 6 o'clock on weekdays and from 8 at the weekend. You need `tm_wday` and `tm_hour`. Where does this function belong, and how do you test it?
-- **Only one day.** `report 2027-01-15` takes into account only the readings of this day. Watch out: it may have 23 hours.
+- **A weekly programme.** From 22 o'clock on, 17 degrees. In the morning, 21 again: at 6 o'clock on weekdays, and at 8 at the weekend. You need `tm_wday` and `tm_hour`. Where does this function belong, and how do you test it?
+- **Only one day.** `report 2027-01-15` takes into account only the readings of this day. Watch out: on the day when summer time begins, a day has only 23 hours. So do not calculate the end of the day as start plus 24 hours. Let `mktime` tell you when the next day begins.
 - **A sensor that trembles.** Add a small random deviation to each reading, with a fixed seed. How does the spread change?
 
 ::: in-firmware Where does a device get the time from?
-Your simulated clock is closer to reality than it seems. A microcontroller starts with a counter at zero, and learns only later what time it is: from a small clock chip with a battery, from the network, or from a person who presses buttons. The time then *is* a start value plus elapsed ticks, just as here.
+Your simulated clock is closer to reality than it seems. A small device starts with a counter at zero, which goes up evenly, for example every millisecond. (Each step is called a *tick*.) It learns only later what time it is: from a small clock chip with a battery, from the network, or from a person who presses buttons. The time then *is* a start value plus elapsed ticks, just as here.
 
-Until then, the readings must not be lost. Good firmware stores them with the number of ticks, and fills in the start later. And it must be able to live with the clock being *set*: then the time jumps, perhaps even backwards. For intervals such as "a reading every ten minutes", it uses the ticks, never the time of day.
+Until then, the readings must not be lost. Good firmware stores them together with the counter. As soon as the time is known, it can calculate when the counter was at zero, and so the time of each reading. And it must be able to live with the clock being *set*: then the time jumps, perhaps even backwards. For intervals such as "a reading every ten minutes", it uses the ticks, never the time of day.
 :::
 
 ## One more repair [Core]
 
 ::: exercise 2 The running club
-This program gets lines with name, time, distance in kilometres and duration in seconds. It prints the runs, the fastest first, with the pace in minutes and seconds per kilometre. It should print:
+This program contains a few lines of text. Each one describes a run: the name of the runner, the day (in seconds since 1970), the distance in kilometres, and how many seconds the run took. It prints the runs, the fastest first, with the time that the runner needed for one kilometre, in minutes and seconds. It should print:
 
 ```
 1 line skipped
@@ -1688,7 +1721,7 @@ Bob      5:12 on 2027-01-16
 from 2027-01-15 to 2027-01-18
 ```
 
-There are six mistakes from all over Part 10. Save the repaired program as `ex2.c`. It needs `-lm`.
+There are six mistakes from all over Part 10. Save the repaired program as `my-work/10-99/ex2.c`, and check it with `python3 ../../tools/try.py 10-99 2`. It needs `-lm`.
 
 ```c file=ex2-starter.c starter flags="-lm"
 #include <stdio.h>
@@ -1899,9 +1932,9 @@ The six: the comparison cut differences of less than one second down to "equal";
 :::
 
 ::: mistake Testing with the time of today
-A test calls `time(NULL)`, adds a day, and checks that the weekday is the right one. Today, it passes. It also passes tomorrow. In the last night of March, it fails for one hour, and by the time somebody looks, it passes again.
+Somebody tests a function that calculates tomorrow's date. The test gets the present time with `time(NULL)`, calls the function, and checks whether the result is one day later. It passes today, and it passes for months. Then comes the night in which summer time begins. This day has only 23 hours, and the function has added 24. For one hour of this night, the result is wrong, and the test fails. In the morning, somebody looks at it, starts it again, and it passes. So they think: it was only chance.
 
-**How to avoid it:** a function that calculates with time gets the time as a *parameter*. Only `main` asks for the real one. Then a test can hand over any moment: 29 February, New Year's Eve, the second after 2038.
+**How to avoid it:** a function that calculates with time gets the time as a *parameter*. Only `main` asks for the real one. Then a test can hand over any moment: 29 February, New Year's Eve, or the night with 23 hours, on every day of the year.
 :::
 
 ## Mixed quiz [Core]
@@ -1921,8 +1954,8 @@ Q: An array of 200 structures is on the heap, and `p` points to it. What does `s
 - [x] 8 :: Yes, the size of the pointer itself.
 why: `malloc` hands back an address, and nobody writes down the length for you.
 
-Q: A program must run for exactly 30 seconds more. What should it compare?
-- [x] the value of a clock that only goes forward :: Yes, `now - start >= limit`.
+Q: A pump should run for 30 seconds, and then stop. What should the program look at to find out when the 30 seconds are over?
+- [x] a clock that only goes forward, such as `CLOCK_MONOTONIC` :: Yes, `now - start >= limit`.
 - [ ] the time of day with a target time :: Somebody can set the clock in the meantime.
 - [ ] `clock()` with a target value :: It hardly moves while the program waits.
 why: Intervals and times of day are two different things.
@@ -1957,9 +1990,9 @@ Q: `uint8_t level = 250; level += 10;` What does `level` contain?
 - [ ] Undefined behaviour :: The sum is calculated as an `int`, and the conversion to an unsigned type wraps round.
 why: Unsigned types count in a circle.
 
-Q: Where does the text come from in a harmless `printf`?
-- [x] The format is in the source code, and everything from outside is an argument :: Yes, without exceptions.
-- [ ] It does not matter, as long as the text is short :: `%n` has only two characters.
+Q: In a call of `printf`, where may the *format* come from?
+- [x] Only from the source code. Text from outside is an argument :: Yes, without exceptions.
+- [ ] From anywhere, as long as it is short :: `%n` has only two characters.
 - [ ] From outside is fine if the user is logged in :: A name with a `%` in it can come from anybody.
 why: A format is a small program for `printf`.
 
@@ -1980,14 +2013,12 @@ why: Tolerant when reading, honest when reporting.
 - The median ignores wild values, the average does not. The spread says how much the values differ.
 - Look into the library first. Then write only what is missing.
 
-| Building block | Where it is in the thermostat |
+| Building block | Where it is in the solution |
 |---|---|
 | text to a time, with a check | `moment_parse` |
-| three numbers from one line | `next_number` in `journal.c` |
-| array that grows | `add` in `journal.c` |
-| comparison without overflow | `compare_doubles` |
-| median, spread | `median_of`, `spread_of` |
-| your own `printf` for errors | `complain` in `ex1.c` |
+| three numbers from one line | `journal_read` in `journal.c` |
+| array that grows | `struct journal` |
+| sorting, median, spread | `report_make` in `report.c` |
 | simulated clock | `-t`, `start` in `struct session` |
 :::
 
