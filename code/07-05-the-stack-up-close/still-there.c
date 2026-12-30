@@ -1,19 +1,17 @@
-#include <stdint.h>
 #include <stdio.h>
 
-static uintptr_t place;
-
-void leave_something(void)
+int *leave_something(void)
 {
     int secret = 1234;
+    int *place = &secret;
 
-    place = (uintptr_t)&secret;
-    printf("secret is %d\n", secret);
+    return place;
 }
 
 int main(void)
 {
-    leave_something();
-    printf("the place %s\n", place != 0 ? "is known" : "is unknown");
-    return 0;
+    int *place = leave_something();
+
+    printf("back in main\n");
+    return place == NULL;
 }

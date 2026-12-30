@@ -280,9 +280,9 @@ Before finishing a chapter, check its text against its lines here and update the
 07-04 | reviewed | double free
 07-04 | reviewed | Valgrind
 07-04 | reviewed | dmalloc (one sentence)
-07-05 | todo | stack frames
-07-05 | todo | stack overflow
-07-05 | todo | alloca and its dangers
+07-05 | reviewed | stack frames
+07-05 | reviewed | stack overflow
+07-05 | reviewed | alloca and its dangers
 07-06 | todo | how a heap manager works
 07-06 | todo | fragmentation
 07-06 | todo | dynamic memory in safety-critical systems

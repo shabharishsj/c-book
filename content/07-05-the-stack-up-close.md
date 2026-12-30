@@ -53,7 +53,7 @@ Stack level 0, frame at 0x7fffffffe4d8:
   rbp at 0x7fffffffe4c8, rip at 0x7fffffffe4d0
 ```
 
-Look for the words `saved rip`. The number behind them is an address in the machine code of `sum_of_squares`. It was put on the stack when the call was made. When `square` is finished, the processor fetches it and goes on there. That is the whole secret.
+Look for the words `saved rip`. (`rip` is the name of the register that contains the address of the next instruction. You need not understand the other lines.) The number behind them is an address in the machine code of `sum_of_squares`, the **return address**. It was put on the stack when the call was made. When `square` is finished, the processor fetches it and goes on there. That is the whole secret.
 
 ::: goals
 - Say what a stack frame contains
@@ -71,7 +71,7 @@ Each running call has a piece of the stack for itself, its **stack frame**. In i
 | the **return address** | where does it go on after the call? |
 | saved registers | the processor has only a few. Who needs one puts the old value here. |
 | local variables | your own |
-| arguments | only if they do not fit into registers. On a 64-bit PC, the first six do. |
+| arguments | On a 64-bit PC, the first six arrive in registers. Without optimising, the function puts copies of them into its frame. |
 
 The frames lie one next to the other, in the order of the calls. While `square` is running, there are three:
 
@@ -90,7 +90,7 @@ Two registers of the processor are important for this. One contains the address 
 
 1. The arguments are put into the agreed registers.
 2. The instruction `call` puts the return address on the stack and jumps to the function.
-3. The function makes the stack pointer smaller by the size of its frame. With this, all its local variables have a place.
+3. The function makes room for its frame. The stack grows towards *smaller* addresses, so it makes the stack pointer smaller by the size of the frame. With this, all its local variables have a place.
 4. It does its work, and puts the result into an agreed register.
 5. It sets the stack pointer back. The frame is free. *Nothing is deleted.*
 6. The instruction `ret` fetches the return address and jumps there.
@@ -181,7 +181,7 @@ The number is the size of the frame in bytes. (`static` means here: the size is 
 ::: in-firmware The stack has to be measured
 A chip with 8 KB of RAM may have 1 KB for the stack. There is no operating system that reports an overflow. The stack simply grows into the variables that lie next to it.
 
-So one *measures*. At the start, the whole area is filled with a pattern, for example with the bytes `A5`. After a long test, one looks at how much of it is still intact. This is the "high-water mark". In addition, one adds up the table from `-fstack-usage` along the deepest path of calls. If the result is above 70 or 80 per cent, one makes the stack larger or the functions smaller. In [Part 18](18-02-fast-and-safe-handlers.md), interrupts come on top of that, at any moment.
+So one *measures*. At the start, the whole area is filled with a pattern, for example with the bytes `A5`. After a long test, one looks at how much of it is still intact. This is the "high-water mark". In addition, one adds up the table from `-fstack-usage` along the deepest path of calls. If the result is above 70 or 80 per cent, one makes the stack larger or the functions smaller. And there is something else that needs stack at any moment, the interrupts. They come in [Part 18](18-02-fast-and-safe-handlers.md).
 :::
 
 ## alloca, and why one avoids it [Core]
@@ -242,35 +242,31 @@ small: 7
 
 ::: mistake Believing in a value that is still there
 ```c file=still-there.c broken
-#include <stdint.h>
 #include <stdio.h>
 
-static uintptr_t place;
-
-void leave_something(void)
+int *leave_something(void)
 {
     int secret = 1234;
+    int *place = &secret;
 
-    place = (uintptr_t)&secret;
-    printf("secret is %d\n", secret);
+    return place;
 }
 
 int main(void)
 {
-    leave_something();
-    printf("the place %s\n", place != 0 ? "is known" : "is unknown");
-    return 0;
+    int *place = leave_something();
+
+    printf("back in main\n");
+    return place == NULL;
 }
 ```
 
-```output for=still-there.c
-secret is 1234
-the place is known
+```output for=still-there.c tool=compiler
 ```
 
-**What you see:** nothing bad so far. But it is tempting to look there once more, and in a small test, 1234 would very probably still be there.
+**What you see:** here, GCC warns. In a longer program, it often does not. And if you looked at `*place`, in a small test, 1234 would very probably still be there.
 
-**Why:** when a function ends, nothing is deleted. So passwords and keys also remain lying on the stack until something overwrites them. Attackers have made use of that.
+**Why:** when a function ends, nothing is deleted. The number stays in the old frame until another call overwrites it. So passwords and keys also remain lying on the stack for a while, and attackers have made use of that.
 
 **Fixed:** for secrets, overwrite the memory before the function ends, with [`memset_explicit` or `explicit_bzero`](06-11-memory-functions.md).
 
@@ -280,7 +276,6 @@ the place is known
 Some shorter ones:
 
 - **`backtrace` full of `??`.** The return addresses have been overwritten, mostly by an array that was too small. Look for it with the sanitizer.
-- **Handing large structures by value.** Each call copies them onto the stack. Hand over the address. ([Part 8](08-02-structs-in-functions.md))
 - **Making the limit larger with `ulimit -s` and considering it solved.** With the next customer, the old limit applies again.
 - **`printf` in a small stack.** It needs a kilobyte or more itself. On a chip, that alone can be too much.
 
@@ -306,7 +301,7 @@ As a first measure, the fence was made much wider. In addition, compilers have l
 
 ## Protection built in [Deeper]
 
-An array that is too small on the stack is especially dangerous, because the return address lies only a few bytes behind it. Whoever overwrites it decides where the program goes on. That is why there are several layers of protection today:
+An array that is too small on the stack is especially dangerous. The return address was stored first, so it lies at a higher address than the local variables, only a few bytes behind the end of the array. Whoever overwrites it decides where the program goes on. That is why there are several layers of protection today:
 
 | Protection | What it does | Switch in GCC |
 |---|---|---|
@@ -354,7 +349,7 @@ More details:
 - On x86-64, a function without calls of its own may use 128 bytes below the stack pointer without reserving them (the *red zone*).
 - The stack pointer must be divisible by 16 at each call there. This is why frames are often larger than the sum of their variables.
 - GCC normally does without a *frame pointer* with `-O2`. Tools for measuring speed like to have it, for simple backtraces: `-fno-omit-frame-pointer`.
-- In a program with several threads, each one has its own stack, by default also 8 MB with glibc. With other libraries, it is much smaller.
+- In a program that does several things at once (with *threads*), each of them has a stack of its own.
 
 ## Exercises [Core]
 
@@ -548,6 +543,7 @@ long digit_sum_to(int n)
     if (n == 0) {
         return 0;
     }
+    /* the last part is always 0. It only makes sure that note is used. */
     return digit_sum(n) + digit_sum_to(n - 1) + (note[0] == 'x');
 }
 
@@ -602,7 +598,7 @@ int main(void)
 :::
 
 ::: exercise 4 From an empty file
-Turn a recursion into a loop with a stack *of your own*. Write a program `ex4.c` that checks whether the brackets in a text are right: `(`, `[` and `{` must be closed in the right order. It reads a line and prints `ok`, or `wrong at 5` with the place of the first mistake, counted from 1. If something is still open at the end, it prints `not closed`.
+Some problems are solved with recursion because one has to remember what is still open. You can also remember it yourself, with a loop and a stack *of your own*. Write a program `ex4.c` that checks whether the brackets in a text are right: `(`, `[` and `{` must be closed in the right order. It reads a line and prints `ok`, or `wrong at 5` with the place of the first mistake, counted from 1. If something is still open at the end, it prints `not closed`.
 
 ```
 {a[b(c)d]e}
@@ -705,7 +701,7 @@ Measure how much of a "stack" was used, with the method from firmware. Because y
 - `static unsigned char area[1000];` is the stack. At the beginning, all bytes are filled with `0xA5`.
 - `unsigned char *take(size_t size)` takes a frame of this size, *from the top downwards*, and hands back its lowest address, or `NULL` if there is not enough room.
 - `void give_back(size_t size)` gives back the last frame.
-- `size_t high_water(void)` counts how many bytes were used at most: from the bottom, how many `0xA5` are still intact?
+- `size_t high_water(void)` hands back how many bytes were used at most. For that, it counts from the bottom how many `0xA5` are still intact, and subtracts this from the size.
 
 Then write a recursive function `void work(int depth)`, which takes a frame of `50 + 10 * depth` bytes, fills it completely with the number `depth`, calls itself up to depth 5, and gives the frame back. Before the return, it checks with `assert` that its own frame still contains only its own number.
 

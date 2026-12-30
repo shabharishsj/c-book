@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How a heap works - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="07-06" data-slug="07-06-how-a-heap-works">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 7: Memory <i>/</i> <b>How a heap works</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 07-06</p>
+<h1>How a heap works</h1>
+<p>How much memory does <code class="whole">malloc(1)</code> cost? One byte, one would think. This program asks for two small pieces, one after the other, and looks at how far apart they are:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">cost.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> size_t sizes[] = {<span class="t-num">1</span>, <span class="t-num">8</span>, <span class="t-num">24</span>, <span class="t-num">25</span>, <span class="t-num">40</span>, <span class="t-num">41</span>, <span class="t-num">100</span>};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> sizes / <span class="t-key">sizeof</span> sizes[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="10">        <span class="t-key">void</span> *a = <span class="t-fn">malloc</span>(sizes[i]);
+</span><span class="ln" data-n="11">        <span class="t-key">void</span> *b = <span class="t-fn">malloc</span>(sizes[i]);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">        <span class="t-key">if</span> (a == NULL || b == NULL) {
+</span><span class="ln" data-n="14">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="15">        }
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">        uintptr_t first = (uintptr_t)a;
+</span><span class="ln" data-n="18">        uintptr_t second = (uintptr_t)b;
+</span><span class="ln" data-n="19">        uintptr_t distance = second &gt; first ? second - first : first - second;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">        <span class="t-fn">printf</span>(<span class="t-str">&quot;malloc(%3zu) takes %ju\n&quot;</span>, sizes[i], (uintmax_t)distance);
+</span><span class="ln" data-n="22">        <span class="t-com">/* not given back, so that the next pair gets fresh memory */</span>
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic cost.c -o cost</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic cost.c -o cost">Copy</button></div><div class="cmd"><code>./cost</code><button type="button" class="copy" data-copy="./cost">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>malloc(  1) takes 32
+malloc(  8) takes 32
+malloc( 24) takes 32
+malloc( 25) takes 48
+malloc( 40) takes 48
+malloc( 41) takes 64
+malloc(100) takes 112</samp></pre></figure></div></div></div>
+<p>A single byte costs 32. And 24 bytes cost just as much, while 25 cost 48. Where does the rest go? Who decides that? And how does <code class="whole">free</code> know how much it gets back, if you hand over only an address?</p>
+<p><code class="whole">malloc</code> is not magic. It is a normal C function that manages a large area of memory. In this chapter, you write one yourself, in about 80 lines. After that, you know what it can do, and what it cannot.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Explain how a heap keeps track of what is free</li>
+<li>Write a simple <code class="whole">malloc</code> and <code class="whole">free</code> of your own</li>
+<li>Say what fragmentation is, and how it arises</li>
+<li>Give reasons why safety-critical programs often do without a heap</li>
+</ul>
+</section>
+
+<h2 id="the-note-in-front-of-each-block">The note in front of each block</h2>
+<p>The heap must know for each piece: how large is it, and is it free? The simplest solution is to write this down <em>directly in front of the piece</em>. This note is called a <strong>header</strong>. <code class="whole">malloc</code> hands back the address behind it:</p>
+
+<figure class="diagram layers" role="img" aria-label="The heap as a row of blocks. Each block consists of a header with its size and whether it is used, followed by the data."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b>header: 24 bytes, used</b><span>data (this address you get)</span><span></span></div><div class="layer"><b>header: 40 bytes, free</b><span>nobody uses this</span><span></span></div><div class="layer"><b>header: 16 bytes, used</b><span>data</span><span></span></div><div class="layer"><b>header: 900 bytes, free</b><span>nobody uses this</span><span></span></div></div></div></figure>
+<p>If you know where a block begins and how large it is, you also know where the next one begins. So the whole heap can be walked through, from block to block, without any further list.</p>
+<p>This answers the questions from the beginning:</p>
+<ul>
+<li><code class="whole">free(p)</code> looks at the header directly in front of <code class="whole">p</code>. There, it finds the size.</li>
+<li><code class="whole">malloc(1)</code> needs a header (in glibc, 8 bytes), and it rounds up. All its addresses are divisible by 16, so that every type fits there. That makes at least 32.</li>
+<li>If you write beyond the end of your piece, you destroy the header of the <em>next</em> block. The crash comes when somebody calls <code class="whole">malloc</code> or <code class="whole">free</code> later and walks over it.</li>
+</ul>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A row of parking spaces for buses and cars</span></p><p>A long parking lane without any marks. At the front of each occupied piece stands a sign: &quot;from here, 12 metres, occupied&quot;. At the front of each gap: &quot;from here, 7 metres, free&quot;. Somebody who looks for a place walks along from sign to sign until there is a gap that is large enough. If it is too large, the rest gets a sign of its own.</p>
+<p><strong>Where this breaks down:</strong> drivers would never park on somebody else's sign. A program that writes beyond its border does this without noticing it.</p>
+</section>
+
+<h2 id="a-heap-of-your-own">A heap of your own</h2>
+<p>Our heap is a fixed array. For simplicity, we do not count in bytes, but in <em>words</em> of 8 bytes (<code class="whole">size_t</code>). A header is one word. In it stands the size of the block, including the header, multiplied by 2. The lowest bit says whether the block is used:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">my-heap.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { WORDS = <span class="t-num">32</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> size_t area[WORDS];
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> size_t <span class="t-fn">size_of</span>(size_t i)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> area[i] / <span class="t-num">2</span>;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_used</span>(size_t i)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> area[i] % <span class="t-num">2</span> == <span class="t-num">1</span>;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">set_header</span>(size_t i, size_t size, <span class="t-key">bool</span> used)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    area[i] = size * <span class="t-num">2</span> + (used ? <span class="t-num">1</span> : <span class="t-num">0</span>);
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">void</span> <span class="t-fn">heap_start</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-fn">set_header</span>(<span class="t-num">0</span>, WORDS, <span class="t-key">false</span>);    <span class="t-com">/* one single, large, free block */</span>
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">void</span> *<span class="t-fn">heap_malloc</span>(size_t bytes)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    size_t need = <span class="t-num">1</span> + (bytes + <span class="t-key">sizeof</span> area[<span class="t-num">0</span>] - <span class="t-num">1</span>) / <span class="t-key">sizeof</span> area[<span class="t-num">0</span>];
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">    <span class="t-key">if</span> (bytes == <span class="t-num">0</span> || bytes &gt; <span class="t-key">sizeof</span> area) {
+</span><span class="ln" data-n="35">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; WORDS; i += <span class="t-fn">size_of</span>(i)) {
+</span><span class="ln" data-n="38">        <span class="t-key">if</span> (<span class="t-fn">is_used</span>(i) || <span class="t-fn">size_of</span>(i) &lt; need) {
+</span><span class="ln" data-n="39">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="40">        }
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">        size_t rest = <span class="t-fn">size_of</span>(i) - need;
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">        <span class="t-key">if</span> (rest &gt;= <span class="t-num">2</span>) {
+</span><span class="ln" data-n="45">            <span class="t-fn">set_header</span>(i + need, rest, <span class="t-key">false</span>);    <span class="t-com">/* the rest stays free */</span>
+</span><span class="ln" data-n="46">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="47">            need += rest;                         <span class="t-com">/* too small for a block */</span>
+</span><span class="ln" data-n="48">        }
+</span><span class="ln" data-n="49">        <span class="t-fn">set_header</span>(i, need, <span class="t-key">true</span>);
+</span><span class="ln" data-n="50">        <span class="t-key">return</span> &amp;area[i + <span class="t-num">1</span>];
+</span><span class="ln" data-n="51">    }
+</span><span class="ln" data-n="52">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="53">}
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55"><span class="t-key">void</span> <span class="t-fn">heap_free</span>(<span class="t-key">void</span> *p)
+</span><span class="ln" data-n="56">{
+</span><span class="ln" data-n="57">    <span class="t-key">if</span> (p == NULL) {
+</span><span class="ln" data-n="58">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="59">    }
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61">    size_t *header = (size_t *)p - <span class="t-num">1</span>;
+</span><span class="ln" data-n="62">    size_t i = (size_t)(header - area);
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64">    <span class="t-fn">assert</span>(<span class="t-fn">is_used</span>(i));
+</span><span class="ln" data-n="65">    <span class="t-fn">set_header</span>(i, <span class="t-fn">size_of</span>(i), <span class="t-key">false</span>);
+</span><span class="ln" data-n="66"> 
+</span><span class="ln" data-n="67">    <span class="t-com">/* join neighbours that are both free */</span>
+</span><span class="ln" data-n="68">    <span class="t-key">for</span> (i = <span class="t-num">0</span>; i &lt; WORDS; i += <span class="t-fn">size_of</span>(i)) {
+</span><span class="ln" data-n="69">        <span class="t-key">while</span> (!<span class="t-fn">is_used</span>(i) &amp;&amp; i + <span class="t-fn">size_of</span>(i) &lt; WORDS &amp;&amp; !<span class="t-fn">is_used</span>(i + <span class="t-fn">size_of</span>(i))) {
+</span><span class="ln" data-n="70">            <span class="t-fn">set_header</span>(i, <span class="t-fn">size_of</span>(i) + <span class="t-fn">size_of</span>(i + <span class="t-fn">size_of</span>(i)), <span class="t-key">false</span>);
+</span><span class="ln" data-n="71">        }
+</span><span class="ln" data-n="72">    }
+</span><span class="ln" data-n="73">}
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75"><span class="t-com">/* One character per word: H is a header, # is used, . is free. */</span>
+</span><span class="ln" data-n="76"><span class="t-key">void</span> <span class="t-fn">heap_show</span>(<span class="t-key">const</span> <span class="t-key">char</span> *when)
+</span><span class="ln" data-n="77">{
+</span><span class="ln" data-n="78">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%-12s &quot;</span>, when);
+</span><span class="ln" data-n="79">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; WORDS; i += <span class="t-fn">size_of</span>(i)) {
+</span><span class="ln" data-n="80">        <span class="t-fn">printf</span>(<span class="t-str">&quot;H&quot;</span>);
+</span><span class="ln" data-n="81">        <span class="t-key">for</span> (size_t k = <span class="t-num">1</span>; k &lt; <span class="t-fn">size_of</span>(i); k++) {
+</span><span class="ln" data-n="82">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%c&quot;</span>, <span class="t-fn">is_used</span>(i) ? <span class="t-str">&#x27;#&#x27;</span> : <span class="t-str">&#x27;.&#x27;</span>);
+</span><span class="ln" data-n="83">        }
+</span><span class="ln" data-n="84">    }
+</span><span class="ln" data-n="85">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="86">}
+</span><span class="ln" data-n="87"> 
+</span><span class="ln" data-n="88"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="89">{
+</span><span class="ln" data-n="90">    <span class="t-fn">heap_start</span>();
+</span><span class="ln" data-n="91">    <span class="t-fn">heap_show</span>(<span class="t-str">&quot;start&quot;</span>);
+</span><span class="ln" data-n="92"> 
+</span><span class="ln" data-n="93">    <span class="t-key">char</span> *a = <span class="t-fn">heap_malloc</span>(<span class="t-num">24</span>);
+</span><span class="ln" data-n="94">    <span class="t-key">char</span> *b = <span class="t-fn">heap_malloc</span>(<span class="t-num">40</span>);
+</span><span class="ln" data-n="95">    <span class="t-key">char</span> *c = <span class="t-fn">heap_malloc</span>(<span class="t-num">8</span>);
+</span><span class="ln" data-n="96"> 
+</span><span class="ln" data-n="97">    <span class="t-fn">assert</span>(a != NULL &amp;&amp; b != NULL &amp;&amp; c != NULL);
+</span><span class="ln" data-n="98">    <span class="t-fn">heap_show</span>(<span class="t-str">&quot;a, b, c&quot;</span>);
+</span><span class="ln" data-n="99"> 
+</span><span class="ln" data-n="100">    <span class="t-fn">strcpy</span>(a, <span class="t-str">&quot;still here&quot;</span>);
+</span><span class="ln" data-n="101">    <span class="t-fn">heap_free</span>(b);
+</span><span class="ln" data-n="102">    <span class="t-fn">heap_show</span>(<span class="t-str">&quot;without b&quot;</span>);
+</span><span class="ln" data-n="103"> 
+</span><span class="ln" data-n="104">    <span class="t-key">char</span> *d = <span class="t-fn">heap_malloc</span>(<span class="t-num">16</span>);
+</span><span class="ln" data-n="105"> 
+</span><span class="ln" data-n="106">    <span class="t-fn">assert</span>(d == b);
+</span><span class="ln" data-n="107">    <span class="t-fn">heap_show</span>(<span class="t-str">&quot;d fits in&quot;</span>);
+</span><span class="ln" data-n="108"> 
+</span><span class="ln" data-n="109">    <span class="t-fn">heap_free</span>(a);
+</span><span class="ln" data-n="110">    <span class="t-fn">heap_free</span>(d);
+</span><span class="ln" data-n="111">    <span class="t-fn">heap_free</span>(c);
+</span><span class="ln" data-n="112">    <span class="t-fn">heap_show</span>(<span class="t-str">&quot;all free&quot;</span>);
+</span><span class="ln" data-n="113">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="114">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic my-heap.c -o my-heap</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic my-heap.c -o my-heap">Copy</button></div><div class="cmd"><code>./my-heap</code><button type="button" class="copy" data-copy="./my-heap">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>start        H...............................
+a, b, c      H###H#####H#H...................
+without b    H###H.....H#H...................
+d fits in    H###H##H..H#H...................
+all free     H...............................</samp></pre></figure></div></div></div>
+<p>Take your time for this output. Each line is a picture of the whole memory. <code class="whole">H</code> is a header. Behind it come the words of the block, <code class="whole">#</code> for used and <code class="whole">.</code> for free.</p>
+<p>The four steps of <code class="whole">heap_malloc</code>:</p>
+<ol>
+<li><strong>Round up</strong> to whole words, and add one for the header.</li>
+<li><strong>Search</strong> from the front for the first free block that is large enough (<em>first fit</em>).</li>
+<li><strong>Split</strong> it: what is left over becomes a free block of its own.</li>
+<li>Mark it as used, and hand back the address <em>behind</em> the header.</li>
+</ol>
+<p>And <code class="whole">heap_free</code> does two things: it marks the block as free, and then <strong>joins</strong> it with free neighbours. Without joining, the heap would soon consist of nothing but tiny pieces.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>How does <code class="whole">free(p)</code> find out how large the piece is?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The compiler puts in the size as a second argument</span><span class="fb" hidden><code class="whole">free</code> gets only the address.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>It looks at the header, which lies directly in front of the address <code class="whole">p</code></span><span class="fb" hidden>Yes. That is why it must be exactly the address that <code class="whole">malloc</code> gave you.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It searches the whole memory for the end mark</span><span class="fb" hidden>End marks exist only in strings.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>With <code class="whole">p + 1</code>, <code class="whole">free</code> would look at a wrong place and take your data for a header.</p></details></fieldset>
+
+<h2 id="fragmentation">Fragmentation</h2>
+<p>Now comes the weakness that no heap can avoid completely. What if there is enough memory, but not in <em>one</em> piece?</p>
+<p>Imagine a heap with 32 words. You request eight small pieces, and then give back every second one. Half of the heap is free again. But the free places lie scattered:</p>
+<p><code>H###H...H###H...H###H...H###H...</code></p>
+<p>A request for 8 words fails, although 12 are free. This is called <strong>fragmentation</strong>. (More exactly: <em>external</em> fragmentation. If a block is larger than what was requested, because of rounding, this is called <em>internal</em> fragmentation.)</p>
+<p>Could one not simply push everything together? No. The program has stored the addresses in its pointers. If the heap moved a block, all these pointers would be wrong, and the heap does not know where they are.</p>
+<p>What helps:</p>
+<ul>
+<li><strong>Few different sizes.</strong> Then every gap fits for the next request. If all blocks are equally large, there is no fragmentation at all. This is the idea of the <span class="soon" title="This chapter is not written yet">memory pool</span>.</li>
+<li><strong>Things that live equally long, together.</strong> What was requested together is given back together.</li>
+<li><strong>Few requests.</strong> One array of 1000 elements is better than 1000 single pieces.</li>
+</ul>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The rule with no malloc</span></p><p>In 2006, Gerard Holzmann of NASA's Jet Propulsion Laboratory wrote down ten rules for programs on which lives or space probes depend. One of them says: do not request any memory dynamically after the start.</p>
+<p>The reasons are those that you have just seen: how long <code class="whole">malloc</code> takes depends on how the heap looks at this moment. Whether it succeeds, depends on everything that has happened before. After three years in space, nobody can say in advance what that will be. Medical devices, aeroplanes and cars have similar rules. (The standard MISRA C, for example, forbids <code class="whole">malloc</code> and <code class="whole">free</code> as well.)</p>
+<p>With fixed arrays and pools, one can <em>prove</em> before the start that the memory is enough. That is worth more than flexibility there.</p>
+</section>
+
+<figure class="diagram flow" role="img" aria-label="Does this program need a heap? Are all largest sizes known, and must it run for months without failure? Then fixed arrays or pools. If sizes are open and a failure is bearable, malloc."><div aria-hidden="true"><div class="flow-row"><span class="node ask">are the largest sizes known?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">fixed arrays or a pool</span></div><div class="flow-row"><span class="node ask">are the largest sizes known?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node ask">may a request fail?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">malloc, with a plan for NULL</span></div><div class="flow-row"><span class="node ask">may a request fail?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">set an upper limit, and refuse larger input</span></div></div></figure>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Many tiny pieces</span></p><div class="pair"><div><figure class="code"><figcaption><span class="file">tiny.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;malloc.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    size_t useful = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">    size_t real = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">1000</span>; i++) {
+</span><span class="ln" data-n="11">        <span class="t-key">char</span> *p = <span class="t-fn">malloc</span>(<span class="t-num">2</span>);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">        <span class="t-key">if</span> (p == NULL) {
+</span><span class="ln" data-n="14">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="15">        }
+</span><span class="ln" data-n="16">        p[<span class="t-num">0</span>] = <span class="t-str">&#x27;x&#x27;</span>;
+</span><span class="ln" data-n="17">        useful += <span class="t-num">2</span>;
+</span><span class="ln" data-n="18">        real += <span class="t-fn">malloc_usable_size</span>(p) + <span class="t-num">8</span>;
+</span><span class="ln" data-n="19">        <span class="t-fn">free</span>(p);
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;useful %zu, real %zu\n&quot;</span>, useful, real);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic tiny.c -o tiny</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic tiny.c -o tiny">Copy</button></div><div class="cmd"><code>./tiny</code><button type="button" class="copy" data-copy="./tiny">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>useful 2000, real 32000</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> for 2000 bytes of data, 32,000 bytes would be needed. (<code class="whole">malloc_usable_size</code> is a function of glibc and says how much room a block really has. The 8 are for the header.)</p>
+<p><strong>Why:</strong> each piece needs a header and is rounded up.</p>
+<p><strong>Better:</strong> one large piece for all.</p>
+<p><strong>How to avoid it:</strong> do not request single characters or numbers. Request rows.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Expecting free to make the program smaller</span></p><p>You look at a program in the task manager. It has requested 500 MB and given everything back, and still it occupies 500 MB.</p>
+<p><strong>Why:</strong> the heap keeps freed memory for the next request, because asking the system is slow. In addition, it can return only whole pages of 4096 bytes, and one single used block in it is enough to keep it.</p>
+<p><strong>How to recognise a real leak:</strong> the memory grows <em>again and again</em>, with every repetition of the same work. If it grows once and then stays, that is mostly normal.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>Writing a heap of your own for a normal program.</strong> The one of the system is better: faster, tested for decades, and with protection against mistakes.</li>
+<li><strong>Relying on the address.</strong> That <code class="whole">d == b</code> in our example says something about <em>our</em> heap. With another one, it can be different.</li>
+<li><strong>Measuring the speed with a fresh heap.</strong> After an hour with a million blocks, it looks different.</li>
+<li><strong><code class="whole">free</code> in an interrupt.</strong> On a chip, a heap can be in the middle of its work at this moment. (<span class="soon" title="This chapter is not written yet">Part 18</span>)</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Where does the heap itself get its memory from?</strong> From the operating system. On Linux, there are two ways: <code class="whole">sbrk</code> moves the end of the heap upwards, and <code class="whole">mmap</code> provides new areas. <code class="whole">malloc</code> fetches large portions and divides them.</p>
+<p><strong>How does glibc search so quickly?</strong> It keeps lists of free blocks, sorted by size. For a request of 24 bytes, it takes the first one from the list &quot;32&quot;, without any search.</p>
+<p><strong>Is first fit the best way?</strong> There is also <em>best fit</em>, the smallest gap that is large enough. It sounds better, but it leaves many tiny leftovers. No rule is the best one for all programs.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Think in lifetimes</span></p><p>Before you call <code class="whole">malloc</code> a hundred times, ask: when will all these things be given back? If the answer is &quot;all together at the end&quot;, you need only <em>one</em> large piece, from which you cut off slices from the front. Requesting is then an addition, and giving back a single <code class="whole">free</code>. This is called an <em>arena</em>, and you will build it in challenge 5.</p>
+</section>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">A heap in a famous book</span></p><p>In 1978, the book &quot;The C Programming Language&quot; was published, by Brian Kernighan and Dennis Ritchie. Towards the end, there is a complete heap, very similar to ours, with an explanation of a few pages. For many people, it was the moment in which they understood that there is no secret layer in C below which one may not look. The functions of the library are written in the same language as your own programs.</p>
+<p>A well-known successor comes from Doug Lea, who began it in 1987 and gave it away. The heap of glibc, which your programs use, is derived from it.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="looking-inside-glibc">Looking inside glibc</h2><span class="tag">Deeper</span></summary><p>With <code class="whole">malloc_usable_size</code>, you can see how glibc rounds up. The rule on 64-bit systems: add 8 bytes for the header, round up to a multiple of 16, but at least 32. That explains the table at the beginning:</p>
+<table>
+<thead>
+<tr>
+  <th>Requested</th>
+  <th>+ 8</th>
+  <th>rounded up</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>1</td>
+  <td>9</td>
+  <td>32 (the minimum)</td>
+</tr>
+<tr>
+  <td>24</td>
+  <td>32</td>
+  <td>32</td>
+</tr>
+<tr>
+  <td>25</td>
+  <td>33</td>
+  <td>48</td>
+</tr>
+<tr>
+  <td>40</td>
+  <td>48</td>
+  <td>48</td>
+</tr>
+<tr>
+  <td>41</td>
+  <td>49</td>
+  <td>64</td>
+</tr>
+</tbody>
+</table>
+<p>So for a structure with 24 bytes, you pay for 32, and for one with 25, you pay for 48.</p>
+<p>Large requests, from about 128 KB on, go directly to the system with <code class="whole">mmap</code>. They get an area of their own, and with <code class="whole">free</code>, it really goes back at once.</p>
+<p>There are other heaps, for example <em>jemalloc</em>, <em>tcmalloc</em> and <em>mimalloc</em>. One can put them in the place of the one from glibc without changing the program. Large servers do that because they are faster if many things happen at once.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="what-our-heap-lacks">What our heap lacks</h2><span class="tag">Expert</span></summary><ul>
+<li><strong>Alignment.</strong> Our addresses are divisible by 8. A real <code class="whole">malloc</code> must be suitable for <em>every</em> basic type, and on a 64-bit PC, that means 16. The next chapter explains it.</li>
+<li><strong>Types.</strong> By the strict rules of C, one must not store an <code class="whole">int</code> in an array of the type <code class="whole">size_t</code>. Texts are allowed, because <code class="whole">char</code> may do it. A heap in standard C is therefore not entirely possible. Those who write one use compiler options such as <code class="whole">-fno-strict-aliasing</code>, or an area that was not declared as an array.</li>
+<li><strong>Speed.</strong> Our <code class="whole">heap_free</code> walks through everything. With a copy of the size at the <em>end</em> of each block (<em>boundary tag</em>), one finds the neighbour in front at once.</li>
+<li><strong>Protection.</strong> Modern heaps check whether their lists are still plausible, and hide addresses in them (<em>safe linking</em>). The message &quot;double free detected&quot; comes from such a check.</li>
+<li><strong>Several threads.</strong> Two calls at the same time would destroy the headers. glibc uses locks, and a small supply for each thread.</li>
+<li>The time of a call has no fixed upper limit with first fit. There are heaps with a guaranteed time, for example TLSF (&quot;two-level segregated fit&quot;), for systems that have to react in time.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/07-06/</code>, and check them from there with
+<code>python3 ../../tools/try.py 07-06 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>This program calculates how many words our heap uses for a request. What does it print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3">size_t <span class="t-fn">words_for</span>(size_t bytes)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> <span class="t-num">1</span> + (bytes + <span class="t-num">7</span>) / <span class="t-num">8</span>;
+</span><span class="ln" data-n="6">}
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu %zu %zu %zu\n&quot;</span>, <span class="t-fn">words_for</span>(<span class="t-num">1</span>), <span class="t-fn">words_for</span>(<span class="t-num">8</span>), <span class="t-fn">words_for</span>(<span class="t-num">9</span>), <span class="t-fn">words_for</span>(<span class="t-num">100</span>));
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2 2 3 14</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>, and change the function so that it calculates the <em>bytes</em> that glibc needs: add 8, round up to a multiple of 16, at least 32. For the same four requests, the result is <code class="whole">32 32 32 112</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Rounding up to a multiple of 16: <code class="whole">(n + 15) / 16 * 16</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For 100: 108, rounded up 112. For the small ones, the minimum counts.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3">size_t <span class="t-fn">words_for</span>(size_t bytes)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    size_t size = (bytes + <span class="t-num">8</span> + <span class="t-num">15</span>) / <span class="t-num">16</span> * <span class="t-num">16</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> size &lt; <span class="t-num">32</span> ? <span class="t-num">32</span> : size;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu %zu %zu %zu\n&quot;</span>, <span class="t-fn">words_for</span>(<span class="t-num">1</span>), <span class="t-fn">words_for</span>(<span class="t-num">8</span>), <span class="t-fn">words_for</span>(<span class="t-num">9</span>), <span class="t-fn">words_for</span>(<span class="t-num">100</span>));
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>32 32 32 112</samp></pre></figure></div></div></div>
+<p>(The function should now have a different name, <code class="whole">bytes_for</code>, for example.)</p>
+</details><p>Save your program as <code>my-work/07-06/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-06 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-06 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-06#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the statistics</span></h3><p>For a heap in the form of our example, two numbers are interesting: how many words are free altogether, and how large is the largest free block? Complete <code class="whole">heap_statistics</code>. Headers of free blocks count as free, too. Save the program as <code class="whole">ex2.c</code>. It should print <code class="whole">free 20, largest 12</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { WORDS = <span class="t-num">32</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> size_t <span class="t-fn">size_of</span>(size_t header)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> header / <span class="t-num">2</span>;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_used</span>(size_t header)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> header % <span class="t-num">2</span> == <span class="t-num">1</span>;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">void</span> <span class="t-fn">heap_statistics</span>(<span class="t-key">const</span> size_t area[], size_t *all_free, size_t *largest)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    *all_free = <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">    *largest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    size_t area[WORDS] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="25">    size_t all_free = <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">    size_t largest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    area[<span class="t-num">0</span>] = <span class="t-num">4</span> * <span class="t-num">2</span> + <span class="t-num">1</span>;      <span class="t-com">/* 4 words, used */</span>
+</span><span class="ln" data-n="29">    area[<span class="t-num">4</span>] = <span class="t-num">8</span> * <span class="t-num">2</span>;          <span class="t-com">/* 8 words, free */</span>
+</span><span class="ln" data-n="30">    area[<span class="t-num">12</span>] = <span class="t-num">8</span> * <span class="t-num">2</span> + <span class="t-num">1</span>;     <span class="t-com">/* 8 words, used */</span>
+</span><span class="ln" data-n="31">    area[<span class="t-num">20</span>] = <span class="t-num">12</span> * <span class="t-num">2</span>;        <span class="t-com">/* 12 words, free */</span>
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-fn">heap_statistics</span>(area, &amp;all_free, &amp;largest);
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;free %zu, largest %zu\n&quot;</span>, all_free, largest);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Walk from header to header, as in <code class="whole">heap_show</code>: <code class="whole">i += size_of(area[i])</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Two patterns at once: a sum and a maximum, but only for blocks that are free.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { WORDS = <span class="t-num">32</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> size_t <span class="t-fn">size_of</span>(size_t header)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> header / <span class="t-num">2</span>;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_used</span>(size_t header)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> header % <span class="t-num">2</span> == <span class="t-num">1</span>;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">void</span> <span class="t-fn">heap_statistics</span>(<span class="t-key">const</span> size_t area[], size_t *all_free, size_t *largest)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    *all_free = <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">    *largest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; WORDS; i += <span class="t-fn">size_of</span>(area[i])) {
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (<span class="t-fn">is_used</span>(area[i])) {
+</span><span class="ln" data-n="22">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">        *all_free += <span class="t-fn">size_of</span>(area[i]);
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (<span class="t-fn">size_of</span>(area[i]) &gt; *largest) {
+</span><span class="ln" data-n="26">            *largest = <span class="t-fn">size_of</span>(area[i]);
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    size_t area[WORDS] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="34">    size_t all_free = <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">    size_t largest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    area[<span class="t-num">0</span>] = <span class="t-num">4</span> * <span class="t-num">2</span> + <span class="t-num">1</span>;      <span class="t-com">/* 4 words, used */</span>
+</span><span class="ln" data-n="38">    area[<span class="t-num">4</span>] = <span class="t-num">8</span> * <span class="t-num">2</span>;          <span class="t-com">/* 8 words, free */</span>
+</span><span class="ln" data-n="39">    area[<span class="t-num">12</span>] = <span class="t-num">8</span> * <span class="t-num">2</span> + <span class="t-num">1</span>;     <span class="t-com">/* 8 words, used */</span>
+</span><span class="ln" data-n="40">    area[<span class="t-num">20</span>] = <span class="t-num">12</span> * <span class="t-num">2</span>;        <span class="t-com">/* 12 words, free */</span>
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-fn">heap_statistics</span>(area, &amp;all_free, &amp;largest);
+</span><span class="ln" data-n="43">    <span class="t-fn">printf</span>(<span class="t-str">&quot;free %zu, largest %zu\n&quot;</span>, all_free, largest);
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>free 20, largest 12</samp></pre></figure></div></div></div>
+<p>If the two numbers are far apart, the heap is fragmented. On devices, exactly these two are watched.</p>
+</details><p>Save your program as <code>my-work/07-06/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-06 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-06 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-06#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the joining</span></h3><p>In this small heap, only the joining of neighbours is of interest. After giving back all three blocks, there should be <em>one</em> free block again, and the program should print <code class="whole">1 block of 16</code>. It prints something else, or never ends. There are three mistakes. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { WORDS = <span class="t-num">16</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> size_t area[WORDS];
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> size_t <span class="t-fn">size_of</span>(size_t i) { <span class="t-key">return</span> area[i] / <span class="t-num">2</span>; }
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_used</span>(size_t i) { <span class="t-key">return</span> area[i] % <span class="t-num">2</span> == <span class="t-num">1</span>; }
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">release</span>(size_t i)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    area[i] = area[i] + <span class="t-num">1</span>;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">join_all</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; WORDS; i += <span class="t-fn">size_of</span>(i)) {
+</span><span class="ln" data-n="19">        size_t next = i + <span class="t-fn">size_of</span>(i);
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (!<span class="t-fn">is_used</span>(i) &amp;&amp; !<span class="t-fn">is_used</span>(next)) {
+</span><span class="ln" data-n="22">            area[i] = (<span class="t-fn">size_of</span>(i) + <span class="t-fn">size_of</span>(next)) * <span class="t-num">2</span>;
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    size_t blocks = <span class="t-num">0</span>;
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    area[<span class="t-num">0</span>] = <span class="t-num">4</span> * <span class="t-num">2</span> + <span class="t-num">1</span>;
+</span><span class="ln" data-n="32">    area[<span class="t-num">4</span>] = <span class="t-num">4</span> * <span class="t-num">2</span> + <span class="t-num">1</span>;
+</span><span class="ln" data-n="33">    area[<span class="t-num">8</span>] = <span class="t-num">8</span> * <span class="t-num">2</span> + <span class="t-num">1</span>;
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-fn">release</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="36">    <span class="t-fn">release</span>(<span class="t-num">4</span>);
+</span><span class="ln" data-n="37">    <span class="t-fn">release</span>(<span class="t-num">8</span>);
+</span><span class="ln" data-n="38">    <span class="t-fn">join_all</span>();
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; WORDS; i += <span class="t-fn">size_of</span>(i)) {
+</span><span class="ln" data-n="41">        blocks++;
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu block of %zu\n&quot;</span>, blocks, <span class="t-fn">size_of</span>(<span class="t-num">0</span>));
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>What does the lowest bit have to be after giving back? And what happens to the size if you <em>add</em> 1?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>If the last block is looked at, where does <code class="whole">next</code> point? And if three free blocks lie next to each other, is one joining per block enough?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { WORDS = <span class="t-num">16</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> size_t area[WORDS];
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> size_t <span class="t-fn">size_of</span>(size_t i) { <span class="t-key">return</span> area[i] / <span class="t-num">2</span>; }
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_used</span>(size_t i) { <span class="t-key">return</span> area[i] % <span class="t-num">2</span> == <span class="t-num">1</span>; }
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">release</span>(size_t i)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    area[i] = <span class="t-fn">size_of</span>(i) * <span class="t-num">2</span>;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">join_all</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; WORDS; i += <span class="t-fn">size_of</span>(i)) {
+</span><span class="ln" data-n="19">        size_t next = i + <span class="t-fn">size_of</span>(i);
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">        <span class="t-key">while</span> (!<span class="t-fn">is_used</span>(i) &amp;&amp; next &lt; WORDS &amp;&amp; !<span class="t-fn">is_used</span>(next)) {
+</span><span class="ln" data-n="22">            area[i] = (<span class="t-fn">size_of</span>(i) + <span class="t-fn">size_of</span>(next)) * <span class="t-num">2</span>;
+</span><span class="ln" data-n="23">            next = i + <span class="t-fn">size_of</span>(i);
+</span><span class="ln" data-n="24">        }
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    size_t blocks = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    area[<span class="t-num">0</span>] = <span class="t-num">4</span> * <span class="t-num">2</span> + <span class="t-num">1</span>;
+</span><span class="ln" data-n="33">    area[<span class="t-num">4</span>] = <span class="t-num">4</span> * <span class="t-num">2</span> + <span class="t-num">1</span>;
+</span><span class="ln" data-n="34">    area[<span class="t-num">8</span>] = <span class="t-num">8</span> * <span class="t-num">2</span> + <span class="t-num">1</span>;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-fn">release</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="37">    <span class="t-fn">release</span>(<span class="t-num">4</span>);
+</span><span class="ln" data-n="38">    <span class="t-fn">release</span>(<span class="t-num">8</span>);
+</span><span class="ln" data-n="39">    <span class="t-fn">join_all</span>();
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; WORDS; i += <span class="t-fn">size_of</span>(i)) {
+</span><span class="ln" data-n="42">        blocks++;
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu block of %zu\n&quot;</span>, blocks, <span class="t-fn">size_of</span>(<span class="t-num">0</span>));
+</span><span class="ln" data-n="45">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="46">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 block of 16</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/07-06/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-06 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-06 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-06#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Show fragmentation with a model that is even simpler. The memory is a text of 24 characters, all <code class="whole">.</code> at the beginning. Write two functions:</p>
+<ul>
+<li><code>int take(char *memory, char name, int size)</code> looks from the front for the first gap with at least <code class="whole">size</code> points in a row, writes the letter <code class="whole">name</code> there <code class="whole">size</code> times, and hands back the place, or -1.</li>
+<li><code>void give(char *memory, char name)</code> turns all letters <code class="whole">name</code> back into points.</li>
+</ul>
+<p>The program takes A to F with 4 places each, gives back A, C and E, and then tries to take G with 6 places. After each of the three steps, it prints the memory, and at the end the result:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">AAAABBBBCCCCDDDDEEEEFFFF
+</span><span class="ln" data-n="2">....BBBB....DDDD....FFFF
+</span><span class="ln" data-n="3">....BBBB....DDDD....FFFF
+</span><span class="ln" data-n="4">G: -1, but 12 are free
+</span></code></pre></figure>
+<p>Save it as <code class="whole">ex4.c</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>For <code class="whole">take</code>: count how many points have come in a row. A letter sets the counter back to 0. If it reaches <code class="whole">size</code>, the gap begins at <code class="whole">i - size + 1</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For the last line, count the points in the memory.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">take</span>(<span class="t-key">char</span> *memory, <span class="t-key">char</span> name, <span class="t-key">int</span> size)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> gap = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; memory[i] != <span class="t-str">&#x27;\0&#x27;</span>; i++) {
+</span><span class="ln" data-n="9">        gap = memory[i] == <span class="t-str">&#x27;.&#x27;</span> ? gap + <span class="t-num">1</span> : <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">        <span class="t-key">if</span> (gap == size) {
+</span><span class="ln" data-n="11">            <span class="t-key">int</span> place = i - size + <span class="t-num">1</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">            <span class="t-fn">memset</span>(memory + place, name, (size_t)size);
+</span><span class="ln" data-n="14">            <span class="t-key">return</span> place;
+</span><span class="ln" data-n="15">        }
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">void</span> <span class="t-fn">give</span>(<span class="t-key">char</span> *memory, <span class="t-key">char</span> name)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; memory[i] != <span class="t-str">&#x27;\0&#x27;</span>; i++) {
+</span><span class="ln" data-n="23">        <span class="t-key">if</span> (memory[i] == name) {
+</span><span class="ln" data-n="24">            memory[i] = <span class="t-str">&#x27;.&#x27;</span>;
+</span><span class="ln" data-n="25">        }
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">char</span> memory[<span class="t-num">25</span>] = <span class="t-str">&quot;........................&quot;</span>;
+</span><span class="ln" data-n="32">    <span class="t-key">int</span> free_places = <span class="t-num">0</span>;
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">    <span class="t-key">for</span> (<span class="t-key">char</span> name = <span class="t-str">&#x27;A&#x27;</span>; name &lt;= <span class="t-str">&#x27;F&#x27;</span>; name++) {
+</span><span class="ln" data-n="35">        <span class="t-fn">take</span>(memory, name, <span class="t-num">4</span>);
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, memory);
+</span><span class="ln" data-n="38">    <span class="t-fn">give</span>(memory, <span class="t-str">&#x27;A&#x27;</span>);
+</span><span class="ln" data-n="39">    <span class="t-fn">give</span>(memory, <span class="t-str">&#x27;C&#x27;</span>);
+</span><span class="ln" data-n="40">    <span class="t-fn">give</span>(memory, <span class="t-str">&#x27;E&#x27;</span>);
+</span><span class="ln" data-n="41">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, memory);
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">    <span class="t-key">int</span> place = <span class="t-fn">take</span>(memory, <span class="t-str">&#x27;G&#x27;</span>, <span class="t-num">6</span>);
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, memory);
+</span><span class="ln" data-n="46">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; memory[i] != <span class="t-str">&#x27;\0&#x27;</span>; i++) {
+</span><span class="ln" data-n="47">        free_places += memory[i] == <span class="t-str">&#x27;.&#x27;</span> ? <span class="t-num">1</span> : <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-fn">printf</span>(<span class="t-str">&quot;G: %d, but %d are free\n&quot;</span>, place, free_places);
+</span><span class="ln" data-n="50">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="51">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>AAAABBBBCCCCDDDDEEEEFFFF
+....BBBB....DDDD....FFFF
+....BBBB....DDDD....FFFF
+G: -1, but 12 are free</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/07-06/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-06 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-06 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-06#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">An arena</span></h3><p>Build the simplest and fastest memory manager that there is. An <em>arena</em> is one large piece. Requesting means: cut off a slice from the front. Single pieces cannot be given back, only everything at once.</p>
+<ul>
+<li><code>bool arena_start(size_t size)</code> requests the large piece with <code class="whole">malloc</code>.</li>
+<li><code>void *arena_take(size_t bytes)</code> rounds up to a multiple of 16, and hands back the next slice, or <code class="whole">NULL</code> if there is no room.</li>
+<li><code class="whole">void arena_reset(void)</code> makes everything free again, without <code class="whole">free</code>.</li>
+<li><code class="whole">void arena_end(void)</code> gives the large piece back.</li>
+<li><code>char *arena_text(const char *text)</code> copies a text into the arena.</li>
+</ul>
+<p>The state may be <code class="whole">static</code> at the top of the file. Use it to read any number of lines from the input and to print them in reverse order. Store the addresses of the lines in an array with 100 places. If there is no room left in the arena (4096 bytes) or in the array, stop reading. Then print how many bytes of the arena were used:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">one
+</span><span class="ln" data-n="2">two
+</span><span class="ln" data-n="3">three
+</span><span class="ln" data-n="4">three
+</span><span class="ln" data-n="5">two
+</span><span class="ln" data-n="6">one
+</span><span class="ln" data-n="7">48 bytes
+</span></code></pre></figure>
+<p>(The first three lines are typed.) How many calls of <code class="whole">free</code> does your program need?</p>
+
+<details class="hint"><summary>Hint</summary><p>The state consists of three things: the beginning, the size, and how much is used. <code class="whole">arena_take</code> is then only a check, an addition, and the address <code class="whole">start + old_used</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Check without an overflow: first <code class="whole">bytes &gt; size - used</code>, and only round up afterwards, or refuse absurdly large requests at the beginning.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { STEP = <span class="t-num">16</span>, MAX_LINES = <span class="t-num">100</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *start = NULL;
+</span><span class="ln" data-n="9"><span class="t-key">static</span> size_t capacity = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"><span class="t-key">static</span> size_t used = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">bool</span> <span class="t-fn">arena_start</span>(size_t size)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    start = <span class="t-fn">malloc</span>(size);
+</span><span class="ln" data-n="15">    capacity = start != NULL ? size : <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">    used = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> start != NULL;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">void</span> *<span class="t-fn">arena_take</span>(size_t bytes)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (bytes &gt; capacity) {
+</span><span class="ln" data-n="23">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    size_t rounded = (bytes + STEP - <span class="t-num">1</span>) / STEP * STEP;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">if</span> (rounded &gt; capacity - used) {
+</span><span class="ln" data-n="29">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">void</span> *slice = start + used;
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">    used += rounded;
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> slice;
+</span><span class="ln" data-n="36">}
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-key">void</span> <span class="t-fn">arena_reset</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    used = <span class="t-num">0</span>;
+</span><span class="ln" data-n="41">}
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43"><span class="t-key">void</span> <span class="t-fn">arena_end</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="44">{
+</span><span class="ln" data-n="45">    <span class="t-fn">free</span>(start);
+</span><span class="ln" data-n="46">    start = NULL;
+</span><span class="ln" data-n="47">    capacity = <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">    used = <span class="t-num">0</span>;
+</span><span class="ln" data-n="49">}
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51"><span class="t-key">char</span> *<span class="t-fn">arena_text</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="52">{
+</span><span class="ln" data-n="53">    size_t size = <span class="t-fn">strlen</span>(text) + <span class="t-num">1</span>;
+</span><span class="ln" data-n="54">    <span class="t-key">char</span> *copy = <span class="t-fn">arena_take</span>(size);
+</span><span class="ln" data-n="55"> 
+</span><span class="ln" data-n="56">    <span class="t-key">if</span> (copy != NULL) {
+</span><span class="ln" data-n="57">        <span class="t-fn">memcpy</span>(copy, text, size);
+</span><span class="ln" data-n="58">    }
+</span><span class="ln" data-n="59">    <span class="t-key">return</span> copy;
+</span><span class="ln" data-n="60">}
+</span><span class="ln" data-n="61"> 
+</span><span class="ln" data-n="62"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="63">{
+</span><span class="ln" data-n="64">    <span class="t-key">const</span> <span class="t-key">char</span> *lines[MAX_LINES] = {NULL};
+</span><span class="ln" data-n="65">    size_t count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="66">    <span class="t-key">char</span> buffer[<span class="t-num">200</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="67"> 
+</span><span class="ln" data-n="68">    <span class="t-key">if</span> (!<span class="t-fn">arena_start</span>(<span class="t-num">4096</span>)) {
+</span><span class="ln" data-n="69">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="70">    }
+</span><span class="ln" data-n="71">    <span class="t-key">while</span> (count &lt; MAX_LINES &amp;&amp; <span class="t-fn">fgets</span>(buffer, <span class="t-key">sizeof</span> buffer, stdin) != NULL) {
+</span><span class="ln" data-n="72">        buffer[<span class="t-fn">strcspn</span>(buffer, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="73">        lines[count] = <span class="t-fn">arena_text</span>(buffer);
+</span><span class="ln" data-n="74">        <span class="t-key">if</span> (lines[count] == NULL) {
+</span><span class="ln" data-n="75">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="76">        }
+</span><span class="ln" data-n="77">        count++;
+</span><span class="ln" data-n="78">    }
+</span><span class="ln" data-n="79">    <span class="t-key">for</span> (size_t i = count; i &gt; <span class="t-num">0</span>; i--) {
+</span><span class="ln" data-n="80">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, lines[i - <span class="t-num">1</span>]);
+</span><span class="ln" data-n="81">    }
+</span><span class="ln" data-n="82">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu bytes\n&quot;</span>, used);
+</span><span class="ln" data-n="83">    <span class="t-fn">arena_reset</span>();
+</span><span class="ln" data-n="84">    <span class="t-fn">arena_end</span>();
+</span><span class="ln" data-n="85">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="86">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>one
+two
+three
+three
+two
+one
+48 bytes</samp></pre></figure></div></div></div>
+<p>One single <code class="whole">free</code>, no matter how many lines there are. Compilers, web servers and games work with arenas: everything for one request, or for one picture, goes into it, and then away with it at one stroke.</p>
+</details><p>Save your program as <code>my-work/07-06/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-06 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-06 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-06#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does <code class="whole">malloc(1)</code> use up more than one byte?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>Because of the header, and because it is rounded up so that every type fits at the address</span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Because a <code class="whole">char</code> has several bytes</span><span class="fb" hidden>It has exactly one.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Because the rest is reserved for <code class="whole">realloc</code></span><span class="fb" hidden>This is only a side effect.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Bookkeeping needs room, too.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A heap has 10 KB free, but <code class="whole">malloc(4000)</code> fails. What is the reason?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The free memory lies scattered in pieces that are too small</span><span class="fb" hidden>Yes, fragmentation.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">malloc</code> counts wrongly</span><span class="fb" hidden>The sum is right.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>4000 is not a multiple of 16</span><span class="fb" hidden>It would be rounded up.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A request needs one piece without a gap.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why can a heap in C not push the used blocks together?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Because copying is not allowed in C</span><span class="fb" hidden><code class="whole">memmove</code> can do it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>Because the program has stored the addresses, and the heap does not know where</span><span class="fb" hidden>Yes. After moving, all these pointers would be wrong.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Because it would take too much memory</span><span class="fb" hidden>It needs hardly any.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>In languages in which the system knows all references, it is possible, and it is done.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why do safety-critical programs often request memory only at the start?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Because <code class="whole">malloc</code> does not exist on chips</span><span class="fb" hidden>Many libraries for chips have it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>Because afterwards, a request could fail or take too long, and one cannot prove that it never happens</span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Because the start takes less time then</span><span class="fb" hidden>It is not about the speed of starting.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>What can be proven before the start need not be feared afterwards.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A heap is a large area in which each block has a header with its size and state.</li>
+<li><code class="whole">malloc</code> looks for a gap, splits it, and hands back the address behind the header.</li>
+<li><code class="whole">free</code> marks the block as free and joins it with free neighbours.</li>
+<li>Fragmentation: enough free memory, but not in one piece. Few sizes and equal lifetimes help.</li>
+<li>For programs that must never fail: fixed arrays, pools, or everything at the start.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Situation</th>
+  <th>Better than many <code class="whole">malloc</code>s</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>many small things of equal size</td>
+  <td>a pool</td>
+</tr>
+<tr>
+  <td>many things that end together</td>
+  <td>an arena</td>
+</tr>
+<tr>
+  <td>the largest number is known</td>
+  <td>a fixed array</td>
+</tr>
+<tr>
+  <td>a row of numbers</td>
+  <td>one piece for the whole row</td>
+</tr>
+<tr>
+  <td>look at the real size (glibc)</td>
+  <td><code class="whole">malloc_usable_size(p)</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>&quot;Divisible by 16, so that every type fits there&quot;: you have read sentences like this several times now. What does it matter to an <code class="whole">int</code> at which address it lies? For your PC, not much. For many other processors, very much. The next chapter explains it.</p>
+
+<label class="tick read"><input type="checkbox" data-read="07-06-how-a-heap-works"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="07-05-the-stack-up-close.html"><small>Previous</small>The stack up close</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

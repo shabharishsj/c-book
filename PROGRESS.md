@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 07-06** (How a heap works), after the newbie review of 07-05 (drafted, passes the check).
+**Write 07-07** (Alignment), after the newbie review of 07-06 (drafted, passes the check).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 07-06, Holzmann's ten rules, 2006: eecs.umich.edu/~imarkov/10rules.pdf; Doug Lea's malloc, 1987: gee.cs.oswego.edu/dl/html/malloc.html
 - 07-04, London Ambulance Service, 4 November 1992: inquiry report, paragraph 4039, quoted in catless.ncl.ac.uk/risks/14/48
 - 07-03, OpenSSH integer overflow, June 2002: nvd.nist.gov/vuln/detail/CVE-2002-0639, kb.cert.org/vuls/id/369347
 - 07-02, Spirit rover, January 2004: en.wikipedia.org/wiki/Timeline_of_Spirit, cs.princeton.edu/courses/archive/spr08/cos333/mars.rover.pdf, spaceflightnow.com/mars/mera/040126spirit.html
@@ -496,7 +497,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 07-02-dynamic-memory | Dynamic memory | reviewed
 - 07-03-growing-memory-safely | Growing memory safely | reviewed
 - 07-04-ownership-and-memory-bugs | Ownership and memory bugs | reviewed
-- 07-05-the-stack-up-close | The stack up close | todo
+- 07-05-the-stack-up-close | The stack up close | reviewed
 - 07-06-how-a-heap-works | How a heap works | todo
 - 07-07-alignment | Alignment | todo
 - 07-08-virtual-memory-and-cache | Virtual memory and cache | todo

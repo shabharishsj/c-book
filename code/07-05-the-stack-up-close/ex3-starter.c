@@ -13,6 +13,7 @@ long digit_sum_to(int n)
     if (n == 0) {
         return 0;
     }
+    /* the last part is always 0. It only makes sure that note is used. */
     return digit_sum(n) + digit_sum_to(n - 1) + (note[0] == 'x');
 }
 
