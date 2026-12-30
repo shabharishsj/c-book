@@ -68,11 +68,8 @@ Short on time? Turn on **Core only** at the top of the page, and the book hides 
 
 119 of 269 chapters are ready.
 
-## Found a mistake, or something unclear?
+## Feedback
 
-The book is written with the help of AI, so a mistake can slip through.
-[Open an issue](https://github.com/shabharishsj/c-book/issues) and say which chapter it's in.
-"I didn't understand this part" is useful feedback too.
-
-If you'd like to change something yourself, read [AGENTS.md](AGENTS.md) first. In short: edit the
-files in `content`, not the ones in `html`.
+Found a mistake, or a part that's hard to understand?
+[Open an issue](https://github.com/shabharishsj/c-book/issues). The book is written with the help of
+AI, so mistakes can slip through. To change something yourself, see [AGENTS.md](AGENTS.md).
