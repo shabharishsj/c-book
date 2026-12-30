@@ -189,10 +189,10 @@ Before finishing a chapter, check its text against its lines here and update the
 05-03 | reviewed | array-to-pointer decay, first look
 05-03 | reviewed | passing an array and its length
 05-03 | reviewed | sum, find and maximum patterns
-05-04 | todo | 2D arrays
-05-04 | todo | nested initialisers
-05-04 | todo | row order in memory
-05-04 | todo | variable-length arrays
+05-04 | reviewed | 2D arrays
+05-04 | reviewed | nested initialisers
+05-04 | reviewed | row order in memory
+05-04 | reviewed | variable-length arrays
 05-05 | todo | strings and the ending zero
 05-05 | todo | string literals
 05-05 | todo | adjacent string joining

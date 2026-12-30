@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 05-05** (Strings), after the newbie review of 05-04 (drafted, passes the check).
+**Write 05-06** (Strings by hand), after the newbie review of 05-05 (drafted, passes the check).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 The thermostat project of 05-99 starts from the solution of 04-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 05-05, Morris worm, 2 November 1988: cs.swarthmore.edu/~newhall/readings/worm.pdf (Spafford), en.wikipedia.org/wiki/Morris_worm (the 10 percent is a guess)
 - 05-04, Game of Life, October 1970, and the glider gun: ibiblio.org/lifepatterns/october1970.html, conwaylife.com/wiki/Conway's_Game_of_Life
 - 05-03, Walter Bright, C's Biggest Mistake, 2009: digitalmars.com/articles/C-biggest-mistake.html
 - 05-02, Heartbleed, April 2014: heartbleed.com, owasp.org/www-community/vulnerabilities/Heartbleed_Bug, en.wikipedia.org/wiki/Heartbleed
@@ -379,7 +380,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Note: Before arrays, give a short "find your crash" recipe: -g, sanitizers, GDB basics.
 - 05-02-arrays | Arrays | reviewed
 - 05-03-arrays-and-functions | Arrays and functions | reviewed
-- 05-04-grids | Grids | todo
+- 05-04-grids | Grids | reviewed
 - 05-05-strings | Strings | todo
   - Note: Order: array and string basics, then pointers, then string and memory functions (06-10 on).
 - 05-06-strings-by-hand | Strings by hand | todo

@@ -129,7 +129,7 @@ seats[1][2] | 1020 | 6
 
 This is called **row order**. The compiler finds the element `[r][c]` with a simple calculation: start + (r x number of columns + c) x size. For this, it must know the number of *columns*. It does not need the number of rows. Keep that in mind, because it explains what comes next.
 
-You can see it in the addresses. (`%p` prints an address, and the difference of two is shown here in bytes.)
+You can see it in the sizes. (The first `printf` subtracts two addresses. For a grid of `char`, that gives the distance in bytes. `%td` is the format for it.)
 
 ```c file=order.c
 #include <stdio.h>
@@ -151,10 +151,10 @@ one row further:    5 bytes
 the whole grid:     15 bytes
 ```
 
-`g[0]` is a whole row, an array with 5 `char`s. `sizeof g[0]` is its size.
+`g[0]` is a whole row, an array with 5 `char`s. `sizeof g[0]` is its size. And because a row is a normal array, you can hand it to any function that works with a normal array: `total(hours[2], DAYS)` gives the sum of row 2.
 
-::: mental-model A book with pages
-A grid is like a book. You see lines and pages, but in truth, it is one single long ribbon of text, cut into pieces of equal length. To find "line 3, word 5", you must know how many words there are in a line. The number of lines does not matter.
+::: mental-model A page of text
+A grid is like a page in a book. You see lines, one below the other, but in truth, it is one single long ribbon of text, cut into pieces of equal length. To find "line 3, word 5", you must know how many words there are in a line. The number of lines does not matter.
 
 **Where this breaks down:** if you read on after the last word of a line, you come to the first word of the next one. In a grid, `g[0][5]` also seems to lead to `g[1][0]`. But for C, this is an access outside of row 0, and so the behaviour is undefined.
 :::
@@ -212,13 +212,13 @@ int main(void)
 
 One restriction: such a function works only for grids with exactly 4 columns. For many programs, that is fine, since the board of a game always has the same size.
 
-You may wonder why there is no `const` in `print_grid`, although it only reads. That is a small weakness of C. Up to C17, the rules allow a `const` grid as a parameter only if the caller's grid is `const` as well. Otherwise, GCC warns with `-Wpedantic`. C23 has repaired this. For arrays with *one* dimension, there is no such problem.
+You may wonder why there is no `const` in `print_grid`, although it only reads. That is a small weakness of C. If the parameter of a function is a `const` grid, then up to C17, you may hand over only grids that were declared with `const` themselves. For `small`, which has to change, GCC would warn. So the rule here is: `const` in the parameter only if all the grids for it are fixed tables, as in the next example. C23 has repaired this. For arrays with *one* dimension, there is no such problem.
 
 ## Neighbours and edges [Core]
 
 In games and pictures, you nearly always ask: what is next to it? The eight neighbours of the square `[r][c]` are at a distance of -1, 0 or 1 in both directions. That gives nine pairs, and one of them is the square itself.
 
-At the edge, some of the neighbours do not exist. `grid[-1][3]` would be undefined behaviour. The simplest solution is a small function that answers for *every* place, also for places that do not exist:
+At the edge, some of the neighbours do not exist. `grid[-1][3]` would be undefined behaviour. The simplest solution is a small function that answers for *every* place, also for places that do not exist. In this example, the grid is a field in which bombs, *mines*, are hidden:
 
 ```c file=neighbours.c
 #include <assert.h>
@@ -353,7 +353,7 @@ int main(void)
 mixed-up.c:12:26: runtime error: index 2 out of bounds for type 'int [2][5]'
 ```
 
-**What you see:** without the sanitizer, a wrong sum and no message.
+**What you see:** without the sanitizer, no message at all. The sum would be wrong, but the program ends normally.
 
 **Why:** the indexes are swapped, so `c` runs up to 4 in the place of the row, and there are only 2 rows. On a *square* grid, you would never leave the array, and you would not notice this mistake even with the sanitizer.
 
@@ -719,7 +719,7 @@ int main(void)
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` for a game of noughts and crosses, but only for the referee. It reads 9 characters, `X`, `O` or `.`, row by row, and says who has won. (Spaces and new lines between them are ignored. You know the trick with `" %c"`.) Three in a row, in a column or on one of the two diagonals win.
+Write a program `ex4.c` for a game of noughts and crosses, but only for the referee. It reads 9 characters, `X`, `O` or `.`, row by row, and says who has won. In the example, the program prints `Board:`, the user types the next three lines, and the program answers with the last one. (Spaces and new lines between them are ignored. You know the trick with `" %c"`.) Three in a row, in a column or on one of the two diagonals win.
 
 ```
 Board:
@@ -842,7 +842,7 @@ You need the neighbour function from this chapter, and *two* boards. All squares
 :::
 
 ::: hint
-One step as a function: `void step(bool to[N][N], const bool from[N][N])`. After it, copy the new board into the old one, with two loops.
+One step as a function: `void step(bool to[N][N], bool from[N][N])` (without `const`, for the reason given in this chapter). After it, copy the new board into the old one, with two loops.
 :::
 
 ::: solution
