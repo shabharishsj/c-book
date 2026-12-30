@@ -1,8 +1,8 @@
 # Pointers to pointers
 
-In January 2022, security researchers published a hole that existed on nearly every Linux computer, for more than twelve years. It was in a small program called `pkexec`, which allows certain users to do things that only the administrator may do. With a trick, *every* user could become the administrator in less than a second.
+In January 2022, security researchers published a hole that existed on nearly every Linux computer, for more than twelve years. It was in a small program called `pkexec`. Its task: you give it the name of another program, and if you are allowed to, it starts this program with the rights of the administrator. For example, `pkexec ls` starts `ls`. With a trick, *every* user could become the administrator in less than a second.
 
-The trick was to start the program with nothing: not even with its own name. The program had a list of its arguments, and it began to read at the second entry, because the first one is always the program's name. But this list was empty. In memory, directly behind it, lies another list, with settings that the user can choose freely. So the program took a setting for an argument, and it even wrote something back into the wrong list.
+The trick was to start the program with nothing: not even with its own name. A program gets a list of its arguments. `pkexec` began to read at the second entry, because the first one is normally the program's own name. But this list was empty. In memory, directly behind it, lies another list: *settings* of the user, texts such as `LANG=en`, which each program gets from the shell. The user can choose them freely. So `pkexec` took a setting for an argument, and it even changed it. What came of it, you will see at the end of this chapter.
 
 Both lists are of the same kind: a row of addresses, each of which leads to a text. Their type is written `char **`. In this chapter, you learn how to deal with two stars.
 
@@ -38,7 +38,7 @@ int main(void)
 6
 ```
 
-`int **pp` is read from right to left again: *pp is a pointer to a pointer to an int.* Each star in an expression follows one arrow:
+`int **pp` is read from right to left again: "pp is a pointer to a pointer to an int". Each star in an expression follows one arrow:
 
 | Expression | Type | What it is |
 |---|---|---|
@@ -130,7 +130,7 @@ why: To change something of the type T, a function needs a pointer to T. Here, T
 
 ## A list of texts [Core]
 
-The most frequent use of two stars is a list of texts. A text is an address of the type `const char *`. So a list of texts is an array of such addresses:
+The most frequent use of two stars is a list of texts. For a fixed text, you store its address, in a `const char *`. So for a list of fixed texts, you take an array of such addresses:
 
 ```c file=list.c
 #include <stdio.h>
@@ -309,7 +309,7 @@ For this recording, it was started with `./prog red 42`:
 the end is NULL: 1
 ```
 
-`argc` says how many texts there are. `argv` is an array of pointers to them, so it is a `char **`. The first one is the name under which the program was started. And behind the last one stands `NULL`, so that you can also find the end without `argc`.
+`argc` says how many texts there are. `argv` is an array of pointers to them, so it is a `char **`. The first one is normally the name under which the program was started. And behind the last one stands `NULL`, so that you can also find the end without `argc`.
 
 Everything arrives as text, the 42 as well. How to make numbers out of it safely comes in [Safe input](06-13-safe-input.md), and [Part 9](09-20-arguments-and-environment.md) shows how real programs deal with options.
 
@@ -325,18 +325,19 @@ So this happened, step by step:
 
 1. The attacker started `pkexec` with an empty list. `argc` was 0.
 2. `pkexec` did not check `argc`. It read `argv[1]`, which lies outside of the array. There, it found the first setting, which the attacker had chosen.
-3. It took this text for the name of a program, looked for the program, and wrote its full name back to `argv[1]`. So it changed the first *setting*.
-4. Some settings are dangerous, and Linux removes them before it starts a program such as `pkexec`. But this one was written only afterwards. With it, the attacker could make `pkexec` run code of their own, with the rights of the administrator.
+3. It took this text for the name of the program that it should start. It searched the folders for a program with this name, and wrote the name *with its folder* back to `argv[1]`, for example `/usr/bin/ls` in place of `ls`. But this was the place of the first setting. So `pkexec` had put a new text into the list of its own settings.
+4. By choosing the names of folders and files cleverly, the attacker decided what this new text was. It was a setting that says: "in this folder, you find ready-made code that you may need." It is so dangerous that Linux removes it before it starts a program such as `pkexec`. But now it was there again.
+5. A moment later, `pkexec` wanted to print an error message, needed some of this ready-made code, and fetched it from the attacker's folder. So the attacker's code ran with the rights of the administrator.
 
-So: never touch `argv[i]` without having compared `i` with `argc`.
+(Today, Linux no longer allows an empty list.) So: never touch `argv[i]` without having compared `i` with `argc`.
 
 ::: in-firmware Tables of texts in a menu
-A device with a small display often has a menu: `static const char *const menu[] = {"Start", "Settings", "Info"};`. Two `const`: neither the letters nor the addresses change. Because of the second one, the table itself can also stay in the large memory for the program. If it is missing, the addresses are copied into the small working memory when the device starts, since they could change. With hundreds of texts in five languages, that makes several kilobytes.
+A device with a small display often has a menu: `static const char *const menu[] = {"Start", "Settings", "Info"};`. It contains two `const`. The first one says that the letters do not change, and the second one that the addresses in the table do not change either. A chip has a large memory for the program and a small one for variables. With both `const`, the whole table can stay in the large one. Without the second `const`, the addresses could change. So the table must be copied into the small memory when the device starts. With hundreds of texts in five languages, that makes several kilobytes.
 :::
 
 ## Mistakes everyone makes [Core]
 
-::: mistake Forgetting to follow
+::: mistake Forgetting to store the result
 ```c file=forgot-star.c broken
 #include <stdio.h>
 
@@ -402,18 +403,18 @@ greenblue
 
 **Fixed:** the missing comma behind `"green"`.
 
-**How to avoid it:** put a comma behind *every* entry, also behind the last one. That is allowed, and new lines can then be added without danger. And let the program check the number, with `_Static_assert`.
+**How to avoid it:** put a comma behind *every* entry, also behind the last one. That is allowed, and new lines can then be added without danger. And let the compiler check the number: `_Static_assert(sizeof colours / sizeof colours[0] == 4, "four colours");`
 :::
 
 Some shorter ones:
 
 - **`char *names[3];` and then `scanf("%s", names[0])`.** The array contains three wild addresses, and no room for letters.
 - **`planets[1][0] = 'v';`.** The texts in quotes must not be changed. With `const char *`, the compiler notices.
-- **`argv[1]` without a check.** If the user types nothing, it is `NULL`, and with an empty list, it is even further outside.
-- **`*pp++`.** The `++` behind the name comes before the star, so this moves `pp` itself. To move the pointer to which `pp` points, you need `(*pp)++`.
+- **`argv[1]` without a check.** If the user types only `./prog`, `argc` is 1 and `argv[1]` is `NULL`. If you print it or follow it, that is undefined behaviour.
+- **`*pp++`.** The `++` is stronger than the star. So this moves `pp` itself. To move the pointer to which `pp` points, you need `(*pp)++`.
 
 ::: wondering
-**Are there three stars?** It is possible, but rare: a function that changes a list of texts of its caller. Four or more are a sign that something should be built differently.
+**Are there three stars?** It is possible, but rare. Suppose that a function should create a whole list of texts and store its address in a variable `char **list` of the caller. Then it needs the address of this variable, a `char ***`. Four or more are a sign that something should be built differently.
 
 **Does it have to be `char *argv[]`, or may I write `char **argv`?** For a parameter, both mean the same. You will see both.
 
@@ -421,13 +422,13 @@ Some shorter ones:
 :::
 
 ::: tip One star at a time
-If you meet an expression such as `*list[i]`, write the type next to each step. `list` is a `char **`. `list[i]` is a `char *`, the text number `i`. `*list[i]` is a `char`, the first letter of this text. Each star and each pair of brackets takes away exactly one star from the type. With `(*list)[i]`, the star comes first: the first text, and of it, the letter number `i`.
+If you meet an expression such as `*list[i]`, write the type next to each step. `list` is a `char **`. `list[i]` is a `char *`, the text number `i`. `*list[i]` is a `char`, the first letter of this text. Each star and each pair of brackets takes away exactly one star from the type. `(*list)[i]` is something else. Here, the star comes first. `*list` is the first text, and `(*list)[i]` is the letter number `i` in this first text.
 :::
 
 ::: fun-fact A question of good taste
-At the TED conference in 2016, Linus Torvalds was asked what he understands by "good taste" in programming. He showed two versions of the same function, which removes an entry from a list. The first one is what every student learns. It has an extra `if` for the case that it is the first entry.
+At the TED conference in 2016, Linus Torvalds was asked what he understands by "good taste" in programming. He showed two versions of the same function. It works on a chain of entries: a variable `first` contains the address of the first entry, and each entry contains the address of the next one. To remove an entry, you must change the address that leads to it. For most entries, this address is in the entry before. But for the first one, it is in the variable `first`. So the first version, the one that every student learns, has an extra `if` for this case.
 
-The second one uses a pointer to a pointer. It does not remember the *entry* before, but the *address of the place* that leads to the entry. Whether this place is in another entry or at the beginning of the list, no longer matters. The special case disappears and becomes a normal case. For him, seeing a problem in such a way is good taste. In [Part 14](14-03-linked-list.md), you will write this function yourself.
+The second version uses a pointer to a pointer. It remembers only *where the address lies* that leads to the entry. Whether that is inside another entry or in the variable `first`, does not matter any more. The special case has disappeared. For him, seeing a problem in such a way is good taste. In [Part 14](14-03-linked-list.md), you will write this function yourself.
 :::
 
 ## Lists that know their end [Deeper]
@@ -459,14 +460,14 @@ Settings
 Info
 ```
 
-`const char *const *texts`: a pointer to constant pointers to constant characters. The function changes neither the texts nor the list. Only `texts` itself walks.
+`const char *const *texts`: a pointer to constant pointers to constant characters. (In the `for`, the first part is empty, because `texts` already has its first value.) The function changes neither the texts nor the list. Only `texts` itself walks.
 
 This has the same strength and the same weakness as with strings: no number has to be handed over, but if somebody forgets the `NULL`, the loop runs on.
 
 ## The exact rules [Expert]
 
-- The standard names two forms of `main`: `int main(void)` and `int main(int argc, char *argv[])`. Compilers may allow others, such as a third parameter for the environment variables.
-- `argc` may be 0, and `argv[argc]` is always a null pointer. The Linux kernel has made sure since 2022 that a program is never started with an empty list: it puts an empty text in there.
+- The standard names two forms of `main`: `int main(void)` and `int main(int argc, char *argv[])`. Compilers may allow others, such as a third parameter for the settings of the user. (They are called *environment variables*.)
+- `argc` may be 0, and `argv[argc]` is always a null pointer. Since 2022, Linux makes sure that a program is never started with an empty list: it puts an empty text in there.
 - The texts in `argv` may be changed, and the parameters `argc` and `argv` themselves as well. The standard guarantees it.
 - A `char **` does not turn into a `const char **` by itself. The reason was in [the last chapter](06-05-const-correctness.md). For a function with the parameter `const char *texts[]`, the call with `argv` would need a cast.
 
@@ -542,7 +543,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the reading of numbers
-`read_digits` should read a whole number (only digits) from a text, hand it back, and move the pointer of the caller behind it. Then `main` can read `"12+345"` in three steps. Save the program as `ex2.c`, and complete the function.
+`read_digits` should read a whole number (only digits) from a text, hand it back, and move the pointer of the caller behind it. Then `main` can read `"12+345"`: a number, the sign, and another number. Save the program as `ex2.c`, and complete the function.
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -794,7 +795,7 @@ Write a function `bool comes_before(const char *a, const char *b, bool by_length
 :::
 
 ::: hint
-For the comparison, take `compare_texts` from Part 5. The sorting itself is the selection sort that you know: look for the first one among the remaining ones, and exchange.
+For the comparison, copy `compare_texts` from [Strings by hand](05-06-strings-by-hand.md). Its result is below 0 if the first text comes first in the alphabet. The sorting itself is the selection sort that you know: look for the first one among the remaining ones, and exchange.
 :::
 
 ::: solution
