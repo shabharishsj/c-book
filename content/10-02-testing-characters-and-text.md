@@ -4,9 +4,9 @@ A program should read a list of colours. Somebody has typed it in a hurry:
 
 `  red,  green ;blue,,  dark grey `
 
-There are too many spaces, two different separators, and an empty place between two commas. What would you like to have? Four neat entries without the spaces around them: `red`, `green`, `blue` and `dark grey`. How many lines of code does it take to get them?
+There are too many spaces, two different separators, and an empty place between two commas. What would you like to have? Neat entries without the spaces around them: `red`, `green`, `blue` and `dark grey`. And for the empty place between the two commas, you want to decide yourself: keep it as an empty entry, or leave it out.
 
-With loops of your own, about thirty, and at least one mistake at the end of the text. With two functions that you hardly know yet, it takes about ten. You will see them in this chapter: `strspn` and `strcspn`. Before that, you get to know the family of functions for single characters completely, and the one rule that nearly everybody forgets.
+With loops of your own, this is a lot of work. You have to go through the text character by character, and must not run past its end anywhere. With two functions that you hardly know yet, it becomes short and safe. You will see them in this chapter: `strspn` and `strcspn`. Before that, you get to know the family of functions for single characters completely, and one rule that beginners often do not know.
 
 ::: goals
 - Choose the right question from `ctype.h` for a character
@@ -17,7 +17,7 @@ With loops of your own, about thirty, and at least one mistake at the end of the
 
 ## The whole family [Core]
 
-`ctype.h` has twelve questions and two changes. You know the most important ones from [String functions](06-10-string-functions.md). This program asks all twelve questions about some typical characters:
+`ctype.h` contains twelve functions that ask a question about a character, such as "is it a digit?", and two that change it: `toupper` makes a capital letter, and `tolower` a small one. You know the most important ones from [String functions](06-10-string-functions.md). This program asks all twelve questions about some typical characters:
 
 ```c file=family.c
 #include <ctype.h>
@@ -39,6 +39,7 @@ enum { QUESTIONS = sizeof questions / sizeof questions[0] };
 
 int main(void)
 {
+    /* unsigned char: the reason comes in the next section */
     const unsigned char samples[] = {'A', 'g', '7', '_', ' ', '\t', '\n'};
     const char *const names[] = {"A", "g", "7", "_", "' '", "\\t", "\\n"};
     const int count = sizeof samples / sizeof samples[0];
@@ -87,30 +88,30 @@ Read the table line by line:
 Look at the array `questions` in the program, too. It contains each function by its *name*, without brackets. All twelve have the same form, `int f(int)`, and so they fit into one array of function pointers.
 
 ::: tip Make a text harmless before you print it
-If a text comes from outside, it can contain control characters that change the colours of the terminal or delete lines. Before printing, replace everything for which `isprint` says no, for example with a dot. You did exactly this in the right column of your hex dump.
+If a text comes from outside, it can contain control characters that change the colours of the terminal or delete lines. Before printing, replace everything for which `isprint` says no, for example with a dot. You did exactly this in the right column of your hex dump. (Letters such as `é` are also replaced by this, because `isprint` knows only ASCII here. For texts in other languages, use the wide functions.)
 :::
 
 ### Building your own questions
 
-The names in a C program begin with a letter or an underscore, and go on with letters, digits or underscores. There is no function for this. But you can put it together:
+The names in a C program begin with a letter or an underscore, and go on with letters, digits or underscores. There is no function in `ctype.h` that asks "may this character be in a name?" But you can build it from the ones that exist. `may_start` is right for the first character. For the others, digits are allowed as well:
 
 ```c file=names.c
 #include <ctype.h>
 #include <stdbool.h>
 #include <stdio.h>
 
-static bool starts_name(char c)
+static bool may_start(char c)
 {
     return isalpha((unsigned char)c) || c == '_';
 }
 
 static bool is_name(const char *text)
 {
-    if (!starts_name(text[0])) {
+    if (!may_start(text[0])) {
         return false;                       /* also for the empty text */
     }
     for (int i = 1; text[i] != '\0'; i++) {
-        if (!starts_name(text[i]) && !isdigit((unsigned char)text[i])) {
+        if (!may_start(text[i]) && !isdigit((unsigned char)text[i])) {
             return false;
         }
     }
@@ -136,7 +137,7 @@ _          yes
 a-b        no
 ```
 
-The small function `starts_name` has a `char` as its parameter, and takes care of the conversion itself. Whoever calls it can no longer forget it. What it is that one can forget here is the next topic.
+In front of each character, there is `(unsigned char)`, a conversion. Why is it there? This is the topic of the next section. The function `may_start` does this conversion inside. So whoever calls it does not have to think about it.
 
 ## The unsigned char rule [Core]
 
@@ -170,26 +171,32 @@ int main(void)
 
 In the left column are the values that `isalpha(word[i])` would get. -61 is not allowed. The right column shows the same bytes after the conversion, and all of them are in the permitted range.
 
-What happens without the conversion? Often nothing that you could see. The library of Linux has made its table larger on purpose, so that negative values do not read outside of it. Another library reads somewhere in memory. No tool warns you reliably: neither the compiler with `-Wall -Wextra` nor the sanitizers say anything here on Linux. So only the habit helps:
+What happens without the conversion? To understand this, you need to know how such a function works inside. The library contains an array with one entry for each character. In the entry, it says whether the character is a letter, a digit, and so on. `isalpha(65)` looks at the entry with the index 65.
+
+With -61 as the index, the function would read in front of the array. On Linux, you often notice nothing, because the makers of the library have put additional entries there on purpose. With another library, the function reads whatever happens to be in memory at this place, and gives a chance answer, or the program crashes. No tool warns you reliably: neither the compiler with `-Wall -Wextra` nor the sanitizers say anything here on Linux. So only the habit helps:
 
 > **Between `ctype.h` and a `char`, there is always `(unsigned char)`.**
 
-The conversion does not turn an `é` into a letter, by the way. The two bytes are now *allowed*, but `isalpha` answers "no" to both, as long as the program has not chosen a language with `setlocale`. `ctype.h` looks at single bytes, and an `é` consists of two. For real letters in all languages, you need the wide functions from [Wide characters](06-15-wide-characters.md).
+The conversion does not turn an `é` into a letter, by the way. The two bytes are now *allowed*, but `isalpha` answers "no" to both, because each of them is only half of a letter. `ctype.h` looks at single bytes. For letters in all languages, you need the wide functions from [Wide characters](06-15-wide-characters.md).
 
 ::: mental-model A row of 256 numbered hooks
-Imagine a cloakroom with 256 hooks, numbered from 0 to 255. On each hook hangs a card: "letter", "digit", "space". `isalpha(65)` goes to hook 65 and reads the card. That is all that such a function does, and why it is so fast.
+Imagine a wall with a row of 256 hooks, numbered from 0 to 255. On each hook hangs a card, on which it says "letter", "digit" or "space". `isalpha(65)` goes to hook 65 and reads the card. That is all that such a function does, and why it is so fast.
 
-A number of -61 has no hook. Whoever goes there anyway ends up in the room next door and reads whatever is lying around. The conversion to `unsigned char` gives each byte its proper number.
+There is no hook with the number -61. If you go 61 steps to the left of the first hook, you are in the room next door, and read whatever is written there. The conversion to `unsigned char` gives each byte its proper number, from 0 to 255.
 
-**Where this breaks down:** there is one special hook for -1, because `EOF` is allowed. And this one is dangerous: the byte 255 in a `char` with a sign also has the value -1. Without the conversion, a real character and "end of the file" cannot be told apart.
+**Where this breaks down:** in reality, there is one additional hook, for the number -1, because `EOF` is allowed. This leads to a second problem. The byte 255 in a `char` with a sign also has the value -1. So without the conversion, the character with the number 255 looks exactly like `EOF`. The next story shows what can follow from this.
 :::
 
 ::: bug-story The letter that was no letter
-In March 2003, the makers of Sendmail published an urgent correction. Sendmail was one of the most widely used programs for delivering e-mail. The security researcher Michal Zalewski had found a mistake in the function that takes e-mail addresses apart.
+Sendmail is a program that delivers e-mails. In 2003, it ran on a large part of all mail servers. In March of that year, its makers published an urgent correction. The security researcher Michal Zalewski had found a dangerous mistake in the function that takes e-mail addresses apart.
 
-It read the address character by character into an `int`. For "there is no character at the moment", the programmers had chosen a special value: -1. This seemed safe, because no letter has the number -1.
+This function read an address character by character. It kept the present character in an `int` variable. Sometimes this variable had to be empty, for example at the start, when nothing had been read yet. For "empty", the programmers had chosen the value -1. This seemed safe, because no character has the number -1.
 
-But the characters came from a `char`. On the usual computers, it has a sign. The byte 255 therefore became exactly -1. Whoever put this byte into an address made the program believe that there was no character. In this case, a check of the length was skipped, and the function wrote beyond the end of its buffer. A specially made message was enough for this. Nobody on the server had to click on anything.
+The function copied the characters into an array. Before it stored a character, it checked whether there was still room. But if the variable was "empty", there was nothing to store, and so it left out this check.
+
+Now the mistake. The address came as an array of `char`, and on the usual computers, a `char` has a sign. So the byte 255 did not become 255 in the `int` variable, but -1. For the function, this meant "empty", although there was a real character. An attacker could write an address in which this byte appears again and again, mixed with backslashes. In this case, the function stored the backslashes, but never checked the room. So it wrote beyond the end of the array.
+
+You know from [Strings](05-05-strings.md) what this can lead to: the attacker can run their own commands on the server. Here, it was enough to send an e-mail. Nobody on the server had to open it.
 
 What was missing was a conversion to `unsigned char`. Then 255 would have remained 255.
 :::
@@ -213,10 +220,10 @@ For this, `string.h` has a pair of functions. Both get a text and a **set** of c
 
 | Call | Reads as | Example | Result |
 |---|---|---|---|
-| `strspn(s, set)` | how long is the piece at the start that consists *only* of characters from the set? | `strspn("  red", " ")` | 2 |
-| `strcspn(s, set)` | how long is the piece at the start *without* any character from the set? | `strcspn("red, blue", " ,")` | 3 |
+| `strspn(s, set)` | how many characters at the start are *in* the set? | `strspn("  red", " ")` | 2 |
+| `strcspn(s, set)` | how many characters at the start are *not* in the set? | `strcspn("red, blue", " ,")` | 3 |
 
-`spn` stands for *span*, a stretch. The `c` stands for *complement*, everything else.
+Both stop counting at the first character for which the answer changes. (`spn` stands for *span*, a stretch. The `c` in `strcspn` stands for *complement*, which means "everything that is not in the set".)
 
 ```c file=words.c
 #include <stdio.h>
@@ -250,28 +257,28 @@ strspn: skip the gaps -> anything left? -yes-> strcspn: measure the word -> use 
 anything left? -no-> finished
 ```
 
-Watch how `p` walks through the text:
+Watch how `p` walks through the text. The values are those *before* the line is carried out:
 
 ```step-through for=words.c vars="p, length"
 9 | jump over the first two spaces | p = 0x555555556004 "  red,  green ;blue" ; length = -
 10 | is there still something? Yes | p = 0x555555556006 "red,  green ;blue" ; length = -
-13 | three characters without a gap | p = 0x555555556006 "red,  green ;blue" ; length = 3
-14 | from here to behind the word | p = 0x555555556006 "red,  green ;blue" ; length = 3
-15 | over the gap: a comma and two spaces | p = 0x555555556009 ",  green ;blue" ; length = 3
-13 | the next word | p = 0x55555555600c "green ;blue" ; length = 5
-15 | over a space and a semicolon | p = 0x555555556011 " ;blue" ; length = 5
+13 | strcspn has counted three characters up to the comma. Now they are printed | p = 0x555555556006 "red,  green ;blue" ; length = 3
+14 | this line will move p by 3, behind the word | p = 0x555555556006 "red,  green ;blue" ; length = 3
+15 | p has arrived at the gap. This line will jump over a comma and two spaces | p = 0x555555556009 ",  green ;blue" ; length = 3
+13 | p stands on the next word, with 5 letters | p = 0x55555555600c "green ;blue" ; length = 5
+15 | the next gap: a space and a semicolon | p = 0x555555556011 " ;blue" ; length = 5
 13 | the last word | p = 0x555555556013 "blue" ; length = 4
-15 | nothing left: here, both functions give 0 | p = 0x555555556017 "" ; length = 4
+15 | p stands on the end mark. strspn gives 0, p stays there, and the loop ends | p = 0x555555556017 "" ; length = 4
 ```
 
 Two things make this pattern so reliable:
 
-- **There is no special case.** At the end of the text, both functions hand back 0. If the character is not in the text at all, `strcspn` gives the length up to the end. There is no `NULL` that you could forget.
+- **There is no special case.** At the end of the text, both functions hand back 0. What if no gap follows any more, as behind `blue`? Then `strcspn` counts up to the end of the text. There is never a `NULL` that you could forget to check.
 - **The text is not changed.** `strtok`, which you know from [Building and splitting strings](06-12-building-and-splitting-strings.md), writes `'\0'` into it, and remembers the place in a hidden variable. Here, the text may be a `const char *`, and you can take apart two texts at the same time.
 
 ### The hurried list
 
-This pattern is right if a word ends at a space. But in the list at the start, `dark grey` is *one* entry, and only commas and semicolons separate. And what about the empty place between two commas? So now the program goes from separator to separator, and jumps over exactly one each time:
+In the program above, a space ends a word. For the list at the start of the chapter, this is wrong: it would make two entries out of `dark grey`. In this list, only a comma or a semicolon ends an entry. And two commas directly behind each other mean that there is an empty entry in between. So this program does four things for each entry: it jumps over the spaces in front, measures up to the next separator, leaves out the spaces behind, and then jumps over exactly *one* separator:
 
 ```c file=colours.c
 #include <stdio.h>
@@ -309,11 +316,11 @@ int main(void)
 [dark grey]
 ```
 
-`dark grey` stays together, because the space is not in the set `",;"`. The spaces around it are gone. And the empty entry is visible. In a table, you need it: otherwise, the fifth column would suddenly be the fourth. In a list of colours, you do not. Then write `if (end > 0)` in front of the `printf`.
+`dark grey` stays together, because the space is not in the set `",;"`. The spaces around it are gone. And the empty entry is there: `[]`. Do you need it? It depends. For a list of colours, no. Then write `if (end > 0)` in front of the `printf`, and only the four colours are printed. But suppose each line of a file contains a name, a street and a town, separated by commas. If somebody has no street, there are two commas directly behind each other. If you left out the empty entry, the town would suddenly be in the place of the street.
 
 ### Checking a whole text in one line
 
-`strspn` can also answer the question "does this text consist *only* of permitted characters?" If the piece goes up to the end, then yes:
+`strspn` can also answer the question "does this text consist *only* of permitted characters?" Take the text `12a4` and the digits as the set. `strspn` gives 2, because the first two characters are digits. So `text[2]` is the first character that does not fit, the `a`. And for `1234`, `strspn` gives 4, and `text[4]` is the end mark. So the rule is: if the character at this index is the end mark, all the characters before it were permitted:
 
 ```c file=only.c
 #include <stdbool.h>
@@ -340,7 +347,7 @@ int main(void)
 0
 ```
 
-`strspn` gives the index of the first character that does *not* fit. If this is the end mark, everything was fine. Note that the empty text is checked separately. Such a list of what is *allowed* is safer than one of what is forbidden: you never think of everything.
+Why does the function check for the empty text first? For `""`, `strspn` gives 0, and `text[0]` is the end mark. So without the check, the answer would be "yes, only digits", although there is not a single one. Such a list of what is *allowed* is safer than one of what is forbidden: you never think of everything.
 
 ### strpbrk: where is the first one?
 
@@ -369,9 +376,9 @@ first operator '*' at index 5
 When do you take which one? If you want to *go on*, take `strcspn`, because a length is always usable. If the question is "is there one at all?", take `strpbrk`.
 
 ::: in-firmware Commands over a cable
-A device gets a line such as `SET  LED 1` over a serial cable. The pattern with `strspn` and `strcspn` is made for this: no memory is requested, nothing is changed, and there is no hidden variable. The last point matters as soon as a second part of the program takes a line apart *in between*. On a chip, this can happen at any moment (Part 16 shows how). `strtok` would confuse the two.
+A device gets a line such as `SET  LED 1` over a serial cable. The pattern with `strspn` and `strcspn` is made for this: no memory is requested, nothing is changed, and there is no hidden variable. The last point is important on a chip. There, urgent work can interrupt the program at any moment, for example because a new message has arrived. (Part 16 shows how.) Suppose the program is just taking a line apart with `strtok`, and the urgent work also uses `strtok`, for another line. Both use the same hidden variable. When the program goes on, it continues in the wrong line.
 
-`isprint` is useful there, too. When a plug is pulled in or out, there is often a handful of random bytes on the line. A receiver that throws away everything except for printable characters and the end of the line is much calmer.
+`isprint` is useful there, too. When somebody plugs the cable in or pulls it out, the device often receives a few random bytes. So throw away everything that is neither printable nor the end of a line. Then these bytes cannot do any harm.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -444,17 +451,17 @@ int main(void)
 Some shorter ones:
 
 - **`if (isdigit(c) == 1)`** or `== true`. "Yes" is any number except for 0.
-- **`isdigit("7")`** with double quotes. This hands over an address.
+- **`isdigit("7")`** with double quotes. `"7"` is a string, so an address is handed over, and not a character. GCC reports this. Write `isdigit('7')`.
 - **`toupper(text)`** for a whole text. The function changes one single character, and hands the result back: `text[i] = (char)toupper((unsigned char)text[i]);`
 - **`c >= 'a' && c <= 'z'`** for "is it a small letter?" With ASCII, this works. The standard does not guarantee that the letters lie next to each other. Only for the digits `'0'` to `'9'` is this guaranteed.
-- **`isblank` in place of `isspace` at the end of a line.** The `\n` stays there.
+- **`isblank` when you want to remove white space from the end of a line.** A line from `fgets` ends with `\n`. For `isblank`, this is not a gap, so your loop stops at once and removes nothing. Take `isspace`.
 
 ::: wondering
 **Why do the functions take an `int`, and not a `char`?** Because of `EOF`. There must be one value more than there are characters, and no `char` has room for it.
 
-**Is `(unsigned char)` also necessary for `strchr` or `strspn`?** No. The functions of `string.h` take texts, and handle this themselves. The rule is only for `ctype.h`.
+**Is `(unsigned char)` also necessary for `strchr` or `strspn`?** No. The functions of `string.h` do the conversion inside. The rule is only for `ctype.h`.
 
-**Why does everybody convert, when Linux can cope without it?** Because the program will perhaps run somewhere else tomorrow. And because even on Linux, the byte 255 is taken for `EOF`.
+**On Linux, it usually works without the conversion. Why should I write it all the same?** Because your program will perhaps run on another system tomorrow. And because even on Linux, the byte 255 is taken for `EOF`.
 :::
 
 ## Three more from string.h [Deeper]
@@ -500,11 +507,11 @@ int main(void)
 ## The exact rules [Expert]
 
 - The results of `isalpha`, `isupper`, `islower`, `isalnum`, `ispunct`, `isprint`, `isgraph`, `isspace`, `isblank` and `iscntrl` depend on the *locale* of the program. Without a call of `setlocale`, it is `"C"`, and then only the letters `A` to `Z` and `a` to `z` count. `isdigit` and `isxdigit` do not depend on it.
-- `isspace` is true in the `"C"` locale for space, `\t`, `\n`, `\v`, `\f` and `\r`.
+- `isspace` is true in the `"C"` locale for six characters: space, tab `\t`, new line `\n`, carriage return `\r`, and two old control characters for printers, `\v` and `\f`.
 - `toupper` and `tolower` work byte by byte. A capital letter for `ß` or for UTF-8 is impossible with them.
-- `strpbrk` takes a `const char *`, and in C17 hands back a `char *`, even if the text must not be changed. C23 has corrected this: the result has a `const` if the text has one.
-- The functions of `ctype.h` may also exist as macros. They still calculate their argument only once, so `isdigit(getchar())` is allowed.
-- `strspn` and `strcspn` go through the set for each character. For short sets, this does not matter. Glibc builds a table of 256 entries for longer ones.
+- `strpbrk` hands back a `char *` without `const`, even if your text is `const`. So the compiler does not stop you from changing a constant text with it. In the newer standard C23, this gap is closed: for a `const` text, the result is also `const`.
+- The functions of `ctype.h` may also exist as macros. With many macros, an argument is calculated twice, and `isdigit(getchar())` would then read two characters. Here, you do not have to worry: the standard guarantees that the argument is calculated only once.
+- How fast are `strspn` and `strcspn`? For each character of the text, they must find out whether it is in the set. A simple version would search the whole set each time. The one in glibc first makes a table with 256 entries, "in the set" or "not in the set", and then only looks there.
 
 ## Exercises [Core]
 
@@ -572,7 +579,7 @@ The last two could stay as they were.
 :::
 
 ::: exercise 2 Complete the trimming
-`trim` should cut off the white space at both ends of a text, without copying it. It hands back the address of the first character that is not a space, and cuts the end off by setting an end mark. Complete it, and save the program as `ex2.c`.
+`trim` should cut off the white space at both ends of a text, without copying it. White space is everything for which `isspace` says yes, so also tabs and new lines. `trim` hands back the address of the first character that is not white space, and cuts the end off by setting an end mark. Complete it, and save the program as `ex2.c`.
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -659,7 +666,7 @@ If the memory of `text` came from `malloc`, you would have to keep the original 
 :::
 
 ::: exercise 3 Repair the password check
-A password needs at least 8 characters, a capital letter, a digit and a special character such as `!` or `-` (`ispunct`; the program calls it a "sign"), and must not contain any white space. The program prints everything that is missing. There are four mistakes. Save it as `ex3.c`.
+A password needs at least 8 characters, a capital letter, a digit and a special character such as `!` or `-`, and must not contain any white space. (`ispunct` asks for special characters. In the program, the variable for this is called `sign`.) The program prints everything that is missing. There are four kinds of mistakes, and some of them occur several times. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter args="Summer12"
 #include <ctype.h>
@@ -800,14 +807,14 @@ no equals sign
 line 4: no '='
 ```
 
-(Each line appears twice here, because the terminal shows what is typed, and the program first repeats the line.)
+(Each line appears twice here. The first one is what you type, and the second one is printed by the program.)
 
 Rules:
 
 - First print the line as it was read. Lines have at most 78 characters.
 - `#` begins a comment, up to the end of the line. White space around key and value is dropped. The value may contain spaces in the middle: `name = living room`.
 - Lines that are then empty are passed over.
-- Without `=`, print the message with the number of the line on `stdout`, and go on. The same if the key is empty.
+- Without `=`, print the message with the number of the line on `stdout`, and go on. The same if the key is empty. An empty *value* is allowed. All lines are counted, also empty ones and comments.
 - Use `strcspn` to cut, and the `trim` from exercise 2.
 
 ::: hint
@@ -921,7 +928,7 @@ sign    )
 - White space separates, and is not printed.
 - For anything else, print `unknown character at index N` on `stderr`, and return 1. Without exactly one argument, print `Usage: tokens FORMULA` on `stderr`, and return 2.
 
-Write a function `size_t next_token(const char *text, enum kind *kind)` that hands back the length of the token at the start of `text`, or 0 if there is none that it knows.
+Write a function `size_t next_token(const char *text, enum kind *kind)`, with `enum kind { KIND_NAME, KIND_NUMBER, KIND_SIGN };`. It looks at the start of `text`, stores in `*kind` which kind of token stands there, and hands back its length. If there is a character that belongs to no token, it hands back 0. (`main` asks before whether the text is already at its end.)
 
 ::: hint
 For names, a string with all permitted characters is practical: `strspn(text, NAME_CHARACTERS)`. Whether the first one is a digit has been decided before.
@@ -1065,7 +1072,7 @@ why: The second argument is a set, written as a string.
 | skip spaces | `p += strspn(p, " \t");` |
 | length of the next word | `n = strcspn(p, " \t\n");` |
 | print it without copying | `printf("%.*s", (int)n, p);` |
-| only permitted characters? | `s[strspn(s, set)] == '\0'` |
+| only permitted characters? | `s[0] != '\0' && s[strspn(s, set)] == '\0'` |
 | first one of several signs | `strpbrk(s, "+-*/")` |
 :::
 

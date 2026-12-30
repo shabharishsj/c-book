@@ -3,7 +3,7 @@
 #include <stdio.h>
 
 static_assert(CHAR_BIT == 8, "this program needs bytes with 8 bits");
-static_assert(sizeof(int) >= 4, "int is too small for the calculation below");
+static_assert(sizeof(long long) > sizeof(int), "the sum below could overflow");
 
 /* The average of a list. count must not be 0. */
 static int average(const int *list, int count)

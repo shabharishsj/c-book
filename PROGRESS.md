@@ -69,6 +69,11 @@ The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10
 
 - 2026-12-30: step-through falls back to walking line by line with GDB's Python when a breakpoint misses
   a stop, because GDB stops only once at the condition of a loop.
+- 2026-12-30: The reader found a passage confusing that the newbie review had passed. The review was too weak:
+  no retelling, at most 10 points. Now (.claude/agents/newbie.md) it retells every story, marks each
+  step it had to guess, and reports all doubts. On the old 10-07 it found 30 points in place of 10.
+  All 12 pages of Part 10 went through it again. Parts 1 to 9 were reviewed only in the old way.
+- 2026-12-30: After --fill, read the values of a step-through: the debugger can stop in another call.
 - 2026-12-30: check.py now and then stopped with "Text file busy" (about 1 start in 7000). Copying a
   program and starting another one at the same moment are now kept apart by a lock in booklib.py.
   Several checks may run side by side: all 119 chapters, four at a time, take about 2 minutes.

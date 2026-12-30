@@ -2,18 +2,18 @@
 #include <stdbool.h>
 #include <stdio.h>
 
-static bool starts_name(char c)
+static bool may_start(char c)
 {
     return isalpha((unsigned char)c) || c == '_';
 }
 
 static bool is_name(const char *text)
 {
-    if (!starts_name(text[0])) {
+    if (!may_start(text[0])) {
         return false;                       /* also for the empty text */
     }
     for (int i = 1; text[i] != '\0'; i++) {
-        if (!starts_name(text[i]) && !isdigit((unsigned char)text[i])) {
+        if (!may_start(text[i]) && !isdigit((unsigned char)text[i])) {
             return false;
         }
     }

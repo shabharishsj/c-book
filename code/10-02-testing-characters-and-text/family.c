@@ -17,6 +17,7 @@ enum { QUESTIONS = sizeof questions / sizeof questions[0] };
 
 int main(void)
 {
+    /* unsigned char: the reason comes in the next section */
     const unsigned char samples[] = {'A', 'g', '7', '_', ' ', '\t', '\n'};
     const char *const names[] = {"A", "g", "7", "_", "' '", "\\t", "\\n"};
     const int count = sizeof samples / sizeof samples[0];

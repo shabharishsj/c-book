@@ -1,6 +1,6 @@
 # Map of the library
 
-This small program needs four lines of work, and somebody else has written every one of them:
+This small program does its work with four functions, and you did not have to write a single one of them:
 
 ```c file=borrowed.c
 #include <ctype.h>
@@ -24,7 +24,7 @@ Library has 7 letters
 -7 without its sign: 7
 ```
 
-`toupper`, `strlen`, `abs`, `printf`: you have written most of these yourself at some point in this book, to understand how they work. From now on, you may use the finished ones. They have been tested by millions of programs.
+`toupper` makes a capital letter, `strlen` counts the letters, `abs` removes the sign, and `printf` prints. They are finished functions from the standard library. In this book, you have sometimes written such a function yourself, for example your own `strlen`, in order to understand how it works. From now on, take the finished ones. Millions of programs use them, so mistakes in them have been found long ago.
 
 But which finished ones are there? The standard library of C17 has 29 header files. Nobody knows all of it by heart. Good programmers know something else: *what kind of thing exists*, *where it is*, and *how to read its description*. This chapter gives you the map. The rest of Part 10 visits the most important places.
 
@@ -45,11 +45,11 @@ These are all the headers of C17, sorted by what you want to do. Do not learn th
 | text | `string.h` | `strlen`, `strcmp`, `memcpy` | [06-10](06-10-string-functions.md) |
 | | `ctype.h` | `isdigit`, `toupper` | [10-02](10-02-testing-characters-and-text.md) |
 | text in all languages | `wchar.h`, `wctype.h`, `uchar.h` | wide characters | [06-15](06-15-wide-characters.md) |
-| | `locale.h` | habits of a language or country | [10-09](10-09-locale-and-wide-text.md) |
+| | `locale.h` | how numbers and dates are written in different countries | [10-09](10-09-locale-and-wide-text.md) |
 | numbers | `math.h` | `sqrt`, `sin`, `round` | [10-04](10-04-math.md) |
 | | `limits.h`, `float.h` | the limits of the types | below, [04-14](04-14-strange-floating-point-values.md) |
 | | `stdint.h`, `inttypes.h` | types with a fixed size, and how to print them | below, [10-03](10-03-numbers-from-text.md) |
-| | `complex.h`, `tgmath.h`, `fenv.h` | rare tools for calculations | [10-11](10-11-rare-numeric-headers.md) |
+| | `complex.h`, `tgmath.h`, `fenv.h` | special calculations that you rarely need | [10-11](10-11-rare-numeric-headers.md) |
 | memory, and the program itself | `stdlib.h` | `malloc`, `exit`, `strtol`, `qsort` | below |
 | time | `time.h` | date, clock | [10-07](10-07-time.md) |
 | errors | `errno.h` | `errno` and its names | [09-15](09-15-errno-and-reporting-errors.md) |
@@ -57,22 +57,24 @@ These are all the headers of C17, sorted by what you want to do. Do not learn th
 | the language itself | `stddef.h` | `size_t`, `NULL`, `offsetof` | below |
 | | `stdbool.h` | `bool`, `true`, `false` | [02-07](02-07-true-false-and-comparing.md) |
 | | `stdarg.h` | functions such as `printf`, with any number of arguments | [10-10](10-10-variadic-functions.md) |
-| | `stdalign.h`, `stdnoreturn.h`, `iso646.h` | other spellings for keywords and operators | [07-07](07-07-alignment.md) |
-| interruptions and jumps | `signal.h`, `setjmp.h` | reacting to a signal, jumping out of nested calls | Part 13 |
-| several things at once | `threads.h`, `stdatomic.h` | threads and shared variables | Part 13 |
+| | `stdalign.h`, `stdnoreturn.h`, `iso646.h` | friendlier spellings for some keywords, such as `alignas` | [07-07](07-07-alignment.md) |
+| interruptions and jumps | `signal.h`, `setjmp.h` | reacting when somebody presses Ctrl+C, for example | Part 13 |
+| several things at once | `threads.h`, `stdatomic.h` | parts of a program that run at the same time | Part 13 |
 
-The third column shows only examples. But the list of *headers* is complete. If a function needs any other header, for example `unistd.h`, it does not belong to standard C. And even some functions in these headers are additions: `strdup` in `string.h` and `setenv` in `stdlib.h` come from POSIX, the standard for systems such as Linux and macOS. They are not worse for that. But you should know it, because a program with them does not run everywhere. (C23 has taken over a few of them, `strdup` for example.)
+The third column shows only examples. But the list of *headers* is complete. If a function needs any other header, for example `unistd.h`, it does not belong to standard C. And even in these headers, your computer offers some functions that are *not* in the C standard. Two examples are `strdup` in `string.h` and `setenv` in `stdlib.h`. They come from POSIX, the standard for systems such as Linux and macOS. You may use them. But a program that uses them does not run on every system. (C23 has added a few of them to the C standard, for example `strdup`.)
 
 ::: mental-model A public library
-The header files are the catalogue cards. On each card, it says what a book is called and how you order it, but the card is not the book. The books themselves are in the store room: that is the finished machine code in the library file `libc`. The linker fetches them.
+In an old public library, the books are in a store room that you cannot enter. At the front desk, there is a box with small cards. On each card, you read the title of a book, and how to order it. This box is the catalogue. A card is not the book.
 
-So `#include <math.h>` gives you the *card* for `sqrt`. If the store room for it is a separate one, you must also name it, with `-lm`.
+The header files are such cards. In `string.h`, you read that there is a function `strlen`, what it takes, and what it hands back. But the function itself, its finished machine code, is not there. It is in the store room: in a library file with the name `libc`. The linker makes the connection between your program and this file.
+
+The functions for mathematics are in a store room of their own, a file with the name `libm`. So `#include <math.h>` gives you the *card* for `sqrt`, and with `-lm`, you tell the linker about the second store room.
 
 ```flow alt="Your source file and the header go to the compiler, which makes an object file. The object file and the library go to the linker, which makes the program."
 your .c file -> compiler
 math.h (only the cards) -> compiler
 compiler -> object file -> linker -> program
-libm (the machine code) -> linker
+libc and libm (the machine code) -> linker
 ```
 
 **Where this breaks down:** in a public library, you can take a book off the shelf and look at it. For C, too, the source text exists (glibc is open source), but your computer normally only has the machine code.
@@ -81,14 +83,16 @@ libm (the machine code) -> linker
 ::: fun-fact The library came later
 In the beginning, C had no input and output at all, and it still has none in the language itself. `printf` is not a keyword. It is a function like yours.
 
-Dennis Ritchie, who developed C, describes in his history of the language how the library came about. Around 1973, the C compiler was carried over to other machines. The language could not live there in isolation, he writes. So Mike Lesk wrote a "portable I/O package": the same functions for input and output on every machine. It was later reworked, and became the *standard I/O* routines. This is the name that is still in your first line: `stdio.h`.
+Dennis Ritchie, who developed C, tells in his history of the language how the library came about. At first, C ran only on one kind of computer, with the operating system Unix. A program that wanted to print something asked Unix directly.
 
-So the library was not planned on a drawing board. It is a collection of what people really needed when their programs moved from one computer to another. This explains why some names are so short, and why some things are found in surprising places.
+Around 1973, Ritchie's colleagues made C compilers for other computers as well, which did not have Unix. Now there was a problem: a program could be compiled there, but it could not print anything, because there was no Unix that it could ask. So Mike Lesk, a colleague, wrote a collection of functions for input and output that a program could call in the same way on every computer. Inside, they were different for each computer. It was later improved, and was then called the *standard input/output* functions. This name is still in the first line of your programs: `stdio.h`.
+
+So the library was not designed as a whole, on one day, by one person. It grew. People added what they needed for their own programs. That is why it is not always tidy: `remove`, which deletes a file, is in `stdio.h`, but `system`, which starts a program, is in `stdlib.h`.
 :::
 
 ## Reading a description [Core]
 
-You find `abs` in somebody's program, and want to know exactly what it does. On Linux, the descriptions are already on your computer. In the terminal:
+You find `abs` in somebody's program, and want to know exactly what it does. On Linux, the descriptions are already on your computer. The command `man 3 abs` shows the one for `abs`. (The `3` stands for the chapter about functions of the library.) The page is long. Here, `| head -n 14` lets only the first 14 lines through. Leave it out to see the whole page:
 
 ```console match="abs"
 $ man 3 abs | head -n 14
@@ -108,15 +112,17 @@ SYNOPSIS
        long labs(long j);
 ```
 
-(`3` is the section for functions of the library. If the page is missing, `sudo apt install manpages-dev` brings it. You leave `man` with `q`.) On the internet, cppreference.com describes the whole library of C and C++, with a short example for nearly every function. Make sure that you are on the pages for C.
+The page describes several related functions together. `labs` is the version for `long`, for example. You move through it with the arrow keys, and leave it with `q`. If the page is missing on your computer, install it with `sudo apt install manpages-dev`.
+
+On the internet, cppreference.com describes the whole library of C and C++, with a short example for nearly every function. Make sure that you are on the pages for C.
 
 Such pages are dense. You do not need to read everything. Five questions are enough:
 
 1. **Which header?** It is in the first lines, under SYNOPSIS.
 2. **What goes in, and what comes out?** The prototype says it. `const char *` means "I only read". A `char *` without `const` means "I write here", and then the next question is: how much?
-3. **How does it report an error?** This is under RETURN VALUE. Is there an error at all? Is `errno` set?
+3. **How does it report an error?** Further down on the page, there is a part with the title RETURN VALUE. Is there an error at all? Is `errno` set?
 4. **What must I not do?** Look for words such as *undefined*, *must not*, *overlap*, *null*.
-5. **Where does it belong?** STANDARDS says whether it is C, POSIX, or only GNU.
+5. **Where does it belong?** The part with the title STANDARDS says whether the function is in the C standard, only in POSIX, or only in glibc (then it says GNU).
 
 Here are the answers for three functions that you know:
 
@@ -125,8 +131,8 @@ Here are the answers for three functions that you know:
 | Header | `stdlib.h` | `stdlib.h` | `string.h` |
 | In | a text, a place for the end, the base | a number of bytes | a target, a source |
 | Out | the number | an address | the target |
-| Error | `end`, and `errno` for too large numbers | `NULL` | none |
-| Forbidden | a base such as 1 | using more than you asked for | a target that is too small, overlapping |
+| Error | no number: `end` is the start of the text. Too large: `errno` | `NULL` | none |
+| Forbidden | a base other than 0 or 2 to 36 | writing behind the end of the memory that you get | a target that is too small, or that overlaps with the source |
 
 The most interesting box is "Error: none" for `strcpy`. A function that cannot report anything wants you to have checked everything beforehand.
 
@@ -136,7 +142,7 @@ When you use a function for the first time, write a program of ten lines that do
 
 ## assert.h: what must be true [Core]
 
-You have known `assert` since [Small functions and assert](04-04-small-functions-and-assert.md). The header has only two things in it, one for the running time and one for the time of translation:
+You have known `assert` since [Small functions and assert](04-04-small-functions-and-assert.md). The header has only two things in it. `assert` checks something while the program is running. `static_assert` checks something while the program is being compiled:
 
 ```c file=checks.c
 #include <assert.h>
@@ -144,7 +150,7 @@ You have known `assert` since [Small functions and assert](04-04-small-functions
 #include <stdio.h>
 
 static_assert(CHAR_BIT == 8, "this program needs bytes with 8 bits");
-static_assert(sizeof(int) >= 4, "int is too small for the calculation below");
+static_assert(sizeof(long long) > sizeof(int), "the sum below could overflow");
 
 /* The average of a list. count must not be 0. */
 static int average(const int *list, int count)
@@ -173,9 +179,9 @@ int main(void)
 
 | | `assert(...)` | `static_assert(..., "text")` |
 |---|---|---|
-| is checked | each time the program comes by | once, by the compiler |
+| is checked | each time the program reaches this line | once, by the compiler |
 | may contain | anything | only constants |
-| if it is wrong | message, and the program is aborted | the program is not translated |
+| if it is wrong | a message, and the program ends | an error message, and no program is made |
 | costs | a little time, or nothing with `-DNDEBUG` | nothing |
 
 `static_assert` is another spelling of `_Static_assert`, which you know from [Values and constants](04-11-values-and-constants.md). The spelling without the underscore comes from `assert.h`.
@@ -184,7 +190,10 @@ Remember the border: `assert` is for mistakes of the *programmer*. Wrong input, 
 
 ## limits.h and stdint.h: how large is it? [Core]
 
-The two headers answer the same question from opposite sides. `limits.h` says: "You have an `int`. This is what fits into it, *here*." `stdint.h` says: "You need 32 bits. This is the type for it, *everywhere*."
+Both headers are about the sizes of types, but they help with different questions:
+
+- You have an `int`, and want to know: what is the largest number that fits into it on this computer? The answer is in `limits.h`: `INT_MAX`.
+- You need a type with exactly 32 bits, and want to know: what is it called? The answer is in `stdint.h`: `int32_t`. This name is right on every computer.
 
 ```c file=sizes.c
 #include <limits.h>
@@ -212,6 +221,8 @@ UINT32_MAX 4294967295
 SIZE_MAX   18446744073709551615
 ```
 
+(`UINT32_MAX` can have different types on different computers. So the program converts it to `unsigned long`, and `%lu` always fits.)
+
 The first three values belong to *this* system. On Windows, `LONG_MAX` is 2147483647, and on many Arm systems, `CHAR_MIN` is 0, because `char` has no sign there. The values for `INT16_MAX` and `UINT32_MAX` are the same everywhere.
 
 `stdint.h` has three families. You nearly always want the first one:
@@ -225,14 +236,16 @@ The first three values belong to *this* system. On Windows, `LONG_MAX` is 214748
 What do you take when? For counting and calculating in normal programs: `int`. For sizes and indexes in memory: `size_t`. For files, for data sent over a network, and for the hardware of a chip, where each bit has its place: `uint8_t` to `uint64_t`.
 
 ::: in-firmware Where the size really matters
-On the small AVR chips of the first Arduino boards, an `int` has 16 bits, and on a Cortex-M chip, it has 32. A counter for milliseconds in an `int` overflows on the AVR after 32 seconds. That is why firmware is written nearly entirely with the types from `stdint.h`. The header is even available if there is no operating system and no library: it belongs to the small group of headers that every compiler has to bring along.
+On the small AVR chips of the first Arduino boards, an `int` has 16 bits, and on a Cortex-M chip, it has 32. Suppose a program counts milliseconds in an `int`. The largest `int` with 16 bits is 32767. So on the AVR, the counter overflows after 32767 milliseconds, that is about 33 seconds. On the Cortex-M, the same program runs for 24 days without this problem.
+
+That is why firmware is written nearly entirely with the types from `stdint.h`. With `uint32_t`, the counter behaves in the same way on both chips.
 :::
 
 ```quiz
 Q: Which of these checks needs no running program?
 - [ ] `assert(count > 0)` :: `count` is only known while the program runs.
 - [x] `static_assert(sizeof(long) == 8, "...")` :: Yes. The compiler knows the size.
-- [ ] `if (value > INT_MAX)` :: An `if` is always decided at running time.
+- [ ] `if (count == 0)` :: This is also decided only while the program runs.
 why: `static_assert` works with constants, and the compiler checks it once.
 ```
 
@@ -249,7 +262,7 @@ Every kitchen has a drawer for things that fit nowhere else. In C, it is called 
 | the program and its surroundings | `exit`, `atexit`, `abort`, `getenv`, `system` | [10-08](10-08-ending-a-program.md), [09-20](09-20-arguments-and-environment.md) |
 | whole numbers | `abs`, `labs`, `llabs`, `div`, `ldiv`, `lldiv` | here |
 
-Only the last one is new. `abs` hands back a number without its sign. `div` divides, and gives the result *and* the remainder, in a structure:
+You have already used some of these functions. The others have chapters of their own, so only the last compartment is explained here. `abs` hands back a number without its sign. `div` divides, and gives the result *and* the remainder, in a structure:
 
 ```c file=whole.c
 #include <stdio.h>
@@ -270,15 +283,22 @@ int main(void)
 distance from 3 to 10: 7
 ```
 
-`quot` stands for *quotient*, the result of a division, and `rem` for *remainder*. You could just as well write `135 / 60` and `135 % 60`. That is not slower: with optimisation, the compiler normally makes one single division out of the two. `div` is only convenient if you want to hand back both together.
+`quot` stands for *quotient*, the result of a division, and `rem` for *remainder*. You could just as well write `135 / 60` and `135 % 60`. Two calculations are not slower than one call of `div`: with `-O2`, the compiler notices that both belong to the same division, and normally divides only once. `div` is convenient if a function should hand back both numbers together.
 
-The letters in front follow a pattern that you will meet everywhere in the library: nothing for `int`, `l` for `long`, `ll` for `long long`. In `math.h`, it is nothing for `double`, `f` for `float` and `l` for `long double`, at the end of the name: `sqrt`, `sqrtf`, `sqrtl`.
+Many functions exist in several versions, for different types. You recognise the type by a letter in the name. But there are two different systems, and this is confusing at first:
+
+| | Where is the letter? | Versions |
+|---|---|---|
+| whole numbers, `stdlib.h` | in front of the name | `abs` for `int`, `labs` for `long`, `llabs` for `long long` |
+| numbers with a point, `math.h` | at the end of the name | `sqrt` for `double`, `sqrtf` for `float`, `sqrtl` for `long double` |
+
+And one name is an exception that you should simply remember. To remove the sign of a `double`, the function is called `fabs`. The `f` in front stands for *floating point*. So `abs` is only for `int`.
 
 `stdlib.h` also has the constants `EXIT_SUCCESS` and `EXIT_FAILURE` for the end of `main`.
 
 ## stddef.h: a few basic terms [Core]
 
-The smallest useful header contains no function at all, only names: `size_t`, `ptrdiff_t` (the distance between two pointers), `NULL`, `offsetof`, `max_align_t` (the type with the strictest alignment) and `wchar_t`.
+The smallest useful header contains no function at all, only names: `size_t`, `ptrdiff_t` (the distance between two pointers), `NULL`, `offsetof`, `max_align_t` (from the chapter about [Alignment](07-07-alignment.md)) and `wchar_t` (from the one about [Wide characters](06-15-wide-characters.md)).
 
 You have rarely included it, and `size_t` still worked. The reason is that `stdio.h`, `stdlib.h` and `string.h` also define `size_t` and `NULL`. If a header file of *your own* needs only `size_t`, then `stddef.h` is the right one: it brings along nothing else.
 
@@ -308,7 +328,7 @@ int main(void)
 
 **Fixed:** `fabs(difference)` from `math.h`.
 
-**How to avoid it:** always translate with `-Wextra`. Then GCC says exactly what is wrong:
+**How to avoid it:** always translate with `-Wextra`. Then GCC says exactly what is wrong. (The end of the command, `2>&1 | grep warning`, only shortens the output: it shows only the lines with the word `warning`.)
 
 ```console match="Wabsolute-value"
 $ gcc -std=c17 -Wall -Wextra -c wrong-abs.c 2>&1 | grep warning
@@ -344,7 +364,7 @@ no-header.c:5:21: warning: incompatible implicit declaration of built-in functio
 no-header.c:5:21: note: include ‘<string.h>’ or provide a declaration of ‘strlen’
 ```
 
-**What you see:** `implicit declaration of function` means "you are using this function, but I have never heard of it". GCC even names the header that is missing. With older versions of GCC (before 14), this is only a warning, and the program may calculate nonsense.
+**What you see:** `implicit declaration of function` means "you are using this function, but I have never heard of it". GCC even names the header that is missing. (The lines with `+++` and `+#include` show what you should add to your file. You can ignore the message about the "built-in function": it is a consequence of the same mistake.) With older versions of GCC (before 14), this is only a warning, and the program may calculate nonsense.
 
 **Why:** the function exists in the library, but its catalogue card is missing. Without a prototype, the compiler knows neither the types of the arguments nor that of the result.
 
@@ -355,15 +375,16 @@ no-header.c:5:21: note: include ‘<string.h>’ or provide a declaration of ‘
 
 Some shorter ones:
 
-- **A function of your own with a name from the library**, such as `round` or `remove`. If you include the header that declares it, the compiler reports an error. Without the header, a function that is not `static` may take the place of the real one in the whole program, and that is undefined behaviour. Choose another name. Names that begin with `str`, `mem`, `is` or `to` and a small letter are also reserved for future functions of the library. `is_empty` with an underscore is fine.
+- **A function of your own with a name from the library**, such as `round` or `remove`. If you include the header that declares it, the compiler reports an error. If you do not include it, there may be no message at all, and this is worse. Your program then contains two functions with the name `remove`. If a function of the library itself wants to call `remove`, it may get *yours*. The behaviour is undefined. So choose another name, such as `remove_entry`.
+- **A name that the library might need later.** The standard keeps some beginnings free for future functions: `str`, `mem`, `is` and `to`, if a small letter follows. So do not call a function `isempty` or `total`, for example. `is_empty` is fine, because an underscore follows. (This is for functions. A local variable `total` is no problem.)
 - **`abs(INT_MIN)`.** There is no positive counterpart to the smallest `int`. The behaviour is undefined.
 - **`#include "stdio.h"`** with quotes works, but first looks in your own folder. For the library, use `< >`.
-- **Trusting an example from the internet that includes `conio.h`, `windows.h` or `bits/stdc++.h`.** These do not belong to standard C.
+- **Trusting an example from the internet that includes `conio.h` or `windows.h`.** They exist only on Windows.
 
 ::: wondering
-**Does each `#include` make my program larger?** No. A header contains nearly only declarations, and they create no machine code. With normal, dynamic linking, the functions themselves are not even in your program, but in the shared library.
+**Does each `#include` make my program larger?** No. A header contains nearly only declarations, and they create no machine code. And the functions? On Linux, the program normally only contains a note: "I need `strlen` from `libc`". The function itself stays in the library file, and is connected when the program starts, as you know from [Loading a program](09-05-loading-a-program.md).
 
-**Why do I need `-lm` for `math.h`, but nothing for the others?** For historical reasons, the functions for mathematics are in a library of their own, `libm`. All others are in `libc`, which GCC always adds. The standard knows nothing of this, and some systems do without the separation.
+**Why do I need `-lm` for `math.h`, but nothing for the others?** For historical reasons, the functions for mathematics are in a library of their own, `libm`. All others are in `libc`, which GCC always adds. On some other systems, both are in one file, and `-lm` is not necessary.
 
 **Should I use a library function even if my own would be three lines long?** Mostly yes. Whoever reads `strlen` knows at once what happens. With your own version, they have to check it. The exception is a function whose behaviour does not fit, and you will meet some of these in this part.
 :::
@@ -372,7 +393,7 @@ Some shorter ones:
 
 C23 has two more headers. `stdbit.h` counts and searches bits, and `stdckdint.h` calculates with a check for overflow. At the same time, some headers have become unnecessary, because `bool`, `true`, `false`, `alignas` and `static_assert` are now keywords. The old headers are still there, so that existing programs work. You will find the details in Part 13.
 
-You can ask the compiler whether a header exists. In C23, `__has_include` is standard, and GCC knows it in all modes:
+You can ask the compiler whether a header exists. `__has_include` belongs to the standard since C23. GCC also understands it with `-std=c17`, as here. (The header `stdckdint.h` has been there since GCC 14.)
 
 ```c file=has.c
 #include <stdio.h>
@@ -400,11 +421,11 @@ Look at what they have in common: not one of them needs a function that has to b
 
 ## The exact rules [Expert]
 
-- Standard headers may be included in any order and as often as you like. The only exception is `assert.h`: its effect depends on whether `NDEBUG` is defined at the moment of the `#include`, and it may change from one time to the next.
-- Every function of the library may *also* exist as a macro. The macro must calculate each argument exactly once, except where the description says otherwise (`getc` and `putc`, for example). If you want the function for sure, put the name in brackets: `(toupper)(c)`, or write `#undef toupper`.
-- Names that begin with an underscore and a capital letter, or with two underscores, are always reserved. Other names with an underscore at the beginning are reserved outside of functions. So `_count` is allowed as a local variable, but not as a function or a global variable.
+- Standard headers may be included in any order and as often as you like. The only exception is `assert.h`: you may include it several times in one file. Each time, it looks again whether `NDEBUG` is defined at this place, and switches `assert` on or off from there on.
+- A header may define a function of the library *in addition* as a macro, for more speed. Normally, you do not notice it, because the macro must calculate each argument exactly once. (There are exceptions such as `getc` and `putc`. Their descriptions say so.) If you want to be sure that the real function is called, write `(toupper)(c)`. A macro with parameters is replaced only if the bracket follows directly behind its name. Here, there is a `)` in between.
+- Names such as `_Name` (an underscore and a capital letter) and `__name` (two underscores) belong to the compiler and the library. Never use them. A name such as `_name` (an underscore and a small letter) is allowed for a local variable, but not for a function or a global variable. The simplest rule: do not begin any name with an underscore.
 - If you call a function of the library with an invalid value, such as a null pointer or an address outside of an object, the behaviour is undefined, unless its description expressly allows it. This holds even if the size is 0: `memcpy(NULL, NULL, 0)` is undefined in C17. (The next version of the standard after C23 is meant to allow this case.)
-- `errno` may be changed by any function of the library, also by a successful one, unless its description says otherwise.
+- `errno` may be changed by any function of the library, also by a successful one, unless its description says otherwise. So if you need its value, copy it into a variable at once, before you call anything else, even `printf`.
 
 ## Exercises [Core]
 
@@ -499,7 +520,7 @@ int main(void)
 ```
 
 ::: hint
-Only if `b` is positive can the sum become too large. Then the question is: is `a` larger than `INT_MAX - b`?
+If `b` is positive, the sum can become too large. Then the question is: is `a` larger than `INT_MAX - b`? If `b` is negative, the sum can become too small. The question for this case is the mirror image, with `INT_MIN`.
 :::
 
 ::: solution
@@ -543,7 +564,7 @@ All tests passed.
 :::
 
 ::: exercise 3 Repair the catalogue cards
-This program should print the length of a word, the distance between two temperatures, and whether a letter is a capital one. There are three mistakes that have to do with headers. In addition, one function is written by hand although the library has it: use the finished one. Save it as `ex3.c`.
+This program should print the length of a word, the distance between two temperatures, and whether a letter is a capital one. It does not compile: some headers are missing, and one function has the wrong type. In addition, `isupper` is written by hand, although the library has it: use the finished one. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -576,7 +597,7 @@ capital letter: yes
 ```
 
 ::: hint
-Two headers are missing completely. For which names?
+Go through the program, and look for each name that is not from `stdio.h`: `strlen`, `abs`, `EXIT_SUCCESS`, `isupper`. In which header is it?
 :::
 
 ::: hint
@@ -610,7 +631,7 @@ int main(void)
 capital letter: yes
 ```
 
-The three: no `string.h` for `strlen`, no `stdlib.h` for `EXIT_SUCCESS` and `abs`, and `abs` in place of `fabs`. The hand-made `isupper` was allowed, as long as `ctype.h` was not included. But it is one more function that somebody has to check.
+What was wrong: there was no `string.h` for `strlen`, and no `stdlib.h` for `EXIT_SUCCESS` and `abs`. And `abs` is for `int`, so the 2.5 would have become 2. The hand-made `isupper` was replaced by the one from `ctype.h`. It is one function less that somebody has to check.
 :::
 :::
 
@@ -682,10 +703,10 @@ Write `ex5.c`, a program that gets names from the library as arguments, and prin
 - Put the names into a table. These are enough: `printf`, `fopen`, `strlen`, `memcpy`, `malloc`, `exit`, `isdigit`, `sqrt`, `INT_MAX`, `uint8_t`, `size_t` (take `stddef.h`), `assert`.
 - Each header is printed only once, in alphabetical order.
 - For an unknown name, print `unknown: ` and the name on `stderr`. The others are still printed, but the program returns 1.
-- Without an argument, print exactly `Usage: headers NAME...` on `stderr`, and return 2.
+- Without an argument, print exactly `Usage: headers NAME...` on `stderr`, and return 2. (`headers` is what the finished tool would be called.)
 
 ::: hint
-Make two tables: one of the headers in alphabetical order, and one of the names, each with the *number* of its header. An enum gives the headers names.
+Make two arrays. The first contains the names of the headers, in alphabetical order. The second contains one structure for each name: the name itself, and at which index of the first array its header stands. So that you do not have to write numbers, give these indexes names with an `enum`: `ASSERT`, `CTYPE` and so on.
 :::
 
 ::: hint
@@ -822,7 +843,7 @@ why: What the function does not report, you have to check beforehand.
 | To do this | Write this |
 |---|---|
 | read a description | `man 3 strtol` |
-| check at translation time | `static_assert(CHAR_BIT == 8, "text");` |
+| check while compiling | `static_assert(CHAR_BIT == 8, "text");` |
 | largest `int`, largest size | `INT_MAX`, `SIZE_MAX` |
 | without a sign | `abs(i)`, `labs(l)`, `fabs(d)` |
 | result and remainder | `div_t r = div(a, b);` then `r.quot`, `r.rem` |
