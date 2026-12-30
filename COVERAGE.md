@@ -251,10 +251,10 @@ Before finishing a chapter, check its text against its lines here and update the
 06-13 | reviewed | safe input with fgets and strtol
 06-13 | reviewed | errno, first look
 06-13 | reviewed | a reusable read_int
-06-14 | todo | character sets
-06-14 | todo | Unicode
-06-14 | todo | UTF-8
-06-14 | todo | Linux vs Windows text
+06-14 | reviewed | character sets
+06-14 | reviewed | Unicode
+06-14 | reviewed | UTF-8
+06-14 | reviewed | Linux vs Windows text
 06-15 | todo | wide characters
 06-15 | todo | uchar.h
 06-15 | todo | character conversion

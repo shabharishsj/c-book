@@ -68,10 +68,10 @@ The most important encoding today is **UTF-8**. Nearly all web pages use it, and
 | up to U+FFFF | 3 | `1110xxxx 10xxxxxx 10xxxxxx` |
 | up to U+10FFFF | 4 | `11110xxx 10xxxxxx 10xxxxxx 10xxxxxx` |
 
-Work it out once for `ë`, U+00EB. In binary, that is `11101011`. Two bytes have room for 11 bits, so we write it as `00011 101011`. Put into the pattern: `110`**`00011`** and `10`**`101011`**. In hex, that is `c3 ab`. Look at the output above: there it is.
+Work it out once for `ë`, U+00EB. In binary, that is `11101011`. The pattern for two bytes has 5 and 6 places with an x, so there is room for 11 bits. We put three zeros in front, and then cut the number into 5 and 6 bits: `00011 101011`. Put into the pattern: `110`**`00011`** and `10`**`101011`**. In hex, that is `c3 ab`. Look at the output above: there it is.
 
 ```layers alt="The code point U+00EB in binary is 11101011. It is split into 00011 and 101011. With the marks 110 and 10 in front, the bytes are 11000011 and 10101011, or c3 ab in hex."
-code point U+00EB | 000 1110 1011
+code point U+00EB | 00011101011
 split into 5 and 6 bits | 00011 | 101011
 with marks in front | 110 00011 | 10 101011
 in hex | c3 | ab
@@ -151,7 +151,7 @@ int main(void)
 
 ### Cutting
 
-If a text has to fit into a field of 5 bytes, it must not be cut in the middle of a character. Go back until the place is the beginning of a character:
+If a text has to fit into a field of 5 bytes, it must not be cut in the middle of a character. If you keep `max` bytes, `text[max]` is the first one that is thrown away. If this one is a continuation, its character has been cut in two. So go back until `text[max]` is the *beginning* of a character:
 
 ```c file=cut.c
 #include <stdbool.h>
@@ -307,7 +307,7 @@ Some shorter ones:
 - **`char` as an index or number.** The bytes from 128 on are negative on a PC. Convert to `unsigned char`.
 - **An array that is too small.** 20 letters can need up to 80 bytes.
 - **`%-10s` for columns.** `printf` counts bytes. With `Zoë`, the column is one place too narrow.
-- **A file that begins with `ef bb bf`.** Some Windows programs put this mark at the start of UTF-8 files (BOM). The first word is then not equal to what you see.
+- **A file that begins with `ef bb bf`.** Some Windows programs put this mark at the start of UTF-8 files (BOM). The first word is then not equal to what you see. Compare the first three bytes, and skip them.
 
 ::: wondering
 **How wide is a character on the screen?** It is not always one place. `李` takes two in the terminal, and some characters take none at all. For this, there is a function called `wcwidth`, and it is a science of its own.
@@ -324,7 +324,7 @@ Call it `size` or `bytes` in your programs if you mean bytes, and `characters` i
 ::: fun-fact Designed on a placemat
 In September 1992, Ken Thompson and Rob Pike from Bell Labs got a call. A committee was looking for a way to write Unicode in bytes, and there was a proposal that they did not like. In the evening, they went to eat in a diner in New Jersey. There, Thompson worked out the pattern with the leading ones, and wrote it on a paper placemat. Pike watched.
 
-Within a few days, they had changed their entire operating system to it. Then they sent the proposal to the committee, and it was accepted. Ken Thompson had already created Unix and the predecessor of C. Today, nearly every text on the internet is stored in the way that was drawn on that placemat. Pike later wrote that he wished they had kept it.
+Within a few days, they had changed their entire operating system to it. Then they sent the proposal to the committee, and it was accepted. Ken Thompson had already created Unix and the predecessor of C. Today, nearly every text on the internet is stored in the way that was drawn on that placemat. Pike later wrote that he wished they had kept the placemat.
 :::
 
 ::: bug-story The message that switched off phones
@@ -404,6 +404,8 @@ int main(void)
 U+005A U+006F U+00EB U+0020 U+20AC U+1F600
 U+0061 U+FFFD U+0062
 ```
+
+(`"a\xC3" "b"` are two texts that the compiler joins. They are separated so that the `b` is not taken for a hex digit. The numbers from D800 to DFFF are set aside for another encoding, UTF-16, and are never characters.)
 
 U+FFFD is the official *replacement character*, `�`. It means: "here was something that could not be read."
 
@@ -610,7 +612,7 @@ int main(void)
 :::
 
 ::: hint
-Which bytes should *not* be counted? Those that begin with `10`. The test in the function asks for `11`. For the spaces: `printf("%s%*s| %2d\n", name, width, "", price)`. With `%*s`, the width comes from an argument.
+Which bytes should *not* be counted? Those that begin with `10`. The test in the function asks for `11`. For the spaces: `printf("%s%*s| %2d\n", name, width, "", price)`. With `%*s`, the width comes from an argument. (The missing `unsigned char` does no harm in this case, because `& 0xC0` looks only at two bits.)
 :::
 
 ::: solution
@@ -656,7 +658,7 @@ Write a program `ex4.c` with the function
 
 `size_t encode(uint32_t code, char *to)`
 
-It writes the character with this code point as UTF-8 into `to`, with an end mark, and hands back the number of bytes. `to` must have at least 5 places. For numbers that are not allowed (above 0x10FFFF, and from 0xD800 to 0xDFFF), it writes nothing except the end mark, and hands back 0.
+It writes the character with this code point as UTF-8 into `to`, with an end mark, and hands back the number of bytes. `to` must have at least 5 places. For numbers that are not characters (above 0x10FFFF, and from 0xD800 to 0xDFFF, which are reserved for UTF-16), it writes nothing except the end mark, and hands back 0.
 
 Test it with `assert` for U+0041, U+00EB, U+20AC, U+1F600, and for one that is not allowed. Then print the Greek alphabet, U+03B1 to U+03C9, in one line:
 
@@ -665,7 +667,7 @@ Test it with `assert` for U+0041, U+00EB, U+20AC, U+1F600, and for one that is n
 ```
 
 ::: hint
-For two bytes: the first one is `0xC0 | (code >> 6)`, and the second one is `0x80 | (code & 0x3F)`.
+For two bytes: the first one is `0xC0 | (code >> 6)`, and the second one is `0x80 | (code & 0x3F)`. To store them in a `char`, put a cast in front: `(char)(...)`. The bits stay the same.
 :::
 
 ::: hint
