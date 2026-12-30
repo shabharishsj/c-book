@@ -1,9 +1,9 @@
 # Progress
 
 ## Next step
-**Finish 05-99** (Part 5 wrap-up): newbie review, browser check, Part 5 rows in the tables below. Then write 06-01.
+**Write 06-02** (The swap example, from tools/sample/00-04-pilot-swap.md), after the newbie review of 06-01 (drafted, passes the check).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
-The thermostat project of 05-99 starts from the solution of 04-99. No warm-up; include true stories.
+06-99 is a word counter (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
 ## Approvals and feedback
 - 2026-12-30: "Keep performing your work until we hit the usage limit": several chapters in a row are
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 06-01, Tony Hoare, null reference 1965, talk 2009: infoq.com/presentations/Null-References-The-Billion-Dollar-Mistake-Tony-Hoare
 - 05-99, David Warren and the black box, 1953-56: spectrum.ieee.org/the-inventor-of-the-black-box-was-told-to-drop-the-idea-and-get-on-with-blowing-up-fuel-tanks, nma.gov.au/defining-moments/resources/black-box-invented
 - 05-06, Wii signing bug (strncmp), 2008: wiibrew.org/wiki/Signing_bug, marcan.st/uploads/25c3_console_hacking
 - 06-14 (idea), the "Effective Power" text that crashed iPhones, May 2015: snopes.com/iphone-effective-power-imessage-glitch
@@ -146,7 +147,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - Kit: only Edge was tried with pages opened from disk; Firefox, Safari and a screen reader
   were not. QEMU has not run a program yet (needed before Part 16).
 
-- Browser checks of Parts 1 to 4, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
+- Browser checks of Parts 1 to 5, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
   mode and phone width were fine in the built-in browser.
 - 01-08: Clang and MSVC are described, not run (not installed).
 - 01-02: seven command blocks are NOT TESTED (WSL install, Multipass on a Mac, apt install, Docker,
@@ -204,6 +205,13 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | NaN | a note that says "unknown" | a program does not stop to ask | 04-14 |
 | static variable | a notebook in a locked drawer | there is only one notebook | 04-15 |
 | decisions and input/output | the kitchen and the waiter | a kitchen remembers its fridge | 04-99 |
+| debugger | a film and the pause button | it cannot go back; a program that measures time notices | 05-01 |
+| array | houses in a street, built wall to wall | nothing marks the end of the street | 05-02 |
+| array in a function | the address of the first house for a painter | the painter does not see where your street ends | 05-03 |
+| grid | a page of text: one long ribbon, cut into lines | the end of a row is a border for C | 05-04 |
+| string | a goods train with a red lamp on the last wagon | behind the last wagon, memory goes on | 05-05 |
+| copying with a limit | writing on a label for a jar | a program does not see that the name was cut off | 05-06 |
+| ring buffer | a round table with twelve plates | an array does not show which one is fresh | 05-99 |
 | fixing the first error | following directions through a town; after one wrong turn all later steps look wrong | GCC tries to find its way back | 01-05 |
 | binary | light switches with 8, 4, 2, 1 painted above | memory loses its bits without power; bits do not say what they mean | 01-06 |
 | planning | a drawing before the house | code is easier to change than a house | 01-07, 01-99 |
@@ -255,6 +263,13 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 04-14 | infinity, NaN, `math.h`, `isfinite`, `isnan`, `isinf`, `float.h`, `%e`, `%g`, [Deeper] subnormal, [Expert] `%a` |
 | 04-15 | storage duration, automatic, `static`, `extern`, linkage, [Deeper] `auto`, `register`, [Expert] temporary lifetime |
 | 04-99 | refactoring, state |
+| 05-01 | crash, signal, SIGSEGV, SIGFPE, SIGABRT, `-g`, AddressSanitizer, debugger, GDB (`run`, `backtrace`, `frame`, `print`, `break`, `next`, `step`, `continue`), breakpoint, `stderr`, [Deeper] watchpoint, valgrind, [Expert] core dump |
+| 05-02 | array, element, index, initialiser with zeros, `sizeof a / sizeof a[0]`, out of bounds, histogram, [Deeper] designated initialiser |
+| 05-03 | decay, array and length, `const` parameter, `size_t` for lengths, search, filter, selection sort, `NULL` (named), [Deeper] lookup table, [Expert] `static` in a parameter |
+| 05-04 | grid, row order, `int g[][COLS]`, neighbours, [Deeper] cache, variable-length array |
+| 05-05 | string, null character, string literal, `const char *`, buffer, buffer overflow, [Deeper] joining literals, all escape sequences |
+| 05-06 | length and size, safe copy, compare, grid of words, `%7s`, [Deeper] timing attack, [Expert] `strncpy`, `strlcpy` |
+| 05-99 | ring buffer |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -298,19 +313,18 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 04-13 | 15 digits; each result is rounded; tolerance | rounding errors are random | true story |
 | 04-14 | NaN is contagious and equal to nothing | `x == NAN` finds it | question |
 | 04-15 | one variable for all calls; static starts at 0 | `static int n = 0;` is carried out each time | broken program |
+| 05-01 | make it happen again, sanitizer, then GDB; go back to the cause | the line of the crash is the mistake | broken program |
+| 05-02 | from 0, smaller than the size; nothing checks it | C reports a wrong index | demo |
+| 05-03 | the function works on the original; hand over the length | `sizeof` works in the function | question |
+| 05-04 | first row, then column; rows lie one behind the other | the number of rows is needed in the parameter | true story |
+| 05-05 | `'\0'` ends a string; one byte more | `==` compares texts | question |
+| 05-06 | copy with `size - 1`, always set the end mark | a comparison that gives 0 means "different" | true story |
 | 06-02 (pilot) | pass an address to let a function change your variable | swapping the pointers swaps the values | broken program |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
 
-For 06-01:
-```
-Q: After `int n = 7; int *p = &n;`, what is `*p`?
-- [ ] The address of `n` :: That is `p` itself, without the star.
-- [x] The value 7 :: Yes. `*p` means "the variable that `p` points to", and that is `n`.
-- [ ] The address of `p` :: That would be `&p`.
-why: `&` gives you an address. `*` goes from an address to the variable stored there.
-```
+None are left. (The one for 06-01 was used on 2026-12-30.)
 
 ## Outline
 Status: todo, writing (last finished section), written, tested, reviewed.
@@ -387,7 +401,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 05-05-strings | Strings | reviewed
   - Note: Order: array and string basics, then pointers, then string and memory functions (06-10 on).
 - 05-06-strings-by-hand | Strings by hand | reviewed
-- 05-99 Part 5 wrap-up - todo
+- 05-99 Part 5 wrap-up - reviewed
   - Project: thermostat v3: reading history
 
 ### Part 6: Pointers, then text

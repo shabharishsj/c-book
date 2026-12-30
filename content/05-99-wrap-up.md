@@ -70,6 +70,8 @@ history[stored % HISTORY] = value;
 stored++;
 ```
 
+The first line belongs into a function `store`. The second one stays with the caller, because a function could change only its own copy of `stored`.
+
 `stored` counts *all* the readings since the start and never goes back. This one variable tells you everything:
 
 | Question | Answer |
@@ -115,7 +117,7 @@ case STATUS:
     /* ... */
 ```
 
-A shortened command fits if the *name in the table* begins with what was typed. You have already written the function for that in an exercise.
+`COMMANDS` stands behind the last real command, so it is the number of commands. A shortened command fits if the *name in the table* begins with what was typed: `starts_with(names[i], word)`. You wrote this function in exercise 2 of [the last chapter](05-06-strings-by-hand.md). The array for the word needs 10 places (`WORD` in the solution), and it is read with `%9s`.
 
 ### Step by step
 
@@ -603,7 +605,7 @@ Goodbye.
 
 Look at which parts of version 2 you had to change: the menu, and one place in the loop. `decide`, `next_room`, `to_tenths` and all their tests are the same as before, letter by letter. That is the reward for the work of the last wrap-up. In a program with one long `main`, this extension would have been a day of searching.
 
-`main` has now seven variables. That is still all right, but it is becoming tight. In Part 8, you will put things that belong together into *one* variable, a structure.
+`main` now has eight variables that live as long as the program. That is still all right, but it is becoming tight. In Part 8, you will put things that belong together into *one* variable, a structure.
 
 ### Make it yours
 
@@ -625,7 +627,7 @@ This program should count the words in a fixed text and find the longest one. Wo
 longest: quick (5)
 ```
 
-If several words have the same length, the first one counts. There are five mistakes from all over Part 5. Save it as `ex2.c`, and use the sanitizers.
+If several words have the same length, the first one counts. There are six mistakes from all over Part 5. Save it as `ex2.c`, and use the sanitizers.
 
 ```c file=ex2-starter.c starter
 #include <stdio.h>
@@ -725,7 +727,7 @@ int main(void)
 longest: quick (5)
 ```
 
-The five mistakes: `sizeof` in place of the length, no room for the end mark, no end mark set, two spaces counted as a word, and `>=` in place of `>`. With `<=` in the head of the loop, the end mark is looked at as well, and it finishes the last word.
+The six mistakes: `sizeof` in place of the length, no room for the end mark, no end mark set, two spaces counted as a word, `>=` in place of `>`, and `<` in the head of the loop. With `<=`, the end mark is looked at as well, and it finishes the last word.
 :::
 :::
 
@@ -816,7 +818,7 @@ why: Decisions that know nothing about input and output can be used everywhere.
 | from the oldest to the newest | `copy_in_order` |
 | table of texts | `names[COMMANDS][WORD]` in `find_command` |
 | read a word safely | `scanf("%9s", word)` |
-| number of rows for free | `COMMANDS` as the last name in the `enum` |
+| number of rows for free | `COMMANDS`, directly behind the last command in the `enum` |
 :::
 
 Again and again, you have read "that is an address, more about it in Part 6". Now it is time. In the next part, you learn the thing that C is famous and feared for, and you will see that you have already been using it for a long time.

@@ -202,7 +202,7 @@ Before finishing a chapter, check its text against its lines here and update the
 05-06 | reviewed | writing your own length, copy and compare
 05-06 | reviewed | arrays of strings as a 2D array
 05-06 | reviewed | reading a word with a width limit
-05-99 | todo | part project and mixed revision quiz
+05-99 | reviewed | part project and mixed revision quiz
 
 ## Part 6: Pointers, then text
 06-01 | todo | addresses

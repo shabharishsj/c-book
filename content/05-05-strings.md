@@ -36,7 +36,7 @@ The sanitizer says `stack-buffer-overflow`: something has read beyond the end of
 
 A **string** in C is an array of `char` in which a character with the value 0 marks the end. This character is written `'\0'` and is called the **null character**. When you write `"cat"`, the compiler adds it by itself:
 
-```memory-diagram title="char word[] = &quot;cat&quot;;"
+```memory-diagram title="The word cat in memory"
 # Four bytes for three letters
 [main]
 word[0] | 1000 | 'c'
