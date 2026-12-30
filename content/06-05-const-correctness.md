@@ -24,7 +24,14 @@ limit = 5, *p = 6
 same place: 1
 ```
 
-It is one and the same place in memory, and it is said to contain 5 and 6. What has happened? The program promised with `const` that `limit` never changes. The compiler believed it and put a 5 directly into the `printf`, without looking into memory. Then the program broke its promise, with a cast. The behaviour is undefined, and this is what it can look like.
+It is one and the same place in memory, and it is said to contain 5 and 6. What has happened?
+
+1. The program promised with `const` that `limit` never changes.
+2. The compiler believed it. In the `printf`, it did not read `limit` from memory. It put a 5 there directly, while it was compiling.
+3. The program broke its promise, with a cast. When it runs, `*p = 6` writes a 6 into the place of `limit`.
+4. The `printf` prints the 5 that was put in beforehand, and for `*p`, the 6.
+
+The behaviour is undefined, and this is what it can look like.
 
 `const` is a promise to the compiler, and also to every person who reads your code. In this chapter, you learn how to say precisely *what* you promise. With pointers, there are two different things that can stay constant.
 
@@ -176,6 +183,14 @@ int main(void)
 100
 ```
 
+This is what may be handed to which parameter:
+
+```layers alt="An array that may change can be handed to both kinds of parameters. A const array can be handed only to a parameter with const."
+The array | to `const int *list` | to `int *list`
+`int changing[3]` | allowed | allowed
+`const int fixed[3]` | allowed | warning: the promise would be lost
+```
+
 `count_above` accepts both arrays. `cut_to` accepts only the one that may be changed. With `cut_to(fixed, 3, 100)`, the compiler would warn.
 
 This has a consequence that surprises many people: a missing `const` is *infectious*. Suppose `count_above` had no `const`, although it changes nothing. Then the compiler would warn each time you hand over a constant table such as `fixed`. And another function that has promised `const` for its own parameter could not hand it on without a warning. So put the `const` in **from the beginning**, in every function that only reads. Adding it later to a large program is hard work, because one function after the other is affected.
@@ -229,9 +244,9 @@ What do you do with such a warning? There are three possibilities, and mostly it
 3. A cast, `(int *)table`. This only silences the warning. If somebody writes through `p`, you get the program from the beginning of this chapter.
 
 ```flow alt="The compiler says: discards const. Is something to be changed through the new pointer? If no, write const in front of it as well. If yes: may the original be changed at all? If yes, remove the const there. If no, make a copy and change that."
-"discards const" -> do you want to write through the pointer? -no-> give the new pointer a const, too
-do you want to write through the pointer? -yes-> may the original change? -yes-> remove the const there
-may the original change? -no-> make a copy, and change the copy
+GCC says `discards 'const' qualifier` -> Do you want to write through the new pointer? -no-> Give the new pointer a `const`, too [good]
+Do you want to write through the new pointer? -yes-> May the original be changed? -yes-> Remove the `const` from the original
+May the original be changed? -no-> Make a copy, and change the copy
 ```
 
 ::: in-firmware Read-only registers
@@ -331,7 +346,7 @@ Get used to writing each pointer parameter with `const` first. If the compiler t
 ::: fun-fact "Noalias must go"
 When C was standardised in the 1980s, the committee took over the word `const`, and in the last phase, it wanted to add a third word next to `const` and `volatile`: `noalias`. It was to help the compiler with optimising.
 
-Dennis Ritchie, who had invented C, normally kept out of the committee's work. But in March 1988, he wrote the committee a long and unusually sharp comment. One sentence of his from those days became famous: "Noalias must go." His argument: `const` in a prototype is useful information for the reader, and `noalias` is a trap. The word disappeared from the draft.
+Dennis Ritchie, who had invented C, normally kept out of the committee's work. But in March 1988, he wrote the committee a long and unusually sharp comment. One sentence of his from those days became famous: "Noalias must go." His argument was this. If you forget a `const`, the program still works. But `noalias` was a promise that two pointers never lead to the same place. If a programmer gave this promise by mistake, a correct-looking program would calculate wrongly, and nobody could see why. The word disappeared from the draft.
 
 Eleven years later, the idea came back, more carefully worked out, under the name `restrict`. You will meet it in [the chapter on memory functions](06-11-memory-functions.md).
 :::

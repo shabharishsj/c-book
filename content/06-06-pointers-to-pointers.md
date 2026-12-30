@@ -279,8 +279,8 @@ int main(void)
 `rows[r][c]` looks exactly like an access to a grid. But something different happens: first an address is fetched, and then one goes there. In a grid, there are no addresses at all. That is why you cannot hand a grid to a function that expects a `const int **`, and vice versa.
 
 ```flow alt="Which form for a list of texts? Do the texts come from the user, or do their letters change? Then a grid of characters. If they are fixed, an array of pointers."
-are the letters typed in or changed? -yes-> a grid: char list[10][16]
-are the letters typed in or changed? -no-> an array of pointers: const char *list[]
+Do the letters come from the user, or do they change while the program runs? -yes-> A grid of characters: `char list[10][16]`
+Do the letters come from the user, or do they change while the program runs? -no, they are fixed texts-> An array of pointers: `const char *list[]`
 ```
 
 ## The arguments of a program [Core]
@@ -313,7 +313,22 @@ the end is NULL: 1
 
 Everything arrives as text, the 42 as well. How to make numbers out of it safely comes in [Safe input](06-13-safe-input.md), and [Part 9](09-20-arguments-and-environment.md) shows how real programs deal with options.
 
-Now you can understand the story from the beginning. Normally, `argc` is at least 1. But a program that starts another one may hand over an *empty* list. Then `argc` is 0, `argv[0]` is `NULL`, and `argv[1]` lies outside of the array. Directly behind the array lies the list with the settings of the user, so `argv[1]` was the first setting. `pkexec` read it without checking `argc`, took it for the name of a program, and wrote a corrected version back to the same place. In this way, an attacker could smuggle in a forbidden setting. So: never touch `argv[i]` without having compared `i` with `argc`.
+Now you can understand the story from the beginning. Normally, `argc` is at least 1. But a program that starts another one may hand over an *empty* list:
+
+```layers alt="The memory at the start. In the normal case: argv 0 is the name, argv 1 is an argument, argv 2 is NULL, and then come the settings. With an empty list: argv 0 is NULL, and where the program looks for argv 1, there is already the first setting."
+In memory | place 0 | place 1 | place 2 | place 3
+Normally | `argv[0]`: the name | `argv[1]`: an argument | `NULL`: the end | first setting
+Empty list | `NULL`: the end | first setting | second setting | third setting
+```
+
+So this happened, step by step:
+
+1. The attacker started `pkexec` with an empty list. `argc` was 0.
+2. `pkexec` did not check `argc`. It read `argv[1]`, which lies outside of the array. There, it found the first setting, which the attacker had chosen.
+3. It took this text for the name of a program, looked for the program, and wrote its full name back to `argv[1]`. So it changed the first *setting*.
+4. Some settings are dangerous, and Linux removes them before it starts a program such as `pkexec`. But this one was written only afterwards. With it, the attacker could make `pkexec` run code of their own, with the rights of the administrator.
+
+So: never touch `argv[i]` without having compared `i` with `argc`.
 
 ::: in-firmware Tables of texts in a menu
 A device with a small display often has a menu: `static const char *const menu[] = {"Start", "Settings", "Info"};`. Two `const`: neither the letters nor the addresses change. Because of the second one, the table itself can also stay in the large memory for the program. If it is missing, the addresses are copied into the small working memory when the device starts, since they could change. With hundreds of texts in five languages, that makes several kilobytes.
