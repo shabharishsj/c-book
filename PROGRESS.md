@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 05-99** (Part 5 wrap-up), after the newbie review of 05-06 (drafted, passes the check).
+**Finish 05-99** (Part 5 wrap-up): newbie review, browser check, Part 5 rows in the tables below. Then write 06-01.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 The thermostat project of 05-99 starts from the solution of 04-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 05-99, David Warren and the black box, 1953-56: spectrum.ieee.org/the-inventor-of-the-black-box-was-told-to-drop-the-idea-and-get-on-with-blowing-up-fuel-tanks, nma.gov.au/defining-moments/resources/black-box-invented
 - 05-06, Wii signing bug (strncmp), 2008: wiibrew.org/wiki/Signing_bug, marcan.st/uploads/25c3_console_hacking
 - 06-14 (idea), the "Effective Power" text that crashed iPhones, May 2015: snopes.com/iphone-effective-power-imessage-glitch
 - 05-05, Morris worm, 2 November 1988: cs.swarthmore.edu/~newhall/readings/worm.pdf (Spafford), en.wikipedia.org/wiki/Morris_worm (the 10 percent is a guess)
@@ -385,7 +386,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 05-04-grids | Grids | reviewed
 - 05-05-strings | Strings | reviewed
   - Note: Order: array and string basics, then pointers, then string and memory functions (06-10 on).
-- 05-06-strings-by-hand | Strings by hand | todo
+- 05-06-strings-by-hand | Strings by hand | reviewed
 - 05-99 Part 5 wrap-up - todo
   - Project: thermostat v3: reading history
 

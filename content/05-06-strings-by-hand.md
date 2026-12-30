@@ -206,7 +206,7 @@ int main(void)
 1
 ```
 
-The last line may surprise you: "Zebra" comes *before* "ant". The numbers of the characters are compared, and in ASCII, all capital letters come before all small ones. (The casts make sure that letters such as é count as numbers above 127 and not as negative ones.)
+The last line may surprise you: "Zebra" comes *before* "ant". The numbers of the characters are compared, and in ASCII, all capital letters come before all small ones. (The casts matter only for characters outside of ASCII, such as parts of an é. In a `char`, they can be negative numbers. With the casts, they count as numbers above 127.)
 
 The library function `strcmp` works in the same way and gives the same three kinds of answers. It is a common trap: 0 means *equal*.
 
@@ -256,7 +256,7 @@ row 2 | E | a | r | t | h | . | . | .
 row 3 | M | a | r | s | . | . | . | .
 ```
 
-A grid is right if the words come from the user or if they change. For fixed lists, there is something that saves space, `const char *planets[]`, a list of addresses. You will meet it in [Part 6](06-06-pointers-to-pointers.md).
+A grid is right if the words come from the user or if they change. For fixed lists, there is another form that saves space: a list that contains only the *addresses* of the texts. You will meet it in [Part 6](06-06-pointers-to-pointers.md).
 
 ## Reading a word safely [Core]
 
@@ -289,7 +289,7 @@ Hello, Christo!
 (There was more, starting with 'p'.)
 ```
 
-Always the size of the array minus 1. Unfortunately, you cannot write a variable or a constant there. The number must stand in the text itself, and you have to change it by hand together with the size.
+Always the size of the array minus 1. Unfortunately, you cannot write a variable or a constant there. The number must stand between the quotes, as in `"%7s"`, and you have to change it by hand together with the size.
 
 What did not fit stays in the queue, as you know from [Part 3](03-05-repeating-with-while.md). The next `scanf` would take "pher" as the next word. So throw away the rest of the line if something is left.
 
@@ -365,10 +365,10 @@ Some shorter ones:
 - **`if (compare_texts(a, b))` for "if they are equal".** It is true if they are *different*. Write `== 0`.
 - **`scanf("%8s", name)` with `char name[8]`.** One too many, because the end mark is not counted.
 - **Going backwards through an empty text.** With `size_t`, `length - 1` is then a gigantic number.
-- **Copying a text onto itself, moved by one place.** The function overwrites letters that it still has to read.
+- **`copy_text(name, sizeof name, name)` and similar.** Source and target must be two different arrays. Otherwise, a function may overwrite letters that it still has to read.
 
 ::: wondering
-**Should I use these functions in my programs?** `copy_text`, yes! The library has nothing that does it so clearly. For measuring and comparing, take the ones from the library, `strlen` and `strcmp`. They do the same, and they are much faster, because they look at many bytes at once.
+**Should I use these functions in my programs?** `copy_text`, yes! The library has nothing that does it so clearly. For measuring and comparing, take the ones from the library, `strlen` and `strcmp`. They need the line `#include <string.h>`, and [Part 6](06-10-string-functions.md) presents them. In the exercises here, use your own. They do the same, and they are much faster, because they look at many bytes at once.
 
 **Why does `copy_text` not simply refuse if the text is too long?** That would also be a good design. It is only important that you decide, and write the decision into the comment.
 
@@ -439,7 +439,7 @@ It gets the number of bytes and does not stop at a 0. So it would also have clos
 - `strcpy` and similar functions require that source and target do not overlap. Otherwise, the behaviour is undefined.
 - `strncpy` does not do what its name suggests. It fills the rest of the target with zeros, and if the source is too long, it sets *no* end mark. It was made for fields of a fixed width in the files of old Unix systems. For normal copying, it is the wrong tool.
 - `strlcpy`, a function similar to our `copy_text`, comes from OpenBSD. Since version 2.38, glibc has it as well, but it is not part of the C standard.
-- In real libraries, `strlen` reads 16 or 32 bytes at once, also beyond the end mark. It may do that, because it knows the hardware and stays within the same memory page. In your own C code, this would be undefined behaviour.
+- In real libraries, `strlen` reads 16 or 32 bytes at once, also beyond the end mark. It may do that, because it is written for one particular processor, and it makes sure that it never touches memory that does not belong to the program. In your own C code, this would be undefined behaviour.
 
 ## Exercises [Core]
 
@@ -503,7 +503,7 @@ eoe
 :::
 :::
 
-::: exercise 2 Complete the question of the beginning
+::: exercise 2 Complete starts_with
 `starts_with` should say whether a text begins with another one. Every text begins with the empty text. Save the program as `ex2.c` and complete the function.
 
 ```c file=ex2-starter.c starter
@@ -723,7 +723,7 @@ Mia
 Tom
 ```
 
-Use a grid for the names, `compare_texts` for the order, and [the sorting method from two chapters ago](05-03-arrays-and-functions.md). If somebody types a name that is too long, it does not matter if the rest is taken as the next name.
+Use a grid for the names, `compare_texts` for the order, and [the sorting method from the chapter on arrays and functions](05-03-arrays-and-functions.md). If somebody types a name that is too long, it does not matter if the rest is taken as the next name.
 
 ::: hint
 To exchange two names, you need a third array and three copies. Write a function for it: `void swap_rows(char list[][WIDTH], size_t a, size_t b)`.
