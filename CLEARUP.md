@@ -89,7 +89,7 @@ array, binary search), 10-08 (the router story), 10-10 (the `%n` attack), 10-05 
 - [x] 02-08-when-c-makes-no-promise (1)
 - [x] 02-99-wrap-up (1)
 - [x] 03-01-making-decisions-with-if (1)
-- [ ] 03-02-combining-conditions (1)
+- [x] 03-02-combining-conditions (1)
 - [ ] 03-03-reading-input-with-scanf (1)
 - [ ] 03-04-choosing-with-switch (1)
 - [ ] 03-05-repeating-with-while (1)

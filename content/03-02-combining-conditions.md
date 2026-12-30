@@ -1,8 +1,8 @@
 # Combining conditions
 
-A leap year has a 29 February. Was 1900 a leap year? Many people say yes, because 1900 can be divided by 4. The program Excel, which millions of people use for tables with numbers, says so, too. It is wrong, and Microsoft, which makes Excel, knows it.
+A leap year has a 29 February. Was 1900 a leap year? Many people say yes, because 1900 can be divided by 4. The program Excel, which millions of people use for tables with numbers, thinks so, too: it accepts the date 29 February 1900. But this day never existed. (Why Microsoft has not repaired this mistake in Excel is told further down.)
 
-The full rule has three parts:
+The full rule has three parts. "Can be divided" means here: without a remainder.
 
 ```flow alt="Can the year be divided by 4? No: not a leap year. Yes: can it be divided by 100? No: a leap year. Yes: can it be divided by 400? Yes: a leap year. No: not a leap year."
 Can the year be divided by 4? -no-> Not a leap year, such as 2026
@@ -72,7 +72,7 @@ The sign `|` is on your keyboard, often near the Enter key or together with `<`.
 
 ### Between two limits
 
-Now you can write what did not work in [the chapter on comparing](02-07-true-false-and-comparing.md):
+In [the chapter on comparing](02-07-true-false-and-comparing.md), you saw that `1 < x < 10` does not do what it seems to do. With `&&`, you can now ask whether a value lies between two limits:
 
 ```c file=between.c
 #include <stdbool.h>
@@ -114,7 +114,7 @@ If you ask "Is it cold *and* is the window closed?", and it is not cold, you do 
 - In `a && b`, if `a` is false, `b` is **not worked out at all**.
 - In `a || b`, if `a` is true, `b` is not worked out at all.
 
-This is called **short-circuit evaluation**, and C guarantees it. The left side always comes first.
+This is called **short-circuit evaluation**: "evaluation" means working something out, and a "short circuit" is a shorter way. C guarantees it. The left side always comes first.
 
 ```flow alt="How a and b is worked out. Is a true? No: the result is 0, and b is never looked at. Yes: is b true? No: the result is 0. Yes: the result is 1."
 `a && b`: first `a` -> Is `a` true? -no-> Result 0, and `b` is never looked at
@@ -145,7 +145,7 @@ int main(void)
 No data, or a poor average.
 ```
 
-`count` is 0, so the division would be undefined behaviour. But it never happens. The condition on the left is false, and C stops there. If you exchange the two sides, the program divides by zero. Such a condition is often called a *guard*.
+`count` is 0, so the division would be undefined behaviour. But it never happens. The condition on the left is false, and C stops there. If you exchange the two sides, the program divides by zero. The part on the left, `count != 0`, is often called a *guard*: it protects the division.
 
 ::: mental-model Two doors in a row
 Think of `&&` as two doors, one behind the other. Behind the second one, there is something that is safe only for people who have passed the first. If the first door is closed, you never reach the second.
@@ -171,7 +171,7 @@ if (mark < 0 || mark > 100) {
 
 Look at what happened. `>=` became `<`, `<=` became `>`, and *`&&` became `||`*. The last step is the one that people forget. If something is not "at least 0 and at most 100", then it is below 0 *or* above 100. It can never be both.
 
-This rule has a name, De Morgan's law, and it is easy to remember: **"not" replaces every comparison by its opposite, and it exchanges "and" and "or".** The opposite of `<` is `>=`, because the limit has to belong to one side.
+This rule has a name, De Morgan's law, and it is easy to remember: **"not" replaces every comparison by its opposite, and it exchanges "and" and "or".** The opposite of `a < 5` is not `a > 5`, but `a >= 5`: if `a` is exactly 5, then `a < 5` is false, so its opposite must be true.
 
 | Condition | Opposite |
 |---|---|
@@ -180,17 +180,17 @@ This rule has a name, De Morgan's law, and it is easy to remember: **"not" repla
 | `x && y` | `!x \|\| !y` |
 | `x \|\| y` | `!x && !y` |
 
-Watch the brackets. `!` is done before a comparison: `!mark >= 0` means `(!mark) >= 0`, and that is always true.
+Watch the brackets. `!` is done before a comparison: `!mark >= 0` means `(!mark) >= 0`. `!mark` is 0 or 1, and both are at least 0, so this is always true.
 
 ## Which one comes first? [Core]
 
-`&&` is stronger than `||`, just as `*` is stronger than `+`. So
+`&&` is worked out before `||`, just as `*` is worked out before `+`. So
 
 `a || b && c` means `a || (b && c)`.
 
 Hardly anybody is sure about this while reading. GCC warns you if you mix the two without brackets, and this book always writes them. Comparisons are done before both, so `a > 5 && b < 3` needs none.
 
-With that, you can write the rule for leap years: *divisible by 4 and not by 100, or divisible by 400.*
+With that, you can write the rule for leap years. A year can be divided by 4 if the remainder is 0, so `year % 4 == 0`. The rule says: *it can be divided by 4 and not by 100, or it can be divided by 400.*
 
 ```c file=leap.c
 #include <stdbool.h>
@@ -211,14 +211,14 @@ int main(void)
 1900: 0
 ```
 
-Trace it for 1900: the remainder with 4 is 0, so true. The remainder with 100 is 0 as well, so the second part is false, and with it the whole bracket. 1900 % 400 is 300, so the last part is also false. The result is 0. Now try it on paper with 2000, 2024 and 2026.
+Trace it for 1900: the remainder with 4 is 0, so true. The remainder with 100 is 0 as well, so the second part is false, and with it the whole bracket. 1900 % 400 is 300, so the last part is also false. The result is 0. Now try it on paper with 2000, 2024 and 2026. (The results are 1, 1 and 0.)
 
 ::: fun-fact The leap year that never was
 If you type 29 February 1900 into Excel, it accepts this day, although it never existed. Why?
 
-1. In the 1980s, most people used another program for tables, Lotus 1-2-3. Its programmers had treated 1900 as a leap year.
+1. In the 1980s, most people used another program for tables, Lotus 1-2-3. It treated 1900 as a leap year, by mistake or to keep the program simple.
 2. Then Microsoft made Excel. It wanted people to change to Excel and to take their old files with them. In both programs, a date is stored as a number: the number of days since the beginning of 1900.
-3. If Excel had calculated correctly, it would have shown nearly all dates in the old files one day off. So Microsoft copied the mistake on purpose.
+3. But Lotus had counted one day that never existed. So from March 1900 on, all numbers in the old files were too large by 1. If Excel had calculated correctly, it would have shown each of these dates one day too late. So Microsoft copied the mistake on purpose.
 
 It is still there today. Microsoft explains on its website why: now there are countless Excel files, and a repair would shift their dates by one day.
 :::
@@ -253,12 +253,12 @@ larger: 42
 
 It is called the **conditional operator**. Read line 9 as: "`larger` becomes: is `a` larger than `b`? Then `a`, otherwise `b`."
 
-The second use shows its strength: it can stand in the middle of a `printf`. Only one of the two values is worked out, just as in an `if`.
+The second use shows its strength: it can stand in the middle of a `printf`. If there is exactly one apple, the value is the text `"apple"`, otherwise the text `"apples"`, and `%s` prints it. Only one of the two values is worked out, just as in an `if`.
 
 Use it for short choices between two values. If you want to put one inside another, or if one part changes a variable, an `if` is clearer.
 
 ::: in-firmware Is this measurement possible?
-A sensor whose wire has come off does not say "I am broken". It delivers a number, often the smallest or the largest possible one. If a thermostat takes that for a real temperature, it heats without end. So firmware, the software inside such a device, checks first:
+Many sensors measure a temperature and hand it over as a number from 0 to 4095. If the wire of such a sensor has come off, it does not say "I am broken". It still delivers a number, often the smallest or the largest possible one, so 0 or 4095. If a thermostat believes that this is a real temperature, it may heat without end. So firmware checks first, with the measured number in the variable `reading`:
 
 `if (reading > 0 && reading < 4095) { ... }`
 
@@ -353,8 +353,8 @@ not-or.c:7:23: warning: logical ‘or’ of collectively exhaustive tests is alw
 
 Some shorter ones:
 
-- **`&` or `|` in place of `&&` or `||`.** It compiles, and often it even gives the right result. But there is no short circuit, so a guard does not protect you.
-- **`5 < x < 10`.** You know this one. Use `x > 5 && x < 10`.
+- **`&` or `|` in place of `&&` or `||`.** These work with the single bits of numbers. Between two comparisons, whose results are 0 or 1, they even give the right result. But both sides are always worked out, so a guard does not protect you.
+- **`5 < x < 10`.** This compares the answer of `5 < x`, 0 or 1, with 10. Use `x > 5 && x < 10`.
 - **`if (!x == 5)`.** This asks whether `!x`, which is 0 or 1, is equal to 5. You want `x != 5`.
 - **Conditions that are too long.** If you have to read a condition three times, give its parts names with `bool` variables.
 
@@ -404,7 +404,7 @@ The conditional operator has the same promise. In `count != 0 ? total / count : 
 
 If the two values of a conditional operator have different number types, both are brought to a common type, whichever one is chosen. `1 ? 2 : 3.5` has the type `double` and the value 2.0. So `printf("%d\n", 1 ? 2 : 3.5);` is undefined behaviour, although the 2 is chosen: `%d` gets a `double`.
 
-The conditional operator stands very low in the order of operators, just above the assignments. `a + b > 10 ? 1 : 0` therefore works without brackets. But `printf("%d\n", 5 + ok ? 1 : 0);` means `(5 + ok) ? 1 : 0`, and that is always 1. Inside larger expressions, put it in brackets.
+The conditional operator stands very low in the order of operators, just above the assignments. `a + b > 10 ? 1 : 0` therefore works without brackets. But suppose that `ok` is a `bool`, and you want to add 1 or 0 to 5. `5 + ok ? 1 : 0` means `(5 + ok) ? 1 : 0`. `5 + ok` is 5 or 6, so it is never 0, and the result is always 1. Inside larger expressions, put it in brackets.
 
 A chain such as `a ? 1 : b ? 2 : 3` means `a ? 1 : (b ? 2 : 3)`. It can be read like `if`, `else if`, `else`. Some projects like them, and others forbid them.
 
@@ -503,7 +503,7 @@ int main(void)
 }
 ```
 
-Test it with other values as well: 139 cm, 9 years, and with an adult.
+Test it with other values as well. Change one value at a time, and put it back afterwards: with 139 cm, or with 9 years, the ride is not allowed. With an adult, it is always allowed.
 
 ::: hint
 Two of the three parts belong together. Put brackets around them.
@@ -538,7 +538,7 @@ may ride: 1
 :::
 
 ::: exercise 3 Repair the checks
-This program should print the three lines below. It has three mistakes. The program divides by zero, so it may stop in the middle. Save it as `ex3.c`.
+This program should print the three lines below. It has three mistakes. (A vowel is one of the letters a, e, i, o and u.) The program divides by zero, so it may stop in the middle. Save it as `ex3.c`.
 
 ```
 hour is valid
@@ -672,7 +672,7 @@ Write a program that works out the next day. It begins with 28 February 2023, in
 It should be right for *every* date from 2020 on. Test it with 28 February 2024, 30 April and 31 December. Print the first date before you change the variables.
 
 ::: hint
-First find out how many days the month has. Most have 31. Four of them have 30. And February needs the rule for leap years.
+First find out how many days the month has. Most have 31. April, June, September and November have 30. And February needs the rule for leap years.
 :::
 
 ::: hint
