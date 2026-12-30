@@ -248,7 +248,7 @@ Two traps are in this table:
 
 You choose it with `-G` in step 1. Everything else stays the same. If you already have a folder `build`, delete it first with `rm -rf build`:
 
-```console
+```console setup="export CMAKE_BUILD_PARALLEL_LEVEL=1"
 $ cmake -S . -B build -G Ninja > /dev/null
 $ cmake --build build
 [1/3] Building C object CMakeFiles/garden.dir/garden.c.o

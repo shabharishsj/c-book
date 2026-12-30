@@ -505,11 +505,11 @@ Before finishing a chapter, check its text against its lines here and update the
 11-07 | reviewed | targets
 11-07 | reviewed | build types
 11-07 | reviewed | Ninja
-11-08 | todo | CMake libraries
-11-08 | todo | include paths
-11-08 | todo | PUBLIC/PRIVATE/INTERFACE
-11-08 | todo | subfolders
-11-08 | todo | box: pkg-config
+11-08 | reviewed | CMake libraries
+11-08 | reviewed | include paths
+11-08 | reviewed | PUBLIC/PRIVATE/INTERFACE
+11-08 | reviewed | subfolders
+11-08 | reviewed | box: pkg-config
 11-09 | todo | CMake options
 11-09 | todo | CMake tests
 11-09 | todo | presets

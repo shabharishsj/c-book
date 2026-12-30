@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 11-08 (CMake libraries and folders)**.
+**Write 11-09 (CMake options, tests and presets)**.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10-99 (eight modules).
@@ -115,6 +115,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 11-08, KDE, autotools, SCons and CMake, 2005-06 (read): lwn.net/Articles/188693
 - 11-07, CMake, Kitware and the National Library of Medicine, 1999 (read): aosabook.org/en/v1/cmake.html
 - 11-07, Ninja and Chrome, Evan Martin, 2010 (read): aosabook.org/en/posa/ninja.html
 - 11-06, Peter Miller, Recursive Make Considered Harmful, 1997 (reprint of 2006 read): accu.org/journals/overload/14/71/miller_2004
@@ -410,6 +411,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | make | a cook who compares the times on the labels | the cook knows what belongs in a soup, make does not | 11-05 |
 | lists of headers | somebody who writes down each ingredient as it is taken from the shelf | the list exists only after the first cooking | 11-06 |
 | CMake | an architect who draws plans for the local building firm | an architect asks if a wish makes no sense | 11-07 |
+| PRIVATE, INTERFACE, PUBLIC | notes in a restaurant: for the kitchen, for the guests, for both | a detail that is handed on by mistake is soon used by somebody | 11-08 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -535,6 +537,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 11-05 | `make`, Makefile, target, prerequisite, recipe, tab, `$(NAME)`, `CC`, `CFLAGS`, `CPPFLAGS`, `LDFLAGS`, `LDLIBS`, `$$`, `@`, `all`, `clean`, `.PHONY`, `-n`, `-B`, `-j`, `-f`, [Deeper] built-in rules, [Expert] `:=`, `?=`, `+=` |
 | 11-06 | pattern rule, `%`, stem, `$@`, `$<`, `$^`, `$(wildcard)`, replacement, `$(info)`, prerequisites behind `\|`, `-MMD -MP`, `.d` files, `-include`, `MODE ?=`, `ifeq`, `--trace`, messages of make, [Deeper] `$(shell)`, `.DELETE_ON_ERROR`, `ccache` |
 | 11-07 | CMake, `CMakeLists.txt`, generator, configure and build, `-S`, `-B`, `cmake --build`, `project`, `set`, `add_executable`, `target_compile_options`, `target_compile_definitions`, target, `CMAKE_BUILD_TYPE`, Debug, Release, RelWithDebInfo, MinSizeRel, Ninja, `--verbose`, [Deeper] `CMakeCache.txt` |
+| 11-08 | `add_library`, `target_link_libraries`, `target_include_directories`, PRIVATE, INTERFACE, PUBLIC, `add_subdirectory`, `find_package`, `ALIAS`, `pkg_check_modules`, `IMPORTED_TARGET`, topological sorting, [Deeper] object library, `--graphviz` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -657,6 +660,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 11-05 | a rule says what is made from what; times decide | a Makefile is a list of steps from top to bottom; `make` notices changed options | scenario |
 | 11-06 | one rule for all files; the compiler writes the lists of headers | a stale object file gives an error message | finished demo |
 | 11-07 | CMake writes build files; configure once, build often | without a build type you get a debug build; CMake is a kind of make | true story |
+| 11-08 | who needs it: only I, only my users, or both? | `PUBLIC` is the safe choice; paths begin in the main folder | broken program |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -839,7 +843,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 11-05-make-basics | Make basics | reviewed
 - 11-06-make-for-real-projects | Make for real projects | reviewed
 - 11-07-cmake-first-steps | CMake first steps | reviewed
-- 11-08-cmake-libraries-and-folders | CMake libraries and folders | todo
+- 11-08-cmake-libraries-and-folders | CMake libraries and folders | reviewed
 - 11-09-cmake-options-tests-presets | CMake options, tests and presets | todo
 - 11-10-cmake-beyond-your-computer | CMake beyond your computer | todo
 - 11-11-git-basics | Git basics | todo
