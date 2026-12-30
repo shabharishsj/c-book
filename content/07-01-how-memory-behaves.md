@@ -138,6 +138,14 @@ Now you can solve the riddle. The start values of variables in **data** have to 
 
 For the **BSS**, that is not necessary. The file contains only one note: "at the start, make 40 million bytes available, all zero." The system does this when it starts the program.
 
+```layers alt="zeros.c: in the file there is only a note, 40 million bytes of zeros. In memory, the program has 40 million bytes. ones.c: in the file there are 40 million bytes, a 1 and then zeros. In memory, also 40 million bytes."
+| in the file | in memory, when it runs
+`zeros.c` (BSS) | a note: "40 million bytes, all 0" | 40 million bytes
+`ones.c` (data) | 40 million bytes: a 1, and then only zeros | 40 million bytes
+```
+
+While they run, both programs need the same amount of memory. Only the files are different.
+
 The tool `size` shows how large the areas in a program are:
 
 ```console continue
@@ -221,10 +229,9 @@ The stack has two limits that you cannot get around: what lies there dies with i
 So which one should you choose? As a rule of thumb:
 
 ```flow alt="Where should a thing live? Is it needed for the whole program? Then static. If not: is it small, of known size, and needed only until the function ends? Then a local variable. Otherwise the heap."
-needed for the whole program? -yes-> static variable
-needed for the whole program? -no-> small, of known size, and only for this function?
-small, of known size, and only for this function? -yes-> local variable (stack)
-small, of known size, and only for this function? -no-> heap
+Is it needed for the whole time the program runs? -yes-> A static variable
+Is it needed for the whole time the program runs? -no-> Is it small, is its size known when compiling, and may it end with the function? -yes-> A local variable, on the stack
+Is it small, is its size known when compiling, and may it end with the function? -no-> Memory from the heap
 ```
 
 Begin with local variables. The heap is the answer to a problem, and not a sign of good style.
