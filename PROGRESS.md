@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 12-05 (Unit testing)**: written and checked, the newbie review is next.
+**Write 12-06 (Coverage and fuzzing)**. No fuzzing tool is installed (no clang, no AFL++), but GCC has -fsanitize-coverage=trace-pc: a small fuzzer of our own works with it (tried on 2026-12-31). It needs counters in classes (1, 2, 3, 4-7, 8-15, ...) and not only yes or no, or it does not find loops that run too long. gcov works. Story: Barton Miller, autumn 1988 (read): pages.cs.wisc.edu/~bart/fuzz/Foreword1.html.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 The next thermostat (v8, 12-99: unit tests, logging, a planted-bug hunt) starts from the solution of 11-99 (libraries control and data, app, tests).
@@ -118,6 +118,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 12-05, CrowdStrike and the 21st field, 19 July 2024 (root cause analysis of 6 August 2024 read): crowdstrike.com/wp-content/uploads/2024/08/Channel-File-291-Incident-Root-Cause-Analysis-08.06.2024.pdf; number of computers and flights: en.wikipedia.org/wiki/2024_CrowdStrike-related_IT_outages
 - 12-04, Twitter, passwords in an internal log, 3 May 2018 (read): krebsonsecurity.com/2018/05/twitter-to-all-users-change-your-password-now
 - 12-03, Raymond Chen, impossible crashes and overclocking, 12 April 2005 (read): devblogs.microsoft.com/oldnewthing/20050412-47/?p=35923
 - 12-02, Dave Baggett and the memory card of Crash Bandicoot, 1996 (read): gamedeveloper.com/programming/my-hardest-bug-ever
@@ -433,6 +434,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | debugger, second time | a stage with frozen actors, and a guard beside the vase | the rest of the world does not stand still | 12-02 |
 | core dump | the black box of an aeroplane | it holds one single moment, not the last hours | 12-03 |
 | assertion | a fuse in the cellar: the damage stays small and early | nobody wants a fuse that switches off a pacemaker | 12-04 |
+| tests | a net whose threads hang where something usually falls | the net knows only what you believe is right | 12-05 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -567,6 +569,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 12-02 | short forms, `print` with `/x`, `/t` and `@`, `x/8xb`, `ptype`, `info locals`, conditional breakpoint, `tbreak`, `ignore`, `watch`, `watch -l`, `rwatch`, hardware watchpoint, `up`, `down`, `finish`, `until`, `set var`, `dprintf`, `commands`, `-x`, `gdb -p`, debug probe, [Deeper] `record`, `reverse-continue`, `catch` |
 | 12-03 | reading a backtrace, frames that are still open, core dump, `ulimit -c`, `core_pattern`, `gcore`, `backtrace()`, `signal(SIGSEGV, ...)` (first use), `addr2line`, system call, `strace -e trace=`, `-p`, `-c`, fault handler (named), [Deeper] `strace -k`, `inject` |
 | 12-04 | precondition, postcondition, invariant, `assert(x && "text")`, `assert(!"text")`, log, log level, `log.h` with `log_warn` and others, `LOG_BUILD_LEVEL`, exchangeable clock, `unreachable()` (named), flight recorder |
+| 12-05 | unit test, prepare, act, compare, `check.h` with `CHECK`, `CHECK_INT`, `check_result`, test-driven development, classes and borders, table of cases, mutation testing, separating deciding from doing, fake, `foreach` in CMake, [Deeper] tests with chance, property |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -698,6 +701,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 12-02 | say when to stop, not only where; watch the data | a debugger means stepping line by line | question |
 | 12-03 | follow the wrong value, and repair the cause | number 0 is the culprit; a dump fits to any build of the program | scenario |
 | 12-04 | who can know it, and when: compiler, `assert` or `if` | `assert` checks the input of users; a deleted `printf` is a log | question |
+| 12-05 | test both sides of each border, and the refusals; hard to test means badly divided | green tests mean no mistakes; a message is a check | question |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -892,7 +896,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 12-02-gdb-in-depth | GDB in depth | reviewed
 - 12-03-after-the-crash | After the crash | reviewed
 - 12-04-assertions-and-logging | Assertions and logging | reviewed
-- 12-05-unit-testing | Unit testing | todo
+- 12-05-unit-testing | Unit testing | reviewed
 - 12-06-coverage-and-fuzzing | Coverage and fuzzing | todo
 - 12-07-static-analysis | Static analysis | todo
 - 12-08-dynamic-analysis | Dynamic analysis | todo

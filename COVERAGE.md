@@ -537,9 +537,9 @@ Before finishing a chapter, check its text against its lines here and update the
 12-04 | reviewed | runtime vs static assertions
 12-04 | reviewed | logging
 12-04 | reviewed | log levels
-12-05 | todo | unit testing
-12-05 | todo | a tiny test runner
-12-05 | todo | testing edge cases
+12-05 | reviewed | unit testing
+12-05 | reviewed | a tiny test runner
+12-05 | reviewed | testing edge cases
 12-06 | todo | code coverage
 12-06 | todo | fuzzing basics
 12-07 | todo | static analysis
