@@ -22,9 +22,11 @@ I was here first.
 This is main.
 ```
 
-Nobody has called `hello`. And `main` has not even begun yet when the first line appears. (`__attribute__((constructor))` is an extension of GCC that makes it possible.)
+Nobody has called `hello`. And `main` has not even begun yet when the first line appears. (`__attribute__((constructor))` is an extension of GCC. It says: "run this function before `main`". Such a function is called a *constructor*.)
 
-So `main` is not the beginning. It is only the place at which *your* part begins. Between pressing Enter and this place, a surprising amount happens: the operating system creates a process, a second program is started that you have never heard of, files are searched for, addresses are entered. In this chapter, you look at all this in slow motion.
+So `main` is not the beginning. It is only the place at which *your* part begins. Between pressing Enter and this place, a surprising amount happens: the operating system creates a process, a second program is started that you have never heard of, files are searched for, addresses are entered. In this chapter, you look at all this step by step.
+
+Two words are needed for this. The **kernel** is the core of the operating system. Only it may use the hardware: the disk, the screen, the memory. If a program wants something from it, for example to open a file or to write a text, it calls a function in the kernel. This is a **system call**.
 
 ::: goals
 - Describe what happens between the start and `main`
@@ -70,7 +72,7 @@ $ ldd hello-static
 	not a dynamic executable
 ```
 
-`ldd` shows which libraries a program needs, and where they have been found. The static one needs none, and is fifty times as large.
+`ldd` shows which libraries a program needs, and where they have been found. The important line is the one with `libc.so.6`, the C library. (The other two are helpers: the first one is a small piece that the kernel provides, and the last one is the loader, which comes in a moment.) The static one needs none, and is fifty times as large.
 
 | | Static | Dynamic |
 |---|---|---|
@@ -101,7 +103,7 @@ $ readelf -l hello | grep interpreter
       [Requesting program interpreter: /lib64/ld-linux-x86-64.so.2]
 ```
 
-This is the **dynamic loader**, `ld.so`. It reads what is needed, looks for the libraries, puts them into memory, and fills the last gaps. The relocations that the linker left open are now filled in.
+This file says "interpreter", but it is the **dynamic loader**, `ld.so`. It reads what is needed, looks for the libraries, puts them into memory, and fills the last gaps. The relocations that the linker left open are now filled in.
 
 **4. `_start`.** Now the loader jumps to the real first instruction of your program. It is not in `main`, but in a small piece of code that the linker has built into every program:
 
@@ -113,9 +115,9 @@ $ nm hello | grep -E ' (_start|main)$'
 0000000000001149 T main
 ```
 
-`_start` prepares the C library, and has the constructors called, such as `hello` above.
+`_start` prepares the C library, for example the buffer in which `printf` collects its text. Then the constructors are called, such as `hello` above.
 
-**5. `main`** is called, with `argc` and `argv`. What it returns is handed over to `exit`. This calls the functions that you have registered with `atexit(function);` for the end of the program (the last one first), writes out the text that is still in the buffer of `printf`, and tells the kernel that it is over.
+**5. `main`** is called, with `argc` and `argv`. What it returns is handed over to `exit`. This function does three things. It calls the functions that the program has registered for the end. (With `atexit(bye);`, you say "call `bye` when the program ends". The one that was registered last is called first.) It writes out the text that is still in the buffer of `printf`. And it tells the kernel that the program is over.
 
 With the tool `strace`, one can watch the conversation with the kernel. It shows every system call:
 
@@ -132,14 +134,14 @@ $ strace ./hello-static 2>&1 | wc -l
 19
 ```
 
-In the first list, you see the start, how the loader opens the library, the one `write` for your text, and the end. (Behind the `6`, the `Hello` of the program itself has got into the list. Both write to the same screen.) All together, there are more than thirty system calls for a program that prints *one* line. The static version needs far fewer.
+In the first list, `execve` is the start of the program. With the two `openat`, the loader opens its list of libraries and the C library. (The 3 is the number that the kernel gives to the open file.) `write` prints your text, and `exit_group` is the end. (Behind the `6`, the `Hello` of the program itself has got into the list. Both write to the same screen.) All together, there are more than thirty system calls for a program that prints *one* line. The static version needs far fewer.
 
 ::: mental-model A theatre evening
 The audience believes that the play begins when the curtain opens. That is `main`. But before that, somebody has rented the hall (the kernel), read the list "is needed: piano, two lamps" and fetched these from the store room (the loader), and switched on the light and given the first actor a sign (`_start`). After the last sentence, somebody clears up (`exit`).
 
 With static linking, the company brings along its own piano, every evening. With dynamic linking, it relies on there being one in the house. If it is missing, the evening is cancelled *before* the curtain opens.
 
-**Where this breaks down:** a theatre notices if somebody has put a different instrument into the store room under the name "piano". The loader takes what has the right name.
+**Where this breaks down:** a theatre notices if somebody has put a different instrument into the store room under the name "piano". The loader takes whatever file has the right name. If somebody has exchanged it for an evil one, the program runs with that. The story at the end of this chapter is about this danger.
 :::
 
 ```quiz
@@ -184,9 +186,9 @@ $ ./visitor
 ./visitor: error while loading shared libraries: libgreet.so: cannot open shared object file: No such file or directory
 ```
 
-(`-shared` makes a library in place of a program, and `-fPIC` machine code that works at any address. `-lgreet` looks for `libgreet.so`.) Translated and linked without a complaint, and yet it does not start! The linker has found the library, because `-L.` says "look here as well". But the *loader* knows nothing of this option. It is a different program, at a different time. It looks in this order:
+(`-shared` makes a library in place of a program, and `-fPIC` machine code that works at any address. `-lgreet` looks for `libgreet.so`.) The program was compiled and linked without a complaint, and yet it does not start! The linker has found the library, because `-L.` says "look here as well". But the *loader* knows nothing of this option. It is a different program, at a different time. It looks in this order:
 
-1. in the folders of the environment variable `LD_LIBRARY_PATH`,
+1. in the folders that are named in `LD_LIBRARY_PATH`. This is an *environment variable*, one of the settings that the shell hands to every program,
 2. in the folders that are written in the program itself (the **runpath**),
 3. in the list of the system (`/etc/ld.so.cache`),
 4. in `/lib` and `/usr/lib`.
@@ -201,14 +203,14 @@ $ ./visitor
 Hello from the library
 ```
 
-- `LD_LIBRARY_PATH=.` in front of the command: for trying something out. Not as a permanent solution, because it holds for *all* programs that are started in this way.
-- A runpath in the program. `$ORIGIN` means "in the same folder as the program itself". (`-Wl,` passes something on to the linker.) This is good for programs that bring their own libraries along.
-- Install the library into a folder of the system. This is what the package manager does.
+- `LD_LIBRARY_PATH=.` in front of the command sets this variable for this one start only. The `.` means "the folder in which I am". This is for trying something out. Not as a permanent solution, because it holds for *all* programs that are started in this way.
+- A runpath in the program. `$ORIGIN` means "in the same folder as the program itself". (`-Wl,` passes something on to the linker, and the comma stands for a space. The single quotes are necessary because the shell would otherwise replace `$ORIGIN` by a variable of its own.) This is good for programs that bring their own libraries along.
+- For libraries that others have written, install them with the package manager of your system, on Ubuntu with `sudo apt install` and the name of the package. It puts them into a folder of the system, where the loader finds them.
 
 ```flow alt="error while loading shared libraries. First look with ldd which library is not found. Is it on the computer at all? If no, install the package. If yes, is it your own? Then set a runpath. For a short test, LD_LIBRARY_PATH."
 `ldd` shows "not found" for a library -> Is this file anywhere on your computer? -no-> Install the package that contains it
 Is this file anywhere on your computer? -yes-> Is it a library of your own? -yes-> Link with a runpath, `$ORIGIN`. For a short test: `LD_LIBRARY_PATH`
-Is it a library of your own? -no-> You have another version of it: install the right one
+Is it a library of your own? -no-> It is probably another version, or for another kind of processor: install the right one
 ```
 
 ## Debug and release [Core]
@@ -217,7 +219,7 @@ One and the same program is normally built in two versions:
 
 | | Debug build | Release build |
 |---|---|---|
-| options | `-O0 -g` or `-Og -g`, sanitizers | `-O2` |
+| options | `-O0 -g`, or `-Og -g` (only optimisations that do not disturb debugging), and the sanitizers | `-O2` |
 | `assert` | active | mostly switched off with `-DNDEBUG` |
 | speed | slow | fast |
 | file | large, with names and line numbers | small |
@@ -249,18 +251,18 @@ $ gcc -std=c17 -O2 -DNDEBUG checks.c -o checks && ./checks
 3
 ```
 
-`-DNDEBUG` defines the macro `NDEBUG`, and then `assert` becomes *nothing*. That is why an `assert` must never do anything important: `assert(fclose(f) == 0);` would no longer close the file in the release build.
+In the debug build, `assert` stops the program, because 7 is not even. (`prog` is the name of the program there.) In the release build, there is no check any more, and the user gets a wrong 3. `-DNDEBUG` defines the macro `NDEBUG`, and then `assert` becomes *nothing*. That is why an `assert` must never do anything important: `assert(fclose(f) == 0);` would no longer close the file in the release build.
 
 Two pieces of advice:
 
 - **Test the release build as well.** It is a different program, and undefined behaviour often shows itself only there.
-- **Keep the debug information.** `-g` does not make the program slower, only the file larger. You can translate with `-O2 -g`, keep a copy, and give the users one that was made smaller with `strip`. If it crashes at their place, your copy can say in which line.
+- **Keep the debug information.** `-g` does not make the program slower, only the file larger. You can compile with `-O2 -g`, keep this program for yourself, and give the users a copy from which `strip program` has removed the names and line numbers. If it crashes at their place, they send you the address of the crash. With your copy, GDB can say which line this is.
 
 ## Only what has changed [Core]
 
 With hundreds of files, one does not want to translate everything each time. The idea of the **incremental build** is simple: every file has the time of its last change. If `square.c` is *newer* than `square.o`, then `square.o` is out of date and must be made again. If not, it can stay.
 
-For that, one must know what depends on what. And header files belong to it too: if `tank.h` changes, *all* files that include it must be translated again. If one forgets this, then one half of the program believes that a structure has 8 bytes, and the other one 12. Such mistakes are terrible to find.
+For that, one must know what depends on what. And header files belong to it too: if `tank.h` changes, *all* files that include it must be translated again. Suppose that somebody adds a member to a structure in `tank.h`, and only some of the files are compiled again. Then one part of the program believes that the structure has 8 bytes, and the other one 12. Such mistakes are terrible to find.
 
 No person keeps this in their head. The tools `make` and `ninja` do it, and GCC writes the list of the dependencies for them:
 
@@ -270,10 +272,10 @@ visitor.o: visitor.c
 greet.o: greet.c
 ```
 
-(Here, there are no header files of our own yet.) More in [Make basics](11-05-make-basics.md). And if something is very strange and cannot be explained: delete all `.o` files, and build everything anew. If the mistake is gone after that, an old object file was to blame.
+(`-MM` leaves out the header files of the system, such as `stdio.h`. Here, there are no header files of our own yet. If `visitor.c` included `greet.h`, the first line would be `visitor.o: visitor.c greet.h`.) More in [Make basics](11-05-make-basics.md). And if something is very strange and cannot be explained: delete all `.o` files, and build everything anew. If the mistake is gone after that, an old object file was to blame.
 
 ::: in-firmware There is no loader
-In a chip, nobody starts your program. After switching on, the processor reads an address from a fixed place in the flash memory, and jumps there. So *you* have to supply everything that happens between Enter and `main` here: set up the stack, copy the variables with start values from the flash memory into the RAM, set the others to 0, and then call `main`. These are about thirty lines, and in [Startup code](16-08-startup-code.md), you will write them yourself. And `main` must never return there. Where to?
+In a small chip, nobody starts your program. After switching on, the processor reads an address from a fixed place in the memory that keeps its content without power, and jumps there. So *you* have to supply everything that happens between Enter and `main` here: set up the stack, copy the start values of the variables into the memory for variables, set the others to 0, and then call `main`. These are about thirty lines, and in [Startup code](16-08-startup-code.md), you will write them yourself. And `main` must never end there, because there is nobody to whom it could return. So it contains a loop without an end.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -312,11 +314,11 @@ $ gcc -std=c17 -O2 -DNDEBUG side-effect.c -o side-effect && ./side-effect
 3 left
 ```
 
-**What you see:** with you, one is left. With the users, three.
+**What you see:** in your debug build, one is left. In the release build that the users have, three are left.
 
 **Why:** with `NDEBUG`, the *whole* expression in the brackets disappears, together with the call.
 
-**Fixed:** call first, then check: `int first = take_one(); assert(first);`, and in the same way for the second one.
+**Fixed:** call first, then check with a real `if`: `if (!take_one()) { return 1; }`, and in the same way for the second one.
 
 **How to avoid it:** in `assert`, only *look*, and never change anything. (In the small test programs of this book, there are calls in `assert` that store something. That is all right, because such a test is never built with `NDEBUG`.)
 :::
@@ -328,7 +330,7 @@ $ gcc -std=c17 -O2 -DNDEBUG side-effect.c -o side-effect && ./side-effect
 
 **Fixed:** `ldd ./program` shows the exact name that is looked for. `find / -name 'libfoo*' 2>/dev/null` shows what is really there.
 
-**How to avoid it:** do not *link* `libfoo.so.3` to a different version by renaming files. The number is a promise that the functions fit together. Install the right package.
+**How to avoid it:** do not give another version the name `libfoo.so.3`. The number is a promise that the functions fit together. Install the right package.
 :::
 
 Some shorter ones:
@@ -351,18 +353,24 @@ Two tools answer nearly every question about the start: `ldd program` says *what
 :::
 
 ::: bug-story Half a second
-At the end of March 2024, Andres Freund, a developer of the database PostgreSQL, was measuring speeds on a test version of Debian. He noticed that logging in with SSH took a lot of processor time, even if the login failed. It was only about half a second in place of a fraction of it. Most people would have shrugged their shoulders.
+At the end of March 2024, Andres Freund, a developer of the database PostgreSQL, was measuring speeds on a test version of the Linux system Debian. For working on a distant computer, one logs in there with a program called SSH. Freund noticed that such a login took a lot of processor time, even if it failed: about half a second more than usual. Most people would have ignored it.
 
-He looked further. The time was lost in `liblzma`, a library for compressing files. What does it have to do with logging in? Not much: SSH on Debian loads a library of the system, and this one in turn loads `liblzma`. And there, somebody had hidden a back door. Somebody who had gained the trust of the project over years, had built it in. It was not in the readable source text, but in the files for testing, and was only put in during the *build*. When the program was loaded, before `main`, it hooked itself into the place at which SSH checks keys.
+He looked further, and this is what he found:
 
-The poisoned version had been out for a few weeks, and was already in several test versions of Linux systems, on the way to millions of servers. It was stopped because somebody wanted to know exactly where half a second had gone.
+1. The time was lost in `liblzma`, a library for compressing files. What does it have to do with logging in? Nothing. But on Debian, SSH needs a library of the system, and this one in turn needs `liblzma`. So the loader brings it in as well.
+2. In this library, somebody had hidden a *back door*. This person had worked on the project for more than two years and had gained the trust of the others.
+3. In the readable source text, there was hardly anything to see. The evil code was hidden in files that looked like test data. Only the *build* took it out and put it into the library.
+4. When SSH was started, the code ran before `main`. It replaced the address of a function that checks the key of whoever logs in by the address of its own function.
+5. So whoever had the right secret key could have run commands on every such computer. The additional work at each login was the half second.
+
+Freund reported it at once, and the library was withdrawn. It had been out for a few weeks, and was already in several test versions of Linux systems, on the way to millions of servers. It was stopped because somebody wanted to know exactly where half a second had gone.
 
 It is worth being curious about what happens before `main`.
 :::
 
 ## Who sees which symbol? [Deeper]
 
-In a shared library, all public functions are visible from outside by default, also those that were only meant for other files of the library. That is not good: names can collide, and users begin to use things that you wanted to change. So one makes everything invisible, and only opens what is meant for users:
+In a shared library, all public functions are visible from outside by default, also those that were only meant for other files of the library. That is not good. If two libraries have a function with the same name, one of them gets the wrong one. And users begin to use functions that you wanted to change. So one makes everything invisible, and only opens what is meant for users:
 
 ```c file=mylib.c part
 #define PUBLIC __attribute__((visibility("default")))
@@ -388,7 +396,7 @@ $ gcc -std=c17 -shared -fPIC -fvisibility=hidden mylib.c -o few.so && nm -D few.
 
 `nm -D` shows the *dynamic* symbols, the ones that the loader sees. With `-fvisibility=hidden`, only the marked one is left. So there are three levels: `static` (only this file), hidden (only this library), and default (everybody).
 
-The loader has one more property that one should know: it takes the *first* symbol with the right name. With `LD_PRELOAD`, one can push a library to the front, and so replace functions of the C library without translating the program again. Valgrind and many debugging tools make use of this. So did the back door in the story, in its own way.
+The loader has one more property that one should know: it takes the *first* symbol with the right name. With `LD_PRELOAD=./mine.so ./program`, the loader takes `mine.so` before all others. If it contains a function `malloc`, the program uses this one, without being compiled again. Valgrind and many debugging tools make use of this.
 
 ## The exact rules [Expert]
 
@@ -396,8 +404,8 @@ The loader has one more property that one should know: it takes the *first* symb
 - A return from `main` has the effect of `exit` with this value. If the closing brace is reached without a `return`, the value is 0 (only for `main`).
 - The order of several constructors in different files is not fixed. They can be given priorities.
 - Position-independent code (`-fPIC`) is needed so that a library works at any address. For programs, `-fPIE` is the default today, so that the system can choose a new address each time (ASLR).
-- `LD_LIBRARY_PATH` and `LD_PRELOAD` are ignored for programs with special rights (setuid). Otherwise, everybody could take them over.
-- The order of the search: `DT_RPATH` (only if there is no `DT_RUNPATH`), `LD_LIBRARY_PATH`, `DT_RUNPATH`, the cache, and the default folders.
+- Some programs run with the rights of the administrator, although every user may start them (*setuid*). For them, the loader ignores `LD_LIBRARY_PATH` and `LD_PRELOAD`. Otherwise, everybody could give them an evil library, and it would run with these rights.
+- There are two kinds of folders that can be written in the program. Today, `-Wl,-rpath` normally produces the one called `DT_RUNPATH`, and then the order of the search is as in the list above. An older kind, `DT_RPATH`, is searched even before `LD_LIBRARY_PATH`.
 
 ## Exercises [Core]
 
@@ -442,7 +450,7 @@ bye
 last
 ```
 
-Save it as `ex1.c`. Move the call of `bye` so that the output is `early`, `bye`, `main`, `last`. `bye` should appear only once, and it must not be called in `main`.
+Save it as `ex1.c`. Change the program so that the output is `early`, `bye`, `main`, `last`. Each line appears once, and `main` must not call `bye`.
 
 ::: hint
 What runs before `main`?
@@ -493,7 +501,7 @@ In a normal program, one does without constructors. A reader looks for the begin
 :::
 
 ::: exercise 2 Complete the search
-The loader looks for a library in a list of folders that are separated by colons, as in `LD_LIBRARY_PATH`. Complete `nth_folder`: it copies folder number `n` (from 0) from the list to `folder`, and returns `false` if there is no such folder, or if it is too long. An empty entry means the current folder, `.`. Save it as `ex2.c`.
+The loader looks for a library in a list of folders that are separated by colons, as in `LD_LIBRARY_PATH`. Complete `nth_folder`: it copies folder number `n` (from 0) from the list to `folder`, and returns `false` if there is no such folder, or if it does not fit into `folder` with its end mark. (`size` is the size of this array.) An empty entry means the current folder, `.`. Save it as `ex2.c`.
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -684,7 +692,7 @@ int main(void)
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that decides what has to be built again. Each line of the input describes one object file: its name, the time of its last change, and then the names of the files it depends on, with *their* times. A line has the form
+Write a program `ex4.c` that decides what has to be built again. It reads lines until the end of the input. Each one describes one object file: its name, the time of its last change, and then the names of the files it depends on, with *their* times. A line has the form
 
 ```
 main.o 100 main.c 90 tank.h 120
@@ -786,7 +794,7 @@ This is the core of `make`: compare times, and only do what is necessary.
 :::
 
 ::: challenge 5 The order of loading
-Libraries need other libraries. Before a library is prepared, everything that it needs must be ready. Write a program that reads such dependencies and prints the order in which they are prepared:
+Libraries need other libraries. Before a library is prepared, everything that it needs must be ready. Write a program that reads such dependencies until the end of the input, and prints the order in which they are prepared:
 
 ```
 app: gui net
