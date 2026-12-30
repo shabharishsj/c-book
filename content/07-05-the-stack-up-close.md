@@ -1,8 +1,8 @@
 # The stack up close
 
-You call a function, it works, and then your program goes on in exactly the right line. How does it know where to go back to? The function was written long ago. It can be called from a hundred places. In its source code, there is not a word about where it came from.
+You call a function, it works, and then your program goes on in exactly the right line. How does it know where to go back to? The function was written long ago. It can be called from a hundred places. In its source code, there is not a word about who has called it.
 
-The answer lies on the stack, and you can look at it. This session stops in the middle of `square` and asks GDB for everything that it knows:
+The answer lies on the stack, and you can look at it. This session stops in the middle of `square` and asks GDB for everything that it knows. (Behind each `-ex` stands a command that you would otherwise type into GDB: stop in `square`, run, show the calls, and `info frame`, "tell me about the present call". `-q -batch` means: say little, and end by itself.)
 
 ```c file=calls.c
 #include <stdio.h>
@@ -69,20 +69,22 @@ Each running call has a piece of the stack for itself, its **stack frame**. In i
 | What | Why |
 |---|---|
 | the **return address** | where does it go on after the call? |
-| saved registers | the processor has only a few. Who needs one puts the old value here. |
+| saved registers | The processor has only a few registers, and all functions share them. If a function needs one that its caller is still using, it stores the old value here, and puts it back at the end. |
 | local variables | your own |
-| arguments | On a 64-bit PC, the first six arrive in registers. Without optimising, the function puts copies of them into its frame. |
+| arguments | On a 64-bit PC, the first six arrive in registers, and further ones on the stack. Without optimising, the function puts copies of the first six into its frame. |
 
 The frames lie one next to the other, in the order of the calls. While `square` is running, there are three:
 
 ```memory-map alt="Three stack frames. At the top, with the highest addresses, main. Below it sum_of_squares, with a, b and sum. At the bottom square, with x and result. Below that is free space, into which the stack grows."
-stack | main | return address; no variables
+stack | main | return address into the C library; no variables
 stack | sum_of_squares | return address into main | a = 3; b = 4; sum
 stack grows | square | return address into sum_of_squares | x = 3; result
 free | free space | the next call would go here
 ```
 
-The list that `backtrace` prints is nothing but a walk through these frames, from the newest one to `main`. GDB finds each return address, and looks up in the table that [`-g`](05-01-find-your-crash.md) has stored to which line it belongs.
+(`main` is called, too: by a small piece of code from the C library that starts your program.)
+
+The list that `backtrace` prints is nothing but a walk through these frames, from the newest one to `main`. GDB finds each return address. With [`-g`](05-01-find-your-crash.md), the compiler has stored a table in the program that says which line belongs to which address, and there, GDB looks it up.
 
 ## Call and return [Core]
 
@@ -158,11 +160,11 @@ start
 
 **2. Large local arrays.** You have seen this in [the first chapter of this part](07-01-how-memory-behaves.md).
 
-The message is only "Segmentation fault", as with every other illegal access. How do you recognise that it was the stack? In GDB, `backtrace` shows the same function hundreds of times, or the crash is at the very beginning of a function with a large array. AddressSanitizer says it directly: `stack-overflow`.
+The message is only "Segmentation fault", as with every other illegal access. How do you recognise that it was the stack? In GDB, `backtrace` shows the same function hundreds of times, or the crash is at the very beginning of a function with a large array. (There, the function already uses the lower end of its new frame, and that lies beyond the limit.) AddressSanitizer says it directly: `stack-overflow`.
 
 And how do you prevent it?
 
-- For recursion, ask: *how deep can it become at most?* If the depth depends on the input, set a limit, or use a loop. Halving, as in [sorting by merging](07-02-dynamic-memory.md), is harmless: a million elements are 20 levels.
+- For recursion, ask: *how deep can it become at most?* If the depth depends on the input, set a limit, or use a loop. Halving, as in [sorting by merging](07-02-dynamic-memory.md), is harmless: you can halve a million only 20 times until 1 is left, so it is 20 levels.
 - No large arrays on the stack. More than a few KB belong on the heap, or into a `static` variable.
 - Let GCC warn: `-Wframe-larger-than=1000` reports every function whose frame is larger than 1000 bytes.
 
@@ -176,19 +178,19 @@ calls.c:9:5:sum_of_squares	40	static
 calls.c:16:5:main	16	static
 ```
 
-The number is the size of the frame in bytes. (`static` means here: the size is fixed. For a function with an array of variable size, it says `dynamic`.)
+The number is the size of the frame in bytes. (In front of the name stand the line and the column. `static` means here: the size is fixed. For a function with an array of variable size, it says `dynamic`. The 16 of `square` are the return address and one saved register, 8 bytes each. Its two variables are missing, because a function that calls no other one may put a few bytes *below* its frame on this processor. The last section says more about it.)
 
 ::: in-firmware The stack has to be measured
-A chip with 8 KB of RAM may have 1 KB for the stack. There is no operating system that reports an overflow. The stack simply grows into the variables that lie next to it.
+A chip with 8 KB of memory for variables may have 1 KB for the stack. There is no operating system that reports an overflow. The stack simply grows into the variables that lie next to it.
 
-So one *measures*. At the start, the whole area is filled with a pattern, for example with the bytes `A5`. After a long test, one looks at how much of it is still intact. This is the "high-water mark". In addition, one adds up the table from `-fstack-usage` along the deepest path of calls. If the result is above 70 or 80 per cent, one makes the stack larger or the functions smaller. And there is something else that needs stack at any moment, the interrupts. They come in [Part 18](18-02-fast-and-safe-handlers.md).
+So one *measures*. At the start, the whole area is filled with a pattern, for example with the bytes `A5`. After a long test, one looks at how much of it is still intact. This is the "high-water mark". In addition, one adds up the table from `-fstack-usage` along the deepest path of calls. If one of the two numbers is above 70 or 80 per cent of the size of the stack, one makes the stack larger or the functions smaller. Some room must always remain free: when a button is pressed or a timer runs out, the chip interrupts the program and calls another function in between, and this one needs stack, too. More about it in [Part 18](18-02-fast-and-safe-handlers.md).
 :::
 
 ## alloca, and why one avoids it [Core]
 
 There is a function that requests memory on the *stack*: `alloca(size)`, from the header `alloca.h`. It is very fast, and one does not have to give the memory back, because it disappears together with the frame. That sounds perfect. But:
 
-- **It cannot say no.** If there is not enough room, there is no `NULL`. The program crashes, or something worse happens.
+- **It cannot say no.** If there is not enough room, there is no `NULL`. The program crashes, or it writes into another area of memory. (The story at the end of this chapter is about that.)
 - **The memory lives until the function ends**, and not until the block ends. In a loop, it becomes more and more.
 - It does not belong to standard C.
 
@@ -235,7 +237,7 @@ small: 7
 
 **Why:** one frame for *each element*. The depth grows with the length of the list.
 
-**Fixed:** a loop needs one frame in total.
+**Fixed:** a loop. It needs one frame in total: `for (size_t i = 0; i < count; i++) { sum += list[i]; }`
 
 **How to avoid it:** recursion is good if the problem becomes *half* as large each time, or if the depth is small by nature, as with folders inside of folders.
 :::
@@ -265,23 +267,23 @@ int main(void)
 back in main
 ```
 
-**What you see:** nothing at all, not even a warning. The small detour through the variable `place` was enough for GCC to lose track. And if you looked at `*place` directly after the call, 1234 would very probably still be there.
+**What you see:** nothing that points to a mistake, not even a warning. With `return &secret;`, GCC would have warned. The small detour through the variable `place` was enough, and it no longer notices that this is the address of a local variable. (The program does not follow the address, because that would be undefined behaviour. The comparison with `NULL` is only there so that `place` is used.) If somebody did follow it directly after the call, they would very probably find 1234.
 
-**Why:** when a function ends, nothing is deleted. The number stays in the old frame until another call overwrites it. So passwords and keys also remain lying on the stack for a while, and attackers have made use of that.
+**Why:** when a function ends, nothing is deleted. The number stays in the old frame until another call overwrites it.
 
-**Fixed:** for secrets, overwrite the memory before the function ends, with [`memset_explicit` or `explicit_bzero`](06-11-memory-functions.md).
+**Fixed:** hand back the value, and not its address: `int leave_something(void)` with `return secret;`. Or let the caller hand over the address of a variable of its own.
 
-**How to avoid it:** "It is still there" is an observation, and not a right to use it.
+**How to avoid it:** "It is still there" is an observation, and not a right to use it. (The same thing has a second side. Passwords and keys also remain on the stack for a while after their function has ended. If such a program has another mistake that shows strangers a piece of its memory, they can find them there. So overwrite secrets before the function ends, with [`memset_explicit` or `explicit_bzero`](06-11-memory-functions.md).)
 :::
 
 Some shorter ones:
 
-- **`backtrace` full of `??`.** The return addresses have been overwritten, mostly by an array that was too small. Look for it with the sanitizer.
-- **Making the limit larger with `ulimit -s` and considering it solved.** With the next customer, the old limit applies again.
+- **`backtrace` shows only `??` in place of names.** Then GDB found no useful return addresses. Often, they have been overwritten, because the program wrote beyond the end of a local array. Look for it with the sanitizer.
+- **Making the limit larger with `ulimit -s` and considering it solved.** That applies only to your own terminal. On every other computer, the old limit is still there.
 - **`printf` in a small stack.** It needs a kilobyte or more itself. On a chip, that alone can be too much.
 
 ::: wondering
-**Why does the stack grow downwards?** Because it was practical: the program at the bottom, the stack at the top, and both grow towards each other. A few processors do it the other way round. For C, it plays no role.
+**Why does the stack grow downwards?** Because it was practical: the program and the heap at the bottom, the stack at the top, and heap and stack grow towards each other. A few processors do it the other way round. For C, it plays no role.
 
 **Can I look at the return address in C?** There is no standard function for it. GCC has `__builtin_return_address(0)`. Libraries for debugging use such things.
 
@@ -289,7 +291,7 @@ Some shorter ones:
 :::
 
 ::: tip Read a backtrace like a story
-From the bottom to the top, it tells you how the program got to this place: "`main` called `load`, `load` called `parse_line`, `parse_line` called `strlen` with `NULL`." Often, you can already see in this sentence where the mistake is: who should have noticed that there is nothing there?
+From the bottom to the top, it tells you how the program got to this place: "`main` called `load`, `load` called `parse_line`, `parse_line` called `strlen` with `NULL`." Often, you can already see in this sentence where the mistake is: who should have noticed that there is no text, but only `NULL`?
 :::
 
 ::: bug-story Jumping over the fence
@@ -303,21 +305,23 @@ free | Guard page, only 4 KB | whoever touches it is stopped
 heap | Another area, for example the heap | a frame of 10 KB reaches over the fence, down to here
 ```
 
-If a function made room for something *larger* at one stroke, and wrote only to the far end of it, it never touched the fence. It wrote into the heap or into another area, and nobody noticed anything. On Linux and several other systems, ordinary users could make themselves administrators in this way. The idea was not even new. Something similar had been shown in 2005 and in 2010.
+If a function made room for something *larger* at one stroke, and wrote only to the far end of it, it never touched the fence. It wrote into the heap or into another area, and nobody noticed anything.
 
-As a first measure, the fence was made much wider. In addition, compilers have learned to touch large frames step by step, so that nobody can take such a large jump. But the simplest measure is yours: no large things on the stack, and no sizes that come from strangers.
+How does one attack with that? Some programs run with the rights of the administrator, although every user may start them. An attacker starts such a program with specially prepared, gigantic input. It fills the stack nearly down to the fence. Then a function with a large frame jumps over it, and data of the attacker land in a place where the program expects its own. On Linux and several other systems, ordinary users could make themselves administrators in this way. The idea was not even new. Something similar had been shown in 2005 and in 2010.
+
+As a first measure, the fence was made much wider. In addition, compilers can now write a byte into every 4 KB of a large new frame, one after the other from the top. Then one of these bytes certainly hits the fence, and the program is stopped. But the simplest measure is yours: no large things on the stack, and no sizes that come from strangers.
 :::
 
 ## Protection built in [Deeper]
 
-An array that is too small on the stack is especially dangerous. The return address was stored first, so it lies at a higher address than the local variables, only a few bytes behind the end of the array. Whoever overwrites it decides where the program goes on. That is why there are several layers of protection today:
+An array that is too small on the stack is especially dangerous. The return address was stored first, so it lies at a higher address than the local variables. And a program that writes beyond the end of an array writes towards higher addresses. After a few bytes, it reaches the return address. Whoever overwrites it decides where the program goes on. That is why there are several layers of protection today:
 
 | Protection | What it does | Switch in GCC |
 |---|---|---|
-| **canary** | a secret number between the arrays and the return address. Before the return, it is checked. This is the "stack smashing detected" from [Strings](05-05-strings.md). | `-fstack-protector-strong` |
+| **canary** | a secret number between the arrays and the return address. Before the return, the function checks whether it is still the same. If not, the program is stopped. This is the "stack smashing detected" from [Strings](05-05-strings.md). | `-fstack-protector-strong` |
 | **not executable** | bytes on the stack cannot be run as instructions | active by default |
-| **random addresses** (ASLR) | the stack lies somewhere else at each start | system, and `-pie` |
-| **shadow stack** | the processor keeps a second list of the return addresses and compares | `-fcf-protection`, new processors |
+| **random addresses** (ASLR) | stack, heap and code lie somewhere else at each start, so an attacker does not know which address to write | system, and `-pie` for the code |
+| **shadow stack** | the processor keeps a second list of the return addresses. If a return address differs from this list, the program is stopped | `-fcf-protection`, new processors |
 | **guard page** | below the stack lies an area that must not be touched, so that an overflow is noticed | system |
 | **step by step** | large frames are touched in small steps, so that the guard page cannot be jumped over | `-fstack-clash-protection` |
 
@@ -325,7 +329,7 @@ Ubuntu switches on most of them by default. They make attacks difficult, but the
 
 ## Tail calls [Expert]
 
-If the *last* thing that a function does is a call whose result it hands on unchanged, its own frame is no longer needed. A compiler can then reuse it: a jump in place of a call. With `-O2`, GCC does this, and a recursion of this kind becomes a loop:
+If the *last* thing that a function does is a call whose result it hands on unchanged, its own frame is no longer needed. A compiler can then let the called function use the same frame: a jump in place of a call. The return address in it stays the old one, so the called function returns directly to the first caller, and that is right, since nothing else was to be done. With `-O2`, GCC does this, and a recursion of this kind becomes a loop:
 
 ```c file=tail.c
 #include <stdio.h>
@@ -432,7 +436,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the measurement of the depth
-This recursive function searches in a sorted list by halving. Add a measurement: `deepest` should contain at the end how many calls were active at the same time at most. `depth` is the number of the present call. Save the program as `ex2.c`. For 1000 elements, it should print `found at 777, 10 calls deep`.
+This recursive function searches in a sorted list by halving. Add a measurement: `deepest` should contain at the end how many calls were active at the same time at most. `depth` is the number of the present call, so each call must hand over a larger number to the next one. At the moment, it does not do that. So one line is missing, and two lines must be changed. Save the program as `ex2.c`. For 1000 elements, it should print `found at 777, 10 calls deep`.
 
 ```c file=ex2-starter.c starter
 #include <stdio.h>
@@ -614,9 +618,9 @@ Some problems are solved with recursion because one has to remember what is stil
 ok
 ```
 
-`(a]` gives `wrong at 3`, `((x)` gives `not closed`. All other characters are ignored.
+`(a]` gives `wrong at 3`, `((x)` gives `not closed`. All other characters are allowed, and they count for the place.
 
-Your stack is an array of `char` with 100 places and a counter. An opening bracket is put on it. A closing one must fit to the topmost one. If there are more than 100 open, print `too deep`.
+Your stack is an array of `char` with 100 places and a counter. An opening bracket is put on it. A closing one must match the one that was put on last. Print only the first mistake, and then end. If there are more than 100 open, print `too deep` and end.
 
 ::: hint
 For a closing bracket, there are two mistakes: the stack is empty, or the topmost bracket is of another kind.
@@ -705,14 +709,14 @@ The compiler checks your brackets in nearly the same way. Here, you decide about
 :::
 
 ::: challenge 5 The high-water mark
-Measure how much of a "stack" was used, with the method from firmware. Because you must not paint your real stack, build a model of one:
+Measure how much of a "stack" was used, with the method from firmware. You must not overwrite your real stack with a pattern, so build a model of one. A `static` counter says how many bytes of it are in use:
 
 - `static unsigned char area[1000];` is the stack. At the beginning, all bytes are filled with `0xA5`.
 - `unsigned char *take(size_t size)` takes a frame of this size, *from the top downwards*, and hands back its lowest address, or `NULL` if there is not enough room.
-- `void give_back(size_t size)` gives back the last frame.
-- `size_t high_water(void)` hands back how many bytes were used at most. For that, it counts from the bottom how many `0xA5` are still intact, and subtracts this from the size.
+- `void give_back(size_t size)` gives back the last frame. `size` is the same number as in the call of `take`.
+- `size_t high_water(void)` hands back how many bytes were used at most. For that, it goes from the bottom up to the first byte that is no longer `0xA5`, and subtracts the number of these untouched bytes from the size.
 
-Then write a recursive function `void work(int depth)`, which takes a frame of `50 + 10 * depth` bytes, fills it completely with the number `depth`, calls itself up to depth 5, and gives the frame back. Before the return, it checks with `assert` that its own frame still contains only its own number.
+Then write a recursive function `void work(int depth)`, which takes a frame of `50 + 10 * depth` bytes, fills it completely with the number `depth`, calls itself with `depth + 1` if `depth` is below 5, and gives the frame back. Before the return, it checks with `assert` that its own frame still contains only its own number.
 
 Print the high-water mark after `work(1)`, and then the result of `take(2000) == NULL`:
 
