@@ -2,7 +2,7 @@
 
 A colleague sends you a file. The program that should read it says "broken". The editor shows only strange signs. What is really in it?
 
-For this moment, there is a tool that is nearly as old as the computer. It shows the *bytes*, without any interpretation: on the left the place, in the middle the numbers in hex, on the right the same thing as characters. Whoever has got used to it sees at one glance whether a file is a picture, whether lines end as in Windows, or where the damage begins:
+For such a situation, there is a kind of tool that is nearly as old as the computer. It shows the *bytes* of a file, without guessing what they mean: on the left the place, in the middle the numbers in hex, on the right the same thing as characters. Whoever has got used to it sees at one glance whether a file is a picture, whether lines end as in Windows, or where the damage begins:
 
 ```console
 $ printf 'Hi!\r\n\0\0\001\002Zo\303\253\n' > strange.bin
@@ -11,7 +11,7 @@ $ od -A x -t x1z strange.bin
 00000E
 ```
 
-(The first line creates a small file with a few strange bytes: `\001` and `\303` in the shell's `printf` stand for bytes in octal. The second one shows it with the tool `od`. You need not remember its options. Older versions of `od` write the `E` in the last line as a small `e`.)
+(The first line creates a small file with a few strange bytes: `\001` and `\303` in the shell's `printf` stand for bytes in octal. The second line shows this file with the tool `od`. You need not remember its options. Older versions of `od` write the `E` in the last line as a small `e`.)
 
 This is called a **hex dump**. In this wrap-up, you write such a tool yourself. And because it can show any memory, you use it on your own program at once, and look at an array, a text and a `double` as they really lie there.
 
@@ -34,7 +34,7 @@ This is called a **hex dump**. In this wrap-up, you write such a tool yourself. 
 | explain how a function finds its way back? | [The stack up close](07-05-the-stack-up-close.md) |
 | say what fragmentation is? | [How a heap works](07-06-how-a-heap-works.md) |
 | get an `int` out of a row of bytes safely? | [Alignment](07-07-alignment.md) |
-| say why the loop over the rows is faster? | [Virtual memory and cache](07-08-virtual-memory-and-cache.md) |
+| say why it is faster to go through a grid row by row than column by column? | [Virtual memory and cache](07-08-virtual-memory-and-cache.md) |
 
 ## Project: a hex dump tool [Core]
 
@@ -52,8 +52,8 @@ $ ./ex1 < strange.bin
 - Then the bytes, each with two hex digits and a space. After the eighth, there is one additional space.
 - Then a space, and between two `|` the same bytes as characters. Everything that is not a printable ASCII character becomes a point.
 - The last line may have fewer bytes. Then spaces fill the gap, so that the `|` stands in the right column.
-- At the end, a line with the total number of bytes, in hex.
-- If the input is empty, it prints only `00000000`.
+- At the end comes a closing line: the place directly behind the last byte that was shown, in hex. If everything is shown, this is the total number of bytes.
+- If the input is empty, only the closing line `00000000` is printed.
 
 ### Options
 
@@ -63,7 +63,7 @@ $ ./ex1 < strange.bin
 | `./ex1 -n 32 < file` | only the first 32 bytes |
 | `./ex1 -s 16 < file` | skip the first 16 bytes. The places are still counted from the beginning. |
 
-Both options can be combined, in any order. The numbers may be from 0 to 1,000,000,000. For wrong options, it prints one line on `stderr` that shows the right call, and returns 1. If there is not enough memory, it prints `not enough memory` on `stderr`, and also returns 1.
+Both options can be combined, in any order. The numbers may be from 0 to 1,000,000,000. Everything else is wrong: another option, or an option without a number behind it. Then it prints one line on `stderr` that shows the right call, and returns 1. (How you word it is up to you.) If there is not enough memory, it says so on `stderr`, and also returns 1.
 
 ### The plan
 
@@ -71,9 +71,9 @@ Three functions do the main work, each with a clear task. (Two small ones for th
 
 | Function | Task | Owner of the memory |
 |---|---|---|
-| `unsigned char *read_all(size_t *size)` | reads the whole input | gives it away: the caller frees it |
+| `unsigned char *read_all(size_t *size)` | reads the whole input. Hands back `NULL` if there is not enough memory. | gives it away: the caller frees it |
 | `void dump_line(size_t place, const unsigned char *data, size_t count)` | prints one line with at most 16 bytes | only borrows |
-| `void dump(const void *data, size_t size, size_t first_place)` | prints a whole area | only borrows |
+| `void dump(const void *data, size_t size, size_t first_place)` | prints a whole area and the closing line. `first_place` is the number that is shown for its first byte: 0, or with `-s 16` the 16. | only borrows |
 
 `dump` gets a `const void *`. So it can show *everything*: the content of a file, but also a variable of your own program.
 
@@ -97,10 +97,10 @@ Contains | the bytes so far | nothing yet
 In the program | `used` is 100 | the new ones go here: `buffer + used`, at most `capacity - used` = 156
 ```
 
-If the number is smaller than `count`, the input is at its end, or there was an error. This tool treats both in the same way: it shows what it has got. (You will learn more about it in [Part 9](09-18-binary-files-and-positions.md).) On Linux, `stdin` delivers every byte unchanged.
+If the number is smaller than `count`, the input is at its end, or there was an error. This tool treats both in the same way: it shows what it has got. (You will learn more about `fread` in [Part 9](09-18-binary-files-and-positions.md).) On Linux, the program gets every byte unchanged. (On Windows, the library would turn `\r\n` into `\n` first. In our Linux environment, you need not think about that.)
 
 ::: mental-model A row of small photographs
-A hex dump is like a contact sheet, on which a photographer sees all pictures of a film next to each other, small and unprocessed. It does not say what is on them. But the practised eye finds the damaged one at once.
+A hex dump is like a page with all the photos of a day next to each other, small and without any text. Nobody has written down what is on them. But somebody with practice finds the damaged one at once.
 
 **Where this breaks down:** in a photo, you recognise faces without having to learn it. With a hex dump, you have to know what you expect. `e8 03 00 00` becomes the number 1000 only if you know that an `int` begins there.
 :::
@@ -110,8 +110,8 @@ A hex dump is like a contact sheet, on which a photographer sees all pictures of
 1. **One line.** `dump_line` with fixed data from an array. First 16 bytes, then 5, then 0.
 2. **An area.** `dump` calls `dump_line` for every 16 bytes. Try it with an `int` array and a text.
 3. **Reading.** `read_all` with a buffer that begins with 256 bytes and doubles.
-4. **The options.** `parse_size` in the style of [`parse_int`](06-13-safe-input.md), and `parse_options`, which goes through `argv` and stores both numbers through pointers.
-5. **The enemies.** Empty input, exactly 16 bytes, 17 bytes (if you type the input, the Enter key counts as well: it is the byte `0a`), `-s` beyond the end, `-n 0`, a file of 10 MB (`head -c 10000000 /dev/zero > large.bin` makes one). And everything once with Valgrind.
+4. **The options.** Two small functions. `bool parse_size(const char *text, size_t *result)` works like [`parse_int`](06-13-safe-input.md). `bool parse_options(int argc, char *argv[], size_t *skip, size_t *limit)` goes through `argv` and stores the numbers behind `-s` and `-n` through the two pointers. It hands back `false` if something is wrong. In `main`, both variables get a value first that is right if the option is missing: 0 for `skip`, and the largest possible `size_t` for `limit`.
+5. **The enemies.** Empty input, exactly 16 bytes, 17 bytes (if you type the input, the Enter key counts as well: it is the byte `0a`), `-s` beyond the end, `-n 0`, a file of 10 MB. (`head -c 10000000 /dev/zero > large.bin` makes one: `/dev/zero` delivers zeros without an end, and `head -c` takes the first 10 million bytes of them.) And everything once with Valgrind. For that, compile it a second time *without* the sanitizers, because the two do not work together.
 
 ::: tip Compare with the original
 Linux has the tool `hexdump`. With `hexdump -C -v file`, its output is exactly like yours. (Without `-v`, it summarises equal lines with a `*`. And for an empty file, it prints nothing at all.) With `diff`, you can let the computer compare:
@@ -120,7 +120,7 @@ Linux has the tool `hexdump`. With `hexdump -C -v file`, its output is exactly l
 :::
 
 ::: project 1 The hex dump
-Write the tool. Save it as `my-work/07-99/ex1.c`, and check it with `python3 ../../tools/try.py 07-99 1`. Compile it with all warnings and the sanitizers. Valgrind should report 0 errors and 0 lost bytes, also for wrong options.
+Write the tool. Save it as `my-work/07-99/ex1.c`, and check it with `python3 ../../tools/try.py 07-99 1`. Compile it with all warnings and the sanitizers. Then compile it without the sanitizers and run it with Valgrind, which should report 0 errors and 0 lost bytes, also for wrong options.
 
 ::: hint
 For a line, go through 16 places twice. In the first loop: if `i < count`, print `%02x `, and otherwise three spaces. After `i == 7`, one more space.
@@ -131,11 +131,11 @@ A character is printable in ASCII if it is from 32 to 126. This is safer than `i
 :::
 
 ::: hint
-The last line must use `size - place` bytes, but at most 16. If you calculate with `size_t`, make sure that nothing becomes negative.
+`dump` goes through the area in steps of 16: `i` is 0, 16, 32 and so on, as long as it is below `size`. Then `size - i` bytes are left, and `dump_line` gets this number, but at most 16. The place that it shows is `first_place + i`.
 :::
 
 ::: hint
-For `-s`: if `skip` is larger than the size, nothing is left. The last line shows the place at which the output ended. With 20 bytes and `-s 16 -n 2`, this is 18, so `00000012` in hex. With 20 bytes and `-s 500`, it is 20, because the input ends there.
+For `-s`: if `skip` is larger than the size, nothing is left. The closing line shows the place at which the output ended. With 20 bytes and `-s 16 -n 2`, this is 18, so `00000012` in hex. With 20 bytes and `-s 500`, it is 20, because the input ends there.
 :::
 
 ::: solution
@@ -371,32 +371,32 @@ a pointer:
 13 40 41 2d ca 64 00 00
 ```
 
-Find these things in it:
+(The address in the last line is a different one each time you start the program.) Find these things in it:
 
 - the 1000 as `e8 03 00 00`, with the lowest byte first,
 - the -1 as `ff ff ff ff` ([two's complement](04-07-how-integers-are-stored.md)),
 - the `ë` as `c3 ab`, and the zeros behind it,
-- the endless `9999...` of [0.1](04-13-how-floating-point-works.md),
+- the endless `9999...` of [0.1](04-13-how-floating-point-works.md). Here, too, the lowest byte comes first, so read it from the back: `3f b9 99 99 99 99 99 9a`. The last digit was rounded up from 9 to a,
 - the address in the pointer, read from the back to the front.
 
 Half of this book lies in these few lines.
 
 ### Make it yours
 
-- **Summarise equal lines.** If several lines in a row contain the same bytes, print only a `*`, as `hexdump` does. `memcmp` with the previous line helps.
+- **Summarise equal lines.** If several lines in a row contain the same bytes, print the first one, and then a single `*` for all the others, as `hexdump` does. `memcmp` with the previous line helps.
 - **The way back.** Write a tool that turns a dump into the original bytes again.
 - **Search.** With `-f 0d0a`, show all places at which these bytes occur.
 
 ::: in-firmware The most used function of all
-In nearly every firmware project, there is a function `dump(address, length)` somewhere, which sends memory over the serial connection. Is the message from the sensor right? Has the configuration in the flash survived the update? What lies behind the end of this array? If you have no debugger at hand, it is your only eye. Now you have one of your own, and it needs nothing but a function that can print a character.
+In nearly every program for a device, there is a function `dump(address, length)` somewhere, which sends the bytes over a cable to a PC. Is the message from the sensor right? Have the stored settings survived the update? What lies behind the end of this array? If you have no debugger at hand, it is your only eye. Now you have one of your own, and it needs nothing but a function that can print a character.
 :::
 
 ::: bug-story What the bytes said
-In February 2003, a government office in London gave a report to the press and put it on its website, as a file of the program Word. On the screen, one saw the text, and nothing else.
+In February 2003, the government in London gave a report about the weapons of Iraq to the press and put it on its website, as a file of the program Word. On the screen, one saw the text, and nothing else. Soon it came out that large parts of it had been copied from the article of a student. So many people wanted to know who had written this report.
 
-But some people looked at the *bytes*. In the file, there was more than Word showed. The program had automatically noted the names of the last people who had worked on the document. Nobody in the office had known that. The names were in the newspapers soon after.
+Somebody looked at the *bytes*. In the file, there was more than Word showed. The program had automatically noted the names of the last people who had worked on the document. Nobody in the office had known that. The names were in the newspapers soon after.
 
-It was not an attack, and no password was broken. Somebody had simply looked at what was really in the file. Think of it when you pass on files yourself. And think of it when you write a program that stores something: what is still in the memory that you write out in one piece?
+It was not an attack, and no password was broken. Somebody had simply looked at what was really in the file. Think of it when you pass on files yourself. And think of it when you write a program that stores something. Suppose that you write an array of 100 characters into a file, and the text in it has only 5. Then the other 95 go into the file as well, with whatever was in this memory before.
 :::
 
 ## One more repair [Core]
@@ -413,7 +413,7 @@ Zoe
 5 names
 ```
 
-It has seven mistakes from all over Part 7. Some of them show only with the sanitizers or with Valgrind. Save it as `ex2.c`.
+It has seven mistakes from all over Part 7. Some of them show only with the sanitizers or with Valgrind. Save it as `my-work/07-99/ex2.c`, and check it with `python3 ../../tools/try.py 07-99 2`.
 
 ```c file=ex2-starter.c starter
 #include <stdbool.h>
@@ -473,7 +473,7 @@ int main(void)
 }
 ```
 
-(`qsort` is the library function that you built yourself in [Void pointers](06-09-void-pointers.md). It is used correctly here.)
+(`qsort` is a function of the library. You wrote one of your own with the same parameters in [Void pointers](06-09-void-pointers.md), `sort_any`. Here, it is used correctly.)
 
 ::: hint
 `append` has to change a pointer of its caller. How many stars does this take? And what happens to the old list if `realloc` fails?
@@ -573,7 +573,7 @@ The seven: the end mark in `copy_of`, no check there, the missing star in `appen
 ::: mistake Repairing until it is quiet
 The sanitizer reports something. You add a `+ 1`, then a `+ 8` to be on the safe side, then the message is gone.
 
-**Why that is a mistake:** the number of bytes is not a matter of taste. If you do not know why it is right, it is wrong, and only the test does not show it any more.
+**Why that is a mistake:** the number of bytes is not a matter of taste. If you cannot say why it is right, the mistake is probably still there, and only the test does not show it any more.
 
 **How to avoid it:** say for each `malloc` aloud what the bytes are for: "the letters, and one for the end mark." If a number is left for which you have no reason, take it out.
 :::
@@ -631,7 +631,7 @@ Q: Why is `const void *data, size_t size` a good pair of parameters for a functi
 - [ ] Because this makes copying the data unnecessary, unlike with an `int *` :: With an `int *`, nothing is copied either.
 why: Address, promise and length: with these, a function can work safely.
 
-Q: A recursive function sorts a list of a million elements by halving it. How deep does the stack become?
+Q: A recursive function sorts a list of a million elements. It halves the list, calls itself for the left half, and when this call has ended, for the right half. How deep does the stack become?
 - [x] About 20 calls :: Yes, because 2^20 is about a million.
 - [ ] A million calls :: This would be so if each call took away only one element.
 - [ ] 2 calls :: Each half is halved again.
@@ -658,8 +658,8 @@ why: That is why pointers that have not been filled yet are set to `NULL`.
 | read everything | `read_all` with `fread` and `realloc` |
 | give it away | the comment "The caller must free the result" |
 | only borrow | `const unsigned char *data` |
-| options in any order | `parse_options` in the solution, with a pointer to the variable that is to be set |
-| not more than there is | `left < limit ? left : limit`: the smaller one of the remaining size and `-n` |
+| options in any order | `parse_options`, with a pointer to each variable that is to be set |
+| not more than there is | the smaller one of the two: what is left, and the number behind `-n` |
 :::
 
 You can now make memory of any size. But it still consists only of rows of equal things: ten numbers, a hundred characters. A person has a name *and* an age *and* an address. In Part 8, you build types of your own, and the thermostat finally gets its state into one single variable.

@@ -47,8 +47,8 @@ Open them in a browser. The colours and sizes are in the <style> of each file.
 - Never drop a topic. Verify any new fact in a true story with a web search.
 
 ## State of the work
-Parts 1 to 6 are finished. Already improved by the writer (new diagrams, stories step by step), but **not
-yet reviewed by the newbie**: all of Part 7 (see the ticks), all of Part 8, and all of Part 9. For these, begin with
+Parts 1 to 7 are finished. Already improved by the writer (new diagrams, stories step by step), but **not
+yet reviewed by the newbie**: all of Part 8 (see the ticks), and all of Part 9. For these, begin with
 step 2 of "For each chapter". In 09-06 to 09-99, only the diagrams are new: read the stories and explanations once
 more as a writer when you fix a chapter. The missing diagrams of Part 10 are done. After Part 9: 11-01.
 Traps in diagrams: a question box must end with a question mark; a box or a row label must not begin with "1. ".
@@ -145,7 +145,7 @@ Part 10 has clear text already, and its missing diagrams are done. Go on with 11
 - [x] 07-06-how-a-heap-works (2)
 - [x] 07-07-alignment (2)
 - [x] 07-08-virtual-memory-and-cache (2)
-- [ ] 07-99-wrap-up (1)
+- [x] 07-99-wrap-up (1)
 - [ ] 08-01-structs (2)
 - [ ] 08-02-structs-in-functions (2)
 - [ ] 08-03-clean-initialising-and-names (1)
