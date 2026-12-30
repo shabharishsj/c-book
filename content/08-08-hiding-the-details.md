@@ -159,7 +159,7 @@ int counter_value(const struct counter *c)
 
 In `main`, `visitors->value = 100` would be an error, because the description comes only later. So it is certain that the value never goes beyond the limit, no matter who uses the counter. Such a type is called **opaque**: one cannot see through it. The pointer to it is often called a **handle**.
 
-In real projects, the three parts are in different files. The upper one is a header file, which everybody includes. How this is done is shown in [Header files](09-07-header-files.md) and [Designing modules](09-13-designing-modules.md). The principle is exactly this one.
+In real projects, the parts are in different files, and the upper one is in a file that everybody includes with `#include`, like `stdio.h`. How this is done is shown in [Header files](09-07-header-files.md) and [Designing modules](09-13-designing-modules.md). The principle is exactly this one.
 
 What do you gain?
 
@@ -184,7 +184,7 @@ The number is the handle, and the people at the counter are the functions.
 :::
 
 ```quiz
-Q: Your program knows only `struct engine;`. Which line does the compiler accept?
+Q: Your program knows only `struct engine;` and the prototype `struct engine *engine_new(void);`. Which line does the compiler accept?
 - [ ] `struct engine e = {0};` :: How large should `e` be? The compiler does not know.
 - [x] `struct engine *e = engine_new();` :: Yes. An address always has the same size.
 - [ ] `engine_ptr->speed = 5;` :: It knows no member of the name `speed`.
@@ -231,6 +231,8 @@ Airport -> Museum -> Harbour
 Airport -> Museum -> Park -> Harbour
 ```
 
+(In the picture, each arrow ends at the first member of a station. As always, this means the whole station.)
+
 ```memory-diagram title="The chain after the insertion"
 # Each element knows only the next one
 [airport]
@@ -267,7 +269,7 @@ struct room {
 };
 ```
 
-With pointers, it would even work without the first line. But as the parameter of a function, it would not, and one line more does no harm.
+Without the first line, the compiler would meet `struct room` in the middle of `struct person` for the first time. In this case, it would accept it. But in the parameters of a function, `void move(struct room *r);`, an unknown tag leads to errors that are difficult to understand (see the exact rules). So always announce it first.
 
 ## What is worth hiding? [Core]
 
@@ -282,7 +284,7 @@ do others use it, or will the inside change? -no-> open structure, plus function
 In between is the form that you know from `struct int_list` in [Structs in functions](08-02-structs-in-functions.md): everybody sees the members, but there are functions for changing them. This is an agreement, and not a door. In return, one can put the list onto the stack, without `malloc`.
 
 ::: in-firmware Handles without malloc
-In firmware, there is often no heap. Then `new` cannot simply fetch memory. There are two usual ways out. Either the maker has a fixed array, for example four `static struct uart ports[4];`, and `uart_open(2)` hands back the address of one of them. Or the user provides memory of a sufficient size, whose inside they are not meant to touch. The operating system FreeRTOS offers both. Its tasks, queues and semaphores are all handles.
+In firmware, there is often no heap. Then a function such as `counter_new` cannot simply fetch memory. There are two usual ways out. Either the maker has a fixed array, for example four `static struct uart ports[4];`, and `uart_open(2)` hands back the address of one of them. Or the user provides memory of a sufficient size, whose inside they are not meant to touch. FreeRTOS, a small operating system for chips, offers both. Nearly everything that one creates with it is reached through a handle.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -389,7 +391,7 @@ Some shorter ones:
 
 - **`typedef struct { ...; Node *next; } Node;`** Within the braces, the name `Node` does not exist yet. Use a tag: `struct node *next;`.
 - **Forgetting the last `next = NULL`.** Then the loop runs into nowhere. `calloc` or a designated initialiser protects you.
-- **A misspelt tag**: `struct sation *next;`. The compiler does not complain here! It takes it as the announcement of a new, unknown structure. The error message comes only at the first access.
+- **A misspelt tag**: `struct sation *next;`. The compiler does not complain in this line! It takes it as the announcement of a new, unknown structure. The error message comes only where you use `next`, perhaps a hundred lines further down.
 - **Handing out the address of a member.** `int *counter_value_ptr(...)`: with this, the user has a key to the back door.
 
 ::: wondering
@@ -477,14 +479,14 @@ int timer_tick(struct timer *t)
 
 The user has a block of 16 bytes with a strict alignment, and does not know what is in it. The `_Static_assert` guards the size.
 
-But there is a hook, and one should know it: strictly speaking, accessing an array of `unsigned char` through a `struct timer *` violates the [strict aliasing rule](07-07-alignment.md) for variables with a declared type. In practice, it works here, because all accesses go through the same type. Memory from `malloc` does not have this problem. FreeRTOS avoids it with a public "dummy" structure that has the same members under meaningless names.
+But there is a hook, and one should know it: strictly speaking, accessing an array of `unsigned char` through a `struct timer *` violates the [strict aliasing rule](07-07-alignment.md) for variables with a declared type. Compilers translate this program as expected, and many libraries do the same. But the standard does not promise it. So for your own programs: take `malloc`, for which there is no such problem, or an open structure with the agreement not to touch its members. Use this trick only if neither is possible.
 
 ## The exact rules [Expert]
 
 - `struct counter;` alone on a line announces a *new* tag in the current block. `struct counter *p;` also announces it if it is still unknown.
 - If a tag appears for the first time in the *parameter list* of a prototype, it is known only within this list. GCC warns: "declared inside parameter list will not be visible outside". The remedy is an announcement before it.
 - A type can be completed once per scope, with the same tag. Until then, one may not use `sizeof`, dereference or pointer arithmetic on it.
-- An array without a size, `extern int table[];`, is an incomplete type as well. `void` is an incomplete type that can never be completed.
+- An array without a size is an incomplete type as well. (One sees it in `extern int table[];`, the announcement of an array from another file. More in Part 9.) `void` is an incomplete type that can never be completed.
 - All pointers to structures have the same size and the same representation. That is why pointers to incomplete structures work at all.
 - An enum cannot be announced without its constants in C17.
 
@@ -689,7 +691,7 @@ The order is turned round, because each element is put at the front.
 :::
 
 ::: exercise 3 Repair the piggy bank
-The type should be opaque, and nobody should be able to take out more than is in it. The program should print `50`, then `refused`, then `50`. The user's part has two mistakes, and the maker's part has two. The prototypes are right. Save it as `ex3.c`.
+The type should be opaque, and nobody should be able to take out more than is in it. The program should print `50`, then `refused`, then `50`. The user's part (`main`) goes about it in the wrong way altogether, so rewrite it with the functions. The maker's part has two mistakes, both in `bank_new`. The prototypes are right. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdbool.h>

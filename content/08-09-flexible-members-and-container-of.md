@@ -426,7 +426,7 @@ Some shorter ones:
 :::
 
 ::: tip Let GCC guard the array
-Newer compilers know an annotation with which one links an array and its counter: `int items[] __attribute__((counted_by(count)));` (GCC from version 15 on, Clang from version 18 on). Then the sanitizer can also find an access beyond the end of a flexible array. It is an extension, but a useful one.
+Newer compilers know an annotation with which one links an array and its counter: `int items[] __attribute__((counted_by(count)));` (GCC from version 15 on, and new versions of Clang). Then the sanitizer can also find an access beyond the end of a flexible array. It is an extension, but a useful one.
 :::
 
 ::: bug-story The one that was too much

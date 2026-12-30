@@ -38,7 +38,7 @@ not-one.c:13:19: warning: comparison is always false due to limited range of dat
       |                   ^~
 ```
 
-The new thing is the `: 1` behind the member. It says: "give this member only *one bit*". What a nice idea: two yes-no answers in one byte, without `|=` and `&= ~`. But with one bit and a sign, one can represent only two numbers: 0 and -1.
+The new thing is the `: 1` behind the member. It says: "give this member only *one bit*". What a nice idea: two yes-no answers in two bits, without `|=` and `&= ~`. But with one bit and a sign, one can represent only two numbers: 0 and -1.
 
 This is typical for bit-fields. They are easy to write and pleasant to read, and every few lines there is a surprise. This chapter shows both.
 
@@ -74,7 +74,7 @@ int main(void)
 2026-12-25 in 4 bytes
 ```
 
-A complete date in 4 bytes, in place of 12. Together, the three need 21 bits, and the compiler packs them into one `unsigned int`. It does the shifting and masking for you. You read and write the members as usual, with the dot.
+A complete date in 4 bytes. With three normal `unsigned int`, it would be 12. Together, the three need 21 bits, and the compiler packs them into one `unsigned int`. (The piece of memory into which it packs, here 4 bytes, is called the *unit*.) It does the shifting and masking for you. You read and write the members as usual, with the dot.
 
 How many bits does one need? With `n` bits without a sign, you get the numbers from 0 to 2ⁿ − 1:
 
@@ -86,6 +86,8 @@ How many bits does one need? With `n` bits without a sign, you get the numbers f
 | 5 | 31 | day of the month, hour |
 | 6 | 63 | minute, second |
 | 7 | 127 | percent |
+
+(In its warning above, GCC calls the member `signed char:1`. This is only its internal name for "a signed number with 1 bit".)
 
 **Always write `unsigned int` (or `bool`).** With `int`, one bit is used for the sign, and with a width of 1, only the 0 and the -1 from the beginning are left.
 
@@ -175,7 +177,7 @@ C is quite generous to the makers of compilers here. All of this is **implementa
 
 - **The order:** does the first member lie in the lowest or in the highest bits? GCC on the PC begins at the bottom. For other processors, GCC begins at the top.
 - **Across a border:** if a member no longer fits completely into the rest of the unit, does it begin in the next one, or is it cut in two?
-- **Which types are allowed:** only `int`, `unsigned int` and `bool` are certain. Nearly all compilers also accept `uint8_t` and the like.
+- **Which types are allowed:** only `int`, `unsigned int` and `bool` are certain. Nearly all compilers also accept `uint8_t` and the like. This is useful if the unit is to be only one byte. In this chapter, you will see it a few times. It works with GCC and Clang, but the standard does not promise it.
 - **Whether a plain `int` has a sign here.** This is a peculiarity of bit-fields. With GCC, it has one. Another compiler can treat `int x : 3` as unsigned.
 
 And one more thing is even **unspecified**: how large the unit is into which the compiler packs the bits.
@@ -216,11 +218,11 @@ You now know two ways to put several small values into one number:
 
 | | Bit-fields | Flags and masks |
 |---|---|---|
-| setting | `o.visible = true;` | `flags \|= VISIBLE;` |
-| testing | `if (o.visible)` | `if (flags & VISIBLE)` |
-| several at once | not possible | `flags & (A \| B)` |
+| set one | `o.visible = true;` | `flags \|= VISIBLE;` |
+| test one | `if (o.visible)` | `if (flags & VISIBLE)` |
+| set or test several with one operation | not possible | `flags \|= A \| B;`, `if (flags & (A \| B))` |
 | arrangement | up to the compiler | you decide |
-| handing over | the whole structure | one number |
+| pass all to a function | the whole structure | one number |
 | files, network, hardware | no | yes |
 
 ```flow alt="Is it important which bit is where, because of a file, a network or hardware? Then masks. If not: are there very many of these structures or is memory scarce? Then bit-fields. Otherwise normal members."
@@ -305,7 +307,7 @@ version 5, length 4
 
 **Why:** "first" in the documentation means the upper bits. For GCC on the PC, the first member lies in the lower ones.
 
-**Fixed:** `version = received >> 4;` and `length = received & 0x0f;`
+**Fixed:** do without the structure, and use two normal variables: `int version = received >> 4;` and `int length = received & 0x0f;`
 
 **How to avoid it:** read formats from outside with shifts and masks. This is only two lines, and it is right with every compiler. (`0x45` is, by the way, the first byte of nearly every packet on the internet: version 4, length 5.)
 :::
@@ -314,8 +316,8 @@ Some shorter ones:
 
 - **`int flag : 1`**, as at the beginning. Take `unsigned int` or `bool`.
 - **A bit-field wider than its type**: `unsigned int x : 40;` is an error.
-- **Counting on the saving.** A `bool` beside a bit-field, or two groups with different types between which nothing fits, and the structure is just as large as before. Look at `sizeof`.
-- **Changing two neighbouring bit-fields from two threads or from an interrupt.** One change can be lost. More about it in the story below, and in Part 14.
+- **Counting on the saving.** Three bit-fields and one normal `int` need 8 bytes: 4 for the unit, and 4 for the `int`. Often, this is no less than with small normal members such as `uint8_t`. Look at `sizeof`.
+- **Changing two neighbouring bit-fields at the same time**, from two parts of a program that run in parallel. Each of them reads the whole unit, changes its bits and writes everything back. One of the changes is lost. You will see a real case in the story below.
 
 ::: wondering
 **Can I leave out bits?** Yes, with a member without a name: `unsigned int : 3;` skips three bits. And `unsigned int : 0;` begins a new unit.
@@ -398,7 +400,7 @@ With GCC on Linux:
 - In expressions, a bit-field is promoted to `int` if `int` can represent all its values, otherwise to `unsigned int`. So `h.a - h.b` with two unsigned 4-bit fields can be negative, unlike with two `unsigned int`.
 - If a value that does not fit is assigned to a *signed* bit-field, the result is implementation-defined, as with every conversion into a signed type.
 - `&`, `sizeof`, `_Alignof` and `offsetof` are not allowed on bit-fields. A bit-field may not be an array and may not have `_Alignas`.
-- In C11 and later, a sequence of neighbouring bit-fields is *one* memory location. Without a lock, two threads must not write to two of them at the same time. A member of the width 0, or a normal member between them, separates them.
+- In C11 and later, a sequence of neighbouring bit-fields is *one* memory location. Two parts of a program that run at the same time (threads) must not write to two of them without a lock. A member of the width 0, or a normal member between them, separates them.
 - In a union, a bit-field structure can lie on top of a `uint32_t`. This is popular in the headers of chip manufacturers. Reading is allowed in this way, but the arrangement remains implementation-defined.
 
 ## Exercises [Core]
@@ -513,7 +515,7 @@ int main(void)
 :::
 
 ::: hint
-Check the `int` values *before* you assign them. Afterwards, it is too late: 32 has become 0. When assigning, `-Wconversion` wants a cast: `s->day = (unsigned int)day & 31u;`. With `-Wall -Wextra`, `s->day = (unsigned int)day;` is enough.
+Check the `int` values *before* you assign them. Afterwards, it is too late: 32 has become 0. After that, `s->day = (unsigned int)day;` is enough. (The solution writes `(unsigned int)day & 31u`. This changes nothing, but it also satisfies the stricter option `-Wconversion`.)
 :::
 
 ::: solution

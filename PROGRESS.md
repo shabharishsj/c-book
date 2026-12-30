@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Review 08-07 and 08-08** (drafted, both pass the check), then write 08-09.
+**Review 08-09 and 08-10** (drafted, both pass the check), then write the Part 8 wrap-up 08-99.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 08-10, Bonwick's slab allocator, 1994 (read in the paper): www.rcs.uwaterloo.ca/papers/slab.pdf, sections 2, 3 and 6.3
 - 08-09, the kernel replaces zero-length and one-element arrays, 2020-23: github.com/KSPP/linux/issues/79, android-kvm.googlesource.com/linux/+/5224f79096170bf7b92cc8fe42a12f44b91e5f62
 - 08-08, OpenSSL 1.1.0 makes its structures opaque, 2016: wiki.openssl.org/index.php/1.1_API_Changes, mta.openssl.org/pipermail/openssl-dev/2016-September/008530.html, issues.apache.org/jira/browse/HADOOP-14597
 - 08-07, Betrayed by a bitfield (GCC, IA-64, btrfs), 2012: lwn.net/Articles/479575, lore.kernel.org/lkml/4F2C0D8A.70103@redhat.com/T
@@ -552,8 +553,8 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 08-04-enums-and-flags | Enums and flags | reviewed
 - 08-05-unions | Unions | reviewed
 - 08-06-struct-layout | Struct layout | reviewed
-- 08-07-bit-fields | Bit fields | todo
-- 08-08-hiding-the-details | Hiding the details | todo
+- 08-07-bit-fields | Bit fields | reviewed
+- 08-08-hiding-the-details | Hiding the details | reviewed
 - 08-09-flexible-members-and-container-of | Flexible members and container of | todo
 - 08-10-memory-pools | Memory pools | todo
   - Note: Structs come before memory pools.

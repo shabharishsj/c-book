@@ -316,11 +316,11 @@ Before finishing a chapter, check its text against its lines here and update the
 08-06 | reviewed | padding
 08-06 | reviewed | offsetof
 08-06 | reviewed | ordering members
-08-07 | todo | bit-fields
-08-07 | todo | what is implementation-defined about them
-08-08 | todo | incomplete types
-08-08 | todo | opaque types
-08-08 | todo | structs that point to their own type
+08-07 | reviewed | bit-fields
+08-07 | reviewed | what is implementation-defined about them
+08-08 | reviewed | incomplete types
+08-08 | reviewed | opaque types
+08-08 | reviewed | structs that point to their own type
 08-09 | todo | flexible array members
 08-09 | todo | container_of
 08-10 | todo | memory pools
