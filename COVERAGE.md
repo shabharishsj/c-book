@@ -581,10 +581,10 @@ Before finishing a chapter, check its text against its lines here and update the
 13-09 | reviewed | what a handler may do
 13-10 | reviewed | setjmp/longjmp
 13-10 | reviewed | which variables survive
-13-11 | todo | C11 threads
-13-11 | todo | data races
-13-11 | todo | mutexes
-13-11 | todo | ThreadSanitizer
+13-11 | reviewed | C11 threads
+13-11 | reviewed | data races
+13-11 | reviewed | mutexes
+13-11 | reviewed | ThreadSanitizer
 13-12 | todo | condition variables
 13-12 | todo | call_once
 13-12 | todo | _Thread_local

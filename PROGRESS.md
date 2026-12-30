@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 13-11 (Threads)**. Tried in tools/tmp/p13/t.sh: ThreadSanitizer of GCC 15 crashes with thrd_create of C11 (it knows only pthreads), Helgrind works. Two threads with 100000 rounds do not overlap, 1000000 do.
+**Write 13-12 (Threads working together)**. Draft exists; story: Dijkstra 1965 and the philosophers (read: en.wikipedia.org/wiki/Dining_philosophers_problem).
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). Its content file is made by tools/tmp/p12/99/gen.py from tmpl.md and 11-99.
@@ -119,6 +119,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 13-11, the blackout of 14 August 2003 and the race in the alarm software XA/21 (read): theregister.com/2004/04/08/blackout_bug_report, en.wikipedia.org/wiki/Northeast_blackout_of_2003
 - 13-10, the comment above PG_TRY in PostgreSQL (read): raw.githubusercontent.com/postgres/postgres/master/src/include/utils/elog.h. That Lua uses longjmp: lua.org/manual/5.4/manual.html, section 4.4.
 - 13-09, regreSSHion, CVE-2024-6387, 1 July 2024 (read): qualys.com/regresshion-cve-2024-6387, en.wikipedia.org/wiki/RegreSSHion, openssh.org/txt/release-9.8
 - 13-08, Rust, noalias and mistakes in LLVM and GCC, 2018 to 2021 (read): github.com/rust-lang/rust/issues/54878, github.com/rust-lang/rust/pull/82834
@@ -297,6 +298,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - Browser check of Part 11, 2026-12-31: links, a quiz, all kinds of its diagrams, dark mode and phone width were fine.
 - Browser checks of Parts 1 to 10, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
   mode and phone width were fine in the built-in browser.
+- 13-11: ThreadSanitizer of GCC 15 crashes with `thrd_create`, so 13-11 and 13-12 have a header `tsan-threads.h` that maps <threads.h> to pthreads.
 - 12-06: libFuzzer (needs Clang) and AFL++ are described, not run.
 - 12-02: attaching GDB to a running program (`gdb -p`) is NOT TESTED: Ubuntu allows it only with sudo.
 - 10-09: `localedef` needs the package `locales`. The book checks its own locales in de, en_IN and tr.
@@ -465,6 +467,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | restrict | two cooks in one kitchen, each with their own bowl | compiled code never notices the common bowl | 13-08 |
 | signal | a tap on the shoulder while you are writing a sentence | a program cannot say "one moment, please" | 13-09 |
 | setjmp | a bookmark in a book | a reader notices if the page has been torn out | 13-10 |
+| threads | two people in one kitchen, each with their own board | threads see nothing of each other | 13-11 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -614,6 +617,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-08 | `restrict` in full, `-Wrestrict`, `overlap()` with `uintptr_t`, the four forms of `inline`, `nm` letters `T`, `t`, `U`, [Deeper] `restrict` in a block |
 | 13-09 | signal, handler, `SIGINT`, `SIGTERM`, `raise`, `SIG_IGN`, `SIG_DFL`, `volatile sig_atomic_t`, async-signal-safe, `signal` resets with -std=c17, race (first look), [Deeper] `pause` |
 | 13-10 | `setjmp`, `longjmp`, `jmp_buf`, which variables survive, the permitted forms, `#line`, [Deeper] a chain of marks |
+| 13-11 | thread, `thrd_create`, `thrd_join`, data race, mutex, critical section, `-fsanitize=thread` with a header for GCC, check then act, merge sort with threads, [Deeper] false sharing, [Expert] happens before |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -760,6 +764,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-08 | `restrict` is a promise of the caller; `inline` alone creates no function | `inline` makes it fast | compare two functions |
 | 13-09 | the handler only makes a note, `main` does the work | printf in a handler works | program with an experiment |
 | 13-10 | changed after setjmp and needed after the jump: `volatile`; nothing is tidied up on the way | the jump turns back time | program with two results |
+| 13-11 | share nothing, or all take the same lock | a right result means no race | true story |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -972,7 +977,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 13-08-restrict-and-inline-rules | Restrict and inline rules | reviewed
 - 13-09-signals | Signals | reviewed
 - 13-10-long-jumps | Long jumps | reviewed
-- 13-11-threads | Threads | todo
+- 13-11-threads | Threads | reviewed
 - 13-12-threads-working-together | Threads working together | todo
 - 13-13-atomics | Atomics | todo
 - 13-14-memory-ordering | Memory ordering | todo
