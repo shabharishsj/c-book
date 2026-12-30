@@ -1,10 +1,8 @@
 # Progress
 
 ## Next step
-**Clear up Parts 1 to 9.** Read CLEARUP.md and follow it, chapter by chapter. Step 0 (the new look of
-the diagrams) is done. The next chapter is the first one without a tick there.
-
-After that: the missing diagrams of Part 10, and then write 11-01 (GCC stages and warnings).
+**Write 11-01 (GCC stages and warnings)**, the first chapter of Part 11. The clear-up of Parts 1 to 9
+(CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10-99 (eight modules).
 
@@ -133,7 +131,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - 10-03, size of strtod on a Cortex-M3 (newlib-nano, -Os): measured with arm-none-eabi-size on 2026-12-30
 - 10-02, Sendmail, a char of 255 taken for -1, March 2003: nvd.nist.gov/vuln/detail/CVE-2003-0161, diswww.mit.edu/menelaus/bt/29554, lwn.net/Articles/27217
 - 10-01, Lesk's portable I/O package, about 1973: Ritchie, csapp.cs.cmu.edu/2e/docs/chistory.html (read)
-- 09-99, Nest thermostats, January 2016 (Nest disputed part of it): engadget.com/2016-01-14-nest-software-bug.html, techcrunch.com, news.sophos.com, fortune.com/2016/01/21/nest-issues
+- 09-99, Nest thermostats, January 2016 (what was due to the update and what to the wiring is told in different ways): engadget.com/2016-01-14-nest-software-bug.html, techcrunch.com, news.sophos.com, fortune.com/2016/01/21/nest-issues
 - 09-20, Shellshock, 24 September 2014 (found 12 September): en.wikipedia.org/wiki/Shellshock_(software_bug), openwall.com/lists/oss-security/2014/09/24/10
 - 04-07 and 09-19, unsigned to signed in C23 is still implementation-defined: N3220, 6.3.1.3 (read; 04-07 corrected 2026-12-30)
 - 09-19, Danny Cohen, On Holy Wars and a Plea for Peace, 1 April 1980 (read): rfc-editor.org/ien/ien137.txt
@@ -143,9 +141,9 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - 09-15, Not a typewriter (ENOTTY): en.wikipedia.org/wiki/Not_a_typewriter and its talk page (the stale errno)
 - 09-14, left-pad, 22 March 2016: blog.npmjs.org/post/141577284765/kik-left-pad-and-npm, en.wikipedia.org/wiki/Npm_left-pad_incident
 - 09-13, Parnas, On the Criteria To Be Used in Decomposing Systems into Modules, December 1972: cse.sc.edu/~mgv/csce330f24/ParnasCriteria.pdf
-- 09-12, CONFIG_CPU_HOTPLUG in place of CONFIG_HOTPLUG_CPU: blog.linuxplumbersconf.org/2014/ocw/system/presentations/1863/original/rothberg.pdf, www4.cs.fau.de/Publications/2010/sincero_tartler_eurosys-life.pdf
+- 09-12, CONFIG_CPU_HOTPLUG in place of CONFIG_HOTPLUG_CPU: blog.linuxplumbersconf.org/2014/ocw/system/presentations/1863/original/rothberg.pdf, www4.cs.fau.de/Publications/2010/sincero_tartler_eurosys-life.pdf, lkml.org/lkml/2009/8/13/451 (the correction)
 - 09-11, X macros from the 1960s: drdobbs.com/the-new-c-x-macros/184401387
-- 09-10, Bournegol and the obfuscated C contest: research.swtch.com/shmacro, en.wikipedia.org/wiki/Bourne_shell, tuhs.org/pipermail/tuhs/2022-February/025450.html
+- 09-10, Bournegol and the obfuscated C contest: research.swtch.com/shmacro, en.wikipedia.org/wiki/Bourne_shell, tuhs.org/pipermail/tuhs/2022-February/025450.html (who removed the macros is told in two ways, so the book gives no name)
 - 09-09, the SQLite amalgamation: sqlite.org/amalgamation.html, sqlite.org/src (tool/mksqlite3c.tcl)
 - 09-07, Google v. Oracle, 5 April 2021: en.wikipedia.org/wiki/Google_LLC_v._Oracle_America,_Inc., eff.org/deeplinks/2021/04/victory-fair-use-supreme-court-reverses-federal-circuit-oracle-v-google
 - 09-08, Fast Kernel Headers, Ingo Molnar, 2 January 2022: lore.kernel.org/all/YdMkTjGSQFLEV5VB@gmail.com/t, lwn.net/Articles/880175

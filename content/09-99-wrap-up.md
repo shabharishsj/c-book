@@ -7,7 +7,7 @@ In January 2016, some owners of a well-known thermostat woke up in a cold house.
 3. Then the mistake showed itself: in some devices, the battery inside ran empty.
 4. Without power, the device could no longer switch the heating. The display was dark, and it was winter.
 
-The company said that only a small part of its customers was affected, and sent out a correction.
+The company said that only a small part of its customers was affected, and sent out a correction. In some of the reported cases, it saw the reason in the wiring of the house, and not in the update.
 
 A thermostat is a small program. But in a real house, people rely on it, and its program is changed again and again. So new questions come up. How do you change one part without breaking the others? How do you test each part by itself? And what does the new program do with the settings that the old one has stored, or if they are damaged?
 
