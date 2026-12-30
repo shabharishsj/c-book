@@ -289,7 +289,8 @@ outside of the range? -no-> use the value
 int main(void)
 {
     const char *const texts[] = {
-        "21.5", "-.5", "1e3", "1e", "21,5", "0x10", "inf", "nano", "1e999", "1e-999"
+        "21.5", "-.5", "1e3", "1e", "21,5",
+        "0x10", "inf", "nano", "1e999", "1e-999"
     };
 
     for (size_t i = 0; i < sizeof texts / sizeof texts[0]; i++) {

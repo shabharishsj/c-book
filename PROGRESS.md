@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 10-06** (sorting and searching with the library).
+**Write 10-07** (time).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 The next thermostat (v6, 10-99: timestamps and a statistics report) starts from the solution of 09-99, which has five modules. No warm-up; include true stories.
 
@@ -85,6 +85,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 10-06, contradictory comparison functions and glibc's qsort, 30 January 2024, with Postfix's note of February 2002 (read): qualys.com/2024/01/30/qsort.txt
+- 10-07 (idea), AOLserver and one billion seconds, 12 May 2006: dossy.org/2006/08/aolserver-y2038-and-bad-maxidlemaxopen-configuration-examples, jmason.ie/2006/07/20/171844a.html
 - 10-05, online poker, ASF Software, 1999: datamation.com/applications/how-to-cheat-at-online-poker-a-study-in-software-security, diswww.mit.edu/menelaus/bt/11717
 - 10-05, A Million Random Digits, 1955: rand.org/pubs/monograph_reports/MR1418.html, en.wikipedia.org/wiki/A_Million_Random_Digits_with_100,000_Normal_Deviates
 - 10-05, weak keys in network devices, 2012 (read): factorable.net
@@ -339,6 +341,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | `strtol` and `atoi` | a coin counting machine that stops at a button | with digits, the order matters | 10-03 |
 | radians | a string laid along the rim of a round table | nobody can lay 6.28 strings exactly | 10-04 |
 | `rand` and its seed | a thick book full of digits; the seed is the page | it is calculated; who knows the book finds the page | 10-05 |
+| `qsort` | an assistant who cannot read holds up two boxes and asks | a human would notice contradictory answers | 10-06 |
 | fixing the first error | following directions through a town; after one wrong turn all later steps look wrong | GCC tries to find its way back | 01-05 |
 | binary | light switches with 8, 4, 2, 1 painted above | memory loses its bits without power; bits do not say what they mean | 01-06 |
 | planning | a drawing before the house | code is easier to change than a house | 01-07, 01-99 |
@@ -457,6 +460,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 10-03 | `strtoll`, `strtoul`, `strtoull`, `strtof`, `strtold`, `atoi`, base 0, `HUGE_VAL`, `SCNu8`, `INT64_C`, `intmax_t`, `%jd`, `strtoimax`, [Deeper] `%.17g` and `%a` round trip, `0b` in C23 |
 | 10-04 | `sqrt`, `cbrt`, `pow`, `hypot`, `fmod`, `fmax`, `fmin`, `log`, `log10`, `log2`, `exp`, sine, cosine, radians, `asin`, `floor`, `ceil`, `trunc`, `round`, `lround`, `nearbyint`, domain error, range error, `EDOM`, [Deeper] `log1p`, `expm1`, `fma`, `atan2`, `modf`, `frexp`, `ldexp`, `copysign`, `nextafter`, `remainder` |
 | 10-05 | `rand`, `srand`, seed, state, pseudo-random, `RAND_MAX`, `time(NULL)`, modulo bias, `random_below`, `random_between`, shuffling, `getrandom`, [Deeper] Monte Carlo, xorshift |
+| 10-06 | `qsort`, comparison function, several criteria, stable, `bsearch`, key, binary search in the library, [Deeper] index of pointers, `qsort_r` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -565,6 +569,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 10-03 | value and place: anything used, anything left, in my range? | `strtoul` refuses `-1`; `atoi` reports errors | real bug |
 | 10-04 | choose the kind of rounding by what the result is for; decide with the exact value | a cast to `int` rounds; `sin` takes degrees | question |
 | 10-05 | the seed decides the whole sequence; throw left-over numbers away | `srand` belongs in front of every `rand`; `rand` is good enough for passwords | demo |
+| 10-06 | negative, 0 or positive, without contradictions; `(x > y) - (x < y)` | subtracting is fine; `qsort` keeps the order of equal elements | broken program |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -730,7 +735,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 10-03-numbers-from-text | Numbers from text | reviewed
 - 10-04-math | Math | reviewed
 - 10-05-random-numbers | Random numbers | reviewed
-- 10-06-sorting-and-searching-with-the-library | Sorting and searching with the library | todo
+- 10-06-sorting-and-searching-with-the-library | Sorting and searching with the library | reviewed
 - 10-07-time | Time | todo
 - 10-08-ending-a-program | Ending a program | todo
 - 10-09-locale-and-wide-text | Locale and wide text | todo

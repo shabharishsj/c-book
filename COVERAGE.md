@@ -448,9 +448,9 @@ Before finishing a chapter, check its text against its lines here and update the
 10-05 | reviewed | rand limits and seeds
 10-05 | reviewed | fair ranges
 10-05 | reviewed | when rand is not safe
-10-06 | todo | qsort
-10-06 | todo | bsearch
-10-06 | todo | comparison functions that do not overflow
+10-06 | reviewed | qsort
+10-06 | reviewed | bsearch
+10-06 | reviewed | comparison functions that do not overflow
 10-07 | todo | time.h
 10-07 | todo | the year 2038 problem
 10-07 | todo | strftime
