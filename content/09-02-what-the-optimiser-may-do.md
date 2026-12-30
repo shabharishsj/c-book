@@ -1,6 +1,6 @@
 # What the optimiser may do
 
-This function lets the processor count up to one million. A hundred years ago, one would have called it an egg timer:
+Somebody wants the program to wait for a moment. So this function lets the processor count up to one million:
 
 ```c file=delay.c part
 void delay(void)
@@ -20,7 +20,7 @@ delay:
 	.size	delay, .-delay
 ```
 
-`ret`, back at once. The loop is gone. The compiler has asked itself: what does this function *do*? It counts, and nobody ever looks at the result. So it does nothing. And one can do nothing much faster.
+`ret`, back at once. The loop is gone. (The command is the one from [the last chapter](09-01-how-a-compiler-works.md). `endbr64` is the protection that you know from there, and a line beginning with a point, such as `.size`, is no instruction but a note for the linker.) The compiler has asked itself: what does this function *do*? It counts, and nobody ever looks at the result. So it does nothing. And one can do nothing much faster.
 
 Is it allowed to do that? Yes. And in this chapter, you learn exactly why. There is a contract between you and the compiler. Whoever knows it writes fast programs without tricks. Whoever does not know it writes programs that suddenly break with `-O2`.
 
@@ -66,7 +66,7 @@ You order a menu: soup, main course, dessert. The menu says what comes to your t
 
 You will never notice, as long as what you ordered arrives. If you have to know what is happening in the kitchen, you must order it explicitly.
 
-**Where this breaks down:** a cook who has misunderstood something asks. And if your order contradicts itself, they do not serve you just anything. The compiler does. This is called undefined behaviour.
+**Where this breaks down:** if you order something that is not on the menu, a cook asks what you mean. The compiler does not ask. If your program does something for which the standard makes no promise, you may get anything at all. This is called undefined behaviour.
 :::
 
 ## What it does all day [Core]
@@ -108,11 +108,11 @@ sum:
 
 No loop. The compiler has run it through in its head and written down the result.
 
-(In `grep -A3`, the 3 is the number of lines *after* the hit that are shown as well. And a division by a fixed number becomes a multiplication by a large number and a shift: `x / 10` is about `x * 6554 >> 16` for small `x`.)
+(How can a division become a multiplication? Dividing by 10 is the same as multiplying by 1/10. For small numbers, `x * 6554 >> 16` does this, because 6554 / 65536 is about 1/10. GCC takes larger numbers for the factor and the shift, so that the result is exact for *every* `int`.)
 
-What do you learn from it for your own style? **Write clearly, and leave the small tricks to the compiler.** `x << 3` in place of `x * 8` makes nothing faster, only harder to read. A variable with a good name costs nothing: it disappears. What the compiler *cannot* do is to replace your bad method with a good one. It will never make a binary search out of a linear one.
+What do you learn from it for your own style? **Write clearly, and leave the small tricks to the compiler.** `x << 3` in place of `x * 8` makes nothing faster, only harder to read. A variable with a good name costs nothing: it disappears. What the compiler *cannot* do is to replace your bad method with a good one. If your program goes through a whole sorted list to find one entry, the optimiser will not turn this into a search by halving.
 
-Does it bring much? Here is a sum over ten million numbers, a hundred times:
+Does it bring much? Here is a sum over ten million numbers, a hundred times. (The `^ round` changes the numbers a little in each round, so that the compiler cannot simply calculate one round and multiply by 100.)
 
 ```c file=speed.c part
 #include <stdio.h>
@@ -185,7 +185,7 @@ void login(void)
 }
 ```
 
-A careful person wants to delete the password from memory. But after `memset`, nobody reads the array any more, and the function is at its end. A "dead store":
+If a program has a mistake that shows strangers a piece of its memory, they could find old passwords there. So a careful person wants to delete the password as soon as it is no longer needed. But after `memset`, nobody reads the array any more, and the function is at its end. A "dead store":
 
 ```console continue
 $ gcc -std=c17 -O0 -S -o - password.c | grep -c memset
@@ -194,13 +194,13 @@ $ gcc -std=c17 -O2 -S -o - password.c | grep -c memset
 0
 ```
 
-With `-O0`, `memset` is called. With `-O2`, the word does not appear any more. (`grep -c` counts the lines.) The password remains in memory, until something else happens to be written over it.
+With `-O0`, `memset` is called. With `-O2`, the word does not appear any more. (`grep -c` counts the lines that contain the word.) The password remains in memory, until something else happens to be written over it.
 
-For this purpose, there is `explicit_bzero` in Linux and `memset_explicit` in C23: functions for which there is an exception to the contract: the compiler must not remove them, even if nobody reads the memory after that.
+For this purpose, there are special functions, which the compiler must not remove, even if nobody reads the memory after that. In C23, it is `memset_explicit(password, 0, sizeof password);`. On Linux, you can already use `explicit_bzero(password, sizeof password);` from `string.h`. It does not belong to standard C, so compile with `-std=gnu17` in place of `-std=c17`.
 
 ### 3. Waiting for something that changes from outside
 
-This program waits until an alarm goes off after one second. The operating system then calls `ring`, no matter where the program is at the moment. (How this works comes in [Signals](13-09-signals.md). Here, only the loop matters.)
+This program waits until an alarm goes off after one second. The operating system then calls `ring`, no matter where the program is at the moment. `signal(SIGALRM, ring);` says "if the alarm goes off, call `ring`", and `alarm(1);` sets it to one second. (More about it comes in [Signals](13-09-signals.md). These functions belong to Linux, and so the program needs `-std=gnu17`. Here, only the loop matters.)
 
 ```c file=alarm.c build-only std=gnu17
 #include <signal.h>
@@ -234,7 +234,7 @@ $ gcc -std=gnu17 -O2 alarm.c -o alarm && timeout 3 ./alarm; echo "result $?"
 result 124
 ```
 
-With `-O0`, it rings. With `-O2`, it hangs, and `timeout` ends it after three seconds (result 124). Why? The compiler looks at the loop, and thinks like this:
+(`timeout 3 ./alarm` runs the program, but at most 3 seconds, and `echo "result $?"` prints its exit status.) With `-O0`, it rings. With `-O2`, it hangs, and `timeout` ends it after three seconds (result 124). Why? The compiler looks at the loop, and thinks like this:
 
 1. Nothing *in* the loop changes `done`.
 2. So `done` has the same value in each round. It is enough to look at it once, before the loop.
@@ -242,7 +242,9 @@ With `-O0`, it rings. With `-O2`, it hangs, and `timeout` ends it after three se
 
 So the program looks once, sees a 0, and never looks again. After one second, `ring` does store a 1 in `done`, but nobody notices.
 
-The remedy is a promise in the other direction. With **`volatile`**, you say to the compiler: "This variable can change without your seeing it. So really do each access, exactly as it is written."
+Is the compiler allowed to do this? Yes. The standard says: if a function that is called from outside in this way changes a normal variable, the behaviour is undefined. So this program was wrong from the beginning, and with `-O0`, it worked only by luck.
+
+For such a variable, one must tell the compiler the truth. With **`volatile`**, you say to it: "This variable can change without your seeing it. So really do each access, exactly as it is written."
 
 So the line `static int done;` becomes:
 
@@ -250,7 +252,7 @@ So the line `static int done;` becomes:
 static volatile sig_atomic_t done;
 ```
 
-Let us try it:
+The type changes as well. `sig_atomic_t` is a whole-number type that the standard provides for exactly this purpose. Writing to it is never interrupted in the middle, so the loop cannot see a number that is only half written. Let us try it. (`sed` makes a copy of the file in which this one line is replaced.)
 
 ```console continue
 $ sed 's/static int done;/static volatile sig_atomic_t done;/' alarm.c > alarm2.c
@@ -259,7 +261,7 @@ ring!
 result 0
 ```
 
-(`sig_atomic_t` is an integer type that is written in one piece.) `volatile` is important in firmware, because the registers of the hardware change by themselves. It is *not* suitable for making threads work together. More about it in [Volatile](13-07-volatile.md).
+`volatile` is also important for programs on a chip, because there, the hardware changes certain places in memory by itself. It is *not* suitable for making threads work together. More about it in [Volatile](13-07-volatile.md).
 
 ### 4. Checks that "can never be true"
 
@@ -295,17 +297,24 @@ overflow! 2147483647
 -2147483554
 ```
 
-With `-O2`, the check is gone. The reasoning of the compiler: an overflow of `int` is undefined, so I may assume that it does not happen. Without an overflow, `sum` is always larger than `x`. So the condition is always false, and I can remove it.
+With `-O2`, the check is gone, and the result is a negative number: at the end of its range, the sum has jumped to the smallest `int`. (Without optimising, it seems to work, but that is luck as well.) The reasoning of the compiler: an overflow of `int` is undefined, so I may assume that it does not happen. Without an overflow, `sum` is always larger than `x`. So the condition is always false, and I can remove it.
 
 This is the most important point of the whole chapter: **the compiler assumes that undefined behaviour does not occur, and draws conclusions from it.** It does not look for your mistakes in order to punish you. It simply believes you.
 
-So check *before* the calculation, and without an overflow: `if (x > INT_MAX - 100)`.
+So check *before* the calculation, in a way that cannot overflow itself:
+
+```c part
+if (x > INT_MAX - 100) {
+    return INT_MAX;
+}
+return x + 100;
+```
 
 ## Which level? [Core]
 
 | Option | What for |
 |---|---|
-| `-O0` | the normal case without an option. Everything is as it was written. Good for debugging. |
+| `-O0` | what you get if you write no option. Everything is as it was written. Good for debugging. |
 | `-Og` | a bit of optimisation, but still easy to debug |
 | `-O1` | the most important optimisations |
 | `-O2` | the usual level for finished programs |
@@ -314,7 +323,7 @@ So check *before* the calculation, and without an overflow: `if (x > INT_MAX - 1
 
 If you debug a program with `-O2`, the debugger jumps back and forth between the lines, and often says `<optimized out>`: the variable does not exist at this place any more. That is why one debugs with `-O0` or `-Og`.
 
-But the finished program should be tested as it is delivered. So always run your tests **with both**. If they give different results, then there is nearly always undefined behaviour in your program, and only very rarely a mistake in the compiler. The tools of this book do exactly this with every example.
+But the finished program should be tested as it is delivered. So always run your tests twice, with `-O0` and with `-O2`. If they give different results, then there is nearly always undefined behaviour in your program, and only very rarely a mistake in the compiler. The tools of this book do exactly this with every example.
 
 ::: in-firmware Small, and yet not too clever
 Firmware is mostly translated with `-Os`, because the flash memory is small. And there, the cases from above come up every day: waiting loops for a slow display, variables that are changed from outside by a button or a timer, and memory cells of the hardware that have to be written although nobody in the program reads them. That is why the rumour persists there that "optimisation breaks programs". Mostly, a `volatile` was missing. With it, one can optimise without fear.
@@ -360,7 +369,7 @@ int main(void)
 
 **What you see:** 15 is at place 2, that is right. But 99 is not in the list at all, and yet there is an answer. Without optimisation, it is 2 again. With `-O2`, it is 0. (On your computer, it can be something else.)
 
-**Why:** if nothing is found, `place` never gets a value. Without optimisation, the number from the call before happens to be still in its place on the stack. With optimisation, there is not even a place.
+**Why:** if nothing is found, `place` never gets a value. Without optimisation, the number from the call before happens to be still in its place on the stack. With optimisation, `place` is only in a register, and there, some other number happens to be, here a 0.
 
 **Fixed:** `int place = -1;`
 
@@ -368,6 +377,8 @@ int main(void)
 :::
 
 ::: mistake Measuring something that is not there
+Somebody wants to know how fast the computer divides, and measures the time before and after a call of this function:
+
 ```c file=benchmark.c part
 void benchmark(void)
 {
@@ -386,7 +397,7 @@ $ gcc -std=c17 -O2 -S -masm=intel -o - benchmark.c | grep -c div
 0
 ```
 
-**What you see:** "A hundred million divisions in 0.0 seconds!" With `-O0`, there is a division in the assembly. With `-O2`, there is none left.
+**What you see:** with `-O2`, the measurement says that a hundred million divisions took 0.0 seconds. The assembly shows the reason. The instruction for a division has `div` in its name. With `-O0`, there is one line with it, and with `-O2`, there is none left.
 
 **Why:** nobody uses the results. So nobody needs to calculate them.
 
@@ -399,7 +410,7 @@ Some shorter ones:
 
 - **`volatile` everywhere**, "to be on the safe side". It switches off optimisation for these variables and hides the real mistake.
 - **Tricks in place of clear code.** `x >> 1` for `x / 2`, or one's own loop in place of `memcpy`. The compiler knows all of them, and often better ones.
-- **Turning off optimisation for the finished program** because of an unexplained mistake. It is still there. It is only asleep.
+- **Turning off optimisation for the finished program** because of an unexplained mistake. The mistake is still there. It only does not show at the moment.
 - **`register`** in front of a variable. Compilers have been ignoring this wish for decades.
 
 ::: wondering
@@ -411,7 +422,7 @@ Some shorter ones:
 :::
 
 ::: tip Use it as a second reviewer
-With `-O2`, GCC follows the ways of the values more thoroughly. It finds unset variables, overflowing arrays and wrong `free` calls that it does not see with `-O0`. So translate with `-O2 -Wall -Wextra` before each commit, even if you use `-O0` for your daily work.
+With `-O2`, GCC follows more thoroughly which values a variable can have at each place. So it finds unset variables, overflowing arrays and wrong `free` calls that it does not see with `-O0`. So compile with `-O2 -Wall -Wextra` from time to time, even if you use `-O0` for your daily work.
 :::
 
 ::: bug-story "Not a bug"
@@ -419,7 +430,7 @@ In November 2002, somebody reported a serious problem to the developers of GCC. 
 
 The answer: this is not a bug. The C standard says nothing about "deleting traces". It only knows observable behaviour, and an array that nobody reads any more is not part of it. The compiler had kept to the contract.
 
-Formally, that was right. But for all those who write software for passwords and keys, it was a shock. How many programs had this hole? Since then, the case has had an entry of its own in the large catalogue of typical security flaws (CWE-14). Many projects built their own functions for deleting, which the optimiser does not see through. It took more than twenty years until the C standard itself got one: `memset_explicit`, in C23.
+Formally, that was right. But for all those who write software for passwords and keys, it was a shock. How many programs believed that they had deleted their secrets, and had not? Since then, the case has had an entry of its own in the large catalogue of typical security flaws (CWE-14). Many projects built their own functions for deleting, for example with a `volatile` pointer, so that the compiler must really carry out each write. It took more than twenty years until the C standard itself got one: `memset_explicit`, in C23.
 :::
 
 ## A look at the reasoning [Deeper]
@@ -448,17 +459,17 @@ first:
 
 `mov eax, DWORD PTR [rdi]` means: read the `int` at the address `p`. After that comes `ret` at once. There is no comparison and no jump. The check for `NULL` has disappeared. The chain of thought: in the first line, `*p` is read. If `p` were `NULL`, this would be undefined. So it is not `NULL`. So the check is unnecessary.
 
-In 2009, exactly such a check, in the wrong order, opened a hole in the Linux kernel. You met it in [When C makes no promise](02-08-when-c-makes-no-promise.md). Since then, the kernel has been translated with `-fno-delete-null-pointer-checks`.
+In 2009, this happened in the Linux kernel. It read something through a pointer and checked only afterwards whether the pointer was `NULL`. The compiler removed the check. In this special case, an attacker could arrange that there really was memory at the address 0, so that the kernel did not crash, but went on with the attacker's data. You met this story in [When C makes no promise](02-08-when-c-makes-no-promise.md). Since then, the kernel has been translated with `-fno-delete-null-pointer-checks`.
 
 Such options change the contract: `-fwrapv` makes the overflow of `int` defined (it wraps round), and `-fno-strict-aliasing` switches off the assumption about types. Large old projects use them. For your own code, it is better to keep to the normal contract, because it is the only one that holds everywhere.
 
 ## The exact rules [Expert]
 
-- The rule is in section 5.1.2.3 of the standard: a conforming implementation must reproduce only the observable behaviour of the abstract machine.
+- The as-if rule is in section 5.1.2.3 of the standard: a compiler must reproduce only the observable behaviour of the abstract machine.
 - If an execution of the program contains undefined behaviour, the standard makes no demands on it at all. According to the common reading, this also applies to what comes *before* the undefined operation. (For output that has already been given, C23 has clarified that it stays.)
 - Accesses to a `volatile` variable happen strictly according to the rules of the abstract machine. What exactly "access" means is implementation-defined.
-- Reordering across functions is possible only if the compiler knows their content. A call of an unknown function is a barrier for everything that this function could see. With `-flto` (link-time optimisation), it also looks into other files.
-- An infinite loop without any side effect, whose condition is not a constant, may be assumed to end. So the compiler could even remove such a loop completely. `while (1) { }` is exempt from this. For C, GCC does not make use of this permission by default. That is why the program with the alarm really hangs.
+- If the compiler does not know the content of a function, for example because it is in another file, it must assume that this function reads and changes every variable that it can reach. So such variables must have their right values in memory before the call. With the option `-flto` (link-time optimisation), GCC looks into the other files of the program as well.
+- A compiler may assume that a loop ends one day if it does nothing observable and its condition is not a constant. So it could even remove the waiting loop in `alarm.c` completely, and the program would print `ring!` at once. For C, GCC does not do this. It keeps the loop, and that is why the program hangs. (`while (1) { }` has a constant as its condition, and must never be removed.)
 - With several threads, "observable" also includes the rules of the memory model. See Part 15.
 
 ## Exercises [Core]
@@ -572,7 +583,7 @@ For `add`, treat positive and negative `b` separately. If `b > 0`: is `a > INT_M
 :::
 
 ::: hint
-There is one negative number more than there are positive ones. So `-INT_MIN` does not exist, and `INT_MIN / -1` would be the same number.
+There is one negative number more than there are positive ones. So `-INT_MIN` does not exist, and `INT_MIN / -1` would be `-INT_MIN` as well.
 :::
 
 ::: solution
@@ -730,7 +741,7 @@ print a
 c = 3
 ```
 
-Variables are single small letters. There is only the assignment of a whole number and `print`. Write a program `ex4.c` that reads at most 100 such lines and prints only the assignments that are *needed*, and all the `print` lines, in the same order:
+Variables are single small letters. There is only the assignment of a whole number (it may be negative) and `print`. Write a program `ex4.c` that reads at most 100 such lines, until the end of the input, and prints only the assignments that are *needed*, and all the `print` lines, in the same order:
 
 ```
 a = 9
@@ -740,7 +751,7 @@ print a
 (`a = 5` is a dead store, because `a` is written again before it is read. `b` and `c` are never read.)
 
 ::: hint
-Read everything into an array of structures first. Then go through it *backwards*. For each variable, remember whether its value will still be needed.
+Read each line with `fgets`. `sscanf(text, "print %c", &name) == 1` tells you whether it is a `print`, and `sscanf(text, "%c = %d", &name, &value) == 2` whether it is an assignment. Store everything in an array of structures first. Then go through it *backwards*. For each variable, remember whether its value will still be needed.
 :::
 
 ::: hint
@@ -1094,7 +1105,7 @@ why: For hardware registers and signals, and not as a cure-all.
 - The standard describes an abstract machine. The real program only has to behave as if it were this machine.
 - Observable are output, interaction, and accesses to `volatile`. Time, variables and steps are not.
 - The compiler assumes that there is no undefined behaviour, and draws conclusions from this.
-- What can disappear: empty waiting loops, writes that nobody reads, repeated reading of a variable, checks after the damage.
+- What can disappear: empty waiting loops, writes that nobody reads, repeated reading of a variable, and checks that come only after the undefined behaviour.
 - Write clearly. The small tricks are the compiler's job, and the right method is yours.
 - Test with `-O0` and with `-O2`. Differences are nearly always undefined behaviour.
 
