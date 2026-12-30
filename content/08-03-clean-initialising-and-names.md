@@ -31,7 +31,7 @@ contrast 300
 timeout 0 s
 ```
 
-The line with `night` used to be `{2, 10, 300}`, and GCC warned that a value was missing. So your colleague wrote a 0 behind it, and the warning was gone. So the numbers moved into the wrong members:
+The line with `night` used to be `{2, 10, 300}`: volume, brightness and timeout. The timeout says after how many seconds the screen switches off. Then your colleague put the member `contrast` in *front* of `timeout`. Now the third number belonged to the contrast. GCC warned that a value was missing at the end, and so your colleague wrote a 0 there. The warning was gone, but the numbers were in the wrong members:
 
 ```layers alt="The members in order: volume, brightness, contrast, timeout. Yesterday the values were 2, 10 and 300 for volume, brightness and timeout. Today, 2, 10, 300, 0 are given in order, so 300 goes to contrast, and timeout gets 0."
 Member | `volume` | `brightness` | `contrast` | `timeout`
@@ -47,7 +47,7 @@ A list of naked numbers says nothing about what it means. This chapter shows how
 - Give start values with the names of the members
 - Create a structure in the middle of an expression
 - Give types a short name, and know when this helps
-- Know what is a tag, what is a type name, and why both may have the same name
+- Tell the tag of a structure from a type name, and know why both may be the same word
 :::
 
 ## Start values with names [Core]
@@ -114,7 +114,7 @@ int main(void)
 
 You can hardly make a mistake with such a table: the value stands next to its name, and the order of the lines does not matter. (The names count up from 0 by themselves: `MONDAY` is 0, `SUNDAY` is 6, and so `DAYS` is 7, just the number of days. More about this in [the next chapter](08-04-enums-and-flags.md).)
 
-Both together work as well. For the meeting from [the last chapter](08-02-structs-in-functions.md), with its two times inside, one can write `struct meeting m = {.title = "Planning", .start.hour = 9, .end.hour = 11};`. And for an array of runners: `struct runner race[10] = {[2] = {.name = "Mia", .number = 9}};`.
+Both together work as well. For the meeting from [the last chapter](08-02-structs-in-functions.md), with its two times inside, one can write `struct meeting m = {.title = "Planning", .start.hour = 9, .end.hour = 11};`. Here, `.start.hour` means "in the member `start`, the member `hour`". And for an array of runners: `struct runner race[10] = {[2] = {.name = "Mia", .number = 9}};`.
 
 ```quiz
 Q: `struct settings s = {.timeout = 60};` What is `s.volume`?
@@ -165,7 +165,7 @@ This is a **compound literal**. It looks like a cast, but it is none: it creates
 | hand back | `return (struct point){x, y};` |
 | reset everything | `*list = (struct int_list){0};` |
 
-The third one is particularly useful: `= {0}` alone is allowed only in a declaration. With the type in front, you can assign it at any time.
+The third one is particularly useful: `= {0}` alone is allowed only in a declaration. With the type in front, you can assign it at any time. (If the structure owns memory from `malloc`, give it back *first*. Otherwise, you overwrite the only address.)
 
 ::: mental-model A form with labels
 Without names, start values are like a form without labels: ten empty boxes, and you have to know that the third one is the date of birth. If the office moves a box, all old forms are wrong, and no one notices it.
@@ -177,7 +177,7 @@ With names, there is a label at each box. A compound literal is a filled-in slip
 
 ## typedef: a second name for a type [Core]
 
-`struct point` is long, and `int (*)(const void *, const void *)` is even longer. With `typedef`, you give a type a name. In this program, `Point` is the name of a structure (which needs no tag of its own then), and `Compare` the name of a kind of function:
+`struct point` is long, and the type of a pointer to a comparison function is even longer: `int (*compare)(const void *, const void *)`. With `typedef`, you give a type a name of your own. In this program, `Point` is the name of a structure type. The word behind `struct`, the *tag*, is left out, because nobody needs it here. And `Compare` is a name for functions of a certain form. More about both directly below:
 
 ```c file=typedefs.c
 #include <stdio.h>
@@ -224,9 +224,11 @@ You have already used such names: `size_t` and `uint8_t` were created with `type
 
 **How to read it:** cover the word `typedef`. What is left looks like the declaration of a variable. `int number;` would create a variable `number` of the type `int`. `typedef int number;` makes `number` *another name for the type* `int`. The name stands exactly where the name of the variable would stand.
 
-It works the same way for a function. `int compare(const void *, const void *);` is the prototype of one function `compare`. With `typedef` in front, `Compare` becomes the name for *all functions of this form*: two addresses in, one `int` out. And `Compare *compare` is a pointer to such a function. It means the same as `int (*compare)(const void *, const void *)`, but one can read it.
+(`(p->x > q->x) - (p->x < q->x)` is the trick from [Void pointers](06-09-void-pointers.md): it gives 1, 0 or -1.)
 
-`typedef` does **not create a new type**. It is only a nickname. If you write `typedef int Metres; typedef int Seconds;`, then the compiler still lets you add metres and seconds without a word. If you want protection, take a structure with one member:
+It works the same way for a function. `int compare(const void *, const void *);` is the prototype of one function `compare`. With `typedef` in front, `Compare` becomes the name for *all functions of this form*: two addresses in, one `int` out. This is called a *function type*. And `Compare *compare` is a pointer to such a function. It means the same as `int (*compare)(const void *, const void *)`, but one can read it.
+
+`typedef` does **not create a new type**. It is only a nickname. If you write `typedef int Metres; typedef int Seconds;`, then the compiler still lets you add metres and seconds without a word. If you want protection, take a structure with one member. (The price: to calculate, you must write `.value` each time.) A sprinter runs 100 metres in 9.58 seconds. Here, the two arguments are swapped by mistake:
 
 ```c file=units.c should-fail
 struct metres { double value; };
@@ -259,15 +261,17 @@ Swapped arguments are now an error. And it costs nothing: the structure is exact
 
 ## Tag and type name [Core]
 
-There are three ways to describe a structure:
+In `struct point { ... };`, the word `point` is the **tag**. In `typedef struct { ... } Point;`, the word `Point` is a **type name**. There are three ways to describe a structure:
 
-| Written | You then write | Can it point to itself? |
+| Written | You then write | Can a member be a pointer to the same type? |
 |---|---|---|
-| `struct point { ... };` | `struct point p;` | yes, `struct point *` |
-| `typedef struct { ... } Point;` | `Point p;` | no, there is no tag |
-| `typedef struct point { ... } Point;` | both | yes, with `struct point *` |
+| `struct point { ... };` | `struct point p;` | yes: `struct point *next;` |
+| `typedef struct { ... } Point;` | `Point p;` | no: inside the braces, the name `Point` does not exist yet, and there is no tag |
+| `typedef struct point { ... } Point;` | both | yes: `struct point *next;` |
 
-The compiler keeps two separate lists of names: one for the tags, and one for variables, functions and the names from `typedef`. (Such a list is called a **namespace**.) After the word `struct`, it looks in the list of the tags. Without `struct`, it looks in the other one. That is why the same name may be in both: `struct point point;` creates a variable `point`. And one may even write `typedef struct point point;`.
+(What is the last column good for? With such a member, each structure can lead to the next one, like the wagons of a train. In [Part 14](14-03-linked-list.md), you build lists in this way.)
+
+The compiler keeps separate lists of names. Two of them are important here: one for the tags, and one for variables, functions and the names from `typedef`. (Such a list is called a **namespace**.) After the word `struct`, it looks in the list of the tags. Without `struct`, it looks in the other one. That is why the same word may be in both. In `struct point point;`, the first `point` is the tag, and the second one is the name of a new variable. And in `typedef struct point point;`, the first one is the tag again, and the second one is a new type name. After that, one can write `point p;`.
 
 Which form is better? There are two schools:
 
@@ -276,21 +280,21 @@ Which form is better? There are two schools:
 
 Both are fine. Keep to what the project does, and do not mix them.
 
-One thing, however, is discouraged by nearly everybody: **hiding a pointer in a `typedef`**. After `typedef struct point *PointPtr;`, one no longer sees that `PointPtr a = b;` copies only an address. And `const PointPtr p` does not mean what you think (see below).
+One thing, however, is discouraged by nearly everybody: **hiding a pointer in a `typedef`**. After `typedef struct point *PointPtr;`, one no longer sees that `PointPtr a = b;` copies only an address. And `const PointPtr p` does not protect the point, as one would expect. You will see that below, in "Mistakes everyone makes".
 
-```flow alt="Should I use typedef? For function pointers: yes. For a pointer to a structure: no. For an ordinary structure: do as the project does."
+```flow alt="Should I use typedef? For the type of a function: yes. For a pointer to data: no. For an ordinary structure: do as the project does."
 What should get a short name? -a structure-> Do it as the project does
 What should get a short name? -a function type-> Use `typedef`: it is much easier to read [good]
 What should get a short name? -a pointer to data-> No `typedef`: a pointer should look like a pointer [bad]
 ```
 
 ::: in-firmware Configurations in the program
-In firmware, a large part of the code consists of settings: which pin, which speed, with parity or without. In good projects, these are constant tables with designated initialisers, for example `static const struct uart_config debug_port = {.baud = 115200, .data_bits = 8, .parity = PARITY_NONE};`. Because of `const`, they are in the flash memory and do not cost any RAM. And six months later, somebody still understands which number is the speed.
+In programs for devices, a large part of the code consists of settings: which connection, which speed, how many bits at a time. In good projects, these are constant structures with designated initialisers, for example `static const struct port_settings debug_port = {.bits_per_second = 115200, .data_bits = 8};`. Because of `const`, they can stay in the large memory for the program and do not cost any of the small memory for variables. And six months later, somebody still understands which number is the speed.
 :::
 
 ## Mistakes everyone makes [Core]
 
-::: mistake Naming the type in place of the variable
+::: mistake Forgetting the word typedef
 ```c file=forgot-typedef.c should-fail
 #include <stdio.h>
 
@@ -325,11 +329,11 @@ forgot-typedef.c:12:23: note: each undeclared identifier is reported only once f
 
 **What you see:** "expected ';' before 'p'" in a line that looks right.
 
-**Why:** the word `typedef` is missing at the beginning. Without it, `Point` is a *variable*. Then `Point p` means as much as `7 p`.
+**Why:** the word `typedef` is missing at the beginning. Without it, `Point` is a *variable* of the type `struct point`. So GCC reads the line as: the value of a variable, and then, without any reason, another name. That makes no sense in C.
 
 **Fixed:** `typedef struct point { ... } Point;`
 
-**How to avoid it:** if the compiler does not know a type, first look at its description, and not at the line that uses it.
+**How to avoid it:** if the compiler does not know a type, first look at the place where the type is declared, and not at the line that uses it.
 :::
 
 ::: mistake const in front of a hidden pointer
@@ -377,7 +381,7 @@ Some shorter ones:
 - **`p = {1, 2};`** outside of a declaration. Here, the type must stand in front: `p = (struct point){1, 2};`.
 - **Setting a member twice**: `{.x = 1, .x = 2}`. The last one wins. `-Wextra` warns about it.
 - **`(struct point){.x = 1}` and expecting that `y` is kept.** A compound literal is a *new* structure, and `y` becomes 0. If you want to change only one member, assign only this one.
-- **Names ending in `_t`.** They are reserved by POSIX, the standard of the Unix systems. Many programs use them all the same. In your own code, take another ending, or capital letters.
+- **Names of your own ending in `_t`.** POSIX, the standard of the Unix systems, keeps them for its own types, such as `size_t`. A new version could bring one with the same name as yours. Many programs use them all the same. In your own code, take another ending, or capital letters.
 
 ::: wondering
 **May I mix values with and without names?** Yes. After `.brightness = 10`, a value without a name goes into the *next* member. But nobody can read that quickly. Write either all of them with names or none.
@@ -392,9 +396,9 @@ If the rest becomes 0 automatically, then design your structure so that 0 means 
 :::
 
 ::: bug-story When the members were shuffled
-Attackers who break into a program often need to know *where* something lies in memory: "the pointer to the function is the third member." In 2016, developers of the Linux kernel therefore tried out an unusual idea. While translating, the compiler should *shuffle* the members of important structures at random. Each kernel is then a bit different, and the attacker has to guess.
+Suppose that an attacker has found a mistake in a program, with which they can overwrite a few bytes of memory. They would like to overwrite the address of a function, so that the program calls their own code. For that, they must know *where* this address lies: "it is the third member of this structure". In 2016, developers of the Linux kernel therefore tried out an unusual idea. While translating, the compiler should *shuffle* the members of important structures at random. Each kernel is then a bit different, and the attacker has to guess.
 
-There was only one problem. In some places of the kernel, structures were still filled in the old way, `{open_file, read_file, close_file}`, without names. After shuffling, `read_file` would have ended up in the wrong place. So before it could begin, Kees Cook and others went through these places and sent in one small change after the other: "use designated initializers".
+There was only one problem. In some places of the kernel, structures were still filled in the old way, `{open_file, read_file, close_file}`, without names. These are the addresses of three functions. After shuffling, the second value would still go into the second member. But this member could now be the one for closing. So the kernel would have closed files when it should read them. So before it could begin, Kees Cook, who works on the security of Linux, and others went through all these places, and changed one after the other to start values with names.
 
 Code with names simply did not notice the shuffling. This is a good test for your own start values: would they still be right if somebody shuffled the members tonight?
 :::
@@ -464,14 +468,14 @@ int main(void)
 440 Hz, 200 ms, 3 times
 ```
 
-`&(struct beep){...}` is allowed, because there really is a variable. If a function has more than four parameters, this form is often better to read than a row of numbers.
+`&(struct beep){...}` is allowed, because there really is a variable. With three values, it is a matter of taste. If a function needs more than four, this form is often better to read than a row of numbers.
 
 ## The exact rules [Expert]
 
-- A compound literal is an *lvalue*: one may take its address and assign to it. In a function, it has automatic storage duration, bound to the surrounding block. Outside, it has static storage duration, and then the values must be constants. C23 also allows `(static const struct point){1, 2}`.
-- Within the initialiser list, the order in which the expressions are *evaluated* is not fixed. So do not write two calls with side effects into one list.
+- One may take the address of a compound literal, and also assign to it, as with a variable. Outside of functions, its values must be constants. C23 also allows `(static const struct point){1, 2}` inside a function. Then it lives as long as the program, and one may hand back its address.
+- The order in which the values in the braces are *calculated* is not fixed. So do not write two function calls into one list if it matters which one runs first.
 - If a member is set twice, whether the first expression is evaluated at all is not fixed either.
-- There are four namespaces: labels for `goto`, tags (of `struct`, `union` and `enum` together), the members of each structure separately, and all the rest (variables, functions, `typedef` names, enumeration constants). So `struct colour` and `enum colour` in the same block are an error.
+- Altogether, there are four kinds of namespaces. Besides the two from above, there is one for the labels of `goto`, and each structure has one of its own for its members. The tags of `struct` and `enum` (and of `union`, which comes soon) share one list. So `struct colour` and `enum colour` in the same block are an error.
 - A `typedef` obeys the same scopes as a variable. In an inner block, a variable can hide it.
 - Since C11, the same `typedef` may be repeated with the same type. Before that, it was an error.
 - C++ knows designated initialisers only since C++20, and there, they must be in the order of the members.
@@ -560,7 +564,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the menu
-Two things are missing: the type names, and the table with designated initialisers. Every key has a text and a function. For the keys `h`, `t` and `q`, fill the table so that the program works. Save it as `ex2.c`.
+Two things are missing: the type names, and the table with designated initialisers. Every key has a text and a function. A character is a number, and for normal letters, it is below 128. So the table has 128 places, and the program uses the character itself as the index. (The cast to `unsigned char` makes sure that this index is never negative.) For the keys `h`, `t` and `q`, fill the table so that the program works. Save it as `ex2.c`.
 
 ```c file=ex2-starter.c starter
 #include <stdio.h>
@@ -619,7 +623,7 @@ x?
 :::
 
 ::: hint
-A character is a number, and so also an index: `['h'] = {.text = "help", .action = help},`
+The index in the square brackets can be a character: `['h'] = {.text = "help", .action = help},`
 :::
 
 ::: solution
@@ -683,7 +687,7 @@ All other 125 entries are 0, so their pointers are `NULL`. That is how the progr
 :::
 :::
 
-::: exercise 3 Repair the drawing
+::: exercise 3 Repair the circles
 The program should print `circle at 3,4 radius 5`, then `circle at 0,0 radius 5`. It has three mistakes that the compiler finds, and one that it does not find. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
@@ -761,7 +765,7 @@ circle at 0,0 radius 5
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` with a function `void print_box(const Box *box)` that draws a frame made of characters. The type `Box` has the members `width`, `height`, `fill` and `border` (both `char`) and `title` (`const char *`). 0 or `NULL` always means "as usual":
+Write a program `ex4.c` with a function `void print_box(const Box *box)` that draws a box made of characters. Define the type `Box` with `typedef`. Its members are `width` and `height` of the whole box, with its border (both `int`), `border` for the character at the edge and `fill` for the one inside (both `char`), and `title` (`const char *`). 0 or `NULL` always means "as usual":
 
 | Member | Usual value |
 |---|---|
@@ -866,7 +870,7 @@ Write the types `Celsius` and `Fahrenheit` as structures with one `double value`
 - `Fahrenheit to_fahrenheit(Celsius c)` and `Celsius to_celsius(Fahrenheit f)`
 - `Celsius celsius_average(const Celsius *values, size_t count)`; for 0 values, the result is 0
 
-Test one of the two conversions with `assert`. Create a table for the seven days with designated initialisers and the `enum` from the beginning of this chapter, in which only Monday (18.0), Wednesday (21.5) and Friday (24.5) have been measured. But now there is a problem: 0 degrees is a real temperature. So how do you recognise a day without a measurement? Find a solution in which the unmentioned days are automatically "not measured".
+Test one of the two conversions with `assert`. Create a table for the seven days with designated initialisers and the `enum { MONDAY, ..., DAYS }` from this chapter, in which only Monday (18.0), Wednesday (21.5) and Friday (24.5) have been measured. But now there is a problem: 0 degrees is a real temperature. So how do you recognise a day without a measurement? Find a solution in which the unmentioned days are automatically "not measured".
 
 The program prints the average of the measured days in both units:
 
