@@ -160,7 +160,7 @@ Part 10 has clear text already, and its missing diagrams are done. Go on with 11
 - [x] 09-01-how-a-compiler-works (2)
 - [x] 09-02-what-the-optimiser-may-do (1)
 - [x] 09-03-how-the-build-works (1)
-- [ ] 09-04-symbols-and-linking (1)
+- [x] 09-04-symbols-and-linking (1)
 - [ ] 09-05-loading-a-program (2)
 - [ ] 09-06-inline-functions (1)
 - [ ] 09-07-header-files (1)

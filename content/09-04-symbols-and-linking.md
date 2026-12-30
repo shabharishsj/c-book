@@ -31,7 +31,7 @@ void read_sensor(void)
 level 0, alarm at 1073217536
 ```
 
-`alarm_at` was 9, and nobody has touched it. Compiler: no warning. Linker: no message. And yet there is an absurd number in it, and the alarm will never go off.
+`alarm_at` was 9, and nobody has touched it. Compiler: no warning. Linker: no message. And yet there is an absurd number in it. If this program controlled a real tank, its alarm would never go off.
 
 The mistake is only visible if one looks at both files side by side: in one, `level` is an `int` with 4 bytes, and in the other one a `double` with 8 bytes:
 
@@ -91,7 +91,7 @@ $ nm parts.o
 0000000000000000 R title
 ```
 
-On the left is the place within its block, in the middle a letter, and on the right the name. The letter says in which block the thing lies:
+On the left is the place within its block, in hex, in the middle a letter, and on the right the name. The letter says in which block the thing lies (or, with `U`, that it is not here at all):
 
 | Letter | Meaning | Example |
 |---|---|---|
@@ -110,12 +110,12 @@ Each object file comes to the linker with two lists: "I **offer**: `compute`, `l
 
 No offer: "undefined reference". Two offers: "multiple definition". What is marked with `static` is not put on the board at all.
 
-**Where this breaks down:** a person would notice if somebody is looking for a *lamp* and a *camp* is on offer under this name, or if the lamp is too large. The linker compares only the letters of the name. This is exactly what went wrong at the beginning.
+**Where this breaks down:** suppose that somebody is looking for a "table" to eat at, and somebody else offers a "table" with numbers in it. A person would ask. The linker compares only the names, and connects the two. This is exactly what went wrong at the beginning.
 :::
 
 ## Filling the gaps: relocation [Core]
 
-What does the gap in the machine code look like? `objdump` shows it. `-d` means "disassemble", and `-r` "show the notes":
+What does the gap in the machine code look like? `objdump` shows it. `-d` means "disassemble", so "show the machine code as assembly", and `-r` "show the notes". (`-M intel` chooses the way of writing that you know, and `grep -A1` shows one more line after each hit.)
 
 ```console continue
 $ gcc -std=c17 -O1 -c parts.c
@@ -124,7 +124,9 @@ $ objdump -dr -M intel parts.o | grep -A1 'call '
 			10: R_X86_64_PLT32	square-0x4
 ```
 
-`e8` is the instruction "call". The four bytes behind it should contain the distance to the function. They are all 0: here is the gap. The line below it is the note: "At this place, put in the distance to `square`." Such a note is called a **relocation**. (`PLT32` is the kind of note: "a distance with 32 bits to a function". The `- 0x4` is a small correction, because the processor counts from the end of the instruction. And the `14` in the line above means nothing yet: it is what the zeros happen to say.)
+`e8` is the instruction "call". The four bytes behind it should contain a distance: how far is it from the end of this instruction to the function? They are all 0: here is the gap. The line below it is the note: "At this place, put in the distance to `square`." Such a note is called a **relocation**.
+
+You can ignore the rest. (`call 14` means nothing yet. The zeros say "distance 0", and so `objdump` shows the address directly behind the instruction. `R_X86_64_PLT32` is the kind of note, and `-0x4` a small correction, because the gap begins 4 bytes before the end of the instruction.)
 
 Now we link it with a file that offers `square`, and look at the same place again:
 
@@ -157,7 +159,9 @@ $ objdump -d -M intel use-parts | grep 'call.*<square>'
     118c:	e8 0f 00 00 00       	call   11a0 <square>
 ```
 
-The gap is filled, and the note has gone. That is all that a linker does with the code: put blocks one behind the other, look up names, enter numbers.
+The gap is filled. Let us check it. The instruction begins at `118c` and has 5 bytes, so it ends at `1191`. The bytes `0f 00 00 00` are the number `f` (the lowest byte comes first). And `1191` + `f` = `11a0`, the address of `square`. (On your computer, the addresses can be different ones, but the calculation is right there, too.)
+
+That is all that a linker does with the code: put blocks one behind the other, look up names, enter numbers.
 
 ```flow alt="The linker reads all object files. It puts all offered names on a list. If a name is offered twice, it reports multiple definition. Then it looks for each searched name. If it is missing, it looks in the libraries. If it is not there either: undefined reference. Otherwise it fills in the address."
 The linker collects all names that the files *offer* -> Is a name offered twice? -yes-> "multiple definition" [bad]
@@ -183,7 +187,7 @@ The search has found no offer. There are five usual reasons:
 4. **The function is `static`** in its file, and so private.
 5. **It was only declared, and never written.** There is a prototype, and nothing more.
 
-This is how you find out which one it is:
+`nm` helps you to find out which one it is. (In the first command, `grep -i` ignores capital and small letters. In the second one, `grep -E 'square|:'` shows the lines with `square` or with a colon, so that you see the names of the files as well.)
 
 ```console continue
 $ nm square.o parts.o 2>/dev/null | grep -i square
@@ -196,7 +200,12 @@ parts.o:
                  U square
 ```
 
-(`2>/dev/null` hides an error message: `square.o` does not exist yet. And `grep -i` ignores capital and small letters.) At first, only `parts.o` is there, and it is *looking for* `square`. After translating the second one, there is an offer (`T`). If you see only `U` everywhere, then it is clear: nobody delivers it. If you see a small `t`, it is hidden.
+(`2>/dev/null` hides an error message: `square.o` does not exist yet.) At first, only `parts.o` is there, and it is *looking for* `square`. After compiling the second file, there is an offer (`T`). So this is how you read the result:
+
+- There is a line with a capital `T`: the function exists. Then its `.o` or `.c` file is missing in the command (reason 1).
+- There is a small `t`: it is `static` (reason 4).
+- There is an offer with nearly the same name: a spelling mistake (reason 3).
+- There are only lines with `U`: none of your files contains it. Either you have never written it (reason 5), or it comes from a library, and its manual page says which one (reason 2).
 
 ## "multiple definition" [Core]
 
@@ -224,7 +233,7 @@ $ gcc -std=c17 one.c two.c -o both
 collect2: error: ld returned 1 exit status
 ```
 
-Both files offer a `counter`. Which one is meant? The linker refuses to choose.
+The name behind `multiple definition of` is what counts. (If you compile and link in one step, GCC gives the object files strange names in `/tmp`. Here, they are those of `two.c` and `one.c`. `nm` or `grep counter *.c` tells you where the definitions are.) Both files offer a `counter`. Which one is meant? The linker refuses to choose.
 
 So the rule is: **each public name has exactly one definition in the whole program.** What does "definition" mean here? The following table is worth learning by heart:
 
@@ -265,7 +274,7 @@ int main(void)
 5
 ```
 
-But what if it is written in *two* files? By the rules, these are two definitions, and so an error. For decades, however, Unix compilers were more generous: they put such variables into a common pot, and the linker combined those with the same name. This was the option `-fcommon`. Since GCC 10, from 2020, the strict variant `-fno-common` is the default:
+But what if it is written in *two* files? By the rules, these are two definitions, and so an error. For decades, however, Unix compilers were more generous: they marked such variables specially, and the linker made *one* variable out of all those with the same name. One can say that they were put into a common pot. This was the option `-fcommon`. Since GCC 10, from 2020, the strict variant `-fno-common` is the default:
 
 ```console continue
 $ printf 'int counter;\nint main(void) { return counter; }\n' > a.c
@@ -281,11 +290,11 @@ Do not use `-fcommon` as a solution. It only hides that two files use the same v
 
 ## What the linker does not see [Core]
 
-Back to the tank from the beginning. The linker had one search for `level` and one offer. So: everything in order. It entered the address. That one file writes 8 bytes there and the other one has only reserved 4 is written nowhere in the symbol table. So `1.5` was written over `level` *and* over its neighbour `alarm_at`. (As a `double`, 1.5 has the bytes `3ff80000 00000000`. The lower half, only zeros, landed in `level`, and the upper half in `alarm_at`: `0x3ff80000` is 1073217536.)
+Back to the tank from the beginning. The linker had one search for `level` and one offer. So: everything in order. It entered the address. That one file writes 8 bytes there and the other one has only reserved 4 is written nowhere in the symbol table. So `1.5` was written over `level` *and* over its neighbour `alarm_at`. (As a `double`, 1.5 is `3ff80000 00000000` in hex. On a PC, the lower half, here only zeros, is stored first. So it landed in `level`, and the upper half in `alarm_at`: `0x3ff80000` is 1073217536.)
 
-The same holds for functions. If you write `int area(int w, int h);` in one file, and in the other one it is `int area(double w, double h)`, both compiler and linker are satisfied. The function finds its parameters in the wrong registers, and calculates nonsense.
+The same holds for functions. If you write `int area(int w, int h);` in one file, and in the other one it is `int area(double w, double h)`, both compiler and linker are satisfied. But on a PC, whole numbers and `double`s are handed over in different registers. So the function looks for its parameters in the wrong place, and calculates nonsense.
 
-The remedy is simple, and [a whole chapter](09-07-header-files.md) is about it: **write each declaration only once, in a header file, and include it everywhere, also in the file with the definition.** Then the compiler sees both in *one* translation unit, and can compare them:
+The remedy is a header file of your own. It is a text file with declarations, for example `tank.h`, and `#include "tank.h"` copies it into each `.c` file that needs it. The quotation marks say: "look in my own folder first". In the command for `gcc`, it is not named. [A whole chapter](09-07-header-files.md) is about it. Here, one rule is enough: **write each declaration only once, in a header file, and include it everywhere, also in the file with the definition.** Then the compiler sees both in *one* translation unit, and can compare them:
 
 ```c file=both-sides.c should-fail
 extern double level;        /* as if it came from the header file */
@@ -308,7 +317,7 @@ both-sides.c:1:15: note: previous declaration of ‘level’ with type ‘double
 ```
 
 ::: in-firmware The map file
-In firmware, one always wants to know *what* fills the memory. The linker can write down everything that it has done: which function lies at which address, from which file it comes, and how large it is. It is called a map file (`-Wl,-Map=out.map`). If the flash memory is full, one looks there first, or lets `nm --size-sort` show the largest symbols. Quite often, it turns out that a single `printf` with `%f` has brought 20 KB with it. More in [GCC: linking and size](11-03-gcc-linking-and-size.md).
+On a small chip, one always wants to know *what* fills the memory. The linker can write down everything that it has done: which function lies at which address, from which file it comes, and how large it is. This is called a map file. With `gcc main.c -Wl,-Map=out.map`, you get one with the name `out.map`. If the memory for the program is full, one looks there first. Quite often, it turns out that a single `printf` with `%f` has brought many kilobytes with it, because printing a `double` correctly is a lot of work. More in [GCC: linking and size](11-03-gcc-linking-and-size.md).
 :::
 
 ## Mistakes everyone makes [Core]
@@ -389,32 +398,32 @@ guess.c:5:16: note: previous implicit declaration of ‘cube’ with type ‘int
 
 **Fixed:** a prototype before `main`, or the right `#include`.
 
-**How to avoid it:** always include the header file of a function in place of writing its prototype yourself. (In this chapter, the small programs do write it themselves, so that you see what the linker gets. In real programs, that is exactly the trap from the beginning.)
+**How to avoid it:** always include the header file of a function in place of writing its prototype yourself. (In this chapter, the small programs do write it themselves, so that you see what the linker gets. In real programs, that is exactly the trap from the beginning. In the message, `int()` means "a function that returns an `int`, with unknown parameters".)
 :::
 
 Some shorter ones:
 
-- **Names such as `list`, `init`, `count`, `error`** as public functions. Sooner or later, somebody else has the same idea. Put the name of the module in front: `tank_init`.
-- **Your own function `read`, `write`, `time` or `remove`.** These names belong to the C library. Other libraries in your program that need this name can then get yours by mistake.
+- **Names such as `list`, `init`, `count`, `error`** as public functions. Sooner or later, somebody else has the same idea. Put a word in front that says what it belongs to: `tank_init`.
+- **Your own function `read`, `write`, `time` or `remove`.** These names belong to the C library. If another library in your program is looking for `read`, the linker finds *your* offer first, and the library calls your function by mistake.
 - **`extern int x = 5;`** This is a definition in spite of `extern`. GCC warns.
 - **Linking the old object file.** You have corrected everything, and the error is still there. Delete all `.o` files, and translate again.
 
 ::: wondering
-**Does the size of the symbol table matter?** For the running program, no: it is not loaded. With `strip`, you remove it from the finished file. That makes the file smaller, and the debugger blind.
+**Does the size of the symbol table matter?** For the running program, no: it is not loaded. With `strip`, you remove it from the finished file. That makes the file smaller, but then GDB no longer knows any names.
 
 **Why can one define `static` functions of the same name in two files?** Because they never get onto the notice board. For the linker, these are two different things.
 
-**What about C++?** There, the parameter types are built into the symbol name: `area(double, double)` becomes `_Z4areadd`. So the linker notices wrong types there. That is why one needs `extern "C"` if C and C++ are to be linked together.
+**What about C++?** In this related language, the types of the parameters are built into the symbol: `area(double, double)` becomes `_Z4areadd`. So the linker notices wrong types there.
 :::
 
 ::: tip Ask both sides
-For every linker error, two questions are enough: *Who is looking for the name?* That is in the message. *Who offers it?* That is said by `nm *.o | grep name`. After that, there is nothing left to guess.
+For every linker error, two questions are enough: *Who is looking for the name?* That is in the message. *Who offers it?* That is said by `nm *.o | grep name`. (For this, compile your files with `gcc -c *.c` first, so that there are `.o` files.) After that, there is nothing left to guess.
 :::
 
 ::: bug-story The day the pot was closed
 From the first days of Unix, one could write `int counter;` in a header file, include it in ten files, and it worked. All ten definitions landed in the common pot, and the linker made *one* variable out of them. According to the C standard, that was never right. But because it worked, hardly anybody noticed it, and thousands of programs were written like that.
 
-In spring 2020, GCC 10 came out, and its authors had changed one single default value: `-fcommon` became `-fno-common`. Suddenly, a great number of old, tried and tested programs could no longer be linked. "Multiple definition", it said, over and over again. The people from Gentoo, Fedora, openSUSE and other systems wrote long lists and instructions, and repaired one package after the other. Mostly, only a single word was missing: `extern`.
+In spring 2020, GCC 10 came out. Its authors wanted to follow the standard and to report such mistakes, and had changed one single default value: `-fcommon` became `-fno-common`. Suddenly, a great number of old, tried and tested programs could no longer be linked. "Multiple definition", it said, over and over again. The people who maintain Linux systems such as Fedora, Gentoo and openSUSE wrote long lists and instructions, and repaired one program after the other. Mostly, only a single word was missing: `extern`.
 
 Sometimes, however, something worse came to light: two files that had used the same variable for years without knowing it. The pot had hidden real mistakes.
 :::
@@ -451,18 +460,17 @@ $ gcc -std=c17 -c weak.c && nm weak.o | grep greeting
 0000000000000000 W greeting
 ```
 
-`weak.c` was not changed, and there is no "multiple definition" either. The strong symbol wins. (`__attribute__((weak))` is an extension of GCC and Clang.)
+`weak.c` was not changed, and there is no "multiple definition" either. A normal offer is called *strong*, and it wins against a weak one. In the output of `nm`, a weak symbol has the letter `W`. (`__attribute__((weak))` is an extension of GCC and Clang.)
 
 This is important in firmware. The code that a manufacturer delivers with a chip contains a weak function for each event of the hardware (button pressed, timer finished), which does nothing. If you write a function with the *same name*, it takes its place. And if you misspell the name, nothing happens: the weak one stays in place, and nobody complains. That is a popular way to lose an afternoon.
 
 ## The exact rules [Expert]
 
 - C speaks of **linkage**. A name with *external linkage* means the same thing in all files, one with *internal linkage* only within one file (`static`), and one without linkage only in its block. Everything about it is in [Sharing names between files](09-09-sharing-names-between-files.md).
-- If an identifier with external linkage is used, there must be exactly one external definition in the whole program. If it is not used, at most one. A violation is undefined behaviour, no diagnostic is demanded.
-- All declarations of the same object or function must have compatible types, also across files. Otherwise: undefined behaviour. With `-flto`, GCC can report some of these cases (`-Wlto-type-mismatch`).
-- A tentative definition with internal linkage must have a complete type: `static int table[];` is not allowed.
+- If a name with external linkage is used, there must be exactly one definition of it in the whole program. If it is not used, there may be none, but never two. If a program breaks this rule, its behaviour is undefined, and the standard does not demand any message. That the linker reports it is a service.
+- All declarations of the same object or function must have compatible types, also across files. Otherwise, the behaviour is undefined. If you compile with `-flto`, GCC looks at all files together at the end, and can report some of these cases.
 - The multiple definitions in a common pot are named in an annex of the standard as a "common extension".
-- The first 31 characters of an external name are guaranteed to be significant. In practice, there is no limit.
+- For names with external linkage, the standard only promises that the first 31 characters are compared. In practice, there is no limit.
 
 ## Exercises [Core]
 
@@ -505,7 +513,7 @@ int value = 3;
 3 101 8
 ```
 
-After that, translate it with `-c`, and compare `nm` with your expectation: which names are there, and with which letters? Then save it as `ex1.c`, and shorten one line so that the output becomes `0 101 8`.
+Save it as `ex1.c`. Compile it with `gcc -std=c17 -c ex1.c`, and compare the output of `nm ex1.o` with your expectation: which names are there, and with which letters? Then change one line so that the output becomes `0 101 8`.
 
 ::: hint
 There is one tentative definition and one real one. Which one counts?
@@ -554,7 +562,7 @@ int value;
 :::
 
 ::: exercise 2 Complete the linker's question
-This function gets the lines of `nm` output as text, and should say what the file offers or needs. Complete `classify`. Save the program as `ex2.c`.
+This function gets the lines of `nm` output as text, and says what this symbol is: `U` means that the file needs it, another capital letter that it offers it, and a small letter that it is private. Everything else is no line with a symbol. Complete `classify`. Save the program as `ex2.c`.
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -646,7 +654,7 @@ All tests passed.
 :::
 
 ::: exercise 3 Repair the scoreboard
-Three files, and the linker and the compiler complain. The program should print `Ada 3`, `Bob 1`. Make a folder `ex3` with `main.c`, `score.c` and `score.h`. (The long names in the `#include` lines belong to this book. Write `#include "score.h"`.) There are four mistakes. None of them is in the calculations.
+Three files, and the linker and the compiler complain. The program should print `Ada 3`, `Bob 1`. Make a folder `ex3` with `main.c`, `score.c` and `score.h`, and compile with `gcc -std=c17 -Wall -Wextra main.c score.c -o ex3`. (The long names in the `#include` lines belong to this book. Write `#include "score.h"`.) There are four mistakes. None of them is in the calculations.
 
 ```c file=ex3-starter.c starter with="ex3-score-starter.c"
 #include <stdio.h>
@@ -891,7 +899,7 @@ offers draw 1
 offers color 2
 ```
 
-`gap 1 draw` means: at place 1 of this file, put in the address of `draw`. All the files are put one behind the other, beginning at address 100. So `main` lies at 100 to 103, and `screen` at 104 to 106. `draw` is at place 1 of `screen`, so at address 105.
+Places are counted from 0, and each number takes one address. `gap 1 draw` means: at place 1 of this file, put in the address of `draw`. All the files are put one behind the other, beginning at address 100. So `main` lies at 100 to 103, and `screen` at 104 to 106. `draw` is at place 1 of `screen`, so at address 105.
 
 Print the symbols with their addresses in the order of the input, and then the finished code:
 
@@ -1094,4 +1102,4 @@ why: Announce often, define once.
 | offer that steps back | `__attribute__((weak))` |
 :::
 
-One symbol has stayed open in all our programs: `printf`. In the finished program, too, `nm` still shows it as `U` (or `puts`, which GCC takes for simple texts). The linker has let it through all the same. It did find an offer, but only in the C library, which is a *shared* library: its code is not copied into the program. Who fills this last gap, and when? In the next chapter, you follow a program from pressing Enter to the first line of `main`.
+One symbol has stayed open in all our programs: `printf`. In the finished program, too, `nm` still shows it as `U`. (Or it shows `puts`. GCC uses this simpler function in place of `printf` if there is only a fixed text to print.) The linker has let it through all the same. It did find an offer, but only in the C library, which is a *shared* library: its code is not copied into the program. Who fills this last gap, and when? In the next chapter, you follow a program from pressing Enter to the first line of `main`.
