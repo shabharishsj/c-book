@@ -408,12 +408,12 @@ Before finishing a chapter, check its text against its lines here and update the
 09-15 | reviewed | errno in full, before files
 09-15 | reviewed | perror
 09-15 | reviewed | strerror
-09-16 | todo | streams
-09-16 | todo | stdin/stdout/stderr
-09-16 | todo | text files
-09-16 | todo | EOF vs error
-09-16 | todo | ungetc
-09-16 | todo | fscanf
+09-16 | reviewed | streams
+09-16 | reviewed | stdin/stdout/stderr
+09-16 | reviewed | text files
+09-16 | reviewed | EOF vs error
+09-16 | reviewed | ungetc
+09-16 | reviewed | fscanf
 09-17 | todo | buffering (and output lost in a crash)
 09-17 | todo | setvbuf
 09-17 | todo | flushing

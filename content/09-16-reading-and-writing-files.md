@@ -95,9 +95,9 @@ saved
 | `putchar(c)` | `fputc(c, file)` |
 | `getchar()` | `fgetc(file)` |
 | `puts(text)` | `fputs(text, file)` (without a new line at the end) |
-| | `fgets(line, sizeof line, file)` |
+| `fgets(line, sizeof line, stdin)` | `fgets(line, sizeof line, file)` |
 
-**3. `fclose(file)`** finishes the work. Only now is it certain that everything has arrived (see [Buffering](09-17-buffering.md)). That is why one checks its return value after *writing*. If the disk is full, it is often noticed only here.
+**3. `fclose(file)`** finishes the work. Only now is it certain that everything has arrived (see [Buffering](09-17-buffering.md)). It returns 0 if everything is all right. That is why one checks its return value after *writing*. If the disk is full, it is often noticed only here.
 
 Three streams are open from the start: **`stdin`** (keyboard), **`stdout`** (screen) and **`stderr`** (messages). `printf(...)` is nothing else than `fprintf(stdout, ...)`.
 
@@ -132,7 +132,7 @@ static int add_line(const char *name, const char *text)
 
 int main(void)
 {
-    remove("diary.txt");
+    remove("diary.txt");        /* delete an old one */
     if (add_line("diary.txt", "Monday: rain") != 0
         || add_line("diary.txt", "Tuesday: sun") != 0) {
         perror("diary.txt");
@@ -240,7 +240,7 @@ missing.txt: No such file or directory
 - **`ferror(file)`**: has there been an error with this stream?
 - **`feof(file)`**: did somebody already try to read *beyond* the end?
 
-So there are three possible reasons for the end of the loop, and the program tells all three apart: error, unexpected content, and real end. (Look at the last test: a folder can be opened, but not read.)
+So there are three possible reasons for the end of the loop, and the program tells all three apart: error, unexpected content, and real end. (Look at the last test: a folder can be opened, but not read. And if the program reads from the keyboard, it closes `stdin` as well. That does no harm here, because nobody needs it any more.)
 
 **`feof` looks back, and not forward.** It does not say "there is nothing left", but "the last attempt failed because of the end". That is why it does *not* belong into the condition of the loop. See the first mistake below.
 
@@ -348,7 +348,7 @@ $ cat numbered.txt
 Three things in it are worth copying:
 
 1. **The work is done by a function that gets two `FILE *`.** It does not know where they come from. For a test, one can hand over `stdin` and `stdout`: `number_lines(stdin, stdout)`.
-2. **Writing errors are collected.** One need not check every `fprintf`. The stream remembers an error, and at the end, `ferror` and `fclose` tell you about it.
+2. **Writing errors are collected.** One need not check every `fprintf`. The stream remembers an error, and `ferror` tells you about it, directly before `fclose`. Then `fclose` reports what still goes wrong with the rest. (For a few short lines, as in the first examples of this chapter, everything is written only by `fclose`. There, checking `fclose` is enough.)
 3. **Whatever was opened is closed**, on every way out.
 
 ::: in-firmware Files without a disk
@@ -370,7 +370,7 @@ int main(void)
         return 1;
     }
     fputs("1\n2\n3\n", file);
-    rewind(file);
+    rewind(file);               /* back to the beginning */
 
     while (!feof(file)) {
         if (fscanf(file, "%d", &number) == EOF) {
@@ -507,7 +507,7 @@ int main(void)
 7 of pears
 ```
 
-At least *one* character can always be put back. More is not guaranteed. The file itself is not changed: the character only waits in the memory of the stream.
+(`scanf(" ")` skips white space, and returns `EOF` if nothing comes after it.) At least *one* character can always be put back. More is not guaranteed. The file itself is not changed: the character only waits in the memory of the stream.
 
 And one word about **`fscanf`**: it has the same traps as `scanf`. If something does not fit, the text stays in the stream, and the next call fails at the same place again. For files that people edit by hand, this is therefore the more robust way: a line with `fgets`, and then cut it up with `sscanf`. If a line is wrong, you can name its number, and go on with the next one.
 
@@ -848,10 +848,10 @@ name: kitchen
 target: 19
 ```
 
-At most 20 settings, names and values with at most 31 characters without spaces. If there were wrong lines, return 1.
+At most 20 settings, names and values with at most 31 characters without spaces. A 21st setting counts as a wrong line. If there were wrong lines, return 1.
 
 ::: hint
-`fgets` for the line, then `sscanf(line, " %31[^ =] = %31s", name, value) == 2`.
+`fgets` for the line, then `sscanf(line, " %31[^ =] = %31s", name, value) == 2`. (`%31[^ =]` reads up to 31 characters that are neither a space nor an equals sign.)
 :::
 
 ::: hint
@@ -962,7 +962,7 @@ Two files contain numbers, one per line, each file sorted in ascending order. Wr
 
 For problems (a file cannot be opened, something in it is not a number, writing fails), print a message on `stderr` and return 1. All the files that are open must be closed in any case.
 
-So that the program can be checked, it creates the two example files itself if it is called without arguments: `1 4 4 9` and `2 4 10`. Then it prints the result.
+So that the program can be checked, it creates two example files itself if it is called without arguments, `a.tmp` with 1, 4, 4, 9 and `b.tmp` with 2, 4, 10. It merges them into `ab.tmp`, prints its numbers in one line, and after that how many there are.
 
 ```
 1 2 4 4 4 9 10

@@ -13,7 +13,7 @@ static int add_line(const char *name, const char *text)
 
 int main(void)
 {
-    remove("diary.txt");
+    remove("diary.txt");        /* delete an old one */
     if (add_line("diary.txt", "Monday: rain") != 0
         || add_line("diary.txt", "Tuesday: sun") != 0) {
         perror("diary.txt");

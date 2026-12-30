@@ -9,7 +9,7 @@ int main(void)
         return 1;
     }
     fputs("1\n2\n3\n", file);
-    rewind(file);
+    rewind(file);               /* back to the beginning */
 
     while (!feof(file)) {
         if (fscanf(file, "%d", &number) == EOF) {

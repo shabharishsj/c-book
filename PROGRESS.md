@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Review 09-16 and 09-17** (drafted, both pass the check), then write 09-18.
+**Review 09-17 and 09-18** (drafted, both pass the check; reader views must be built again), then write 09-19, 09-20 and the Part 9 wrap-up (thermostat v5).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat (v5, 09-99) starts from the solution of 08-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 09-18, ext4 and the zero-length files, 2009: thunk.org/tytso/blog/2009/03/12/delayed-allocation-and-the-zero-length-file-problem, answers.launchpad.net/bugs/317781
 - 09-16, Toy Story 2 nearly deleted, 1998 (accounts differ in details): thenextweb.com/news/how-pixars-toy-story-2-was-deleted-twice-once-by-technology-and-again-for-its-own-good
 - 09-17, PostgreSQL and fsync, 2018: danluu.com/fsyncgate, wiki.postgresql.org/wiki/Fsync_Errors, lwn.net/Articles/752063
 - 09-15, Not a typewriter (ENOTTY): en.wikipedia.org/wiki/Not_a_typewriter and its talk page (the stale errno)
@@ -299,6 +300,24 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | opaque type | a cloakroom with numbers | only protects against honest people | 08-08 |
 | flexible member | a car with a trailer | the trailer cannot be uncoupled | 08-09 |
 | memory pool | a stack of trays in a canteen | the old soup is still on the tray | 08-10 |
+| compiler stages | somebody translating assembly instructions | a person asks back, a compiler does not | 09-01 |
+| as-if rule | menu and kitchen | contradictory orders are not questioned | 09-02 |
+| build | a magazine: authors and layout | the linker compares only names | 09-03 |
+| symbols | a notice board with offers and searches | nobody notices lamp and camp | 09-04 |
+| start of a program | a theatre evening | the loader takes whatever has the right name | 09-05 |
+| inlining | a recipe inside a recipe | one correction reaches every copy | 09-06 |
+| header file | shop window and workshop | the window is copied into each file | 09-07 |
+| forward declaration | names in an address list | the compiler reads only once | 09-08 |
+| linkage | first names and car numbers | two files with static never meet | 09-09 |
+| macros | find and replace in an editor | the source text stays as it was | 09-10 |
+| X-macro | a guest list and stencils | hard to read at first sight | 09-11 |
+| conditional compilation | a dressmaker's pattern | the compiler sees only one of the lines | 09-12 |
+| modules | kitchen appliances | the border can still be moved | 09-13 |
+| libraries | a tool box, a workshop round the corner | each program takes copies | 09-14 |
+| errno | a note on the fridge | each thread has its own | 09-15 |
+| file position | a book and a finger | two people can have a finger in it | 09-16 |
+| buffer | a letter basket by the door | the post office has a basket, too | 09-17 |
+| binary records | cassette and numbered cinema seats | nothing can be inserted in the middle | 09-18 |
 | fixing the first error | following directions through a town; after one wrong turn all later steps look wrong | GCC tries to find its way back | 01-05 |
 | binary | light switches with 8, 4, 2, 1 painted above | memory loses its bits without power; bits do not say what they mean | 01-06 |
 | planning | a drawing before the house | code is easier to change than a house | 01-07, 01-99 |
@@ -392,6 +411,24 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 08-08 | incomplete type, opaque type, handle, linked list, `next` |
 | 08-09 | flexible array member, `container_of`, intrusive list, `#define` with parameters (only used) |
 | 08-10 | memory pool, free list, chunk, pattern filling, [Deeper] handle with generation |
+| 09-01 | lexer, token, parser, syntax tree, GIMPLE, constant folding, error and warning |
+| 09-02 | abstract machine, as-if rule, observable behaviour, dead store, `-O2`, `-Og`, `-Os`, `volatile` (first look) |
+| 09-03 | `-E`, `-S`, `-c`, translation unit, object file, linker, `-lm`, translation phases |
+| 09-04 | symbol, `nm`, relocation, `objdump -dr`, tentative definition, `-fno-common`, weak symbol |
+| 09-05 | static and dynamic linking, `ldd`, loader, `_start`, runpath, `strace`, `NDEBUG`, constructor, `atexit`, visibility |
+| 09-06 | inlining, `static inline`, `extern inline` |
+| 09-07 | header file, include guard, `#pragma once`, `-I`, module |
+| 09-08 | forward declaration, self-contained header, `-fsyntax-only`, `-MM` |
+| 09-09 | external, internal, no linkage; scope; `extern` in a header |
+| 09-10 | function-like macro, `do { } while (0)`, `ARRAY_SIZE`, `#undef`, [Deeper] `_Generic`, statement expression |
+| 09-11 | `#`, `##`, `__FILE__`, `__LINE__`, `__func__`, `__VA_ARGS__`, X-macro |
+| 09-12 | `#if`, `#ifdef`, `defined`, `#error`, `-D`, predefined macros, feature test macros, `#pragma`, `#line` |
+| 09-13 | cohesion, coupling, information hiding, semantic versioning |
+| 09-14 | `ar`, `-fPIC`, `-shared`, `-L`, `-l`, `pkg-config`, soname |
+| 09-15 | `errno` in full, `strerror`, `perror`, error styles |
+| 09-16 | stream, `fopen` modes, `fclose`, `ferror`, `feof`, `ungetc`, `fscanf` |
+| 09-17 | full, line and no buffering, `fflush`, `setvbuf`, `fsync` (named), orientation |
+| 09-18 | `fwrite`, `fread`, `fseek`, `ftell`, `rewind`, `rename`, `tmpfile`, safe replacing |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -625,7 +662,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 09-14-making-libraries | Making libraries | reviewed
 - 09-15-errno-and-reporting-errors | Errno and reporting errors | reviewed
   - Note: Teach errno before files.
-- 09-16-reading-and-writing-files | Reading and writing files | todo
+- 09-16-reading-and-writing-files | Reading and writing files | reviewed
 - 09-17-buffering | Buffering | todo
 - 09-18-binary-files-and-positions | Binary files and positions | todo
 - 09-19-saving-data-that-travels | Saving data that travels | todo
