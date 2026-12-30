@@ -425,8 +425,8 @@ Before finishing a chapter, check its text against its lines here and update the
 09-19 | reviewed | serialisation
 09-19 | reviewed | endianness
 09-19 | reviewed | file format versions
-09-20 | todo | command-line arguments
-09-20 | todo | environment variables
+09-20 | reviewed | command-line arguments
+09-20 | reviewed | environment variables
 09-99 | todo | part project and mixed revision quiz
 
 ## Part 10: Standard library tour

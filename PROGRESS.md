@@ -1,11 +1,13 @@
 # Progress
 
 ## Next step
-**Write 09-20** (arguments and environment), then the Part 9 wrap-up 09-99 (thermostat v5: several files with saved settings, from the solution of 08-99). In the wrap-up session also: Recall bank rows for 09-01 to 09-18, and a browser check of 09-18 to 09-99.
+**Part 9 wrap-up** 09-99 (thermostat v5: several files with saved settings, from the solution of 08-99). In the wrap-up session also: Recall bank rows for 09-01 to 09-18, and a browser check of 09-18 to 09-99.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat (v5, 09-99) starts from the solution of 08-99. No warm-up; include true stories.
 
 ## Approvals and feedback
+- 2026-12-30: After 09-19: "do several chapters in a row". Same rule: each one checked, reviewed
+  and committed on its own.
 - 2026-12-30: "Keep performing your work until we hit the usage limit": several chapters in a row are
   allowed in that session, each one checked, reviewed and committed on its own.
 - 2026-12-30: Outline and design plan (step 2) approved, no changes asked for.
@@ -83,6 +85,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 09-99, Nest thermostats, January 2016 (Nest disputed part of it): engadget.com/2016-01-14-nest-software-bug.html, techcrunch.com, news.sophos.com, fortune.com/2016/01/21/nest-issues
+- 09-20, Shellshock, 24 September 2014 (found 12 September): en.wikipedia.org/wiki/Shellshock_(software_bug), openwall.com/lists/oss-security/2014/09/24/10
 - 04-07 and 09-19, unsigned to signed in C23 is still implementation-defined: N3220, 6.3.1.3 (read; 04-07 corrected 2026-12-30)
 - 09-19, Danny Cohen, On Holy Wars and a Plea for Peace, 1 April 1980 (read): rfc-editor.org/ien/ien137.txt
 - 09-18, ext4 and the zero-length files, 2009: thunk.org/tytso/blog/2009/03/12/delayed-allocation-and-the-zero-length-file-problem, answers.launchpad.net/bugs/317781
@@ -321,6 +325,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | buffer | a letter basket by the door | the post office has a basket, too | 09-17 |
 | binary records | cassette and numbered cinema seats | nothing can be inserted in the middle | 09-18 |
 | file format | a letter abroad that leaves nothing open | a file cannot be asked | 09-19 |
+| arguments | a secretary who puts slips of paper on the desk | a secretary would notice a strange slip | 09-20 |
 | fixing the first error | following directions through a town; after one wrong turn all later steps look wrong | GCC tries to find its way back | 01-05 |
 | binary | light switches with 8, 4, 2, 1 painted above | memory loses its bits without power; bits do not say what they mean | 01-06 |
 | planning | a drawing before the house | code is easier to change than a house | 01-07, 01-99 |
@@ -433,6 +438,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 09-17 | full, line and no buffering, `fflush`, `setvbuf`, `fsync` (named), orientation |
 | 09-18 | `fwrite`, `fread`, `fseek`, `ftell`, `rewind`, `rename`, `tmpfile`, safe replacing |
 | 09-19 | format, serialising, little-endian, big-endian, network byte order, identification, version, checksum, CRC (named), `%.17g`, [Deeper] TLV blocks, fuzzing (named) |
+| 09-20 | option, switch, `--`, usage line, exit status 2, environment variable, `getenv`, `$NAME`, `export`, `unset`, `env -i`, `setenv`, `system` (first use), script, [Deeper] `getopt`, `optarg`, `optind`, symbolic link |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -516,6 +522,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 08-09 | request `sizeof *p + n`; back with `offsetof` in bytes | `*b = *a` copies the flexible part | code to read |
 | 08-10 | free blocks remember each other | sanitizers find mistakes in a pool | scenario |
 | 09-19 | store values byte by byte, not memory; a length from outside is a claim | reading numbers needs to know the byte order of your own computer | question |
+| 09-20 | the program gets finished texts; argument beats environment beats file | the program sees `*` and quotes; a program can change the variables of its shell | demo |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -671,7 +678,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 09-17-buffering | Buffering | reviewed
 - 09-18-binary-files-and-positions | Binary files and positions | reviewed
 - 09-19-saving-data-that-travels | Saving data that travels | reviewed
-- 09-20-arguments-and-environment | Arguments and environment | todo
+- 09-20-arguments-and-environment | Arguments and environment | reviewed
 - 09-99 Part 9 wrap-up - todo
   - Project: thermostat v5: several files with saved settings
 

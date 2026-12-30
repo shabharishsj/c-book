@@ -1,0 +1,1163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arguments and environment - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="09-20" data-slug="09-20-arguments-and-environment">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 9: Larger programs and how they are built <i>/</i> <b>Arguments and environment</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 09-20</p>
+<h1>Arguments and environment</h1>
+<p>A folder contains two small text files. You want to see both, so you ask <code class="whole">cat</code> to print everything:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ls</kbd>
+-n  shopping.txt
+<kbd>$ cat *</kbd>
+     1	buy milk</samp></pre></figure>
+<p>Where is the note about Eva? And why does the line about the milk have a number?</p>
+<p>The second file is called <code class="whole">-n</code>. The shell replaced <code class="whole">*</code> with the two names, and <code class="whole">cat</code> received exactly the same texts as if you had typed <code class="whole">cat -n shopping.txt</code>. To <code class="whole">cat</code>, <code class="whole">-n</code> means &quot;number the lines&quot;. It has no way of knowing that this <code class="whole">-n</code> came from a file name.</p>
+<p>A program does not see what you typed. It sees a list of texts, and has to decide for itself what each one means. In this chapter, you write that part properly. After that, you meet a second list that every program receives as well, although nobody typed it: the environment.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what the shell does to a line before your program sees it</li>
+<li>Read options, values and names in any sensible order, and refuse the rest with a useful message</li>
+<li>Read environment variables, and know when they are missing</li>
+<li>Decide which setting wins if there are several</li>
+</ul>
+</section>
+
+<h2 id="what-arrives-in-the-program">What arrives in the program</h2>
+<p>You know <code class="whole">argc</code> and <code class="whole">argv</code> from <a href="06-06-pointers-to-pointers.html">Pointers to pointers</a>. This program shows them with brackets, so that you can see where each text begins and ends:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">show.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="6">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d [%s]\n&quot;</span>, i, argv[i]);
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic show.c -o show</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic show.c -o show">Copy</button></div><div class="cmd"><code>./show one two</code><button type="button" class="copy" data-copy="./show one two">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./show one two)</span></figcaption><pre tabindex="0"><samp>1 [one]
+2 [two]</samp></pre></figure></div></div></div>
+<p>The loop begins at 1, because <code class="whole">argv[0]</code> is the name of the program. Now try some more difficult lines:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ./show one    two</kbd>
+1 [one]
+2 [two]
+<kbd>$ ./show &quot;one    two&quot;</kbd>
+1 [one    two]
+<kbd>$ ./show *.txt</kbd>
+1 [a.txt]
+2 [b.txt]
+<kbd>$ ./show &quot;*.txt&quot;</kbd>
+1 [*.txt]
+<kbd>$ ./show &quot;&quot;</kbd>
+1 []
+<kbd>$ ./show $((3 + 4)) 5 &gt; out.txt</kbd>
+<kbd>$ cat out.txt</kbd>
+1 [7]
+2 [5]</samp></pre></figure>
+<p>Look at each pair. The shell works on the line first:</p>
+<ul>
+<li>It splits the line at spaces. Several spaces count as one.</li>
+<li>Quotes keep a text together, and are then removed. The program never sees them.</li>
+<li><code class="whole">*.txt</code> becomes the list of matching files. In quotes, it stays as it is.</li>
+<li><code class="whole">&quot;&quot;</code> is an argument too: an empty one. Your program must be able to live with it.</li>
+<li><code class="whole">$((3 + 4))</code> is calculated by the shell. The program gets the result, 7.</li>
+<li><code class="whole">&gt; out.txt</code> is not an argument at all. The shell has opened the file, and connected <code class="whole">stdout</code> to it.</li>
+</ul>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A secretary opens the post</span></p><p>You dictate a line. The shell is the secretary: it cuts the line into separate slips of paper, looks up abbreviations such as <code class="whole">*</code>, and puts the slips on the desk of the program, one behind the other. The program gets only the slips. It cannot ask what you said word for word.</p>
+<p><strong>Where this breaks down:</strong> a good secretary would notice that a slip looks strange. The shell passes on everything, also a file name that looks like an option.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Not sure what a program gets?</span></p><p>Put <code class="whole">./show</code> in front of the rest of the line. It is a real tool for finding mistakes: many problems &quot;in the program&quot; turn out to be quotes that are missing in the shell.</p>
+</section>
+
+<h2 id="the-usual-language-of-options">The usual language of options</h2>
+<p>C has no rule about what arguments mean. But nearly all programs on Linux follow the same habits, and people expect them:</p>
+<table>
+<thead>
+<tr>
+  <th>Form</th>
+  <th>Meaning</th>
+  <th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">-v</code></td>
+  <td>short option, a switch: on or off</td>
+  <td><code class="whole">ls -l</code></td>
+</tr>
+<tr>
+  <td><code class="whole">-n 3</code></td>
+  <td>short option with a value</td>
+  <td><code class="whole">head -n 3</code></td>
+</tr>
+<tr>
+  <td><code class="whole">--help</code></td>
+  <td>long option, easier to read</td>
+  <td><code class="whole">gcc --help</code></td>
+</tr>
+<tr>
+  <td><code class="whole">--name=value</code></td>
+  <td>long option with a value</td>
+  <td><code class="whole">ls --width=40</code></td>
+</tr>
+<tr>
+  <td><code class="whole">name.txt</code></td>
+  <td>everything else: what to work on</td>
+  <td><code class="whole">cat name.txt</code></td>
+</tr>
+<tr>
+  <td><code class="whole">--</code></td>
+  <td>end of the options; whatever follows is a name</td>
+  <td><code class="whole">cat -- -n</code></td>
+</tr>
+</tbody>
+</table>
+<p>The last line is the way out of the problem at the start:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ cat -- *</kbd>
+call Eva
+buy milk
+<kbd>$ cat ./*</kbd>
+call Eva
+buy milk</samp></pre></figure>
+<p>The second command works as well. <code class="whole">./-n</code> means the same file, but does not begin with a dash.</p>
+
+<h2 id="reading-options-step-by-step">Reading options step by step</h2>
+<p>Here is a small program that prints texts. <code class="whole">-n NUMBER</code> repeats them, <code class="whole">-u</code> turns them into capital letters, and <code class="whole">--</code> ends the options:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">say.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> { MAX_TIMES = <span class="t-num">100</span>, WRONG_USE = <span class="t-num">2</span> };
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">struct</span> options {
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> times;
+</span><span class="ln" data-n="12">    <span class="t-key">bool</span> upper;
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-com">/* Only a whole number from low to high counts. */</span>
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse_int</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> low, <span class="t-key">int</span> high, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    errno = <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">    <span class="t-key">long</span> value = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (end == text || *end != <span class="t-str">&#x27;\0&#x27;</span> || errno != <span class="t-num">0</span> || value &lt; low || value &gt; high) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    *result = (<span class="t-key">int</span>)value;
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-com">/* Hands back the index of the first text that is not an option, or -1. */</span>
+</span><span class="ln" data-n="31"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">read_options</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[], <span class="t-key">struct</span> options *o)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">int</span> i = <span class="t-num">1</span>;
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-key">while</span> (i &lt; argc &amp;&amp; argv[i][<span class="t-num">0</span>] == <span class="t-str">&#x27;-&#x27;</span> &amp;&amp; argv[i][<span class="t-num">1</span>] != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="36">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[i], <span class="t-str">&quot;--&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="37">            <span class="t-key">return</span> i + <span class="t-num">1</span>;
+</span><span class="ln" data-n="38">        }
+</span><span class="ln" data-n="39">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[i], <span class="t-str">&quot;-u&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="40">            o-&gt;upper = <span class="t-key">true</span>;
+</span><span class="ln" data-n="41">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[i], <span class="t-str">&quot;-n&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="42">            i++;                                <span class="t-com">/* the value is the next text */</span>
+</span><span class="ln" data-n="43">            <span class="t-key">if</span> (i &gt;= argc || !<span class="t-fn">parse_int</span>(argv[i], <span class="t-num">1</span>, MAX_TIMES, &amp;o-&gt;times)) {
+</span><span class="ln" data-n="44">                <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;say: -n needs a number from 1 to %d\n&quot;</span>, MAX_TIMES);
+</span><span class="ln" data-n="45">                <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="46">            }
+</span><span class="ln" data-n="47">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="48">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;say: unknown option %s\n&quot;</span>, argv[i]);
+</span><span class="ln" data-n="49">            <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="50">        }
+</span><span class="ln" data-n="51">        i++;
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-key">return</span> i;
+</span><span class="ln" data-n="54">}
+</span><span class="ln" data-n="55"> 
+</span><span class="ln" data-n="56"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_text</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">bool</span> upper)
+</span><span class="ln" data-n="57">{
+</span><span class="ln" data-n="58">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="59">        <span class="t-fn">putchar</span>(upper ? <span class="t-fn">toupper</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*text) : *text);
+</span><span class="ln" data-n="60">    }
+</span><span class="ln" data-n="61">    <span class="t-fn">putchar</span>(<span class="t-str">&#x27;\n&#x27;</span>);
+</span><span class="ln" data-n="62">}
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="65">{
+</span><span class="ln" data-n="66">    <span class="t-key">struct</span> options o = {.times = <span class="t-num">1</span>};
+</span><span class="ln" data-n="67">    <span class="t-key">int</span> first = <span class="t-fn">read_options</span>(argc, argv, &amp;o);
+</span><span class="ln" data-n="68"> 
+</span><span class="ln" data-n="69">    <span class="t-key">if</span> (first &lt; <span class="t-num">0</span> || first &gt;= argc) {
+</span><span class="ln" data-n="70">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: say [-n NUMBER] [-u] [--] TEXT...\n&quot;</span>);
+</span><span class="ln" data-n="71">        <span class="t-key">return</span> WRONG_USE;
+</span><span class="ln" data-n="72">    }
+</span><span class="ln" data-n="73">    <span class="t-key">for</span> (<span class="t-key">int</span> round = <span class="t-num">0</span>; round &lt; o.times; round++) {
+</span><span class="ln" data-n="74">        <span class="t-key">for</span> (<span class="t-key">int</span> i = first; i &lt; argc; i++) {
+</span><span class="ln" data-n="75">            <span class="t-fn">print_text</span>(argv[i], o.upper);
+</span><span class="ln" data-n="76">        }
+</span><span class="ln" data-n="77">    }
+</span><span class="ln" data-n="78">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="79">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic say.c -o say</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic say.c -o say">Copy</button></div><div class="cmd"><code>./say -n 2 -u hello</code><button type="button" class="copy" data-copy="./say -n 2 -u hello">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./say -n 2 -u hello)</span></figcaption><pre tabindex="0"><samp>HELLO
+HELLO</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./say -- -u)</span></figcaption><pre tabindex="0"><samp>-u</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./say -n lots hello; exit status 2)</span></figcaption><pre tabindex="0"><samp>say: -n needs a number from 1 to 100
+Usage: say [-n NUMBER] [-u] [--] TEXT...</samp></pre></figure></div></div></div>
+<p>Follow <code class="whole">read_options</code> for <code class="whole">-n 2 -u hello</code>:</p>
+
+<section class="activity steps"><p class="act-head">Step through <span class="file">say.c</span></p><p class="note">The marked line is about to run. The values were recorded from a real run.</p><div class="steps-grid"><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> { MAX_TIMES = <span class="t-num">100</span>, WRONG_USE = <span class="t-num">2</span> };
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">struct</span> options {
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> times;
+</span><span class="ln" data-n="12">    <span class="t-key">bool</span> upper;
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-com">/* Only a whole number from low to high counts. */</span>
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse_int</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> low, <span class="t-key">int</span> high, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    errno = <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">    <span class="t-key">long</span> value = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (end == text || *end != <span class="t-str">&#x27;\0&#x27;</span> || errno != <span class="t-num">0</span> || value &lt; low || value &gt; high) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    *result = (<span class="t-key">int</span>)value;
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-com">/* Hands back the index of the first text that is not an option, or -1. */</span>
+</span><span class="ln" data-n="31"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">read_options</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[], <span class="t-key">struct</span> options *o)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">int</span> i = <span class="t-num">1</span>;
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-key">while</span> (i &lt; argc &amp;&amp; argv[i][<span class="t-num">0</span>] == <span class="t-str">&#x27;-&#x27;</span> &amp;&amp; argv[i][<span class="t-num">1</span>] != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="36">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[i], <span class="t-str">&quot;--&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="37">            <span class="t-key">return</span> i + <span class="t-num">1</span>;
+</span><span class="ln" data-n="38">        }
+</span><span class="ln" data-n="39">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[i], <span class="t-str">&quot;-u&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="40">            o-&gt;upper = <span class="t-key">true</span>;
+</span><span class="ln" data-n="41">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[i], <span class="t-str">&quot;-n&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="42">            i++;                                <span class="t-com">/* the value is the next text */</span>
+</span><span class="ln" data-n="43">            <span class="t-key">if</span> (i &gt;= argc || !<span class="t-fn">parse_int</span>(argv[i], <span class="t-num">1</span>, MAX_TIMES, &amp;o-&gt;times)) {
+</span><span class="ln" data-n="44">                <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;say: -n needs a number from 1 to %d\n&quot;</span>, MAX_TIMES);
+</span><span class="ln" data-n="45">                <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="46">            }
+</span><span class="ln" data-n="47">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="48">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;say: unknown option %s\n&quot;</span>, argv[i]);
+</span><span class="ln" data-n="49">            <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="50">        }
+</span><span class="ln" data-n="51">        i++;
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-key">return</span> i;
+</span><span class="ln" data-n="54">}
+</span><span class="ln" data-n="55"> 
+</span><span class="ln" data-n="56"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_text</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">bool</span> upper)
+</span><span class="ln" data-n="57">{
+</span><span class="ln" data-n="58">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="59">        <span class="t-fn">putchar</span>(upper ? <span class="t-fn">toupper</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*text) : *text);
+</span><span class="ln" data-n="60">    }
+</span><span class="ln" data-n="61">    <span class="t-fn">putchar</span>(<span class="t-str">&#x27;\n&#x27;</span>);
+</span><span class="ln" data-n="62">}
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="65">{
+</span><span class="ln" data-n="66">    <span class="t-key">struct</span> options o = {.times = <span class="t-num">1</span>};
+</span><span class="ln" data-n="67">    <span class="t-key">int</span> first = <span class="t-fn">read_options</span>(argc, argv, &amp;o);
+</span><span class="ln" data-n="68"> 
+</span><span class="ln" data-n="69">    <span class="t-key">if</span> (first &lt; <span class="t-num">0</span> || first &gt;= argc) {
+</span><span class="ln" data-n="70">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: say [-n NUMBER] [-u] [--] TEXT...\n&quot;</span>);
+</span><span class="ln" data-n="71">        <span class="t-key">return</span> WRONG_USE;
+</span><span class="ln" data-n="72">    }
+</span><span class="ln" data-n="73">    <span class="t-key">for</span> (<span class="t-key">int</span> round = <span class="t-num">0</span>; round &lt; o.times; round++) {
+</span><span class="ln" data-n="74">        <span class="t-key">for</span> (<span class="t-key">int</span> i = first; i &lt; argc; i++) {
+</span><span class="ln" data-n="75">            <span class="t-fn">print_text</span>(argv[i], o.upper);
+</span><span class="ln" data-n="76">        }
+</span><span class="ln" data-n="77">    }
+</span><span class="ln" data-n="78">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="79">}
+</span></code></pre><div class="steps-side"><table><thead><tr><th>Line</th><th><code>i</code></th><th><code>argc</code></th><th><code>o-&gt;times</code></th><th><code>o-&gt;upper</code></th><th>What happens</th></tr></thead><tbody><tr data-line="35"><td>35</td><td>1</td><td>5</td><td>1</td><td>false</td><td>is argv[1], &quot;-n&quot;, an option? Yes</td></tr><tr data-line="42"><td>42</td><td>1</td><td>5</td><td>1</td><td>false</td><td>the value stands one place further on</td></tr><tr data-line="51"><td>51</td><td>2</td><td>5</td><td>2</td><td>false</td><td>on to the next text</td></tr><tr data-line="35"><td>35</td><td>3</td><td>5</td><td>2</td><td>false</td><td>is argv[3], &quot;-u&quot;, an option? Yes</td></tr><tr data-line="40"><td>40</td><td>3</td><td>5</td><td>2</td><td>false</td><td>a switch needs no value</td></tr><tr data-line="51"><td>51</td><td>3</td><td>5</td><td>2</td><td>true</td><td>on to the next text</td></tr><tr data-line="35"><td>35</td><td>4</td><td>5</td><td>2</td><td>true</td><td>&quot;hello&quot; has no dash: the loop ends</td></tr><tr data-line="53"><td>53</td><td>4</td><td>5</td><td>2</td><td>true</td><td>here begin the texts</td></tr></tbody></table></div></div></section>
+<p>Four details are worth copying:</p>
+<ul>
+<li><strong><code class="whole">i &gt;= argc</code> is checked after <code class="whole">i++</code>.</strong> If somebody types only <code class="whole">./say -n</code>, there is no value.</li>
+<li><strong>A single <code class="whole">-</code> is not an option.</strong> The test for <code class="whole">argv[i][1] != '\0'</code> lets it through as a text. Many programs use <code class="whole">-</code> for &quot;read from the keyboard, or from whatever is connected to <code class="whole">stdin</code>&quot;.</li>
+<li><strong>Start values come first.</strong> <code>struct options o = {.times = 1};</code> is the behaviour without any option.</li>
+<li><strong>An unknown option is an error.</strong> If you ignored it, a typing mistake such as <code class="whole">-U</code> would go unnoticed.</li>
+</ul>
+
+<h3 id="a-message-that-helps">A message that helps</h3>
+<p>If the call was wrong, say three things: <em>who</em> is speaking (<code class="whole">say:</code>), <em>what</em> is wrong, and <em>how</em> it would be right. The <strong>usage line</strong> has a small language of its own: square brackets mean &quot;may be left out&quot;, capital letters mean &quot;put your own value here&quot;, and three dots mean &quot;one or more&quot;.</p>
+<p>The message goes to <code class="whole">stderr</code>, and the program ends with a value that is not 0. Many tools use 2 for &quot;called in the wrong way&quot;, and 1 for &quot;called correctly, but it did not work&quot;. This is a habit, not a rule. <code class="whole">grep</code>, for example, gives 1 if it has found nothing.</p>
+<p>If the user <em>asks</em> for help with <code class="whole">--help</code>, this is not an error. Then the text belongs on <code class="whole">stdout</code>, and the program ends with 0.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Somebody types <code class="whole">./say -n &quot;2 3&quot; hello</code>. What does <code class="whole">parse_int</code> get, and what happens?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It gets <code class="whole">2</code>, and the text is printed twice</span><span class="fb" hidden>The quotes keep <code class="whole">2 3</code> together as one text.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>It gets <code class="whole">2 3</code>, and refuses it</span><span class="fb" hidden>Yes. After the 2, there is a space and not the end of the text.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It gets <code class="whole">&quot;2 3&quot;</code> with the quotes, and refuses it</span><span class="fb" hidden>The shell has removed the quotes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Quotes tell the shell what belongs together. The program never sees them.</p></details></fieldset>
+
+<h2 id="the-environment">The environment</h2>
+<p>Next to its arguments, every program gets a second list: the <strong>environment</strong>. It consists of texts in the form <code class="whole">NAME=value</code>, called <strong>environment variables</strong>. The shell hands the list to every program it starts. The command <code class="whole">env</code> prints it. Here, <code class="whole">grep</code> picks out four of the lines, and <code class="whole">sort</code> puts them in order:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ env | grep -E &#x27;^(HOME|LANG|PATH|TERM)=&#x27; | sort</kbd>
+HOME=/home/ada
+LANG=C.UTF-8
+PATH=/usr/local/bin:/usr/bin:/bin
+TERM=xterm</samp></pre></figure>
+<p>Without the <code class="whole">grep</code>, you see many more. Yours will have other values. <code class="whole">HOME</code> is your home folder. <code class="whole">PATH</code> lists the folders in which the shell looks for programs, separated by colons. That is why <code class="whole">ls</code> works without a path, but your own program needs <code class="whole">./</code> in front: the current folder is normally not in that list.</p>
+<p>In C, <code class="whole">getenv</code> from <code class="whole">stdlib.h</code> asks for one value:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">greet.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">char</span> *name = <span class="t-fn">getenv</span>(<span class="t-str">&quot;GREET_NAME&quot;</span>);
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (name == NULL) {
+</span><span class="ln" data-n="9">        <span class="t-fn">printf</span>(<span class="t-str">&quot;GREET_NAME is not set.\n&quot;</span>);
+</span><span class="ln" data-n="10">    } <span class="t-key">else</span> <span class="t-key">if</span> (name[<span class="t-num">0</span>] == <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="11">        <span class="t-fn">printf</span>(<span class="t-str">&quot;GREET_NAME is set, but empty.\n&quot;</span>);
+</span><span class="ln" data-n="12">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="13">        <span class="t-fn">printf</span>(<span class="t-str">&quot;Hello, %s!\n&quot;</span>, name);
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic greet.c -o greet</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic greet.c -o greet">Copy</button></div><div class="cmd"><code>./greet</code><button type="button" class="copy" data-copy="./greet">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>GREET_NAME is not set.</samp></pre></figure></div></div></div>
+<p><code class="whole">getenv</code> hands back <code class="whole">NULL</code> if there is no such variable. &quot;Not set&quot; and &quot;set, but empty&quot; are two different things. Often, you want to treat both in the same way, but decide it on purpose.</p>
+<p>Now set the variable, in three ways:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ GREET_NAME=Ada ./greet</kbd>
+Hello, Ada!
+<kbd>$ ./greet</kbd>
+GREET_NAME is not set.
+<kbd>$ GREET_NAME=Alan</kbd>
+<kbd>$ ./greet</kbd>
+GREET_NAME is not set.
+<kbd>$ export GREET_NAME</kbd>
+<kbd>$ ./greet</kbd>
+Hello, Alan!
+<kbd>$ unset GREET_NAME</kbd>
+<kbd>$ ./greet</kbd>
+GREET_NAME is not set.</samp></pre></figure>
+<p>Go through it from the top:</p>
+<ol>
+<li><code class="whole">NAME=value</code> <em>in front of</em> a command holds for this one command only. The next call knows nothing of it.</li>
+<li><code class="whole">GREET_NAME=Alan</code> as a line of its own creates a variable of the <em>shell</em>. Your program does not see it.</li>
+<li><code class="whole">export</code> puts it into the environment. From now on, every program that this shell starts gets it, until you close the terminal or use <code class="whole">unset</code>.</li>
+</ol>
+
+<h3 id="everybody-gets-a-copy">Everybody gets a copy</h3>
+<p>The program that starts another one hands over a <em>copy</em> of its environment. After that, the two have nothing to do with each other any more. If a program changes its environment, the shell that started it never hears of it.</p>
+<p>To watch this, you need one more piece of the language of the shell: <code class="whole">$CITY</code> in a line is replaced by the value of the variable <code class="whole">CITY</code>, also between double quotes. The program below changes its own copy, and then starts a second shell that prints the value:</p>
+
+<figure class="code"><figcaption><span class="file">change.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">if</span> (<span class="t-fn">setenv</span>(<span class="t-str">&quot;CITY&quot;</span>, <span class="t-str">&quot;Paris&quot;</span>, <span class="t-num">1</span>) != <span class="t-num">0</span>) {          <span class="t-com">/* 1: replace an old value */</span>
+</span><span class="ln" data-n="7">        <span class="t-fn">perror</span>(<span class="t-str">&quot;setenv&quot;</span>);
+</span><span class="ln" data-n="8">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;in the program: %s\n&quot;</span>, <span class="t-fn">getenv</span>(<span class="t-str">&quot;CITY&quot;</span>));
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-fn">system</span>(<span class="t-str">&quot;echo \&quot;in a new program: $CITY\&quot;&quot;</span>) == <span class="t-num">0</span> ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic change.c -o change</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic change.c -o change">Copy</button></div><div class="cmd"><code>./change</code><button type="button" class="copy" data-copy="./change">Copy</button></div></details></figure>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ export CITY=Rome</kbd>
+<kbd>$ ./change</kbd>
+in the program: Paris
+in a new program: Paris
+<kbd>$ echo &quot;in the shell: $CITY&quot;</kbd>
+in the shell: Rome</samp></pre></figure>
+<p>The program saw Paris, and so did the new shell that it started with <code class="whole">system</code>. (This function from <code class="whole">stdlib.h</code> hands a line to a shell and waits until it has finished.) But your shell still says Rome. Copies are passed down, and nothing comes back up.</p>
+<p><code class="whole">setenv</code> and <code class="whole">unsetenv</code> belong to POSIX and not to standard C. That is why this file is translated with <code class="whole">-std=gnu17</code>.</p>
+<p>This also explains why <code class="whole">cd</code> cannot be an ordinary program. The working directory is handed down as a copy too. A program that changed it would change only its own. So the shell has to do it itself.</p>
+
+<h2 id="which-setting-wins">Which setting wins?</h2>
+<p>A setting can come from several places: an argument, an environment variable, a settings file, or a fixed value in the program. If two of them disagree, there is a usual order. The closer it is to this one call, the stronger:</p>
+
+<figure class="diagram layers" role="img" aria-label="Four places for a setting, strongest first: argument, environment variable, settings file, start value in the program."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b>Argument</b><span>-n 3</span><span>for this one call</span></div><div class="layer"><b>Environment</b><span>SAY_TIMES=3</span><span>for this terminal, or this script</span></div><div class="layer"><b>Settings file</b><span>times = 3</span><span>for this user or this computer</span></div><div class="layer"><b>Start value</b><span>.times = 1</span><span>if nobody has said anything</span></div></div></div></figure>
+<p>In the program, you go through it from the bottom to the top. Each step may overwrite the one before:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">order.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse_int</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> low, <span class="t-key">int</span> high, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    errno = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">long</span> value = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (end == text || *end != <span class="t-str">&#x27;\0&#x27;</span> || errno != <span class="t-num">0</span> || value &lt; low || value &gt; high) {
+</span><span class="ln" data-n="14">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    *result = (<span class="t-key">int</span>)value;
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> times = <span class="t-num">1</span>;                                      <span class="t-com">/* the start value */</span>
+</span><span class="ln" data-n="23">    <span class="t-key">const</span> <span class="t-key">char</span> *text = <span class="t-fn">getenv</span>(<span class="t-str">&quot;SAY_TIMES&quot;</span>);
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">if</span> (text != NULL &amp;&amp; !<span class="t-fn">parse_int</span>(text, <span class="t-num">1</span>, <span class="t-num">100</span>, &amp;times)) {
+</span><span class="ln" data-n="26">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;order: SAY_TIMES=%s is not usable, ignored\n&quot;</span>, text);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">if</span> (argc &gt; <span class="t-num">1</span> &amp;&amp; !<span class="t-fn">parse_int</span>(argv[<span class="t-num">1</span>], <span class="t-num">1</span>, <span class="t-num">100</span>, &amp;times)) {
+</span><span class="ln" data-n="29">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;order: %s is not a number from 1 to 100\n&quot;</span>, argv[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="30">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;times: %d\n&quot;</span>, times);
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic order.c -o order</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic order.c -o order">Copy</button></div><div class="cmd"><code>./order 3</code><button type="button" class="copy" data-copy="./order 3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./order 3)</span></figcaption><pre tabindex="0"><samp>times: 3</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>times: 5</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>order: SAY_TIMES=many is not usable, ignored
+times: 1</samp></pre></figure></div></div></div>
+<p>A wrong <em>argument</em> ends the program, because the user is sitting there and can correct it at once. A wrong <em>variable</em> was perhaps set months ago. Here, the program says so and goes on. For a dangerous setting, stopping would be better.</p>
+<p>What belongs where? What changes from call to call is an argument. What belongs to the surroundings (the language, the folder for temporary files, &quot;this is the test system&quot;) fits an environment variable. Anything you would like to keep belongs in a file. Give your variables a name with the program in front, such as <code class="whole">SAY_TIMES</code>. All programs share these names.</p>
+
+<h2 id="texts-from-outside">Texts from outside</h2>
+<p>Arguments and environment variables come from outside, like the files of the last chapter. Whoever starts your program decides about both. So the same rule holds: check the length and the content before using them.</p>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">A variable that gave orders</span></p><p>On 24 September 2014, a security hole in the shell <code class="whole">bash</code> became public. It was soon called <strong>Shellshock</strong>. Stéphane Chazelas had found it and reported it twelve days earlier.</p>
+<p><code class="whole">bash</code> could hand its own functions down to other shells through the environment. The value of the variable was then the text of the function. When a new <code class="whole">bash</code> started, it looked for such values and read them in. But it did not stop at the end of the function. Whatever stood behind it was <em>carried out</em> as a command.</p>
+<p>That sounds harmless: whoever can set variables on your computer can normally run commands anyway. But many web servers handed details of a request to other programs in environment variables, for example the name of the visitor's browser. That name was sent by the visitor. If a <code class="whole">bash</code> was started somewhere behind it, a stranger on the internet could run commands on the server. The first correction did not cover every case, and further ones followed.</p>
+<p>What to take from it: a text from outside is <em>data</em>. It becomes dangerous as soon as something reads it as instructions. And the environment is a way in, even if nobody typed anything.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">No shell, no arguments</span></p><p>On a microcontroller, there is no shell that starts your program, and so there is nobody who could hand over arguments. <code class="whole">main</code> is declared as <code class="whole">int main(void)</code>, and is not meant to return. There is no environment either: in the usual small C libraries, <code class="whole">getenv</code> finds nothing.</p>
+<p>The same task still exists. Settings come from the flash memory, from switches on the board, or as a line over a serial cable. That line then arrives as <em>one</em> text. The firmware has to do itself what the shell does here: cut the line into words, and make a list of them. Many devices really use the names <code class="whole">argc</code> and <code class="whole">argv</code> for it. You will build such a command line in Part 18.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Using the result of getenv without looking</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">no-check.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(<span class="t-fn">getenv</span>(<span class="t-str">&quot;SPEED_MODE&quot;</span>), <span class="t-str">&quot;fast&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="8">        <span class="t-fn">printf</span>(<span class="t-str">&quot;fast\n&quot;</span>);
+</span><span class="ln" data-n="9">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="10">        <span class="t-fn">printf</span>(<span class="t-str">&quot;normal\n&quot;</span>);
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic no-check.c -o no-check</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic no-check.c -o no-check">Copy</button></div><div class="cmd"><code>./no-check</code><button type="button" class="copy" data-copy="./no-check">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Sanitizer report</figcaption><pre tabindex="0"><samp>no-check.c:7:9: runtime error: null pointer passed as argument 1, which is declared to never be null</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> on your own computer, everything works, because you have set the variable. On every other one, the program crashes. The compiler does not warn.</p>
+<p><strong>Why:</strong> <code class="whole">getenv</code> hands back <code class="whole">NULL</code> if the variable does not exist. <code class="whole">strcmp</code> wants to read a text there.</p>
+<p><strong>Fixed:</strong></p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">with-check.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">char</span> *mode = <span class="t-fn">getenv</span>(<span class="t-str">&quot;SPEED_MODE&quot;</span>);
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (mode != NULL &amp;&amp; <span class="t-fn">strcmp</span>(mode, <span class="t-str">&quot;fast&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="10">        <span class="t-fn">printf</span>(<span class="t-str">&quot;fast\n&quot;</span>);
+</span><span class="ln" data-n="11">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="12">        <span class="t-fn">printf</span>(<span class="t-str">&quot;normal\n&quot;</span>);
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic with-check.c -o with-check</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic with-check.c -o with-check">Copy</button></div><div class="cmd"><code>./with-check</code><button type="button" class="copy" data-copy="./with-check">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>normal</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>fast</samp></pre></figure></div></div></div>
+<p><strong>How to avoid it:</strong> store the result in a variable, and let the next line be the question about <code class="whole">NULL</code>. And start your program once with an empty environment: <code class="whole">env -i ./program</code>.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Cutting up the text of getenv</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">cut.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> *list = <span class="t-fn">getenv</span>(<span class="t-str">&quot;COLOURS&quot;</span>);
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (list == NULL) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">for</span> (<span class="t-key">char</span> *word = <span class="t-fn">strtok</span>(list, <span class="t-str">&quot;,&quot;</span>); word != NULL; word = <span class="t-fn">strtok</span>(NULL, <span class="t-str">&quot;,&quot;</span>)) {
+</span><span class="ln" data-n="13">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, word);
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;COLOURS is now \&quot;%s\&quot;\n&quot;</span>, <span class="t-fn">getenv</span>(<span class="t-str">&quot;COLOURS&quot;</span>));
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic cut.c -o cut</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic cut.c -o cut">Copy</button></div><div class="cmd"><code>./cut</code><button type="button" class="copy" data-copy="./cut">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>red
+green
+blue
+COLOURS is now &quot;red&quot;</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> the list is printed correctly. But afterwards, the variable itself is damaged. No tool reports it.</p>
+<p><strong>Why:</strong> <code class="whole">getenv</code> does not hand back a copy, but the address of the original. <code class="whole">strtok</code> writes <code class="whole">'\0'</code> into it. The C standard forbids programs to change this text.</p>
+<p><strong>Fixed:</strong> first copy, then cut: <code>snprintf(copy, sizeof copy, &quot;%s&quot;, list)</code>, with a check whether it was too long.</p>
+<p><strong>How to avoid it:</strong> always write <code>const char *value = getenv(...)</code>. Then the compiler complains as soon as you hand it to <code class="whole">strtok</code>.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>Passwords as arguments.</strong> On many systems, every user can see the arguments of all running programs with <code class="whole">ps -ef</code>. The shell also stores them in its history. Read secrets from a file, or from <code class="whole">stdin</code>.</li>
+<li><strong><code class="whole">argv[1]</code> without looking at <code class="whole">argc</code>.</strong> Without an argument, <code class="whole">argv[1]</code> is <code class="whole">NULL</code>.</li>
+<li><strong><code class="whole">if (argv[1] == &quot;-v&quot;)</code></strong> compares two addresses, and not two texts. Use <code class="whole">strcmp</code>.</li>
+<li><strong>Keeping the result of <code class="whole">getenv</code> for later.</strong> The text can move or be overwritten when the environment is changed, and the standard even allows each new call of <code class="whole">getenv</code> to reuse the same place. If you need the value for longer, copy it.</li>
+<li><strong>Usage message on <code class="whole">stdout</code>.</strong> With <code class="whole">./say &gt; list.txt</code>, nobody sees it, and it stands in the file.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why does nobody tell the program that <code class="whole">-n</code> was a file?</strong> Because the shell hands over only texts, without their history. This is why careful people write <code class="whole">./*</code> or <code class="whole">--</code>, above all in a <strong>script</strong>, a file with commands that the shell carries out one after the other.</p>
+<p><strong>Is <code>main(int argc, char *argv[])</code> better than <code class="whole">main(void)</code>?</strong> Neither is better. If your program takes no arguments, write <code class="whole">void</code>. Arguments that somebody types anyway are then ignored.</p>
+<p><strong>Where do variables such as <code class="whole">HOME</code> come from in the first place?</strong> From the program that logged you in. It hands them to your terminal, the terminal to the shell, and the shell to everything you start. Settings of your own can go into a file that the shell reads at its start, for <code class="whole">bash</code> that is <code class="whole">~/.bashrc</code>.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="let-the-library-do-it-getopt">Let the library do it: getopt</h2><span class="tag">Deeper</span></summary><p>POSIX has a function for short options. It also understands <code class="whole">-un2</code> as <code class="whole">-u -n 2</code>, so options that are written together:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">with-getopt.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">const</span> <span class="t-key">char</span> *times = <span class="t-str">&quot;1&quot;</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">bool</span> upper = <span class="t-key">false</span>;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> option = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">while</span> ((option = <span class="t-fn">getopt</span>(argc, argv, <span class="t-str">&quot;n:u&quot;</span>)) != -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="13">        <span class="t-key">switch</span> (option) {
+</span><span class="ln" data-n="14">        <span class="t-key">case</span> <span class="t-str">&#x27;n&#x27;</span>:
+</span><span class="ln" data-n="15">            times = optarg;             <span class="t-com">/* the value of the option */</span>
+</span><span class="ln" data-n="16">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="17">        <span class="t-key">case</span> <span class="t-str">&#x27;u&#x27;</span>:
+</span><span class="ln" data-n="18">            upper = <span class="t-key">true</span>;
+</span><span class="ln" data-n="19">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="20">        <span class="t-key">default</span>:                        <span class="t-com">/* getopt has already printed a message */</span>
+</span><span class="ln" data-n="21">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: %s [-n NUMBER] [-u] TEXT...\n&quot;</span>, argv[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="22">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;times %s, upper %d\n&quot;</span>, times, (<span class="t-key">int</span>)upper);
+</span><span class="ln" data-n="26">    <span class="t-key">for</span> (<span class="t-key">int</span> i = optind; i &lt; argc; i++) {
+</span><span class="ln" data-n="27">        <span class="t-fn">printf</span>(<span class="t-str">&quot;text %s\n&quot;</span>, argv[i]);
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic with-getopt.c -o with-getopt</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic with-getopt.c -o with-getopt">Copy</button></div><div class="cmd"><code>./with-getopt -un2 hello</code><button type="button" class="copy" data-copy="./with-getopt -un2 hello">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./with-getopt -un2 hello)</span></figcaption><pre tabindex="0"><samp>times 2, upper 1
+text hello</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./with-getopt hello -u)</span></figcaption><pre tabindex="0"><samp>times 1, upper 1
+text hello</samp></pre></figure></div></div></div>
+<p>The text <code class="whole">&quot;n:u&quot;</code> describes the options. A colon means that a value follows. <code class="whole">getopt</code> hands back one letter for each call, and -1 at the end. It uses global variables: <code class="whole">optarg</code> points to the value, and <code class="whole">optind</code> is the index of the first text that is not an option.</p>
+<p>In the second run, the option comes <em>after</em> the text, and is still recognised. This is an addition of glibc: it changes the order of the pointers in <code class="whole">argv</code>. The POSIX rule is to stop at the first text that is not an option, and other systems do so. A script that is meant to work everywhere puts the options first.</p>
+<p>For long options such as <code class="whole">--size=3</code>, there is <code class="whole">getopt_long</code> in <code class="whole">getopt.h</code>. It is an extension that is not part of POSIX, but Linux, macOS and the BSD systems have it.</p>
+</details>
+<details class="tier tier-deeper"><summary><h2 id="one-program-many-names">One program, many names</h2><span class="tag">Deeper</span></summary><p><code class="whole">argv[0]</code> is normally the name under which the program was started. A program can look at it and behave differently:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">many.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">if</span> (argc &lt; <span class="t-num">1</span>) {                         <span class="t-com">/* very rare, but allowed */</span>
+</span><span class="ln" data-n="7">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="8">    }
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">const</span> <span class="t-key">char</span> *slash = <span class="t-fn">strrchr</span>(argv[<span class="t-num">0</span>], <span class="t-str">&#x27;/&#x27;</span>);
+</span><span class="ln" data-n="11">    <span class="t-key">const</span> <span class="t-key">char</span> *name = slash != NULL ? slash + <span class="t-num">1</span> : argv[<span class="t-num">0</span>];
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(name, <span class="t-str">&quot;bye&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="14">        <span class="t-fn">printf</span>(<span class="t-str">&quot;Goodbye.\n&quot;</span>);
+</span><span class="ln" data-n="15">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="16">        <span class="t-fn">printf</span>(<span class="t-str">&quot;Hello.\n&quot;</span>);
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic many.c -o many</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic many.c -o many">Copy</button></div><div class="cmd"><code>./many</code><button type="button" class="copy" data-copy="./many">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Hello.</samp></pre></figure></div></div></div>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ln -s many bye</kbd>
+<kbd>$ ./many</kbd>
+Hello.
+<kbd>$ ./bye</kbd>
+Goodbye.
+<kbd>$ ls -l bye | cut -c1</kbd>
+l</samp></pre></figure>
+<p><code class="whole">ln -s</code> creates a second name for the same file, a <em>symbolic link</em>. <code class="whole">cut -c1</code> shows only the first character of the line: <code class="whole">l</code> stands for link. BusyBox works like this. It is a single program that contains small versions of hundreds of commands, <code class="whole">ls</code>, <code class="whole">cp</code>, <code class="whole">cat</code> and many more. It is found in many routers and other small Linux devices, because one common program needs less space than hundreds of separate ones.</p>
+<p>Do not use <code class="whole">argv[0]</code> for anything that has to be secure. Whoever starts the program chooses this text freely.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li>The standard says: if <code class="whole">argc</code> is greater than 0, <code class="whole">argv[0]</code> stands for the name of the program. It may be an empty text if the name is not available. How the other texts come about is implementation-defined.</li>
+<li>Which names exist in the environment, and how one changes it, is also implementation-defined. Standard C has only <code class="whole">getenv</code>.</li>
+<li><code class="whole">getenv</code> is safe with several threads only as long as no thread changes the environment. <code class="whole">setenv</code> in a program with threads is a well-known source of crashes.</li>
+<li>A third parameter, <code>int main(int argc, char *argv[], char *envp[])</code>, is a common extension. POSIX offers the global variable <code class="whole">extern char **environ;</code> in its place, a list with <code class="whole">NULL</code> at the end.</li>
+<li>Arguments and environment lie together at the upper end of the stack when the program starts. Their total size is limited. <code class="whole">getconf ARG_MAX</code> shows a limit. If it is exceeded, the shell reports <code class="whole">Argument list too long</code>, for example for <code class="whole">rm *</code> in a folder with a huge number of files.</li>
+<li>On Linux, you can read the arguments of a running process in <code class="whole">/proc/PID/cmdline</code>, separated by null characters. This is where <code class="whole">ps</code> gets them from:</li>
+</ul>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ tr &#x27;\0&#x27; &#x27;\n&#x27; &lt; /proc/self/cmdline</kbd>
+tr
+\0
+\n</samp></pre></figure>
+<p><code class="whole">tr</code> exchanges characters, here each null character for a new line. <code class="whole">/proc/self</code> always means the process that is just looking, so <code class="whole">tr</code> sees its own arguments. The shell removed the quotes, but <code class="whole">\0</code> was handed over as two characters: only <code class="whole">tr</code> turns it into the null character.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/09-20/</code>, and check them from there with
+<code>python3 ../../tools/try.py 09-20 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>The program is started with <code>./ex1 -v one &quot;two three&quot; &quot;&quot;</code>. What does it print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    size_t letters = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="9">        letters += <span class="t-fn">strlen</span>(argv[i]);
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d arguments, %zu letters\n&quot;</span>, argc, letters);
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start -v one &#x27;two three&#x27; &#x27;&#x27;</code><button type="button" class="copy" data-copy="./ex1-start -v one &#x27;two three&#x27; &#x27;&#x27;">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output <span class="note">(run as ./ex1-start -v one &#x27;two three&#x27; &#x27;&#x27;)</span></figcaption><pre tabindex="0"><samp>5 arguments, 14 letters</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>. Change it so that it counts correctly: without the name of the program, and with options (everything that begins with <code class="whole">-</code>) counted separately. The letters are counted only for texts that are not options:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">1 options, 3 texts, 12 letters
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">argv[i][0]</code> is the first character of the text. For an empty text, it is <code class="whole">'\0'</code>, so you may always look at it.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    size_t letters = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> options = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> texts = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="11">        <span class="t-key">if</span> (argv[i][<span class="t-num">0</span>] == <span class="t-str">&#x27;-&#x27;</span>) {
+</span><span class="ln" data-n="12">            options++;
+</span><span class="ln" data-n="13">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="14">            texts++;
+</span><span class="ln" data-n="15">            letters += <span class="t-fn">strlen</span>(argv[i]);
+</span><span class="ln" data-n="16">        }
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d options, %d texts, %zu letters\n&quot;</span>, options, texts, letters);
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1 -v one &#x27;two three&#x27; &#x27;&#x27;</code><button type="button" class="copy" data-copy="./ex1 -v one &#x27;two three&#x27; &#x27;&#x27;">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex1 -v one &#x27;two three&#x27; &#x27;&#x27;)</span></figcaption><pre tabindex="0"><samp>1 options, 3 texts, 12 letters</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0 options, 0 texts, 0 letters</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/09-20/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-20 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-20 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-20#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the options</span></h3><p><code class="whole">line</code> prints a line of characters. <code class="whole">-w NUMBER</code> is the width (1 to 60, normally 10), and <code class="whole">-c CHARACTER</code> the character (exactly one, normally <code class="whole">-</code>). After the options, nothing more may follow. Complete <code class="whole">read_options</code>, and save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> options {
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> width;
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> character;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse_int</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> low, <span class="t-key">int</span> high, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    errno = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">    <span class="t-key">long</span> value = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (end == text || *end != <span class="t-str">&#x27;\0&#x27;</span> || errno != <span class="t-num">0</span> || value &lt; low || value &gt; high) {
+</span><span class="ln" data-n="20">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    *result = (<span class="t-key">int</span>)value;
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-com">/* false if anything is wrong. */</span>
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">read_options</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[], <span class="t-key">struct</span> options *o)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i += <span class="t-num">2</span>) {
+</span><span class="ln" data-n="30">        <span class="t-com">/* your code here: argv[i] is the option, argv[i + 1] its value */</span>
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">struct</span> options o = {.width = <span class="t-num">10</span>, .character = <span class="t-str">&#x27;-&#x27;</span>};
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> (!<span class="t-fn">read_options</span>(argc, argv, &amp;o)) {
+</span><span class="ln" data-n="40">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: line [-w NUMBER] [-c CHARACTER]\n&quot;</span>);
+</span><span class="ln" data-n="41">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; o.width; i++) {
+</span><span class="ln" data-n="44">        <span class="t-fn">putchar</span>(o.character);
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-fn">putchar</span>(<span class="t-str">&#x27;\n&#x27;</span>);
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter -w 5 -c x</code><button type="button" class="copy" data-copy="./ex2-starter -w 5 -c x">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Both options have a value. So first check whether <code class="whole">argv[i + 1]</code> exists at all: <code class="whole">i + 1 &lt; argc</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>A text has exactly one character if its <code class="whole">strlen</code> is 1.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> options {
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> width;
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> character;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse_int</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> low, <span class="t-key">int</span> high, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    errno = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">    <span class="t-key">long</span> value = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (end == text || *end != <span class="t-str">&#x27;\0&#x27;</span> || errno != <span class="t-num">0</span> || value &lt; low || value &gt; high) {
+</span><span class="ln" data-n="20">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    *result = (<span class="t-key">int</span>)value;
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-com">/* false if anything is wrong. */</span>
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">read_options</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[], <span class="t-key">struct</span> options *o)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i += <span class="t-num">2</span>) {
+</span><span class="ln" data-n="30">        <span class="t-key">if</span> (i + <span class="t-num">1</span> &gt;= argc) {
+</span><span class="ln" data-n="31">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="32">        }
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">        <span class="t-key">const</span> <span class="t-key">char</span> *value = argv[i + <span class="t-num">1</span>];
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[i], <span class="t-str">&quot;-w&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="37">            <span class="t-key">if</span> (!<span class="t-fn">parse_int</span>(value, <span class="t-num">1</span>, <span class="t-num">60</span>, &amp;o-&gt;width)) {
+</span><span class="ln" data-n="38">                <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="39">            }
+</span><span class="ln" data-n="40">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[i], <span class="t-str">&quot;-c&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="41">            <span class="t-key">if</span> (<span class="t-fn">strlen</span>(value) != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="42">                <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="43">            }
+</span><span class="ln" data-n="44">            o-&gt;character = value[<span class="t-num">0</span>];
+</span><span class="ln" data-n="45">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="46">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="47">        }
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="50">}
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="53">{
+</span><span class="ln" data-n="54">    <span class="t-key">struct</span> options o = {.width = <span class="t-num">10</span>, .character = <span class="t-str">&#x27;-&#x27;</span>};
+</span><span class="ln" data-n="55"> 
+</span><span class="ln" data-n="56">    <span class="t-key">if</span> (!<span class="t-fn">read_options</span>(argc, argv, &amp;o)) {
+</span><span class="ln" data-n="57">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: line [-w NUMBER] [-c CHARACTER]\n&quot;</span>);
+</span><span class="ln" data-n="58">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="59">    }
+</span><span class="ln" data-n="60">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; o.width; i++) {
+</span><span class="ln" data-n="61">        <span class="t-fn">putchar</span>(o.character);
+</span><span class="ln" data-n="62">    }
+</span><span class="ln" data-n="63">    <span class="t-fn">putchar</span>(<span class="t-str">&#x27;\n&#x27;</span>);
+</span><span class="ln" data-n="64">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="65">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2 -w 5 -c x</code><button type="button" class="copy" data-copy="./ex2 -w 5 -c x">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex2 -w 5 -c x)</span></figcaption><pre tabindex="0"><samp>xxxxx</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>----------</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex2 -w; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: line [-w NUMBER] [-c CHARACTER]</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex2 -c ab; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: line [-w NUMBER] [-c CHARACTER]</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex2 -w 61; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: line [-w NUMBER] [-c CHARACTER]</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/09-20/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-20 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-20 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-20#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the volume</span></h3><p>This program should find the volume: from the argument, or else from the variable <code class="whole">VOLUME</code>, or else 5. Only 0 to 10 is allowed. For a wrong argument, it prints a usage line on <code class="whole">stderr</code> and returns 2. A wrong or empty variable is ignored without a word. There are four mistakes. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Only a whole number from 0 to 10 counts. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse_volume</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> *volume)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    errno = <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">    <span class="t-key">long</span> value = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (errno != <span class="t-num">0</span> || value &lt; <span class="t-num">0</span> || value &gt; <span class="t-num">10</span>) {
+</span><span class="ln" data-n="15">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    *volume = (<span class="t-key">int</span>)value;
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">int</span> volume = <span class="t-num">5</span>;
+</span><span class="ln" data-n="24">    <span class="t-key">const</span> <span class="t-key">char</span> *text = <span class="t-fn">getenv</span>(<span class="t-str">&quot;VOLUME&quot;</span>);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (argc &gt; <span class="t-num">0</span> &amp;&amp; !<span class="t-fn">parse_volume</span>(argv[<span class="t-num">1</span>], &amp;volume)) {
+</span><span class="ln" data-n="27">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: volume [0-10]\n&quot;</span>);
+</span><span class="ln" data-n="28">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (text[<span class="t-num">0</span>] != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="31">        <span class="t-fn">parse_volume</span>(text, &amp;volume);
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;volume %d\n&quot;</span>, volume);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter 7</code><button type="button" class="copy" data-copy="./ex3-starter 7">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Try it without an argument, without the variable, with both, and with <code class="whole">7up</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The stronger setting has to be read <em>last</em>. And what does <code class="whole">end</code> say after <code class="whole">strtol</code>, if something was left over, or if there was no number at all?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Only a whole number from 0 to 10 counts. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse_volume</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> *volume)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    errno = <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">    <span class="t-key">long</span> value = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (end == text || *end != <span class="t-str">&#x27;\0&#x27;</span> || errno != <span class="t-num">0</span> || value &lt; <span class="t-num">0</span> || value &gt; <span class="t-num">10</span>) {
+</span><span class="ln" data-n="15">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    *volume = (<span class="t-key">int</span>)value;
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">int</span> volume = <span class="t-num">5</span>;
+</span><span class="ln" data-n="24">    <span class="t-key">const</span> <span class="t-key">char</span> *text = <span class="t-fn">getenv</span>(<span class="t-str">&quot;VOLUME&quot;</span>);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (text != NULL) {
+</span><span class="ln" data-n="27">        <span class="t-fn">parse_volume</span>(text, &amp;volume);        <span class="t-com">/* a wrong value changes nothing */</span>
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">if</span> (argc &gt; <span class="t-num">1</span> &amp;&amp; !<span class="t-fn">parse_volume</span>(argv[<span class="t-num">1</span>], &amp;volume)) {
+</span><span class="ln" data-n="30">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: volume [0-10]\n&quot;</span>);
+</span><span class="ln" data-n="31">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;volume %d\n&quot;</span>, volume);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3 7</code><button type="button" class="copy" data-copy="./ex3 7">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex3 7)</span></figcaption><pre tabindex="0"><samp>volume 7</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>volume 3</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>volume 5</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex3 7up; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: volume [0-10]</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>volume 5</samp></pre></figure></div></div></div>
+<p>The four: <code class="whole">argc &gt; 0</code> in place of <code class="whole">argc &gt; 1</code>, no check for <code class="whole">NULL</code>, the wrong order, and no look at <code class="whole">end</code>. (This one needs both tests: <code class="whole">*end</code> finds the rest in <code class="whole">7up</code>, and <code class="whole">end == text</code> finds the empty text.)</p>
+</details><p>Save your program as <code>my-work/09-20/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-20 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-20 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-20#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write <code class="whole">ex4.c</code>, a program that joins texts: <code>./ex4 [-s SEPARATOR] [--] TEXT...</code></p>
+<ul>
+<li>It prints all texts in one line, with the separator between them.</li>
+<li>The separator is one space. The variable <code class="whole">JOIN_SEPARATOR</code> can change it, and <code class="whole">-s</code> is stronger than the variable. The separator may be empty, and may be longer than one character.</li>
+<li><code class="whole">--</code> ends the options. Any other text at the beginning that starts with <code class="whole">-</code> is an unknown option.</li>
+<li>Without a text, or with a wrong option, it prints <code>Usage: join [-s SEPARATOR] [--] TEXT...</code> on <code class="whole">stderr</code> and returns 2.</li>
+</ul>
+<p><code>./ex4 -s &quot;, &quot; red green blue</code> prints:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">red, green, blue
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>You need no copies. The separator is a <code class="whole">const char *</code> that points to the start value, to the environment, or into <code class="whole">argv</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Print the separator <em>before</em> each text except for the first one.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* Hands back the index of the first text, or -1. */</span>
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">read_options</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[], <span class="t-key">const</span> <span class="t-key">char</span> **separator)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> i = <span class="t-num">1</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">while</span> (i &lt; argc &amp;&amp; argv[i][<span class="t-num">0</span>] == <span class="t-str">&#x27;-&#x27;</span>) {
+</span><span class="ln" data-n="11">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[i], <span class="t-str">&quot;--&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="12">            i++;
+</span><span class="ln" data-n="13">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="14">        }
+</span><span class="ln" data-n="15">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[i], <span class="t-str">&quot;-s&quot;</span>) != <span class="t-num">0</span> || i + <span class="t-num">1</span> &gt;= argc) {
+</span><span class="ln" data-n="16">            <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">        *separator = argv[i + <span class="t-num">1</span>];
+</span><span class="ln" data-n="19">        i += <span class="t-num">2</span>;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> i &lt; argc ? i : -<span class="t-num">1</span>;
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">const</span> <span class="t-key">char</span> *separator = <span class="t-str">&quot; &quot;</span>;
+</span><span class="ln" data-n="27">    <span class="t-key">const</span> <span class="t-key">char</span> *from_environment = <span class="t-fn">getenv</span>(<span class="t-str">&quot;JOIN_SEPARATOR&quot;</span>);
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">if</span> (from_environment != NULL) {
+</span><span class="ln" data-n="30">        separator = from_environment;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-key">int</span> first = <span class="t-fn">read_options</span>(argc, argv, &amp;separator);
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-key">if</span> (first &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="36">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: join [-s SEPARATOR] [--] TEXT...\n&quot;</span>);
+</span><span class="ln" data-n="37">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-key">for</span> (<span class="t-key">int</span> i = first; i &lt; argc; i++) {
+</span><span class="ln" data-n="40">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s%s&quot;</span>, i &gt; first ? separator : <span class="t-str">&quot;&quot;</span>, argv[i]);
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 -s &#x27;, &#x27; red green blue</code><button type="button" class="copy" data-copy="./ex4 -s &#x27;, &#x27; red green blue">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 -s &#x27;, &#x27; red green blue)</span></figcaption><pre tabindex="0"><samp>red, green, blue</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 a b c)</span></figcaption><pre tabindex="0"><samp>a-b-c</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 -s &#x27;&#x27; a b c)</span></figcaption><pre tabindex="0"><samp>abc</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 -- -s x)</span></figcaption><pre tabindex="0"><samp>-s x</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 -s; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: join [-s SEPARATOR] [--] TEXT...</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 -s , --; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: join [-s SEPARATOR] [--] TEXT...</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 -x a; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: join [-s SEPARATOR] [--] TEXT...</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/09-20/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-20 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-20 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-20#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A program with commands</span></h3><p>Programs such as <code class="whole">git</code> have commands of their own: <code class="whole">git add</code>, <code class="whole">git commit</code>. Write <code class="whole">ex5.c</code>, a calculator with the commands <code class="whole">sum</code>, <code class="whole">max</code> and <code class="whole">help</code>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">./ex5 sum 2 3 4       prints 9
+</span><span class="ln" data-n="2">./ex5 max 2 30 4      prints 30
+</span><span class="ln" data-n="3">./ex5 help            lists the commands
+</span></code></pre></figure>
+<ul>
+<li>Put name, help text and function into a table, as in the thermostat of <a href="08-99-wrap-up.html">Part 8</a>. Each function gets the rest of the arguments: <code>int run(int count, char *texts[])</code>. What it returns is the exit status.</li>
+<li><code class="whole">sum</code> and <code class="whole">max</code> need at least one number. Numbers are <code class="whole">int</code>s from -1000 to 1000. For anything else, print <code class="whole">calc: not a number: </code> and the text on <code class="whole">stderr</code>, and return 1.</li>
+<li><code class="whole">help</code> prints one line per command with <code class="whole">&quot;%-5s %s\n&quot;</code>, on <code class="whole">stdout</code>: <code class="whole">sum add numbers</code>, <code>max find the largest number</code>, <code class="whole">help show this list</code>.</li>
+<li>Without a command, or with an unknown one, print <code>Usage: calc sum|max|help [NUMBER...]</code> on <code class="whole">stderr</code>, and return 2.</li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">argv + 2</code> is the address of the first text behind the command, and <code class="whole">argc - 2</code> is how many there are.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Negative numbers begin with a dash, too. But there are no options here, so nothing can be confused.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { LARGEST = <span class="t-num">1000</span>, FAILED = <span class="t-num">1</span>, WRONG_USE = <span class="t-num">2</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">struct</span> command {
+</span><span class="ln" data-n="10">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="11">    <span class="t-key">const</span> <span class="t-key">char</span> *help;
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> (*run)(<span class="t-key">int</span> count, <span class="t-key">char</span> *texts[]);       <span class="t-com">/* the exit status */</span>
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse_int</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> low, <span class="t-key">int</span> high, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    errno = <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">    <span class="t-key">long</span> value = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (end == text || *end != <span class="t-str">&#x27;\0&#x27;</span> || errno != <span class="t-num">0</span> || value &lt; low || value &gt; high) {
+</span><span class="ln" data-n="23">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    *result = (<span class="t-key">int</span>)value;
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">read_number</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> *number)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (!<span class="t-fn">parse_int</span>(text, -LARGEST, LARGEST, number)) {
+</span><span class="ln" data-n="32">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;calc: not a number: %s\n&quot;</span>, text);
+</span><span class="ln" data-n="33">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="36">}
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">usage</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: calc sum|max|help [NUMBER...]\n&quot;</span>);
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> WRONG_USE;
+</span><span class="ln" data-n="42">}
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">run_sum</span>(<span class="t-key">int</span> count, <span class="t-key">char</span> *texts[])
+</span><span class="ln" data-n="45">{
+</span><span class="ln" data-n="46">    <span class="t-key">long</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48">    <span class="t-key">if</span> (count &lt; <span class="t-num">1</span>) {
+</span><span class="ln" data-n="49">        <span class="t-key">return</span> <span class="t-fn">usage</span>();
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="52">        <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="53"> 
+</span><span class="ln" data-n="54">        <span class="t-key">if</span> (!<span class="t-fn">read_number</span>(texts[i], &amp;number)) {
+</span><span class="ln" data-n="55">            <span class="t-key">return</span> FAILED;
+</span><span class="ln" data-n="56">        }
+</span><span class="ln" data-n="57">        sum += number;
+</span><span class="ln" data-n="58">    }
+</span><span class="ln" data-n="59">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld\n&quot;</span>, sum);
+</span><span class="ln" data-n="60">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="61">}
+</span><span class="ln" data-n="62"> 
+</span><span class="ln" data-n="63"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">run_max</span>(<span class="t-key">int</span> count, <span class="t-key">char</span> *texts[])
+</span><span class="ln" data-n="64">{
+</span><span class="ln" data-n="65">    <span class="t-key">int</span> largest = -LARGEST;
+</span><span class="ln" data-n="66"> 
+</span><span class="ln" data-n="67">    <span class="t-key">if</span> (count &lt; <span class="t-num">1</span>) {
+</span><span class="ln" data-n="68">        <span class="t-key">return</span> <span class="t-fn">usage</span>();
+</span><span class="ln" data-n="69">    }
+</span><span class="ln" data-n="70">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="71">        <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="72"> 
+</span><span class="ln" data-n="73">        <span class="t-key">if</span> (!<span class="t-fn">read_number</span>(texts[i], &amp;number)) {
+</span><span class="ln" data-n="74">            <span class="t-key">return</span> FAILED;
+</span><span class="ln" data-n="75">        }
+</span><span class="ln" data-n="76">        largest = number &gt; largest ? number : largest;
+</span><span class="ln" data-n="77">    }
+</span><span class="ln" data-n="78">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, largest);
+</span><span class="ln" data-n="79">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="80">}
+</span><span class="ln" data-n="81"> 
+</span><span class="ln" data-n="82"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">run_help</span>(<span class="t-key">int</span> count, <span class="t-key">char</span> *texts[]);
+</span><span class="ln" data-n="83"> 
+</span><span class="ln" data-n="84"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> command commands[] = {
+</span><span class="ln" data-n="85">    {<span class="t-str">&quot;sum&quot;</span>, <span class="t-str">&quot;add numbers&quot;</span>, run_sum},
+</span><span class="ln" data-n="86">    {<span class="t-str">&quot;max&quot;</span>, <span class="t-str">&quot;find the largest number&quot;</span>, run_max},
+</span><span class="ln" data-n="87">    {<span class="t-str">&quot;help&quot;</span>, <span class="t-str">&quot;show this list&quot;</span>, run_help}
+</span><span class="ln" data-n="88">};
+</span><span class="ln" data-n="89"> 
+</span><span class="ln" data-n="90"><span class="t-key">enum</span> { COMMANDS = <span class="t-key">sizeof</span> commands / <span class="t-key">sizeof</span> commands[<span class="t-num">0</span>] };
+</span><span class="ln" data-n="91"> 
+</span><span class="ln" data-n="92"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">run_help</span>(<span class="t-key">int</span> count, <span class="t-key">char</span> *texts[])
+</span><span class="ln" data-n="93">{
+</span><span class="ln" data-n="94">    (<span class="t-key">void</span>)count;
+</span><span class="ln" data-n="95">    (<span class="t-key">void</span>)texts;
+</span><span class="ln" data-n="96">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; COMMANDS; i++) {
+</span><span class="ln" data-n="97">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%-5s %s\n&quot;</span>, commands[i].name, commands[i].help);
+</span><span class="ln" data-n="98">    }
+</span><span class="ln" data-n="99">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="100">}
+</span><span class="ln" data-n="101"> 
+</span><span class="ln" data-n="102"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="103">{
+</span><span class="ln" data-n="104">    <span class="t-key">if</span> (argc &lt; <span class="t-num">2</span>) {
+</span><span class="ln" data-n="105">        <span class="t-key">return</span> <span class="t-fn">usage</span>();
+</span><span class="ln" data-n="106">    }
+</span><span class="ln" data-n="107">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; COMMANDS; i++) {
+</span><span class="ln" data-n="108">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[<span class="t-num">1</span>], commands[i].name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="109">            <span class="t-key">return</span> commands[i].<span class="t-fn">run</span>(argc - <span class="t-num">2</span>, argv + <span class="t-num">2</span>);
+</span><span class="ln" data-n="110">        }
+</span><span class="ln" data-n="111">    }
+</span><span class="ln" data-n="112">    <span class="t-key">return</span> <span class="t-fn">usage</span>();
+</span><span class="ln" data-n="113">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 sum 2 3 4</code><button type="button" class="copy" data-copy="./ex5 sum 2 3 4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 sum 2 3 4)</span></figcaption><pre tabindex="0"><samp>9</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 max -2 -30 -4)</span></figcaption><pre tabindex="0"><samp>-2</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 help)</span></figcaption><pre tabindex="0"><samp>sum   add numbers
+max   find the largest number
+help  show this list</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 sum 2 x; exit status 1)</span></figcaption><pre tabindex="0"><samp>calc: not a number: x</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 max; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: calc sum|max|help [NUMBER...]</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: calc sum|max|help [NUMBER...]</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/09-20/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-20 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-20 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-20#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>In a folder are the files <code class="whole">a.c</code> and <code class="whole">b.c</code>. You type <code class="whole">./prog *.c</code>. What is <code class="whole">argc</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>2</span><span class="fb" hidden>That would be so if <code class="whole">*.c</code> arrived as one text.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>3</span><span class="fb" hidden>Yes. The name of the program, <code class="whole">a.c</code> and <code class="whole">b.c</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>It depends on whether the program understands <code class="whole">*</code></span><span class="fb" hidden>The shell has already replaced it.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The shell replaces <code class="whole">*.c</code> with the matching names before it starts the program.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">getenv(&quot;COLOUR&quot;)</code> hand back if nobody has set <code class="whole">COLOUR</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>An empty text</span><span class="fb" hidden>That is what you get if it is set, but empty.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The text <code class="whole">&quot;COLOUR&quot;</code></span><span class="fb" hidden>This is only the name you ask for.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span><code class="whole">NULL</code></span><span class="fb" hidden>Yes. So check before you use it.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>&quot;Not there&quot; and &quot;empty&quot; are two different cases.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program calls <code>setenv(&quot;CITY&quot;, &quot;Paris&quot;, 1)</code> and ends. What does <code class="whole">echo $CITY</code> show in your shell afterwards?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q5"> <span>The same as before the program</span><span class="fb" hidden>Yes. The program only had a copy.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">Paris</code></span><span class="fb" hidden>The change does not go back up.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>An error, because the variable now belongs to the program</span><span class="fb" hidden>Each process has its own list.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The environment is copied from the one who starts to the one who is started.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">-n 3</code> was typed, and the variable says 5. Which one should the program take?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>5, because the variable was there first</span><span class="fb" hidden>The order in time does not matter.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Neither, because the two disagree</span><span class="fb" hidden>This happens all the time, and it is intended.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>3, because the argument was typed for exactly this call</span><span class="fb" hidden>Yes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The closer a setting is to this one call, the stronger it is.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Where does the message about a wrong option go, and what does the program return?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span>To <code class="whole">stdout</code>, with 0</span><span class="fb" hidden>Then a script believes that everything went well.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span>To <code class="whole">stderr</code>, with a value that is not 0</span><span class="fb" hidden>Yes. Often 2.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span>To <code class="whole">stderr</code>, with 0</span><span class="fb" hidden>The text would be seen, but a script would not notice anything.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The text is for people, and the exit status is for programs.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>The shell splits the line, removes quotes, and replaces <code class="whole">*</code>. The program gets only the finished texts.</li>
+<li>Go through the options in a loop. An option with a value needs a check whether the value is there.</li>
+<li>An unknown option is an error: a message and a usage line on <code class="whole">stderr</code>, exit status 2.</li>
+<li><code class="whole">getenv</code> hands back <code class="whole">NULL</code> if the variable is not set. The text belongs to the environment: do not change it.</li>
+<li>Each program gets a copy of the environment. Changes never go back to the shell.</li>
+<li>Argument beats environment, environment beats file, file beats start value.</li>
+<li>Both lists come from outside. Check them like a file from a stranger.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>all arguments</td>
+  <td><code>for (int i = 1; i &lt; argc; i++)</code></td>
+</tr>
+<tr>
+  <td>compare an option</td>
+  <td><code>strcmp(argv[i], &quot;-n&quot;) == 0</code></td>
+</tr>
+<tr>
+  <td>end of the options</td>
+  <td><code class="whole">--</code></td>
+</tr>
+<tr>
+  <td>read a variable</td>
+  <td><code>const char *v = getenv(&quot;NAME&quot;);</code></td>
+</tr>
+<tr>
+  <td>set it for one call</td>
+  <td><code class="whole">NAME=value ./program</code></td>
+</tr>
+<tr>
+  <td>set it for all that follow</td>
+  <td><code class="whole">export NAME=value</code></td>
+</tr>
+<tr>
+  <td>start without environment</td>
+  <td><code class="whole">env -i ./program</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>This was the last piece. Your programs can now consist of many files, use libraries, remember their settings, and be told from outside what to do. In the wrap-up, the thermostat gets all of it at once.</p>
+
+<label class="tick read"><input type="checkbox" data-read="09-20-arguments-and-environment"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="09-19-saving-data-that-travels.html"><small>Previous</small>Saving data that travels</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
