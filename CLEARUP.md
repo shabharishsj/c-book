@@ -124,7 +124,7 @@ Part 10 has clear text already, and its missing diagrams are done. Go on with 11
 - [x] 06-01-addresses-and-pointers (2)
 - [x] 06-02-the-swap-example (3)
 - [x] 06-03-pointer-arithmetic (2)
-- [ ] 06-04-arrays-versus-pointers (2)
+- [x] 06-04-arrays-versus-pointers (2)
 - [ ] 06-05-const-correctness (1)
 - [ ] 06-06-pointers-to-pointers (3)
 - [ ] 06-07-reading-declarations (1)
