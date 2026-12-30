@@ -675,9 +675,9 @@ Before finishing a chapter, check its text against its lines here and update the
 15-02 | reviewed | partial reads
 15-02 | reviewed | EINTR
 15-02 | reviewed | read_all and write_all
-15-03 | todo | permissions
-15-03 | todo | stat
-15-03 | todo | directories
+15-03 | reviewed | permissions
+15-03 | reviewed | stat
+15-03 | reviewed | directories
 15-04 | todo | processes: fork, exec, wait
 15-04 | todo | zombies
 15-05 | todo | pipes

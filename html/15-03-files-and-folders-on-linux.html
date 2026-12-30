@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Files and folders on Linux - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="15-03" data-slug="15-03-files-and-folders-on-linux">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 15: System programming basics (Linux) <i>/</i> <b>Files and folders on Linux</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 15-03</p>
+<h1>Files and folders on Linux</h1>
+<p>Somebody wants to protect a file, and takes away all permissions from it. Now nobody may read or change it, not even the owner:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ echo &quot;very important&quot; &gt; secret.txt</kbd>
+<kbd>$ chmod 000 secret.txt</kbd>
+<kbd>$ cat secret.txt</kbd>
+cat: secret.txt: Permission denied
+<kbd>$ truncate -s 0 secret.txt</kbd>
+truncate: cannot open &#x27;secret.txt&#x27; for writing: Permission denied</samp></pre></figure>
+<p>(<code class="whole">truncate -s 0</code> would empty the file.) The protection works. Before you read on, think about this question: can one still <em>delete</em> this file?</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ rm -f secret.txt</kbd>
+<kbd>$ ls secret.txt</kbd>
+ls: cannot access &#x27;secret.txt&#x27;: No such file or directory</samp></pre></figure>
+<p>It is gone. (<code class="whole">-f</code> only stops <code class="whole">rm</code> from asking first. It gives no additional rights.) One may not read a single character of the file, but one may destroy it.</p>
+<p>This is not a mistake in Linux. It follows from what a file and what a folder really are there. After this chapter, you will find the result quite natural.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Read and set permissions, in letters and as an octal number</li>
+<li>Ask with <code class="whole">stat</code> for the size, kind and time of a file</li>
+<li>Explain the difference between a file and its name</li>
+<li>List a folder, and go through all folders below it</li>
+<li>Avoid the gap between checking and using</li>
+</ul>
+</section>
+
+<h2 id="who-may-do-what">Who may do what?</h2>
+<p>Each file belongs to a user, its <strong>owner</strong>, and to a <strong>group</strong> of users. For three kinds of people, Linux stores what they may do: for the owner, for the group, and for all others. Only the first one that fits counts: for the owner, the rules of the group do not matter. And for each of them, there are three permissions: read (<code class="whole">r</code>), write (<code class="whole">w</code>) and execute (<code class="whole">x</code>).</p>
+<p>That makes nine yes-or-no answers, so nine bits. <code class="whole">ls -l</code> shows them as letters at the beginning of each line, and <code class="whole">chmod</code> takes them as an octal number. One octal digit is exactly three bits, one for each letter:</p>
+
+<figure class="diagram layers" role="img" aria-label="The permissions 640 as letters, as bits and as octal digits. Owner: rw-, 110, 6. Group: r--, 100, 4. Others: ---, 000, 0."><div aria-hidden="true"><div class="grid" style="--cols:3"><div class="layer"><b><strong>who</strong></b><span>owner</span><span>group</span><span>others</span></div><div class="layer"><b><strong>letters</strong></b><span><code class="whole">rw-</code></span><span><code class="whole">r--</code></span><span><code class="whole">---</code></span></div><div class="layer"><b><strong>bits</strong></b><span>110</span><span>100</span><span>000</span></div><div class="layer"><b><strong>digit</strong></b><span>6</span><span>4</span><span>0</span></div></div></div></figure>
+<p><code class="whole">r</code> counts 4, <code class="whole">w</code> counts 2, and <code class="whole">x</code> counts 1. The digit is their sum. These are the usual ones:</p>
+<table>
+<thead>
+<tr>
+  <th>Number</th>
+  <th>Letters</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>644</td>
+  <td><code class="whole">rw-r--r--</code></td>
+  <td>a normal file: everybody reads, only the owner writes</td>
+</tr>
+<tr>
+  <td>600</td>
+  <td><code class="whole">rw-------</code></td>
+  <td>private, for example keys and passwords</td>
+</tr>
+<tr>
+  <td>755</td>
+  <td><code class="whole">rwxr-xr-x</code></td>
+  <td>a program, or a normal folder</td>
+</tr>
+<tr>
+  <td>700</td>
+  <td><code class="whole">rwx------</code></td>
+  <td>a private folder</td>
+</tr>
+</tbody>
+</table>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ stat -c &quot;%A %a %n&quot; note.txt box</kbd>
+-rw-r--r-- 644 note.txt
+drwxr-xr-x 755 box
+<kbd>$ chmod 600 note.txt</kbd>
+<kbd>$ stat -c &quot;%A %a %n&quot; note.txt</kbd>
+-rw------- 600 note.txt</samp></pre></figure>
+<p>(<code class="whole">stat -c</code> prints exactly what you ask for: the letters, the number and the name.) The first letter is not a permission, but the kind: <code class="whole">-</code> for a file, <code class="whole">d</code> for a folder.</p>
+
+<h3 id="for-a-folder-the-letters-mean-something-else">For a folder, the letters mean something else</h3>
+<p>Imagine a folder as a list of names. Then the three permissions are easy to understand:</p>
+<table>
+<thead>
+<tr>
+  <th>Letter</th>
+  <th>for a file</th>
+  <th>for a folder</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">r</code></td>
+  <td>read the content</td>
+  <td>read the list of names</td>
+</tr>
+<tr>
+  <td><code class="whole">w</code></td>
+  <td>change the content</td>
+  <td>change the list: create, rename and <strong>delete</strong> names</td>
+</tr>
+<tr>
+  <td><code class="whole">x</code></td>
+  <td>start it as a program</td>
+  <td>go through it to the files inside</td>
+</tr>
+</tbody>
+</table>
+<p>Here is the solution of the riddle: whoever deletes a file changes the list in the <em>folder</em>, and not the file. So the permissions of the folder count: one needs <code class="whole">w</code> to change the list, and <code class="whole">x</code> to get into the folder at all. Our folder allows both. The file itself is not asked.</p>
+
+<h3 id="new-files-the-umask">New files: the umask</h3>
+<p>In <a href="15-01-system-calls-and-file-descriptors.html">the chapter on system calls</a>, you created files with <code>open(name, O_WRONLY | O_CREAT, 0644)</code>. The last number is a <em>wish</em>. The user can take away permissions from it in general, with the <strong>umask</strong>. The bits that are set in the umask are removed from the wish: <code class="whole">wish &amp; ~mask</code>. In the program, <code class="whole">mode_t</code> is the type for permissions, a normal integer type. <code class="whole">O_EXCL</code> means: fail if the file already exists.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">mask.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;fcntl.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/stat.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">create</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, mode_t wish)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">struct</span> stat info;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> fd = <span class="t-fn">open</span>(name, O_WRONLY | O_CREAT | O_EXCL, wish);
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (fd == -<span class="t-num">1</span> || <span class="t-fn">fstat</span>(fd, &amp;info) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="12">        <span class="t-fn">perror</span>(name);
+</span><span class="ln" data-n="13">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;wish %03o, result %03o\n&quot;</span>, (<span class="t-key">unsigned</span>)wish, (<span class="t-key">unsigned</span>)(info.st_mode &amp; <span class="t-num">0777</span>));
+</span><span class="ln" data-n="16">    <span class="t-fn">close</span>(fd);
+</span><span class="ln" data-n="17">    <span class="t-fn">unlink</span>(name);                       <span class="t-com">/* delete it again */</span>
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-fn">umask</span>(<span class="t-num">022</span>);
+</span><span class="ln" data-n="23">    <span class="t-fn">create</span>(<span class="t-str">&quot;mask.tmp&quot;</span>, <span class="t-num">0666</span>);
+</span><span class="ln" data-n="24">    <span class="t-fn">create</span>(<span class="t-str">&quot;mask.tmp&quot;</span>, <span class="t-num">0600</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">umask</span>(<span class="t-num">077</span>);
+</span><span class="ln" data-n="26">    <span class="t-fn">create</span>(<span class="t-str">&quot;mask.tmp&quot;</span>, <span class="t-num">0666</span>);
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic mask.c -o mask</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic mask.c -o mask">Copy</button></div><div class="cmd"><code>./mask</code><button type="button" class="copy" data-copy="./mask">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>wish 666, result 644
+wish 600, result 600
+wish 666, result 600</samp></pre></figure></div></div></div>
+<p>With the usual umask 022, the group and all others lose the permission to write. That is why programs normally ask for 0666: &quot;as much as the user wants to allow&quot;. And they ask for 0600 if the content is nobody's business.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">644 is not 0644</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">decimal.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/stat.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">struct</span> stat info;
+</span><span class="ln" data-n="8">    FILE *file = <span class="t-fn">fopen</span>(<span class="t-str">&quot;decimal.tmp&quot;</span>, <span class="t-str">&quot;w&quot;</span>);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (file == NULL) {
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-fn">fclose</span>(file);
+</span><span class="ln" data-n="14">    <span class="t-fn">chmod</span>(<span class="t-str">&quot;decimal.tmp&quot;</span>, <span class="t-num">644</span>);
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (<span class="t-fn">stat</span>(<span class="t-str">&quot;decimal.tmp&quot;</span>, &amp;info) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="16">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%03o\n&quot;</span>, (<span class="t-key">unsigned</span>)(info.st_mode &amp; <span class="t-num">0777</span>));
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-fn">unlink</span>(<span class="t-str">&quot;decimal.tmp&quot;</span>);
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic decimal.c -o decimal</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic decimal.c -o decimal">Copy</button></div><div class="cmd"><code>./decimal</code><button type="button" class="copy" data-copy="./decimal">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>204</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> strange permissions. The owner may only write, but not read.</p>
+<p><strong>Why:</strong> in C, only the 0 at the front makes a number octal. 644 is a decimal number. In octal, it is 1204 (1 · 512 + 2 · 64 + 0 · 8 + 4). The last three digits are the permissions: 204.</p>
+<p><strong>How to avoid it:</strong> always write permissions as a 0 and three more digits, such as 0644.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">chmod does nothing?</span></p><p>If your folder is on a Windows drive (its path begins with <code class="whole">/mnt/c</code> or similar), Linux normally cannot store permissions there. <code class="whole">chmod</code> then reports no error, but nothing changes. Try the examples of this chapter in your Linux home folder: <code class="whole">cd ~</code>.</p>
+</section>
+
+<h2 id="stat-everything-except-the-content">stat: everything except the content</h2>
+<p>What does the system know about a file without opening it? <code class="whole">stat</code> fills in a structure:</p>
+
+<figure class="code"><figcaption><span class="file">info.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/stat.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;time.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">kind_of</span>(mode_t mode)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">if</span> (<span class="t-fn">S_ISREG</span>(mode)) {
+</span><span class="ln" data-n="8">        <span class="t-key">return</span> <span class="t-str">&quot;file&quot;</span>;
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (<span class="t-fn">S_ISDIR</span>(mode)) {
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> <span class="t-str">&quot;folder&quot;</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-str">&quot;something else&quot;</span>;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="19">        <span class="t-key">struct</span> stat info;
+</span><span class="ln" data-n="20">        <span class="t-key">char</span> when[<span class="t-num">40</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">        <span class="t-key">if</span> (<span class="t-fn">stat</span>(argv[i], &amp;info) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="23">            <span class="t-fn">perror</span>(argv[i]);
+</span><span class="ln" data-n="24">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="25">        }
+</span><span class="ln" data-n="26">        <span class="t-fn">strftime</span>(when, <span class="t-key">sizeof</span> when, <span class="t-str">&quot;%Y-%m-%d %H:%M&quot;</span>, <span class="t-fn">localtime</span>(&amp;info.st_mtime));
+</span><span class="ln" data-n="27">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s, %lld bytes, %03o, changed %s\n&quot;</span>, argv[i], <span class="t-fn">kind_of</span>(info.st_mode),
+</span><span class="ln" data-n="28">               (<span class="t-key">long</span> <span class="t-key">long</span>)info.st_size, (<span class="t-key">unsigned</span>)(info.st_mode &amp; <span class="t-num">0777</span>), when);
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic info.c -o info</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic info.c -o info">Copy</button></div></details></figure>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ./info note.txt missing.txt</kbd>
+note.txt: file, 9 bytes, 644, changed 2027-01-15 06:00
+missing.txt: No such file or directory</samp></pre></figure>
+<p>The most important members of <code class="whole">struct stat</code>:</p>
+<table>
+<thead>
+<tr>
+  <th>Member</th>
+  <th>Contains</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">st_mode</code></td>
+  <td>the kind <em>and</em> the permissions, both in one number</td>
+</tr>
+<tr>
+  <td><code class="whole">st_size</code></td>
+  <td>the size in bytes</td>
+</tr>
+<tr>
+  <td><code class="whole">st_mtime</code></td>
+  <td>when the content was last changed, as <code class="whole">time_t</code></td>
+</tr>
+<tr>
+  <td><code class="whole">st_uid</code>, <code class="whole">st_gid</code></td>
+  <td>the numbers of the owner and of the group</td>
+</tr>
+<tr>
+  <td><code class="whole">st_ino</code></td>
+  <td>the number of the file, which comes in a moment</td>
+</tr>
+<tr>
+  <td><code class="whole">st_nlink</code></td>
+  <td>how many names it has</td>
+</tr>
+</tbody>
+</table>
+<p><code class="whole">st_mode</code> contains two things. For the kind, there are ready-made questions such as <code class="whole">S_ISDIR(mode)</code>. For the permissions, take the lowest nine bits: <code class="whole">mode &amp; 0777</code>. For single ones, there are constants, for example <code class="whole">S_IRUSR</code> (read, user) or <code class="whole">S_IWOTH</code> (write, others).</p>
+<p>There are three versions of the function:</p>
+<ul>
+<li><code class="whole">stat(name, &amp;info)</code> asks by the name.</li>
+<li><code class="whole">fstat(fd, &amp;info)</code> asks for a file that is already open.</li>
+<li><code class="whole">lstat(name, &amp;info)</code> does not follow a symbolic link, but describes the link itself.</li>
+</ul>
+<p><code class="whole">st_size</code> has the type <code class="whole">off_t</code>. There is no letter for it in <code class="whole">printf</code>, so one converts it to <code class="whole">long long</code>.</p>
+
+<h2 id="a-file-is-not-its-name">A file is not its name</h2>
+<p>On Linux, a file has a number, the <strong>inode number</strong>. Behind this number, the system stores everything that <code class="whole">stat</code> shows, and where the content is. One thing is not there: the name.</p>
+<p>The names are in the folders. A folder is a list of pairs: a name, and the number of the file. Such an entry is called a <strong>link</strong>. And nothing prevents two entries from having the same number:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ echo &quot;Buy milk&quot; &gt; note.txt</kbd>
+<kbd>$ ln note.txt todo.txt</kbd>
+<kbd>$ echo &quot;Buy bread&quot; &gt;&gt; todo.txt</kbd>
+<kbd>$ cat note.txt</kbd>
+Buy milk
+Buy bread
+<kbd>$ stat -c &quot;%n: %h&quot; note.txt todo.txt</kbd>
+note.txt: 2
+todo.txt: 2
+<kbd>$ rm note.txt</kbd>
+<kbd>$ stat -c &quot;%n: %h&quot; todo.txt</kbd>
+todo.txt: 1</samp></pre></figure>
+<p>(<code class="whole">%h</code> is the number of names.) <code class="whole">ln</code> has not copied the file. It has given it a second name. Both are equal, and there is no &quot;original&quot; one. That is why the bread also appears in <code class="whole">note.txt</code>.</p>
+
+<figure class="activity memory"><figcaption class="act-head">Two names for one file</figcaption><div class="stage" data-stage="0"><p class="stage-cap">After ln: two entries with the same number</p><div class="mem"><table class="stack"><caption>folder</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="2" data-to="5"><th scope="row">note.txt</th><td class="addr">-</td><td class="val">812 <span class="to">→ file.inode 812</span></td></tr><tr data-id="3" data-to="5"><th scope="row">todo.txt</th><td class="addr">-</td><td class="val">812 <span class="to">→ file.inode 812</span></td></tr></tbody></table><table class="stack"><caption>file</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="5"><th scope="row">inode 812</th><td class="addr">-</td><td class="val">19 bytes, 2 names</td></tr></tbody></table></div></div><div class="stage" data-stage="1"><p class="stage-cap">After rm note.txt: one name is left, and the file stays</p><div class="mem"><table class="stack"><caption>folder</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="8" data-to="10"><th scope="row">todo.txt</th><td class="addr">-</td><td class="val">812 <span class="to">→ file.inode 812</span></td></tr></tbody></table><table class="stack"><caption>file</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="10"><th scope="row">inode 812</th><td class="addr">-</td><td class="val">19 bytes, 1 name</td></tr></tbody></table></div></div><p class="note">The addresses are made up, to keep them short.</p></figure>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Coat checks</span></p><p>In a theatre, the coats hang in a room behind the counter. Each has a number. You have a ticket with this number in your pocket. The file is the coat, the inode number is the number on the hook, and an entry in a folder is a ticket.</p>
+<p>You can have a second ticket made for the same coat. If you tear up one ticket, the coat still hangs there. Only when the last ticket is gone does the coat leave the room.</p>
+<p><strong>Where this breaks down:</strong> when the last ticket is torn up, a coat would be gone at once. A file stays as long as a program still has it open. It has no name any more, but the program can go on reading and writing.</p>
+</section>
+<p>That is why the function for deleting is called <code class="whole">unlink</code>. It removes <em>one name</em>. The file itself only disappears when two things are true: it has no name any more, and no program has it open.</p>
+<p>This is often used for temporary files: create, open, and delete the name at once. The program goes on working with the descriptor, and nobody else finds the file. When the program ends, even by a crash, the system tidies up.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">nameless.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;fcntl.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/stat.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> text[<span class="t-num">20</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">struct</span> stat info;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> fd = <span class="t-fn">open</span>(<span class="t-str">&quot;nameless.tmp&quot;</span>, O_RDWR | O_CREAT | O_EXCL, <span class="t-num">0600</span>);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (fd == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="13">        <span class="t-fn">perror</span>(<span class="t-str">&quot;nameless.tmp&quot;</span>);
+</span><span class="ln" data-n="14">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-fn">unlink</span>(<span class="t-str">&quot;nameless.tmp&quot;</span>);             <span class="t-com">/* the name is gone, the file is not */</span>
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (<span class="t-fn">write</span>(fd, <span class="t-str">&quot;still here&quot;</span>, <span class="t-num">10</span>) != <span class="t-num">10</span> || <span class="t-fn">lseek</span>(fd, <span class="t-num">0</span>, SEEK_SET) == -<span class="t-num">1</span>
+</span><span class="ln" data-n="18">        || <span class="t-fn">read</span>(fd, text, <span class="t-key">sizeof</span> text - <span class="t-num">1</span>) == -<span class="t-num">1</span> || <span class="t-fn">fstat</span>(fd, &amp;info) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="19">        <span class="t-fn">perror</span>(<span class="t-str">&quot;nameless.tmp&quot;</span>);
+</span><span class="ln" data-n="20">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s, with %d names\n&quot;</span>, text, (<span class="t-key">int</span>)info.st_nlink);
+</span><span class="ln" data-n="23">    <span class="t-fn">close</span>(fd);                          <span class="t-com">/* now it is gone */</span>
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic nameless.c -o nameless</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic nameless.c -o nameless">Copy</button></div><div class="cmd"><code>./nameless</code><button type="button" class="copy" data-copy="./nameless">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>still here, with 0 names</samp></pre></figure></div></div></div>
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">The disk is full, but there are no files</span></p><p>A server reports: the disk is full. The administrator finds a log file of 80 gigabytes, and deletes it. <code class="whole">ls</code> no longer shows it. But the disk is still full.</p>
+<p>The program that writes the log has the file open. Only the name was deleted. The 80 gigabytes remain, and there are even more of them every hour. They can only be found with <code class="whole">lsof +L1</code>, which lists open files without a name. After a restart of the program, the space is suddenly free.</p>
+<p>It would have been better to empty the file instead of deleting it: <code class="whole">truncate -s 0 server.log</code>.</p>
+</section>
+
+<h3 id="links-with-a-name">Links with a name</h3>
+<p>The links above are called <strong>hard links</strong>. They only work on the same disk, and not for folders. The more frequent kind is the <strong>symbolic link</strong> (or <em>symlink</em>): <code class="whole">ln -s target name</code> creates the new entry <code class="whole">name</code>, which points to <code class="whole">target</code>. For example, after <code class="whole">ln -s note.txt today</code>, <code class="whole">cat today</code> shows the content of <code class="whole">note.txt</code>. A symbolic link is a small file of its own that contains nothing but a <em>path</em>, here <code class="whole">note.txt</code>. Whoever opens it is sent on to this path.</p>
+<p>A symbolic link can point to folders and to other disks. But it does not hold anything: if the target is deleted, it points to nothing.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A file has two hard links, <code class="whole">a</code> and <code class="whole">b</code>. You delete <code class="whole">a</code>. What happens with <code class="whole">b</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It points to nothing now</span><span class="fb" hidden>That would happen with a symbolic link.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It is deleted as well</span><span class="fb" hidden>Each name is deleted on its own.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>Nothing, the content is still there</span><span class="fb" hidden>Yes. Both names were equal, and one of them is left.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A file lives as long as it has a name, or somebody has it open.</p></details></fieldset>
+
+<h2 id="reading-a-folder">Reading a folder</h2>
+<p>A folder is a list, and one reads it entry by entry: <code class="whole">opendir</code>, then <code class="whole">readdir</code> again and again, and at the end <code class="whole">closedir</code>. It looks like reading a file with <code class="whole">fopen</code>. <code class="whole">DIR *</code> takes the place of <code class="whole">FILE *</code>. And each <code class="whole">readdir</code> delivers no bytes, but a pointer to a <code class="whole">struct dirent</code> (<em>directory entry</em>). Its member <code class="whole">d_name</code> contains the name.</p>
+
+<figure class="code"><figcaption><span class="file">list.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;dirent.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/stat.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">const</span> <span class="t-key">char</span> *folder = argc &gt; <span class="t-num">1</span> ? argv[<span class="t-num">1</span>] : <span class="t-str">&quot;.&quot;</span>;
+</span><span class="ln" data-n="10">    DIR *dir = <span class="t-fn">opendir</span>(folder);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (dir == NULL) {
+</span><span class="ln" data-n="13">        <span class="t-fn">perror</span>(folder);
+</span><span class="ln" data-n="14">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">struct</span> dirent *entry = NULL;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">while</span> (errno = <span class="t-num">0</span>, (entry = <span class="t-fn">readdir</span>(dir)) != NULL) {
+</span><span class="ln" data-n="20">        <span class="t-key">char</span> path[<span class="t-num">4096</span>];
+</span><span class="ln" data-n="21">        <span class="t-key">struct</span> stat info;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(entry-&gt;d_name, <span class="t-str">&quot;.&quot;</span>) == <span class="t-num">0</span> || <span class="t-fn">strcmp</span>(entry-&gt;d_name, <span class="t-str">&quot;..&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="24">            <span class="t-key">continue</span>;                   <span class="t-com">/* this folder, and the one above */</span>
+</span><span class="ln" data-n="25">        }
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">        <span class="t-key">int</span> length = <span class="t-fn">snprintf</span>(path, <span class="t-key">sizeof</span> path, <span class="t-str">&quot;%s/%s&quot;</span>, folder, entry-&gt;d_name);
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">        <span class="t-key">if</span> (length &lt; <span class="t-num">0</span> || (size_t)length &gt;= <span class="t-key">sizeof</span> path) {
+</span><span class="ln" data-n="30">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;%s: name too long\n&quot;</span>, entry-&gt;d_name);
+</span><span class="ln" data-n="31">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">lstat</span>(path, &amp;info) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="32">            <span class="t-fn">perror</span>(path);
+</span><span class="ln" data-n="33">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="34">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%8lld %s%s\n&quot;</span>, (<span class="t-key">long</span> <span class="t-key">long</span>)info.st_size, entry-&gt;d_name,
+</span><span class="ln" data-n="35">                   <span class="t-fn">S_ISDIR</span>(info.st_mode) ? <span class="t-str">&quot;/&quot;</span> : <span class="t-str">&quot;&quot;</span>);
+</span><span class="ln" data-n="36">        }
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    <span class="t-key">if</span> (errno != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="39">        <span class="t-fn">perror</span>(folder);
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-fn">closedir</span>(dir);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic list.c -o list</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic list.c -o list">Copy</button></div></details></figure>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ./list home | grep -v music | sort -k 2</kbd>
+       9 note.txt
+    5000 photo.jpg
+<kbd>$ ./list home | wc -l</kbd>
+3</samp></pre></figure>
+<p>Four things are important here:</p>
+<ol>
+<li><strong>Every folder contains <code class="whole">.</code> and <code class="whole">..</code></strong>, itself and the folder above it. You nearly always want to skip them.</li>
+<li><strong>The order is not laid down.</strong> <code class="whole">readdir</code> delivers the entries as the file system has stored them. <code class="whole">ls</code> sorts them. (That is why the example pipes the output through <code class="whole">sort -k 2</code>, which sorts by the second word.)</li>
+<li><strong>The end and an error look the same:</strong> both times, <code class="whole">NULL</code>. So set <code class="whole">errno</code> to 0 before each call. If it is different from 0 after the loop, there was an error. In <code class="whole">while (errno = 0, ...)</code>, the comma executes the first part, and then uses the second one as the condition.</li>
+<li><strong><code class="whole">d_name</code> is only the name, without the folder.</strong> That brings us to the most frequent mistake.</li>
+</ol>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The name without its folder</span></p><p><strong>What you see:</strong> your program lists the current folder without problems. With any other folder, there is &quot;No such file or directory&quot; for each file. Or worse: wrong sizes.</p>
+<p><strong>Why:</strong> <code class="whole">stat(entry-&gt;d_name, ...)</code> searches in the <em>current</em> folder of your program, and not in the one you are reading. If there is a file with the same name, you get the data of this one.</p>
+<p><strong>How to avoid it:</strong> put the path together, as above with <code class="whole">snprintf</code>, and check the length.</p>
+</section>
+<p>Other functions for folders and names:</p>
+<table>
+<thead>
+<tr>
+  <th>Function</th>
+  <th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">mkdir(name, 0755)</code></td>
+  <td>creates a folder</td>
+</tr>
+<tr>
+  <td><code class="whole">rmdir(name)</code></td>
+  <td>deletes an <em>empty</em> folder</td>
+</tr>
+<tr>
+  <td><code class="whole">rename(old, new)</code></td>
+  <td>renames or moves, on the same disk. An existing file <code class="whole">new</code> is replaced in one step</td>
+</tr>
+<tr>
+  <td><code class="whole">getcwd(buffer, size)</code></td>
+  <td>the current folder</td>
+</tr>
+<tr>
+  <td><code class="whole">chdir(name)</code></td>
+  <td>changes the current folder of your program</td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="between-checking-and-using">Between checking and using</h2>
+<p>You want to create a file, but never overwrite an existing one. This looks right:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">if</span> (<span class="t-fn">stat</span>(name, &amp;info) == -<span class="t-num">1</span>) {                          <span class="t-com">/* it does not exist */</span>
+</span><span class="ln" data-n="2">    fd = <span class="t-fn">open</span>(name, O_WRONLY | O_CREAT | O_TRUNC, <span class="t-num">0644</span>);
+</span><span class="ln" data-n="3">}
+</span></code></pre></figure>
+<p>But between the two lines, time passes. It is short, but another program may create the file in exactly this moment. Then you overwrite it. This is the same problem as with two threads and one variable, only that here, whole programs compete. It is called TOCTOU: <em>time of check to time of use</em>.</p>
+<p>An attacker can even bring this moment about. If your program runs with more permissions than the attacker, the attacker puts a symbolic link there in the gap, for example to the file with the passwords.</p>
+<p>The solution is always the same: do not ask first. Do it, and look at the result. And let the kernel do checking and acting in <em>one</em> step:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">fd = <span class="t-fn">open</span>(name, O_WRONLY | O_CREAT | O_EXCL, <span class="t-num">0644</span>);
+</span><span class="ln" data-n="2"><span class="t-key">if</span> (fd == -<span class="t-num">1</span> &amp;&amp; errno == EEXIST) {
+</span><span class="ln" data-n="3">    <span class="t-com">/* it already exists */</span>
+</span><span class="ln" data-n="4">}
+</span></code></pre></figure>
+<table>
+<thead>
+<tr>
+  <th>In place of</th>
+  <th>Take</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>&quot;does it exist?&quot;, then create</td>
+  <td><code class="whole">O_CREAT | O_EXCL</code></td>
+</tr>
+<tr>
+  <td>&quot;may I read it?&quot; (with the function <code class="whole">access</code>), then open</td>
+  <td>simply <code class="whole">open</code>, and look at <code class="whole">errno</code></td>
+</tr>
+<tr>
+  <td><code class="whole">stat(name)</code>, then <code class="whole">open(name)</code></td>
+  <td><code class="whole">open(name)</code>, then <code class="whole">fstat(fd)</code></td>
+</tr>
+<tr>
+  <td>thinking up a name for a temporary file</td>
+  <td><code class="whole">mkstemp</code>: finds a free name, and creates the file at once</td>
+</tr>
+</tbody>
+</table>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Files without users</span></p><p>On an SD card in a device, there is usually the file system FAT, and in the flash memory often <em>littlefs</em>. Both know folders, sizes and names. But owners and permissions do not exist there, because there is only one program. The functions look very similar to the ones here: in the library FatFs, <code class="whole">f_stat</code>, <code class="whole">f_opendir</code>, <code class="whole">f_readdir</code>. Hard links do not exist in FAT, because there, the size and the place of the content are stored directly beside the name.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering <span class="box-title">Why does a program need the permission <code class="whole">x</code>?</span></p><p>Because Linux does not recognise programs by their name. On Windows, <code class="whole">.exe</code> says that a file is a program. On Linux, a bit says so. The compiler sets it for its result, and that is why you never noticed it. But if you download a program or write a script, you need <code class="whole">chmod +x name</code>. This adds the <code class="whole">x</code>, and leaves everything else as it is.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="going-down-through-all-folders">Going down through all folders</h2><span class="tag">Deeper</span></summary><p>How large is a folder with everything in it? For each folder inside, the same question comes up again. So this is a tree, and you know the solution from <a href="14-08-trees.html">Trees</a>: recursion.</p>
+
+<figure class="code"><figcaption><span class="file">total.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;dirent.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/stat.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* All bytes in the files below this path. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-key">long</span> <span class="t-fn">total</span>(<span class="t-key">const</span> <span class="t-key">char</span> *path)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">struct</span> stat info;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (<span class="t-fn">lstat</span>(path, &amp;info) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="12">        <span class="t-fn">perror</span>(path);
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (!<span class="t-fn">S_ISDIR</span>(info.st_mode)) {
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> <span class="t-fn">S_ISREG</span>(info.st_mode) ? info.st_size : <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    DIR *dir = <span class="t-fn">opendir</span>(path);
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (dir == NULL) {
+</span><span class="ln" data-n="22">        <span class="t-fn">perror</span>(path);
+</span><span class="ln" data-n="23">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">long</span> <span class="t-key">long</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">for</span> (<span class="t-key">struct</span> dirent *e = <span class="t-fn">readdir</span>(dir); e != NULL; e = <span class="t-fn">readdir</span>(dir)) {
+</span><span class="ln" data-n="29">        <span class="t-key">char</span> inside[<span class="t-num">4096</span>];
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(e-&gt;d_name, <span class="t-str">&quot;.&quot;</span>) == <span class="t-num">0</span> || <span class="t-fn">strcmp</span>(e-&gt;d_name, <span class="t-str">&quot;..&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="32">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="33">        }
+</span><span class="ln" data-n="34">        <span class="t-key">if</span> (<span class="t-fn">snprintf</span>(inside, <span class="t-key">sizeof</span> inside, <span class="t-str">&quot;%s/%s&quot;</span>, path, e-&gt;d_name) &lt; (<span class="t-key">int</span>)<span class="t-key">sizeof</span> inside) {
+</span><span class="ln" data-n="35">            sum += <span class="t-fn">total</span>(inside);
+</span><span class="ln" data-n="36">        }
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    <span class="t-fn">closedir</span>(dir);
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> sum;
+</span><span class="ln" data-n="40">}
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="43">{
+</span><span class="ln" data-n="44">    <span class="t-key">const</span> <span class="t-key">char</span> *path = argc &gt; <span class="t-num">1</span> ? argv[<span class="t-num">1</span>] : <span class="t-str">&quot;.&quot;</span>;
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%lld bytes in %s\n&quot;</span>, <span class="t-fn">total</span>(path), path);
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic total.c -o total</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic total.c -o total">Copy</button></div></details></figure>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ find home -type f -size +0 | sort</kbd>
+home/a
+home/music/b
+home/music/old/c
+<kbd>$ ./total home</kbd>
+32100 bytes in home</samp></pre></figure>
+<p>Two things deserve attention:</p>
+<ul>
+<li><strong><code class="whole">.</code> and <code class="whole">..</code> must be skipped.</strong> Otherwise, the recursion never ends.</li>
+<li><strong><code class="whole">lstat</code>, and not <code class="whole">stat</code>.</strong> In <code class="whole">home/music</code>, there is also a symbolic link <code class="whole">up</code>, which points to the folder above. With <code class="whole">stat</code>, the program would follow it, come back to <code class="whole">home</code>, find <code class="whole">music</code> again, then <code class="whole">up</code> again, and so on for ever. With such links, the tree has become a <a href="14-12-graphs.html">graph</a> with a circle.</li>
+</ul>
+<p>Each level keeps a folder open, and 4096 bytes on the stack. For very deep trees, there is <code class="whole">nftw</code> in <code class="whole">&lt;ftw.h&gt;</code>: it goes through everything, and calls your function for each entry.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="more-bits-and-safer-paths">More bits, and safer paths</h2><span class="tag">Expert</span></summary><ul>
+<li><strong>There are three more bits above the nine.</strong> <em>setuid</em> (04000): the program runs with the permissions of its owner, and not with those of the user who starts it. In this way, <code class="whole">passwd</code> may change the file with the passwords. Every such program is a popular target. <em>setgid</em> (02000) is the same for the group. The <em>sticky bit</em> (01000) for a folder is the exception to the rule from the beginning: here, only the owner of a file (or of the folder) may delete it, although others may write into the folder, too. This is why nobody can delete your files in <code class="whole">/tmp</code>, although everybody may write there. In <code class="whole">ls -l</code>, you see it as a <code class="whole">t</code> at the end.</li>
+<li><strong>root is not asked.</strong> For the administrator (user number 0), reading and writing are always allowed. So test permissions as a normal user, otherwise everything seems to work.</li>
+<li><strong><code>openat(dirfd, name, flags)</code></strong> opens relative to a folder that is already open. So nobody can exchange a folder in the middle of the path while you are working in it. <code class="whole">fopen</code> uses it as well, as you have seen with <code class="whole">strace</code>. In the same way, there are <code class="whole">fstatat</code>, <code class="whole">unlinkat</code> and <code class="whole">renameat</code>.</li>
+<li><strong><code class="whole">d_type</code></strong> in <code class="whole">struct dirent</code> often already says whether an entry is a folder, without a <code class="whole">stat</code> for each one. But some file systems only deliver <code class="whole">DT_UNKNOWN</code>. Then you have to ask after all.</li>
+<li><strong>Durable renaming:</strong> for a safe replacement (<a href="09-18-binary-files-and-positions.html">Binary files and positions</a>), one writes a new file, calls <code class="whole">fsync</code>, and then <code class="whole">rename</code>. Strictly speaking, one more step belongs to it: open the <em>folder</em>, and call <code class="whole">fsync</code> for it, too. Because the name is there, and not in the file.</li>
+<li><strong>Names are bytes.</strong> Only <code class="whole">/</code> and the 0 are forbidden. A name can contain line breaks, or be invalid UTF-8. A program that expects one name per line can be deceived with this.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">What remains?</span></h3><p>Which three lines does this program print? Calculate with octal numbers: the bits of the umask are taken away.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;fcntl.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/stat.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(mode_t mask, mode_t wish)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">struct</span> stat info;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">umask</span>(mask);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> fd = <span class="t-fn">open</span>(<span class="t-str">&quot;ex1.tmp&quot;</span>, O_WRONLY | O_CREAT | O_EXCL, wish);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (fd == -<span class="t-num">1</span> || <span class="t-fn">fstat</span>(fd, &amp;info) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="15">        <span class="t-fn">perror</span>(<span class="t-str">&quot;ex1.tmp&quot;</span>);
+</span><span class="ln" data-n="16">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%03o\n&quot;</span>, (<span class="t-key">unsigned</span>)(info.st_mode &amp; <span class="t-num">0777</span>));
+</span><span class="ln" data-n="19">    <span class="t-fn">close</span>(fd);
+</span><span class="ln" data-n="20">    <span class="t-fn">unlink</span>(<span class="t-str">&quot;ex1.tmp&quot;</span>);
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-fn">show</span>(<span class="t-num">022</span>, <span class="t-num">0777</span>);
+</span><span class="ln" data-n="26">    <span class="t-fn">show</span>(<span class="t-num">027</span>, <span class="t-num">0666</span>);
+</span><span class="ln" data-n="27">    <span class="t-fn">show</span>(<span class="t-num">002</span>, <span class="t-num">0644</span>);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>Then write down the three results in letters. (The first one is <code class="whole">rwxr-xr-x</code>.)</p>
+
+<details class="hint"><summary>Hint</summary><p>It is not a subtraction. 6 is <code class="whole">110</code>, and 7 is <code class="whole">111</code>. Taking away all three bits from <code class="whole">110</code> gives <code class="whole">000</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>755
+640
+644</samp></pre></figure>
+<ul>
+<li>0777 without 022: <code class="whole">rwxr-xr-x</code>.</li>
+<li>0666 without 027: <code class="whole">rw-r-----</code>. The others lose everything. A subtraction would have given 637, which is wrong.</li>
+<li>0644 without 002: <code class="whole">rw-r--r--</code>. The others did not have the permission to write anyway, so nothing changes.</li>
+</ul>
+<p>The formula <code class="whole">wish &amp; ~mask</code> does exactly this.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">From bits to letters</span></h3><p>Complete <code class="whole">letters</code>. It turns the lowest nine bits of a mode into nine letters.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/stat.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">letters</span>(mode_t mode, <span class="t-key">char</span> text[<span class="t-num">10</span>])
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="7">    (<span class="t-key">void</span>)mode;
+</span><span class="ln" data-n="8">    text[<span class="t-num">0</span>] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">char</span> text[<span class="t-num">10</span>];
+</span><span class="ln" data-n="14">    <span class="t-key">const</span> mode_t tests[] = {<span class="t-num">0644</span>, <span class="t-num">0755</span>, <span class="t-num">0600</span>, <span class="t-num">0421</span>, <span class="t-num">0</span>};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="17">        <span class="t-fn">letters</span>(tests[i], text);
+</span><span class="ln" data-n="18">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%03o %s\n&quot;</span>, (<span class="t-key">unsigned</span>)tests[i], text);
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Go through the nine places from left to right. The first one belongs to the bit with the value 0400, so <code class="whole">1 &lt;&lt; 8</code>. The letters repeat after three places.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/stat.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">letters</span>(mode_t mode, <span class="t-key">char</span> text[<span class="t-num">10</span>])
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">char</span> *all = <span class="t-str">&quot;rwxrwxrwx&quot;</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">9</span>; i++) {
+</span><span class="ln" data-n="9">        text[i] = (mode &gt;&gt; (<span class="t-num">8</span> - i)) &amp; <span class="t-num">1</span> ? all[i] : <span class="t-str">&#x27;-&#x27;</span>;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    text[<span class="t-num">9</span>] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">char</span> text[<span class="t-num">10</span>];
+</span><span class="ln" data-n="17">    <span class="t-key">const</span> mode_t tests[] = {<span class="t-num">0644</span>, <span class="t-num">0755</span>, <span class="t-num">0600</span>, <span class="t-num">0421</span>, <span class="t-num">0</span>};
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="20">        <span class="t-fn">letters</span>(tests[i], text);
+</span><span class="ln" data-n="21">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%03o %s\n&quot;</span>, (<span class="t-key">unsigned</span>)tests[i], text);
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>644 rw-r--r--
+755 rwxr-xr-x
+600 rw-------
+421 r---w---x
+000 ---------</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/15-03/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-03 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-03 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-03#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Nothing found</span></h3><p>This program creates a folder with two files, lists them with their sizes, and deletes everything again. The listing goes wrong. Repair it, and sort the names, so that the output is always the same.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;dirent.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/stat.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">create</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    FILE *file = <span class="t-fn">fopen</span>(name, <span class="t-str">&quot;w&quot;</span>);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (file != NULL) {
+</span><span class="ln" data-n="11">        <span class="t-fn">fputs</span>(text, file);
+</span><span class="ln" data-n="12">        <span class="t-fn">fclose</span>(file);
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">list</span>(<span class="t-key">const</span> <span class="t-key">char</span> *folder)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    DIR *dir = <span class="t-fn">opendir</span>(folder);
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (dir == NULL) {
+</span><span class="ln" data-n="21">        <span class="t-fn">perror</span>(folder);
+</span><span class="ln" data-n="22">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">struct</span> dirent *e = <span class="t-fn">readdir</span>(dir); e != NULL; e = <span class="t-fn">readdir</span>(dir)) {
+</span><span class="ln" data-n="25">        <span class="t-key">struct</span> stat info;
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">        <span class="t-key">if</span> (<span class="t-fn">stat</span>(e-&gt;d_name, &amp;info) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="28">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: not found\n&quot;</span>, e-&gt;d_name);
+</span><span class="ln" data-n="29">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="30">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %lld\n&quot;</span>, e-&gt;d_name, (<span class="t-key">long</span> <span class="t-key">long</span>)info.st_size);
+</span><span class="ln" data-n="31">        }
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-fn">closedir</span>(dir);
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-fn">mkdir</span>(<span class="t-str">&quot;ex3-box&quot;</span>, <span class="t-num">0755</span>);
+</span><span class="ln" data-n="39">    <span class="t-fn">create</span>(<span class="t-str">&quot;ex3-box/pear&quot;</span>, <span class="t-str">&quot;green&quot;</span>);
+</span><span class="ln" data-n="40">    <span class="t-fn">create</span>(<span class="t-str">&quot;ex3-box/apple&quot;</span>, <span class="t-str">&quot;red&quot;</span>);
+</span><span class="ln" data-n="41">    <span class="t-fn">list</span>(<span class="t-str">&quot;ex3-box&quot;</span>);
+</span><span class="ln" data-n="42">    <span class="t-fn">unlink</span>(<span class="t-str">&quot;ex3-box/pear&quot;</span>);
+</span><span class="ln" data-n="43">    <span class="t-fn">unlink</span>(<span class="t-str">&quot;ex3-box/apple&quot;</span>);
+</span><span class="ln" data-n="44">    <span class="t-fn">rmdir</span>(<span class="t-str">&quot;ex3-box&quot;</span>);
+</span><span class="ln" data-n="45">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="46">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<p>The right output is <code class="whole">apple: 3</code> and <code class="whole">pear: 5</code>, each in a line of its own. There are at most 100 entries.</p>
+
+<details class="hint"><summary>Hint</summary><p>Two mistakes in the listing: the path is missing, and two special entries do not belong in the list. The sorting is new.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>First collect the names in an array, <code>static char names[100][256]</code>, then <code class="whole">qsort</code>, and only then ask for the sizes.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;dirent.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/stat.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> { MOST = <span class="t-num">100</span>, NAME = <span class="t-num">256</span> };
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">create</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    FILE *file = <span class="t-fn">fopen</span>(name, <span class="t-str">&quot;w&quot;</span>);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (file != NULL) {
+</span><span class="ln" data-n="15">        <span class="t-fn">fputs</span>(text, file);
+</span><span class="ln" data-n="16">        <span class="t-fn">fclose</span>(file);
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">compare</span>(<span class="t-key">const</span> <span class="t-key">void</span> *a, <span class="t-key">const</span> <span class="t-key">void</span> *b)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-fn">strcmp</span>(a, b);
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">list</span>(<span class="t-key">const</span> <span class="t-key">char</span> *folder)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">static</span> <span class="t-key">char</span> names[MOST][NAME];
+</span><span class="ln" data-n="28">    size_t count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">    DIR *dir = <span class="t-fn">opendir</span>(folder);
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (dir == NULL) {
+</span><span class="ln" data-n="32">        <span class="t-fn">perror</span>(folder);
+</span><span class="ln" data-n="33">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">for</span> (<span class="t-key">struct</span> dirent *e = <span class="t-fn">readdir</span>(dir); e != NULL &amp;&amp; count &lt; MOST; e = <span class="t-fn">readdir</span>(dir)) {
+</span><span class="ln" data-n="36">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(e-&gt;d_name, <span class="t-str">&quot;.&quot;</span>) != <span class="t-num">0</span> &amp;&amp; <span class="t-fn">strcmp</span>(e-&gt;d_name, <span class="t-str">&quot;..&quot;</span>) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="37">            <span class="t-fn">snprintf</span>(names[count], NAME, <span class="t-str">&quot;%s&quot;</span>, e-&gt;d_name);
+</span><span class="ln" data-n="38">            count++;
+</span><span class="ln" data-n="39">        }
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-fn">closedir</span>(dir);
+</span><span class="ln" data-n="42">    <span class="t-fn">qsort</span>(names, count, NAME, compare);
+</span><span class="ln" data-n="43">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="44">        <span class="t-key">char</span> path[<span class="t-num">1024</span>];
+</span><span class="ln" data-n="45">        <span class="t-key">struct</span> stat info;
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47">        <span class="t-fn">snprintf</span>(path, <span class="t-key">sizeof</span> path, <span class="t-str">&quot;%s/%.255s&quot;</span>, folder, names[i]);
+</span><span class="ln" data-n="48">        <span class="t-key">if</span> (<span class="t-fn">stat</span>(path, &amp;info) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="49">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: not found\n&quot;</span>, names[i]);
+</span><span class="ln" data-n="50">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="51">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %lld\n&quot;</span>, names[i], (<span class="t-key">long</span> <span class="t-key">long</span>)info.st_size);
+</span><span class="ln" data-n="52">        }
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54">}
+</span><span class="ln" data-n="55"> 
+</span><span class="ln" data-n="56"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="57">{
+</span><span class="ln" data-n="58">    <span class="t-fn">mkdir</span>(<span class="t-str">&quot;ex3-box&quot;</span>, <span class="t-num">0755</span>);
+</span><span class="ln" data-n="59">    <span class="t-fn">create</span>(<span class="t-str">&quot;ex3-box/pear&quot;</span>, <span class="t-str">&quot;green&quot;</span>);
+</span><span class="ln" data-n="60">    <span class="t-fn">create</span>(<span class="t-str">&quot;ex3-box/apple&quot;</span>, <span class="t-str">&quot;red&quot;</span>);
+</span><span class="ln" data-n="61">    <span class="t-fn">list</span>(<span class="t-str">&quot;ex3-box&quot;</span>);
+</span><span class="ln" data-n="62">    <span class="t-fn">unlink</span>(<span class="t-str">&quot;ex3-box/pear&quot;</span>);
+</span><span class="ln" data-n="63">    <span class="t-fn">unlink</span>(<span class="t-str">&quot;ex3-box/apple&quot;</span>);
+</span><span class="ln" data-n="64">    <span class="t-fn">rmdir</span>(<span class="t-str">&quot;ex3-box&quot;</span>);
+</span><span class="ln" data-n="65">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="66">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>apple: 3
+pear: 5</samp></pre></figure></div></div></div>
+<p>Each element of the array is itself an array of 256 characters. So <code class="whole">qsort</code> gets the size 256, and <code class="whole">compare</code> can hand both addresses directly to <code class="whole">strcmp</code>.</p>
+</details><p>Save your program as <code>my-work/15-03/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-03 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-03 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-03#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">What is it?</span></h3><p>Write <code class="whole">ex4.c</code>. For each argument, it prints one line, <code class="whole">NAME: KIND</code>. KIND is <code class="whole">file (N bytes)</code>, <code class="whole">folder</code>, <code class="whole">symbolic link</code>, <code class="whole">device</code>, or <code class="whole">something else</code>. If <code class="whole">lstat</code> fails for it, <code class="whole">NAME: </code> and the reason from <code class="whole">strerror</code>, also on standard output. It returns 1 if this happened at least once. Without arguments, <code class="whole">Usage: ex4 NAME...</code> on stderr and 2.</p>
+<p><code class="whole">/dev/null</code> is a device. The system calls it a <em>character device</em>, and the question is <code class="whole">S_ISCHR(mode)</code>. There is also <code class="whole">S_ISBLK(mode)</code>, for disks. Symbolic links should not be followed: <code class="whole">S_ISLNK(mode)</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Which of the three functions <code class="whole">stat</code>, <code class="whole">fstat</code> and <code class="whole">lstat</code> do you need here?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/stat.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_kind</span>(<span class="t-key">const</span> <span class="t-key">struct</span> stat *info)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (<span class="t-fn">S_ISREG</span>(info-&gt;st_mode)) {
+</span><span class="ln" data-n="9">        <span class="t-fn">printf</span>(<span class="t-str">&quot;file (%lld bytes)\n&quot;</span>, (<span class="t-key">long</span> <span class="t-key">long</span>)info-&gt;st_size);
+</span><span class="ln" data-n="10">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">S_ISDIR</span>(info-&gt;st_mode)) {
+</span><span class="ln" data-n="11">        <span class="t-fn">printf</span>(<span class="t-str">&quot;folder\n&quot;</span>);
+</span><span class="ln" data-n="12">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">S_ISLNK</span>(info-&gt;st_mode)) {
+</span><span class="ln" data-n="13">        <span class="t-fn">printf</span>(<span class="t-str">&quot;symbolic link\n&quot;</span>);
+</span><span class="ln" data-n="14">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">S_ISCHR</span>(info-&gt;st_mode) || <span class="t-fn">S_ISBLK</span>(info-&gt;st_mode)) {
+</span><span class="ln" data-n="15">        <span class="t-fn">printf</span>(<span class="t-str">&quot;device\n&quot;</span>);
+</span><span class="ln" data-n="16">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="17">        <span class="t-fn">printf</span>(<span class="t-str">&quot;something else\n&quot;</span>);
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">int</span> result = <span class="t-num">0</span>;
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">if</span> (argc &lt; <span class="t-num">2</span>) {
+</span><span class="ln" data-n="26">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 NAME...\n&quot;</span>);
+</span><span class="ln" data-n="27">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="30">        <span class="t-key">struct</span> stat info;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: &quot;</span>, argv[i]);
+</span><span class="ln" data-n="33">        <span class="t-key">if</span> (<span class="t-fn">lstat</span>(argv[i], &amp;info) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="34">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="35">            result = <span class="t-num">1</span>;
+</span><span class="ln" data-n="36">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="37">            <span class="t-fn">print_kind</span>(&amp;info);
+</span><span class="ln" data-n="38">        }
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="41">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 / /dev/null missing.txt</code><button type="button" class="copy" data-copy="./ex4 / /dev/null missing.txt">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 / /dev/null missing.txt; exit status 1)</span></figcaption><pre tabindex="0"><samp>/: folder
+/dev/null: device
+missing.txt: No such file or directory</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 /proc/self /etc/passwd/x; exit status 1)</span></figcaption><pre tabindex="0"><samp>/proc/self: symbolic link
+/etc/passwd/x: Not a directory</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 NAME...</samp></pre></figure></div></div></div>
+<p><code class="whole">/etc/passwd</code> is a file. So nothing can be inside it, and the system says &quot;Not a directory&quot;. <code class="whole">/proc/self</code> is a symbolic link that always points to the folder of the program that asks.</p>
+<p>One detail: <code class="whole">printf</code> stands between <code class="whole">argv[i]</code> and <code class="whole">lstat</code>. Is <code class="whole">errno</code> in danger? No, because <code class="whole">lstat</code> comes afterwards, and its <code class="whole">errno</code> is used at once.</p>
+</details><p>Save your program as <code>my-work/15-03/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-03 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-03 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-03#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The largest files</span></h3><p>Write <code class="whole">ex5.c</code>. <code class="whole">./ex5 FOLDER</code> goes through the folder and everything below it, and prints the five largest files, the largest one first, as <code class="whole">SIZE PATH</code>. With equal sizes, in alphabetical order of the paths. Symbolic links are neither followed nor counted. Folders that cannot be read are reported on stderr, and skipped. If the folder itself does not exist, <code class="whole">ex5: NAME: REASON</code> on stderr and 1. Wrong use: <code class="whole">Usage: ex5 FOLDER</code> on stderr and 2.</p>
+<p>For a test, make a small folder:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">mkdir -p box/deep/er
+</span><span class="ln" data-n="2">head -c 500 /dev/zero &gt; box/a
+</span><span class="ln" data-n="3">head -c 9000 /dev/zero &gt; box/deep/b
+</span><span class="ln" data-n="4">head -c 500 /dev/zero &gt; box/deep/er/c
+</span></code></pre></figure>
+<p>You do not need to store all files. Think of <a href="14-10-searching.html">Searching</a> and of the heap: for only five, a small sorted array is enough.</p>
+
+<details class="hint"><summary>Hint</summary><p>Write a function <code class="whole">offer(size, path)</code>: it puts the file into the array of the best five, if it belongs there, and drops the last one.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;dirent.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/stat.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> { BEST = <span class="t-num">5</span>, PATH = <span class="t-num">4096</span> };
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">struct</span> file {
+</span><span class="ln" data-n="11">    <span class="t-key">long</span> <span class="t-key">long</span> size;
+</span><span class="ln" data-n="12">    <span class="t-key">char</span> path[PATH];
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">struct</span> ranking {
+</span><span class="ln" data-n="16">    <span class="t-key">struct</span> file files[BEST];        <span class="t-com">/* the largest one first */</span>
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> count;
+</span><span class="ln" data-n="18">};
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">before</span>(<span class="t-key">long</span> <span class="t-key">long</span> size, <span class="t-key">const</span> <span class="t-key">char</span> *path, <span class="t-key">const</span> <span class="t-key">struct</span> file *other)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> size != other-&gt;size ? size &gt; other-&gt;size : <span class="t-fn">strcmp</span>(path, other-&gt;path) &lt; <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-com">/* Puts the file into its place, if it belongs to the best ones. */</span>
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">offer</span>(<span class="t-key">struct</span> ranking *r, <span class="t-key">long</span> <span class="t-key">long</span> size, <span class="t-key">const</span> <span class="t-key">char</span> *path)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">int</span> place = r-&gt;count;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">while</span> (place &gt; <span class="t-num">0</span> &amp;&amp; <span class="t-fn">before</span>(size, path, &amp;r-&gt;files[place - <span class="t-num">1</span>])) {
+</span><span class="ln" data-n="31">        place--;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-key">if</span> (place == BEST) {
+</span><span class="ln" data-n="34">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-key">if</span> (r-&gt;count &lt; BEST) {
+</span><span class="ln" data-n="37">        r-&gt;count++;
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-key">for</span> (<span class="t-key">int</span> i = r-&gt;count - <span class="t-num">1</span>; i &gt; place; i--) {
+</span><span class="ln" data-n="40">        r-&gt;files[i] = r-&gt;files[i - <span class="t-num">1</span>];
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    r-&gt;files[place].size = size;
+</span><span class="ln" data-n="43">    <span class="t-fn">snprintf</span>(r-&gt;files[place].path, PATH, <span class="t-str">&quot;%s&quot;</span>, path);
+</span><span class="ln" data-n="44">}
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46"><span class="t-com">/* false with errno set if the folder cannot be opened. */</span>
+</span><span class="ln" data-n="47"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">search</span>(<span class="t-key">struct</span> ranking *r, <span class="t-key">const</span> <span class="t-key">char</span> *folder)
+</span><span class="ln" data-n="48">{
+</span><span class="ln" data-n="49">    DIR *dir = <span class="t-fn">opendir</span>(folder);
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51">    <span class="t-key">if</span> (dir == NULL) {
+</span><span class="ln" data-n="52">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54">    <span class="t-key">for</span> (<span class="t-key">struct</span> dirent *e = <span class="t-fn">readdir</span>(dir); e != NULL; e = <span class="t-fn">readdir</span>(dir)) {
+</span><span class="ln" data-n="55">        <span class="t-key">char</span> path[PATH];
+</span><span class="ln" data-n="56">        <span class="t-key">struct</span> stat info;
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(e-&gt;d_name, <span class="t-str">&quot;.&quot;</span>) == <span class="t-num">0</span> || <span class="t-fn">strcmp</span>(e-&gt;d_name, <span class="t-str">&quot;..&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="59">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="60">        }
+</span><span class="ln" data-n="61">        <span class="t-key">if</span> (<span class="t-fn">snprintf</span>(path, <span class="t-key">sizeof</span> path, <span class="t-str">&quot;%s/%s&quot;</span>, folder, e-&gt;d_name) &gt;= PATH) {
+</span><span class="ln" data-n="62">            <span class="t-key">continue</span>;                           <span class="t-com">/* too long */</span>
+</span><span class="ln" data-n="63">        }
+</span><span class="ln" data-n="64">        <span class="t-key">if</span> (<span class="t-fn">lstat</span>(path, &amp;info) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="65">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;ex5: %s: %s\n&quot;</span>, path, <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="66">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">S_ISREG</span>(info.st_mode)) {
+</span><span class="ln" data-n="67">            <span class="t-fn">offer</span>(r, (<span class="t-key">long</span> <span class="t-key">long</span>)info.st_size, path);
+</span><span class="ln" data-n="68">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">S_ISDIR</span>(info.st_mode) &amp;&amp; !<span class="t-fn">search</span>(r, path)) {
+</span><span class="ln" data-n="69">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;ex5: %s: %s\n&quot;</span>, path, <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="70">        }
+</span><span class="ln" data-n="71">    }
+</span><span class="ln" data-n="72">    <span class="t-fn">closedir</span>(dir);
+</span><span class="ln" data-n="73">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="74">}
+</span><span class="ln" data-n="75"> 
+</span><span class="ln" data-n="76"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="77">{
+</span><span class="ln" data-n="78">    <span class="t-key">static</span> <span class="t-key">struct</span> ranking r;
+</span><span class="ln" data-n="79"> 
+</span><span class="ln" data-n="80">    <span class="t-key">if</span> (argc != <span class="t-num">2</span>) {
+</span><span class="ln" data-n="81">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 FOLDER\n&quot;</span>);
+</span><span class="ln" data-n="82">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="83">    }
+</span><span class="ln" data-n="84">    <span class="t-key">if</span> (!<span class="t-fn">search</span>(&amp;r, argv[<span class="t-num">1</span>])) {
+</span><span class="ln" data-n="85">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;ex5: %s: %s\n&quot;</span>, argv[<span class="t-num">1</span>], <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="86">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="87">    }
+</span><span class="ln" data-n="88">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; r.count; i++) {
+</span><span class="ln" data-n="89">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%lld %s\n&quot;</span>, r.files[i].size, r.files[i].path);
+</span><span class="ln" data-n="90">    }
+</span><span class="ln" data-n="91">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="92">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 no-such-folder</code><button type="button" class="copy" data-copy="./ex5 no-such-folder">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 no-such-folder; exit status 1)</span></figcaption><pre tabindex="0"><samp>ex5: no-such-folder: No such file or directory</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 FOLDER</samp></pre></figure></div></div></div>
+<p>With the folder from the task, and a few more files:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ./ex5 box</kbd>
+ex5: box/locked: Permission denied
+9000 box/deep/b
+500 box/a
+500 box/deep/er/c
+<kbd>$ for i in 1 2 3 4 5 6; do head -c ${i}00 /dev/zero &gt; box/file$i; done</kbd>
+<kbd>$ ./ex5 box 2&gt; /dev/null</kbd>
+9000 box/deep/b
+600 box/file6
+500 box/a
+500 box/deep/er/c
+500 box/file5</samp></pre></figure></details><p>Save your program as <code>my-work/15-03/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-03 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-03 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-03#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does 0640 mean?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>everybody may read</span><span class="fb" hidden>The last digit is 0, so the others may do nothing.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>the owner reads and writes, the group reads</span><span class="fb" hidden>Yes. 6 is 4 + 2, and 4 is only reading.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>the owner may execute it</span><span class="fb" hidden>This would need the 1, for example 7.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Three digits: owner, group, others. 4 read, 2 write, 1 execute.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which permission do you need to delete the file <code class="whole">box/a</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">w</code> for the file <code class="whole">a</code></span><span class="fb" hidden>It is not asked.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">r</code> for the file and <code class="whole">x</code> for the folder</span><span class="fb" hidden>Nobody has to read the content.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span><code class="whole">w</code> and <code class="whole">x</code> for the folder <code class="whole">box</code></span><span class="fb" hidden>Yes. An entry in its list is removed.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The name is in the folder, and not in the file.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>stat(entry-&gt;d_name, &amp;info)</code> always fails, although <code class="whole">readdir</code> has just delivered the name. Why?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The folder is missing in the path</span><span class="fb" hidden>Yes. The name is searched for in the current folder.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The file is still open</span><span class="fb" hidden><code class="whole">stat</code> does not care.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">readdir</code> delivers deleted files</span><span class="fb" hidden>Only names that are really there.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">d_name</code> is a name, and not a path.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why is <code class="whole">open</code> with <code class="whole">O_CREAT | O_EXCL</code> better than <code class="whole">stat</code> first and then <code class="whole">open</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It is shorter</span><span class="fb" hidden>That, too, but it is not the point.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>Checking and creating are one step</span><span class="fb" hidden>Yes. No other program can come in between.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">stat</code> does not work with new files</span><span class="fb" hidden>It says correctly that they do not exist.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A gap between checking and using can always be hit, by chance or on purpose.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program deletes a file that another program has open. What happens to the other one?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Its next <code class="whole">read</code> reports an error</span><span class="fb" hidden>It notices nothing.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Deleting is refused</span><span class="fb" hidden>This is so on Windows, in most cases.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>It goes on working with the file as before</span><span class="fb" hidden>Yes. Only the name is gone. The file disappears when it is closed.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">unlink</code> removes a name, and not the file.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Nine bits say who may read, write and execute: owner, group, others. In C, write them in octal, with a 0 at the front.</li>
+<li>For folders, <code class="whole">w</code> means changing the list of names. So deleting depends on the folder.</li>
+<li><code class="whole">stat</code> tells you the kind, size, time and permissions of a file. <code class="whole">S_ISDIR(mode)</code> asks for the kind.</li>
+<li>A file is a number with content. Names are entries in folders. <code class="whole">unlink</code> removes a name.</li>
+<li><code class="whole">readdir</code> delivers names in any order, also <code class="whole">.</code> and <code class="whole">..</code>. Put the folder in front of the name.</li>
+<li>Do not check first and act afterwards. Act, and look at the error.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Task</th>
+  <th>Code</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>ask for the size</td>
+  <td><code class="whole">stat(name, &amp;info)</code>, then <code class="whole">info.st_size</code></td>
+</tr>
+<tr>
+  <td>is it a folder?</td>
+  <td><code class="whole">S_ISDIR(info.st_mode)</code></td>
+</tr>
+<tr>
+  <td>only the permissions</td>
+  <td><code class="whole">info.st_mode &amp; 0777</code></td>
+</tr>
+<tr>
+  <td>go through a folder</td>
+  <td><code class="whole">opendir</code>, <code class="whole">readdir</code> until <code class="whole">NULL</code>, <code class="whole">closedir</code></td>
+</tr>
+<tr>
+  <td>create only if new</td>
+  <td><code>open(name, O_WRONLY | O_CREAT | O_EXCL, 0644)</code></td>
+</tr>
+<tr>
+  <td>delete</td>
+  <td><code class="whole">unlink(name)</code>, for folders <code class="whole">rmdir(name)</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>So far, there was always only one program: yours. But the terminal in which you type <code class="whole">./ex5</code> is a program, too. How does it start yours? And what happens if a program starts itself a second time? You will find out in <span class="soon" title="This chapter is not written yet">Processes</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="15-03-files-and-folders-on-linux"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="15-02-when-reads-come-up-short.html"><small>Previous</small>When reads come up short</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

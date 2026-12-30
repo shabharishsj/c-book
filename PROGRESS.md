@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 15-03 (Files and folders on Linux)**.
+**Write 15-04 (Processes)**.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -122,6 +122,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 15-03, the riddle, the story of the full disk and all facts: general knowledge and tried out. (No single source.)
 - 15-02, the story of the visitor from MIT, Richard Gabriel, "The Rise of Worse is Better", about 1990 (read): dreamsongs.com/RiseOfWorseIsBetter.html. Netstrings, D. J. Bernstein, 1997: general knowledge. fread and EINTR: tried out with glibc and strace -e inject.
 - 15-01, Ken Thompson and `creat`: general knowledge (Kernighan and Pike, The Unix Programming Environment, 1984).
 - 14-99, Alaska Airlines flight 1282, January 2024, the overwritten voice recorder (read): en.wikipedia.org/wiki/Alaska_Airlines_Flight_1282
@@ -533,6 +534,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | event ring of the thermostat | messages for somebody who has time later | the ring refuses new messages if it is full | 14-99 |
 | system call | the counter in the archive | nobody comes, it is the same processor | 15-01 |
 | reading from a pipe | the letter box | letters have borders, bytes have none | 15-02 |
+| file, inode and name | coat and tickets in a theatre | an open file stays without any ticket | 15-03 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -711,6 +713,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 14-99 | thermostat 9: module `ring` (arithmetic only), events in place of return values, flight recorder `recent`; top k with table and heap |
 | 15-01 | kernel, system call in full, POSIX, file descriptor, `open`, `read`, `write`, `close`, `ssize_t`, `O_` flags, lowest free number, `/dev/null`, `ulimit -n`, `/proc/PID/fd`, `man 2`, [Deeper] `lseek`, `dup`, `unlink`, [Expert] raw system call, vDSO |
 | 15-02 | partial read and write, `EINTR`, `read_all`, `write_all` (io.h, io.c), stream without borders, length first, `alarm`, first look at `sigaction`, [Deeper] `strace -e inject`, `/dev/full`, [Expert] `EAGAIN`, `O_NONBLOCK`, `PIPE_BUF`, `writev` |
+| 15-03 | owner, group, permissions, `chmod`, umask, `mode_t`, `stat`, `fstat`, `lstat`, `S_ISDIR`, inode, hard link, symbolic link, `opendir`, `readdir`, `mkdir`, `rmdir`, `rename`, `O_EXCL`, TOCTOU, `mkstemp`, [Expert] setuid, sticky bit, `openat`, `fsync` for folders |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -886,6 +889,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 14-99 | a module can do only the arithmetic and leave the data to the caller | overwriting is always right when a ring is full | scene: the machine that stopped on Saturday |
 | 15-01 | read returns how much is valid; -1 and errno; lowest free number | `write` waits its turn behind `printf` | demo: two lines change places |
 | 15-02 | count what is done and ask for the rest; EINTR means again | one write arrives as one read | true story: the visitor from MIT |
+| 15-03 | deleting changes the folder; a name is not the file; path = folder + name | a file without permissions cannot be deleted | riddle: the protected file that can be deleted |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1134,7 +1138,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 ### Part 15: System programming basics (Linux)
 - 15-01-system-calls-and-file-descriptors | System calls and file descriptors | reviewed
 - 15-02-when-reads-come-up-short | When reads come up short | reviewed
-- 15-03-files-and-folders-on-linux | Files and folders on Linux | todo
+- 15-03-files-and-folders-on-linux | Files and folders on Linux | reviewed
 - 15-04-processes | Processes | todo
 - 15-05-pipes | Pipes | todo
 - 15-06-handling-signals-properly | Handling signals properly | todo
