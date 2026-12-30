@@ -247,6 +247,71 @@ Q: `int a = 100000; long long square = a * a;` What happens? (An `int` has 32 bi
 why: The type of the variable on the left has no influence on the calculation.
 ```
 
+### The whole family in one table
+
+Now you can read the complete list. This program lets the computer print it, so the numbers are certainly right for this system:
+
+```c file=family.c
+#include <limits.h>
+#include <stdio.h>
+
+int main(void)
+{
+    printf("signed char         %d to %d\n", SCHAR_MIN, SCHAR_MAX);
+    printf("unsigned char       0 to %d\n", UCHAR_MAX);
+    printf("short               %d to %d\n", SHRT_MIN, SHRT_MAX);
+    printf("unsigned short      0 to %d\n", USHRT_MAX);
+    printf("int                 %d to %d\n", INT_MIN, INT_MAX);
+    printf("unsigned int        0 to %u\n", UINT_MAX);
+    printf("long                %ld to %ld\n", LONG_MIN, LONG_MAX);
+    printf("unsigned long       0 to %lu\n", ULONG_MAX);
+    printf("long long           %lld to %lld\n", LLONG_MIN, LLONG_MAX);
+    printf("unsigned long long  0 to %llu\n", ULLONG_MAX);
+    printf("char                %d to %d\n", CHAR_MIN, CHAR_MAX);
+    return 0;
+}
+```
+
+```output for=family.c
+signed char         -128 to 127
+unsigned char       0 to 255
+short               -32768 to 32767
+unsigned short      0 to 65535
+int                 -2147483648 to 2147483647
+unsigned int        0 to 4294967295
+long                -9223372036854775808 to 9223372036854775807
+unsigned long       0 to 18446744073709551615
+long long           -9223372036854775808 to 9223372036854775807
+unsigned long long  0 to 18446744073709551615
+char                -128 to 127
+```
+
+`long` and `long long` have the same limits here, because both have 8 bytes on this system. On Windows, `long` would have the limits of `int`.
+
+And this is how you work with each of them:
+
+| Type | Bytes on Linux, 64 bit | Names of the limits | `printf` | `scanf` |
+|---|---|---|---|---|
+| `char` | 1 | `CHAR_MIN`, `CHAR_MAX` | `%c`, or `%d` for the number | `%c` |
+| `signed char` | 1 | `SCHAR_MIN`, `SCHAR_MAX` | `%d` | `%hhd` |
+| `unsigned char` | 1 | `UCHAR_MAX` | `%d` | `%hhu` |
+| `short` | 2 | `SHRT_MIN`, `SHRT_MAX` | `%d` | `%hd` |
+| `unsigned short` | 2 | `USHRT_MAX` | `%d` | `%hu` |
+| `int` | 4 | `INT_MIN`, `INT_MAX` | `%d` | `%d` |
+| `unsigned int` | 4 | `UINT_MAX` | `%u` | `%u` |
+| `long` | 8 | `LONG_MIN`, `LONG_MAX` | `%ld` | `%ld` |
+| `unsigned long` | 8 | `ULONG_MAX` | `%lu` | `%lu` |
+| `long long` | 8 | `LLONG_MIN`, `LLONG_MAX` | `%lld` | `%lld` |
+| `unsigned long long` | 8 | `ULLONG_MAX` | `%llu` | `%llu` |
+
+Three things to notice:
+
+- An unsigned type has no name for its smallest value, because this is always 0.
+- For the types that are smaller than `int`, the letters for `printf` and for `scanf` are not the same. The compiler turns each small number into an `int` before it hands it to `printf`, so `%d` is right. But `scanf` has to *store* the number, and must know how much room there is. One `h` in front means one size smaller than `int`, so `%hd` is for a `short`. Two of them mean two sizes smaller, so `%hhd` is for a `signed char`.
+- `char` is a special case. Whether it can be negative depends on the system. Here, it goes from -128 to 127. On a Cortex-M, it goes from 0 to 255 with GCC. That is why there are `signed char` and `unsigned char` for small numbers.
+
+`bool` is a whole number type as well, with only two values, 0 and 1. You do not have to learn this table by heart. Come back when you need it. Much later, when you know many more types, [a chapter in Part 13](13-23-all-types-and-specifiers.md) continues it.
+
 ## Types with exact sizes [Core]
 
 Sometimes "at least 16 bits" is not good enough. Suppose that two devices send each other numbers, and each number has exactly 2 bytes. Or a file contains numbers of exactly 4 bytes. Then you need to be sure. For this, there is the header `stdint.h`:
@@ -788,6 +853,7 @@ why: Check before you calculate, with values that cannot overflow.
 ::: summary
 - Whole number types differ in size. The sizes are implementation-defined, and the standard promises only a minimum.
 - `limits.h` has the limits, and `sizeof` tells you the number of bytes.
+- The whole family with sizes, limits and letters is in the table "The whole family in one table".
 - For more than two billion, use `long long`. For an exact number of bits, use the types from `stdint.h`.
 - A calculation is done in the type of its operands. Make the first one larger with a suffix or a cast.
 - Check for an overflow *before* the calculation.

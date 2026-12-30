@@ -635,6 +635,9 @@ Before finishing a chapter, check its text against its lines here and update the
 13-22 | reviewed | tag compatibility
 13-22 | reviewed | two's complement in the standard
 13-22 | reviewed | IEEE floating-point changes
+13-23 | reviewed | all types in one place, data models (LP64, LLP64, ILP32)
+13-23 | reviewed | storage-class specifiers: the whole group, permitted combinations
+13-23 | reviewed | type qualifiers: the whole group, position beside a star
 13-99 | reviewed | part project and mixed revision quiz
 
 ## Part 14: Data structures

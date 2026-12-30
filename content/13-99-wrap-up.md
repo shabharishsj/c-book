@@ -40,6 +40,7 @@ What was missing was one comparison. The task of this wrap-up is to do it better
 | say what stands behind the colons of an `__asm__`? | [Inline assembly](13-16-inline-assembly.md) |
 | make a C header that C++ can read? | [C and C++ together](13-17-c-and-cpp-together.md) |
 | use what is new in C23? | [New keywords](13-18-c23-new-keywords.md), [types](13-19-c23-types.md), [attributes](13-20-c23-attributes-and-preprocessor.md), [library](13-21-c23-library.md), [changed rules](13-22-c23-changed-rules.md) |
+| take `static const volatile uint32_t *const p` apart, word by word? | [All types and specifiers](13-23-all-types-and-specifiers.md) |
 
 ## Project: messages by radio [Core]
 
@@ -1201,6 +1202,12 @@ Q: What does `unsigned _BitInt(12) a = 4095; a++;` give in C23?
 - [x] 0 :: Yes. Unsigned types wrap around at their width.
 - [ ] undefined behaviour :: That would be so for a signed type.
 why: It is the same rule as for `uint8_t`, only with 12 bits.
+
+Q: `static const char *const names[] = {"off", "on"};` stands outside of functions. Which statement is true?
+- [ ] `static` protects the texts against changes :: That is the task of `const`. `static` says that only this file sees the name.
+- [ ] The second `const` could be left out without any effect :: Then `names[0] = "new";` would be allowed.
+- [x] Neither the texts nor the list can be changed through `names` :: Yes. The first `const` protects the texts, and the second one the pointers in the list.
+why: To the left of the star, a qualifier belongs to what is pointed to, and to the right of it, to the pointer.
 
 Q: Your decoder accepts a frame, encodes the message again, and gets *other* bytes. What does this mean?
 - [ ] Nothing, as long as the message is right :: Then there are two forms for the same message, and one of them was not checked.

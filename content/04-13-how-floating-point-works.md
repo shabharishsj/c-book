@@ -92,13 +92,16 @@ Count the 3s. A `float` is right to about 7 digits, a `double` to about 16, and 
 
 The endings `F` and `L` give a number in the source code the type `float` or `long double`, and `%Lf` prints a `long double`.
 
-| Type | Bits | Reliable digits | Largest value | Literal |
-|---|---|---|---|---|
-| `float` | 32 | about 7 | 3.4 x 10^38 | `1.5F` |
-| `double` | 64 | about 15 | 1.8 x 10^308 | `1.5` |
-| `long double` | depends on the system | at least like `double` | | `1.5L` |
+| Type | Bits | Reliable digits | Largest value | Smallest value above 0 | Literal | `printf` | `scanf` |
+|---|---|---|---|---|---|---|---|
+| `float` | 32 | about 7 | 3.4 x 10^38 | 1.2 x 10^-38 | `1.5F` | `%f` | `%f` |
+| `double` | 64 | about 15 | 1.8 x 10^308 | 2.2 x 10^-308 | `1.5` | `%f` | `%lf` |
+| `long double`, Linux on a PC | 80 (it takes up 16 bytes, and 6 of them are unused) | about 18 | 1.2 x 10^4932 | 3.4 x 10^-4932 | `1.5L` | `%Lf` | `%Lf` |
+| `long double`, Cortex-M | 64 | like `double` | like `double` | like `double` | `1.5L` | `%Lf` | `%Lf` |
 
-(These are the values of the usual format, called IEEE 754. The C standard does not require it, but you will hardly find a computer without it.)
+Unlike with whole numbers, there is no unsigned version. Each type reaches just as far on the negative side: a `float` goes from -3.4 x 10^38 to 3.4 x 10^38. The column "Smallest value above 0" shows how close to 0 a number can come and still have all its digits. (The [next chapter](04-14-strange-floating-point-values.md) shows what comes below it, and the names of these limits.) C has even more floating-point types, for special purposes. They are in [the complete list in Part 13](13-23-all-types-and-specifiers.md).
+
+(The numbers in the table are the values of the usual format, called IEEE 754. The C standard does not require it, but you will hardly find a computer without it.)
 
 **Use `double`.** It is the normal case in C, and seven digits are fewer than you think. A `float` stores 23 digits of the mantissa, and with the 1 in front, it has 24 binary digits. So beyond 2^24, or 16,777,216, it does not have every whole number any more:
 

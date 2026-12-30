@@ -259,6 +259,22 @@ int total = 0;       /* the definition: here it is */
 
 Here, "somewhere else" is only further down in the same file. But it could be another file. The difference is the same as with [functions and their prototypes](04-01-writing-functions.md): the declaration announces something, and the definition creates it. All of this follows properly in [Part 9](09-09-sharing-names-between-files.md), as soon as you have programs with several files.
 
+### The family: storage-class specifiers
+
+`static` and `extern` have a common name. They are called **storage-class specifiers**, because they specify (say exactly) how a thing is stored, and who can see it. In C17, there are six such words. These four are for variables. (`auto` and `register` are explained at the end of this chapter.) The first line shows what happens without any of them:
+
+| Word | In a function | Outside of functions |
+|---|---|---|
+| none | lives until the block ends, seen only in the block | lives as long as the program, seen by all files |
+| `static` | lives as long as the program, seen only in the block | lives as long as the program, seen only by *this file* |
+| `extern` | announces something that is defined elsewhere | the same |
+| `auto` | the same as none | not allowed |
+| `register` | the same as none, but `&` is not allowed for it | not allowed |
+
+The other two are `_Thread_local`, for programs with several threads, and `typedef`. `typedef` makes a new name for a type, and has nothing to do with storing. It only belongs to this family because it is written in the same place: at the very beginning, in front of the type.
+
+There is one rule with one exception: **at most one of these words in a declaration.** `static extern int total;` is an error. The exception is `_Thread_local`, which may stand together with `static` or `extern`. The complete list, with everything that C23 has added, is in [Part 13](13-23-all-types-and-specifiers.md).
+
 ::: in-firmware Where the variables end up
 On a chip, the storage duration decides *where* in memory something lies. A small chip has only little memory for variables, called *RAM*. Static variables get a fixed place in it, and after compiling, a tool prints how many bytes they need together. So you know before the first run how much is used. Automatic ones share the *stack*, whose size changes while the program runs.
 
@@ -809,6 +825,7 @@ why: A declaration announces a name, and a definition creates the thing itself.
 - `static` in a function: one variable for all calls, which keeps its value.
 - Static variables start at 0. Automatic ones contain a random value until you give them one.
 - `static` outside of functions: the name belongs to this file only. `extern`: it is defined somewhere else.
+- Both are storage-class specifiers. At most one of these words may stand in a declaration.
 - A function with a memory is harder to test. Ask when the memory must be wiped out.
 
 | To do this | Write this |

@@ -7,6 +7,7 @@ From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
 
 ## Approvals and feedback
+- 2026-12-31: Asked for the data types and specifiers in the basics, and a link to a complete list. Agreed: overviews added to 04-06, 04-11, 04-13 and 04-15, and a new chapter 13-23 as the last one before the wrap-up. No appendix for it. 13-23 is also in the firmware route.
 - 2026-12-31: "complete chapter 13 fully and then stop": 13-17 to 13-99 written in one session, each one checked, reviewed and committed on its own.
 - 2026-12-30: After Part 1 of the clear-up: "keep continuing until the usage limit is hit".
 - 2026-12-30: "Continue the book, do several chapters in a row": the new diagrams and the clear-up of Part 1.
@@ -120,6 +121,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 13-23, why long has 32 bits on Windows, Raymond Chen, 31 January 2005 (read): devblogs.microsoft.com/oldnewthing/20050131-00/?p=36563
 - 13-99, ping of death, 21 October 1996 (read): insecure.org/sploits/ping-o-death.html, en.wikipedia.org/wiki/Ping_of_death
 - 13-22, realloc with size 0 in different libraries, WG14 N2464, Robert Seacord, 2019 (read): open-std.org/jtc1/sc22/wg14/www/docs/n2464.pdf
 - 13-22, zlib gives up the K&R style, Mark Adler, 14 April 2023, version 1.3 of 18 August 2023 (read): github.com/madler/zlib/commit/e9d5486e6635141f589e110fd789648aa08e9544, ChangeLog; first version 1 May 1995: en.wikipedia.org/wiki/Zlib
@@ -304,6 +306,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 13-23: the sizes on Windows are described, not run. Those of the Cortex-M were asked from arm-none-eabi-gcc (-dM -E).
 - Browser check of Part 13, 2026-12-31 (built-in browser): links of all 23 pages, phone width (375) and desktop width, dark and light mode, diagrams and quizzes.
 - 13-21: AddressSanitizer of GCC 15 does not know %w32d, so one program runs without sanitizers. A wrong size for free_sized is not noticed by glibc 2.43 or ASan (tried).
 - 13-18 to 13-22: the older versions of GCC and glibc in the tables come from their lists of changes. Only GCC 15.2 and glibc 2.43 were run.
@@ -333,7 +336,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 
 ## Routes for index.html
 - First read: Parts 1-9, then 11-01, 11-02, 11-05, 11-07, 11-11, Part 12. [Core] only.
-- Firmware: first read, then 11-03, 11-04, 11-10, 13-01 to 13-07, 14-01, 14-05, 14-06,
+- Firmware: first read, then 11-03, 11-04, 11-10, 13-01 to 13-07, 13-23, 14-01, 14-05, 14-06,
   Parts 16-20 and the final project.
 - Everything: all parts in order.
 
@@ -498,6 +501,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | new library functions | the toolbox that everybody gets | not everybody has the new box yet | 13-21 |
 | same structure twice | two forms with the same text, without a serial number | a person overlooks small differences, the compiler does not | 13-22 |
 | decoder | a customs officer: outside first, then compare with the list, then look for anything left over | the officer can ask the sender | 13-99 |
+| declaration | the label on a jar: what is in it, how to handle it, who may open the cupboard | a pointer is a jar with the place of another jar | 13-23 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -660,6 +664,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-21 | glibc, `ldd --version`, `ckd_add`, `ckd_sub`, `ckd_mul`, `<stdbit.h>`, `stdc_count_ones` and others, `__STDC_ENDIAN_NATIVE__`, `strndup`, `memccpy`, `memset_explicit`, `free_sized`, `%w32d`, `%b`, `char8_t`, [Deeper] `timegm`, `roundeven` |
 | 13-22 | `()` as `(void)`, K&R style, `-Wstrict-prototypes`, `-Wold-style-definition`, `realloc(p, 0)` undefined, structures with the same content, `MAYBE(type)`, `strchr` with `const`, label at the end of a block, two's complement fixed for storing, C2Y, [Deeper] `fmaximum`, `fmaximum_num`, `DBL_NORM_MAX` |
 | 13-99 | frame, start byte, CRC, polynomial (name), packer, decoder, failed flag that remains set, encode again as a test, ping of death |
+| 13-23 | four parts of a declaration, declarator, storage-class specifier (first in 04-15), type qualifier (first in 04-11), data model, LP64, LLP64, ILP32, permitted combinations, left and right of the star, [Expert] declaration specifiers |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -819,6 +824,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-21 | `ckd_...` returns true if it did NOT fit; check each step | a check by hand is good for all types | true story: Stagefright |
 | 13-22 | storing is fixed, calculating is not | two's complement makes signed overflow defined | question: what does C23 say to these four? |
 | 13-99 | every field can be right and the sum wrong; accepted frames must encode to the same bytes | a right checksum means a right message | true story: ping of death |
+| 13-23 | at most one storage class, any number of qualifiers; each qualifier makes one promise | `static` protects against changes | true story: long on Windows |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1044,6 +1050,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 13-20-c23-attributes-and-preprocessor | C23 attributes and preprocessor | reviewed
 - 13-21-c23-library | C23 library | reviewed
 - 13-22-c23-changed-rules | C23 changed rules | reviewed
+- 13-23-all-types-and-specifiers | All types and specifiers | reviewed
 - 13-99 Part 13 wrap-up - reviewed
   - Project: bit-field packer and safe message decoder (stand-alone tool)
 

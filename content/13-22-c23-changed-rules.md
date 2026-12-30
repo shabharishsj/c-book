@@ -1086,4 +1086,4 @@ why: The result now has a `const` if the argument has one.
 | a maximum that shows a missing value | `fmaximum(a, b)` |
 :::
 
-That was the last chapter about the language itself. You now know C from the first `printf` to the newest standard, with its sharp edges. In the wrap-up of this part, you use the most important tools together: you take apart messages that somebody else has sent, and whom you do not trust.
+That was the last chapter about C23. By now, you have met every type of C and every word that can stand in a declaration, one at a time and spread over many chapters. The next chapter puts all of them together, in a few tables to which you can come back.

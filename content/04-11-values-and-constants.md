@@ -119,6 +119,8 @@ That is the whole idea. `const` costs nothing while the program runs. It is a pr
 
 Because it cannot be changed later, a `const` variable must get its value in the declaration.
 
+`const` belongs to a small group of words that are added to a type and give it a further property. They are called **type qualifiers**. There are four of them in C: `const`, `volatile`, `restrict` and `_Atomic`. For now, you need only `const`. The other three have special purposes, which you cannot need yet. You will meet each one in its own place, and all of them together in [Part 13](13-23-all-types-and-specifiers.md).
+
 **A good habit: write `const` whenever you know that a variable will not change.** It also works for values that are known only when the program runs, for example `const int days = days_in_month(month, year);`.
 
 ```quiz
