@@ -23,7 +23,7 @@ READ of size 4 at 0x6e2fd48f0023 thread T0
 [...]
 ```
 
-The sanitizer says: something has read beyond the end of an array. But `printf` got a perfectly normal array with three letters.
+The sanitizer says `stack-buffer-overflow`: something has read beyond the end of an array. (`printf` was reading 4 bytes, but only 3 belong to the array.) But `printf` got a perfectly normal array with three letters.
 
 ::: goals
 - Explain how a text is stored in memory, and why it needs one byte more
@@ -137,7 +137,7 @@ Watch the first two letters of "banana":
 7 | On to the next letter. | i = 0 ; count = 0
 8 | The letter is `a`. That is the wanted one. | i = 1 ; count = 0
 9 | So it is counted. | i = 1 ; count = 0
-7 | This goes on until `text[i]` is the end mark, at `i` equal to 6. | i = 1 ; count = 1
+7 | And so on, letter by letter. When `i` is 6, `text[i]` is the end mark, and the loop ends. | i = 1 ; count = 1
 ```
 
 And you see one more thing: a text in quotes can be handed directly to a function. Like every array, it arrives as the address of its first element.
@@ -171,7 +171,7 @@ Goodbye
 ```
 
 - `char box[] = "Hello";` creates an **array** and copies the text into it. It is yours, and you may change each letter.
-- `const char *sign = "Hello";` creates no array. `sign` contains only the *address* of a text that lies somewhere else in the program. (`const char *` means: address of characters that I only read. More about it in [Part 6](06-01-addresses-and-pointers.md).)
+- `const char *sign = "Hello";` creates no array. `sign` contains only the *address* of a text that lies somewhere else in the program. The `const` belongs to the *characters*: they cannot be changed through `sign`. The variable `sign` itself can change. It can later contain the address of another text, as in the example. (More about it in [Part 6](06-01-addresses-and-pointers.md).)
 
 The text in quotes itself is called a **string literal**. It belongs to the program, and it must not be changed. If you try it, the behaviour is undefined. On a PC, it normally lies in a part of the memory that is protected against writing, and so the program crashes:
 
@@ -248,7 +248,7 @@ char name[5];
 scanf("%4s", name);    /* at most 4 letters, plus the end mark */
 ```
 
-In [the next chapter](05-06-strings-by-hand.md), you will do this for real.
+The remaining letters are not lost. They wait for the next `scanf`. In [the next chapter](05-06-strings-by-hand.md), you will do this for real.
 
 ```flow alt="A text wants to go into a buffer. Is its length plus one at most the size of the buffer? If yes, copy. If no, cut it or refuse it."
 new text -> length + 1 fits into the buffer? -yes-> store it
@@ -264,7 +264,7 @@ One of its ways in was a small service that told you who was logged in. It read 
 :::
 
 ::: in-firmware Texts are expensive
-On a chip with 32 KB of memory, every message costs space: `"Error: temperature sensor not found\n"` takes 37 bytes. With `const`, the texts lie in the flash memory. A forgotten `const` can mean that they are copied into the much smaller RAM. So devices often send only a number such as `E07`, and the long text for it stands in the manual.
+On a chip with 32 KB of memory, every message costs space: `"Error: temperature sensor not found\n"` takes 37 bytes. With `const`, the texts stay in the large memory that holds the program. A forgotten `const` can mean that they are also copied into the much smaller working memory. So devices often send only a number such as `E07`, and the long text for it stands in the manual.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -297,7 +297,7 @@ compare.c:7:18: warning: comparison with string literal results in unspecified b
       |                  ^~
 ```
 
-**What you see:** "Wrong password", although the texts are the same.
+**What you see:** "Wrong password", although the texts are the same. And a warning: "unspecified" means that the standard does not say what the result is.
 
 **Why:** two addresses are compared, and not the letters. The array lies in another place than the literal.
 
@@ -347,7 +347,7 @@ Some shorter ones:
 
 **Can a string contain a `'\0'` in the middle?** The array can. But for all functions, the text ends at the first one.
 
-**What about letters such as é or ü?** In UTF-8, they need two bytes or more. So `"é"` has 3 bytes with its end mark. This has [a chapter of its own](06-14-unicode-and-utf-8.md).
+**What about letters such as é or ü?** They are not in ASCII. In UTF-8, the usual way to store them today, they need two bytes or more. So `"é"` has 3 bytes with its end mark. This has [a chapter of its own](06-14-unicode-and-utf-8.md).
 :::
 
 ::: tip Print strings between brackets
@@ -386,12 +386,12 @@ You know `\n`, `\t`, `\\`, `\"` and `\'`. These are all of them:
 |---|---|
 | `\n` `\t` | new line, tab |
 | `\\` `\"` `\'` `\?` | the character itself |
-| `\0` | the end mark (this is the octal form with the value 0) |
+| `\0` | the end mark |
 | `\a` | alarm: many terminals beep |
 | `\b` | one place back |
 | `\r` | back to the start of the line |
 | `\f` `\v` | new page, and vertical tab: for printers of former times |
-| `\101` | the character with this number, in octal, with up to 3 digits |
+| `\101` | the character with this number, written in base 8 (octal), with up to 3 digits |
 | `\x41` | the character with this number, in hex |
 
 With `\r`, you can write a line again and again, for example for a progress display. The output stays in the same place on the screen.
@@ -607,7 +607,7 @@ How far apart are `'a'` and `'A'` in the ASCII table? Do not write the number. L
 :::
 
 ::: hint
-`text[i] - 'a' + 'A'` turns `'c'` into `'C'`. The result is an `int`, so put a cast `(char)` in front of the brackets.
+`text[i] - 'a' + 'A'` turns `'c'` into `'C'`. The result is an `int`. Put all of it into round brackets, and a cast in front: `(char)(...)`.
 :::
 
 ::: solution
@@ -645,7 +645,7 @@ HELLO, WORLD 42!
 ::: challenge 5 The secret of Julius Caesar
 Caesar is said to have written secret messages by moving each letter three places further in the alphabet: A became D, B became E, and at the end, X became A again.
 
-Write a function `void shift(char text[], int places)`. It moves capital and small letters, and leaves everything else as it is. `places` can also be negative, for reading the message again, and it can be larger than 26. Test that a shift by 3 and then by -3 gives back the original. Then decode this message with your function by trying out all 25 possibilities, and printing each one with its number:
+Write a function `void shift(char text[], int places)`. It moves capital and small letters, and leaves everything else as it is. `places` can also be negative, for reading the message again, and it can be larger than 26. Test it with short texts, by looking at the result: a shift by 3 and then by -3 must give back the original. Then decode this message with your function by trying out all 25 possibilities, and printing each one with its number:
 
 ```
 Wkh nhb lv xqghu wkh pdw.

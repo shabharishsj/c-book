@@ -193,12 +193,12 @@ Before finishing a chapter, check its text against its lines here and update the
 05-04 | reviewed | nested initialisers
 05-04 | reviewed | row order in memory
 05-04 | reviewed | variable-length arrays
-05-05 | todo | strings and the ending zero
-05-05 | todo | string literals
-05-05 | todo | adjacent string joining
-05-05 | todo | escape sequences in full
-05-05 | todo | read-only literals
-05-05 | todo | buffer overflow
+05-05 | reviewed | strings and the ending zero
+05-05 | reviewed | string literals
+05-05 | reviewed | adjacent string joining
+05-05 | reviewed | escape sequences in full
+05-05 | reviewed | read-only literals
+05-05 | reviewed | buffer overflow
 05-06 | todo | writing your own length, copy and compare
 05-06 | todo | arrays of strings as a 2D array
 05-06 | todo | reading a word with a width limit
