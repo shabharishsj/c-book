@@ -136,12 +136,12 @@ Before finishing a chapter, check its text against its lines here and update the
 04-07 | reviewed | two's complement
 04-07 | reviewed | unsigned wraparound vs signed overflow
 04-07 | reviewed | char signedness
-04-08 | todo | implicit conversions
-04-08 | todo | casts
-04-08 | todo | integer promotion
-04-08 | todo | conversion rank
-04-08 | todo | usual arithmetic conversions
-04-08 | todo | -Wconversion
+04-08 | reviewed | implicit conversions
+04-08 | reviewed | casts
+04-08 | reviewed | integer promotion
+04-08 | reviewed | conversion rank
+04-08 | reviewed | usual arithmetic conversions
+04-08 | reviewed | -Wconversion
 04-09 | todo | safe conversions
 04-09 | todo | signed/unsigned traps
 04-09 | todo | range checks before converting

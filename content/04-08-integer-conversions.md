@@ -106,7 +106,7 @@ Two people want to talk, but they speak different languages. One of them has to 
 
 ## Rule 3: with the same size, unsigned wins [Core]
 
-What if an `int` meets an `unsigned int`? Both have 32 bits. The one has negative numbers, and the other one has the large positive ones. C decides: **the signed value is converted to unsigned.**
+What if an `int` meets an `unsigned int`? Both have the same rank and the same 32 bits, so neither is larger. The one has negative numbers, and the other one has the large positive ones. C decides: **the signed value is converted to unsigned.**
 
 For values that are not negative, nothing happens. But what becomes of -5? It is converted by going round the circle that you know from [the last chapter](04-07-how-integers-are-stored.md):
 
@@ -138,7 +138,7 @@ minus-five.c:10:23: warning: comparison of integer expressions of different sign
 0
 ```
 
--5 becomes 4,294,967,291. And that is certainly not less than 10. This solves the riddle from the beginning. The last line shows it in the shortest form: -1 is *not* less than 1, if the 1 is unsigned.
+-5 becomes 4,294,967,291. And that is certainly not less than 10. This solves the riddle from the beginning. The last line shows it in the shortest form. `1U` is a 1 of the type `unsigned int`, and -1 is *not* less than that.
 
 Here is the complete decision:
 
@@ -157,7 +157,7 @@ frost.c:8:21: warning: comparison of integer expressions of different signedness
       |                     ^
 ```
 
-But it says nothing if you *calculate* with the two: `temperature + limit` is 5 by luck, and `temperature / 2 * limit` is nonsense, both without a word.
+But it says nothing if you *calculate* with the two. `temperature + limit` is 5, because the sum goes once round the circle and arrives at the right place. But `temperature / limit` is 429,496,729 in place of 0, and that without a word.
 
 ```quiz
 Q: `uint8_t a = 10; uint8_t b = 20;` What is `a - b`?
@@ -180,9 +180,10 @@ In a calculation, the types grow. When the result is *stored*, it may have to sh
 | From | To | If the value does not fit |
 |---|---|---|
 | any whole number | an unsigned type | it goes round the circle, guaranteed |
-| any whole number | a signed type | implementation-defined; GCC keeps the lowest bits |
+| any whole number | a signed type | implementation-defined; GCC keeps the lowest bits, so the result can be negative |
 | `double` | a whole number type | the part after the point is cut off; if the rest does not fit: **undefined** |
 | `long long` | `double` | rounded to the nearest value that a `double` has |
+| any number | `bool` | 0 stays 0, everything else becomes 1 |
 
 ```c file=narrow.c broken
 #include <stdint.h>
@@ -241,7 +242,7 @@ In firmware, small unsigned types are everywhere, and so rule 1 is, too. Two exa
 
 `uint16_t ms = seconds * 1000;` The product is worked out as an `int` and is right, but from 66 seconds on, it no longer fits into 16 bits.
 
-`uint8_t next = position + 1; if (position + 1 == 0) ...` The second line is never true. `position + 1` is an `int`, and so 256, not 0. Only the *stored* value has gone round.
+Suppose that `position` is a `uint8_t` with the value 255. After `uint8_t next = position + 1;`, `next` is 0, because the value went round when it was stored. But the condition `if (position + 1 == 0)` is false: `position + 1` is an `int`, and so 256.
 :::
 
 ::: fun-fact A bug that never existed
@@ -311,7 +312,7 @@ Below the limit.
 
 Some shorter ones:
 
-- **`uint8_t sum = a + b;`** The addition is right, and the storing may cut it. Here, even `-Wconversion` is silent, because GCC assumes that you know it for two values of the same type.
+- **`uint8_t sum = a + b;`** The addition is right, and the storing may cut it. Here, even `-Wconversion` is silent. GCC leaves out this case on purpose, because it is so common. So think of it yourself.
 - **`if (sizeof(x) > -1)`.** `sizeof` gives an unsigned value, so -1 becomes the largest number there is, and the condition is false.
 - **`char c = getchar();`** The result is an `int`, and the conversion can turn `EOF` into a normal character.
 - **Casts everywhere, "to be on the safe side".** They hide the real mistakes. The fewer there are, the more each one means.
@@ -350,7 +351,7 @@ Rule 1 has a hidden trap that even experienced people do not know. Two values of
 
 All types are unsigned, and the result would fit into a `uint32_t`. But by rule 1, both become a *signed* `int`. The product 4,294,836,225 is larger than `INT_MAX`, so this is a signed overflow, and undefined behaviour. The solution is to make one of them larger and unsigned first: `(uint32_t)a * b`.
 
-The same rule applies to bit operations, which you will meet in [04-12](04-12-bitwise-basics.md). Turning round all the bits of a `uint8_t` gives an `int` with 32 turned-round bits, not 8.
+The same rule applies to the operators for single bits, and there it causes surprises, too. You will meet them in [04-12](04-12-bitwise-basics.md).
 
 A conversion to `bool` is not a narrowing. Every value except 0 becomes 1.
 
@@ -389,14 +390,14 @@ int main(void)
 4
 ```
 
-Save it as `ex1.c`, and change only the types of `small` and `normal` in their declarations, so that the last two lines print 8 and 8, and the others stay as they are. (The letters in the format strings have to follow.)
+Save it as `ex1.c`, and change the type of *one* variable in its declaration, so that the last line also prints 8. The other lines stay as they are. (One of the format strings has to follow.)
 
 ::: hint
 `sizeof(small + small)` should be 8. Which type does `small` need?
 :::
 
 ::: hint
-`normal * big` is already done with `long long`. So only one of the two declarations really has to change.
+Which type has 8 bytes? The sum `small + 10` then has this type as well, and needs other letters for printing.
 :::
 
 ::: solution
@@ -657,7 +658,7 @@ After that, `main` prints a small table that compares your function with the sim
        -1 4294967295      1       0
 ```
 
-The first three columns are 9, 10 and 6 places wide, and the last one 7, with a space between the first two.
+The columns are 9, 10, 7 and 8 places wide, with one space between the first two.
 
 ::: hint
 For a negative `a`, the answer is always the same. For all others, the conversion does no harm.
