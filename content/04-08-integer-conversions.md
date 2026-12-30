@@ -82,7 +82,7 @@ The rule never changes the value. An `int` has room for everything that these sm
 After the promotion, if the two types are still different, the "smaller" one is converted to the "larger" one. For this, C has an order of the types, called the **conversion rank**:
 
 ```flow alt="The order of the types from low to high: int, then long, then long long, then float, double and long double"
-int -> long -> long long -> float -> double
+`int`: the lowest rank -> `long` -> `long long` -> `float` -> `double`: the highest rank
 ```
 
 (Strictly speaking, the word "rank" is used only for the whole number types. But the idea is the same.)
@@ -138,14 +138,19 @@ minus-five.c:10:23: warning: comparison of integer expressions of different sign
 0
 ```
 
--5 becomes 4,294,967,291. And that is certainly not less than 10. This solves the riddle from the beginning. The last line shows it in the shortest form. `1U` is a 1 of the type `unsigned int`, and -1 is *not* less than that.
+-5 becomes 4,294,967,291. And that is certainly not less than 10. This solves the riddle from the beginning:
+
+```flow alt="temperature < limit: an int with minus 5 and an unsigned int with 10. Both have the same size, so rule 3: the int becomes unsigned. Minus 5 becomes 4294967291. Is 4294967291 less than 10? No. So the program prints Warm enough."
+`temperature < limit`: an `int` with -5, an `unsigned int` with 10 -> Same size, so rule 3: -5 is converted to `unsigned int` -> -5 has become 4,294,967,291 -> `4294967291 < 10` is false -> The program prints "Warm enough." [bad]
+```
+ The last line shows it in the shortest form. `1U` is a 1 of the type `unsigned int`, and -1 is *not* less than that.
 
 Here is the complete decision:
 
 ```flow alt="First, small types become int. Are the types the same now? Then done. Otherwise, if one has a higher rank, the other one is converted to it. If the sizes are the same and one is unsigned, the signed one becomes unsigned."
-Promote small types -> Same type now? -yes-> Calculate
-Same type now? -no-> One type larger? -yes-> Use the larger one
-One type larger? -no-> Use the unsigned one
+Rule 1: small types become `int` -> Are both types the same now? -yes-> Calculate with this type
+Are both types the same now? -no-> Is one type larger? -yes-> Rule 2: both get the larger type
+Is one type larger? -no-> Rule 3: both get the unsigned type
 ```
 
 GCC sees the danger in comparisons. This is what it says about the program from the beginning, thanks to `-Wextra`:
@@ -246,7 +251,13 @@ Suppose that `position` is a `uint8_t` with the value 255. After `uint8_t next =
 :::
 
 ::: fun-fact A bug that never existed
-There is a famous story about the computer game *Civilization* from 1991. In it, the peaceful Gandhi suddenly attacks everybody with nuclear weapons. The reason, people say: his value for aggression was 1. When his country became a democracy, 2 was subtracted, and in an unsigned type with 8 bits, that makes 255. The most peaceful leader became the most dangerous one.
+In the computer game *Civilization* from 1991, you play against famous leaders from history. Each of them has a number that says how aggressive they are. There is a famous story about one of them, the peaceful Gandhi: in the middle of the game, he suddenly attacks everybody with nuclear weapons. The reason, people say:
+
+1. Gandhi's number was 1, the lowest of all.
+2. When a country in the game became a democracy, 2 was subtracted from the number of its leader.
+3. The number was stored in an unsigned type with 8 bits. So 1 - 2 was not -1, but 255.
+
+The most peaceful leader became the most dangerous one.
 
 It is a perfect example for this chapter. Unfortunately, it is not true. Sid Meier, who made the game, wrote in his memoirs in 2020 that this bug never existed. The story had appeared on the internet about twenty years after the game, and since then it has been told in countless articles and lectures. Also in programming, it is worth asking: has anybody checked that?
 :::
