@@ -40,7 +40,7 @@ There are two ways to bridge this gap:
 
 | | Compiler | Interpreter |
 |---|---|---|
-| works like | translating a whole book, once | an interpreter beside a speaker, sentence by sentence |
+| works like | somebody who translates a whole book, once | somebody who stands beside a speaker and translates sentence by sentence |
 | when | before the start | while the program runs |
 | result | a program that runs by itself | no program. The interpreter must always be there. |
 | speed | high | lower: every sentence is translated again each time |
@@ -104,7 +104,9 @@ $ gcc -std=c17 -c -fdump-tree-original=/dev/stdout price.c
 }
 ```
 
-Look: `2 * 3` has already become `6`. Something that never changes can be calculated once by the compiler, and then nobody has to do it any more. This is called **constant folding**.
+(The line with `total` appears twice, because GCC lists first the declarations and then the steps. Your function still has only one `total`.)
+
+Look: `2 * 3` has already become `6`. Something that never changes can be calculated once by the compiler, and then nobody has to do it any more. This is called **constant folding**. It is so simple that GCC does it along the way, even without optimisation.
 
 ### 4. Intermediate code
 
@@ -124,7 +126,7 @@ int price (int count)
 }
 ```
 
-(Names such as `_1` and `D.2229` are auxiliary variables that GCC has invented. Their numbers do not matter.) It still looks a bit like C, but there is no complicated expression left.
+(Names such as `_1` and those with `D.` and a number are auxiliary variables that GCC has invented.) It still looks a bit like C, but there is no complicated expression left.
 
 Why this detour, and not straight to machine code? Because of the numbers. GCC understands C, C++, Fortran, Ada and more, and writes code for dozens of processors. With a common language in the middle, everybody has to do only *their* half: C → middle, and middle → ARM. And everything that is improved in the middle is good for all of them.
 
@@ -229,10 +231,10 @@ type-error.c:3:21: error: invalid operands to binary * (have ‘char *’ and �
 
 | Stage | It reports | Typical words in the message |
 |---|---|---|
-| lexer | a character or a word that does not exist | "missing terminating", "invalid suffix", "stray" |
+| lexer (it delivers one token after the other to the parser, so it is already "in function main") | a character or a word that does not exist | "missing terminating", "invalid suffix", "stray" |
 | parser | a sentence that is not C | "expected ... before ..." |
 | types | a sentence without meaning | "undeclared", "incompatible", "invalid operands" |
-| improving | something strange on the way through the program | "may be used uninitialized", "used after free" |
+| improving | something strange on the way through the program (it follows the values from step to step, and so notices such things) | "may be used uninitialized", "used after free" |
 
 There are two practical rules in this:
 
@@ -307,7 +309,7 @@ wrong-line.c:8:29: note: each undeclared identifier is reported only once for ea
 
 **What you see:** two errors. But the mistake is only one missing character at the end of line 5.
 
-**Why:** after `3`, the parser finds the word `int`. Only there does it notice that something is missing. And because it has dropped the rest of the line while looking for its way back, it does not know `pears`.
+**Why:** after `3`, the parser finds the word `int`. Only there does it notice that something is missing. Then it looks for its way back, and skips everything up to the next semicolon. That was the whole declaration of `pears`. So later on, it does not know this name.
 
 **Fixed:** a semicolon behind the 3. Both errors are gone.
 
@@ -390,7 +392,7 @@ For similar reasons, C has the rule that everything must be declared before its 
 ## The exact rules [Expert]
 
 - The standard does not describe any compiler. It only speaks of eight *translation phases*, and of what a program has to do. How an implementation does it is its business.
-- It demands a **diagnostic** (a message) for every violation of a syntax rule or a constraint. Whether it is called an error or a warning is up to the implementation. After it, it may even translate the program. GCC does this with some old errors, unless you write `-pedantic-errors`.
+- It demands a **diagnostic** (a message) for every violation of a syntax rule or a *constraint* (a rule that the standard lists under this heading, for example "both operands must be numbers"). Whether it is called an error or a warning is up to the implementation. After it, it may even translate the program. GCC does this with some old errors, unless you write `-pedantic-errors`.
 - For undefined behaviour, *no* message is demanded.
 - "Take as many characters as possible" is known as *maximal munch*. That is why `x = y/*p;` begins a comment and does not divide by `*p`.
 - Constant expressions *must* be evaluated by the compiler where the standard demands them: array sizes, `case`, `_Static_assert`, start values of static variables. Everywhere else, it may.
@@ -641,7 +643,7 @@ Write a program `ex4.c` that calculates expressions made of whole numbers, `+`, 
 error
 ```
 
-(Every second line is typed.) A line has at most 200 characters. You may assume that the numbers are small.
+(The lines with the expressions are typed.) There may be spaces between the parts. A line has at most 200 characters. You may assume that the numbers are small.
 
 Write three functions that call each other, one for each level of the grammar:
 
@@ -777,7 +779,7 @@ This is a real parser, of the kind called *recursive descent*. The parser of GCC
 :::
 
 ::: challenge 5 A tiny compiler
-Take your parser from exercise 4, and let it *translate* in place of calculating. The target is a very simple processor with a stack, which knows these instructions:
+Take your parser from exercise 4, and let it *translate* in place of calculating, but only one single line. The target is a very simple processor with a stack, which knows these instructions:
 
 | Instruction | What it does |
 |---|---|

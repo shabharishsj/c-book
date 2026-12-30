@@ -1,0 +1,1014 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What the optimiser may do - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="09-02" data-slug="09-02-what-the-optimiser-may-do">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 9: Larger programs and how they are built <i>/</i> <b>What the optimiser may do</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 09-02</p>
+<h1>What the optimiser may do</h1>
+<p>This function lets the processor count up to one million. A hundred years ago, one would have called it an egg timer:</p>
+
+<figure class="code"><figcaption><span class="file">delay.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">void</span> <span class="t-fn">delay</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">1000000</span>; i++) {
+</span><span class="ln" data-n="4">    }
+</span><span class="ln" data-n="5">}
+</span></code></pre></figure>
+<p>Now with <code class="whole">-O2</code>:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O2 -S -masm=intel -fno-asynchronous-unwind-tables -o - delay.c | grep -A3 &#x27;^delay:&#x27;</kbd>
+delay:
+	endbr64
+	ret
+	.size	delay, .-delay</samp></pre></figure>
+<p><code class="whole">ret</code>, back at once. The loop is gone. The compiler has asked itself: what does this function <em>do</em>? It counts, and nobody ever looks at the result. So it does nothing. And one can do nothing much faster.</p>
+<p>Is it allowed to do that? Yes. And in this chapter, you learn exactly why. There is a contract between you and the compiler. Whoever knows it writes fast programs without tricks. Whoever does not know it writes programs that suddenly break with <code class="whole">-O2</code>.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what the compiler must keep, and what it may change as it likes</li>
+<li>Know which optimisations take place all the time</li>
+<li>Recognise the four typical cases in which something &quot;disappears&quot;</li>
+<li>Choose between <code class="whole">-O0</code>, <code class="whole">-Og</code>, <code class="whole">-O2</code> and others</li>
+</ul>
+</section>
+
+<h2 id="the-contract-as-if">The contract: as if</h2>
+<p>The C standard does not describe what a processor does. It describes an imaginary computer, the <strong>abstract machine</strong>. It works through your program line by line, exactly as you wrote it. No register, no cache, no shortcuts.</p>
+<p>The real program does not have to do that. It only has to behave <strong>as if</strong> it did. This is called the <strong>as-if rule</strong>, and it is the whole contract:</p>
+<blockquote>
+<p>Everything that one can <em>observe from outside</em> must be the same. <em>How</em> it comes about is the compiler's business.</p>
+</blockquote>
+<p>What counts as <strong>observable behaviour</strong>?</p>
+<ol>
+<li>What the program writes into files and onto the screen, and in which order.</li>
+<li>The interplay with the user: a question appears before the program waits for the answer.</li>
+<li>Accesses to variables that are marked with the word <code class="whole">volatile</code>. (More about it below.)</li>
+</ol>
+<p>And what does <em>not</em> belong to it?</p>
+<ul>
+<li>How long it takes.</li>
+<li>Which variables exist, and what is in them.</li>
+<li>How often a loop runs, and whether a function is really called.</li>
+<li>In which order things happen that one cannot distinguish from outside.</li>
+<li>How much memory is used.</li>
+</ul>
+<p>Now the delay loop is clear. It prints nothing. That it <em>takes time</em> is not observable in the sense of the contract. So the empty function is a perfect translation.</p>
+
+<figure class="diagram flow" role="img" aria-label="The compiler wants to change something. Is the output the same on the abstract machine for every input without undefined behaviour? If yes, it may do it. If no, it must not."><div aria-hidden="true"><div class="flow-row"><span class="node ask">is the observable behaviour still the same?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">allowed</span></div><div class="flow-row"><span class="node ask">is the observable behaviour still the same?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node ask">does this happen only with undefined behaviour?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">allowed</span></div><div class="flow-row"><span class="node ask">does this happen only with undefined behaviour?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">forbidden</span></div></div></figure>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The menu and the kitchen</span></p><p>You order a menu: soup, main course, dessert. The menu says what comes to your table, and in which order. How the kitchen does it is up to the cook. They may prepare the dessert first, cook the potatoes for ten guests at once, or leave out washing a pan that nobody needs any more.</p>
+<p>You will never notice, as long as what you ordered arrives. If you have to know what is happening in the kitchen, you must order it explicitly.</p>
+<p><strong>Where this breaks down:</strong> a cook who has misunderstood something asks. And if your order contradicts itself, they do not serve you just anything. The compiler does. This is called undefined behaviour.</p>
+</section>
+
+<h2 id="what-it-does-all-day">What it does all day</h2>
+<p>A few of the most important optimisations. You will see them everywhere if you look at assembly:</p>
+<table>
+<thead>
+<tr>
+  <th>Name</th>
+  <th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>constant folding</td>
+  <td><code class="whole">60 * 60 * 24</code> becomes <code class="whole">86400</code></td>
+</tr>
+<tr>
+  <td>keep in a register</td>
+  <td>a variable never appears in memory at all</td>
+</tr>
+<tr>
+  <td>inlining</td>
+  <td>the body of a small function is inserted in place of the call</td>
+</tr>
+<tr>
+  <td>dead code</td>
+  <td>what never runs is left out</td>
+</tr>
+<tr>
+  <td>dead stores</td>
+  <td>writing a value that nobody reads any more is left out</td>
+</tr>
+<tr>
+  <td>moving out of the loop</td>
+  <td>what is the same in each iteration is calculated once</td>
+</tr>
+<tr>
+  <td>cheaper operation</td>
+  <td><code class="whole">x * 8</code> becomes a shift, and <code class="whole">x / 10</code> a multiplication</td>
+</tr>
+<tr>
+  <td>several at once</td>
+  <td>four or eight elements of an array with one instruction</td>
+</tr>
+</tbody>
+</table>
+<p>How far this goes is shown by a function that adds up the numbers from 1 to 100:</p>
+
+<figure class="code"><figcaption><span class="file">sum.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> <span class="t-fn">sum</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">int</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt;= <span class="t-num">100</span>; i++) {
+</span><span class="ln" data-n="6">        total += i;
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> total;
+</span><span class="ln" data-n="9">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O2 -S -masm=intel -fno-asynchronous-unwind-tables -o - sum.c | grep -A3 &#x27;^sum:&#x27;</kbd>
+sum:
+	endbr64
+	mov	eax, 5050
+	ret</samp></pre></figure>
+<p>No loop. The compiler has run it through in its head and written down the result.</p>
+<p>What do you learn from it for your own style? <strong>Write clearly, and leave the small tricks to the compiler.</strong> <code class="whole">x &lt;&lt; 3</code> in place of <code class="whole">x * 8</code> makes nothing faster, only harder to read. A variable with a good name costs nothing: it disappears. What the compiler <em>cannot</em> do is to replace your bad method with a good one. It will never make a binary search out of a linear one.</p>
+<p>Does it bring much? Here is a sum over ten million numbers, a hundred times:</p>
+
+<figure class="code"><figcaption><span class="file">speed.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;time.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { N = <span class="t-num">10000000</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> numbers[N];
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">long</span> <span class="t-key">long</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; N; i++) {
+</span><span class="ln" data-n="13">        numbers[i] = i % <span class="t-num">10</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    clock_t start = <span class="t-fn">clock</span>();
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (<span class="t-key">int</span> round = <span class="t-num">0</span>; round &lt; <span class="t-num">100</span>; round++) {
+</span><span class="ln" data-n="19">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; N; i++) {
+</span><span class="ln" data-n="20">            total += numbers[i] ^ round;
+</span><span class="ln" data-n="21">        }
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%lld in %.2f s\n&quot;</span>, total, (<span class="t-key">double</span>)(<span class="t-fn">clock</span>() - start) / CLOCKS_PER_SEC);
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O0 speed.c -o speed &amp;&amp; ./speed</kbd>
+49628000000 in 0.89 s
+<kbd>$ gcc -std=c17 -O2 speed.c -o speed &amp;&amp; ./speed</kbd>
+49628000000 in 0.13 s</samp></pre></figure>
+<p>The same source code and the same result. Only the kitchen has been reorganised.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The compiler removes a variable completely. Is this allowed?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>No, every variable must be somewhere in memory</span><span class="fb" hidden>Only on the abstract machine. The real program has to do nothing but behave in the same way.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>Yes, as long as the output of the program does not change</span><span class="fb" hidden>Yes. Variables are not observable from outside.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>Only if it is not used</span><span class="fb" hidden>It may be used, too. Its value may simply be in a register, or already have been calculated.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>As if.</p></details></fieldset>
+
+<h2 id="four-things-that-disappear">Four things that disappear</h2>
+<p>Most surprises with <code class="whole">-O2</code> belong to one of these four groups.</p>
+
+<h3 id="1-waiting-without-doing-anything"><ol>
+<li>Waiting without doing anything</li>
+</ol></h3>
+<p>The delay loop from above. If you want to wait, say so to somebody who knows the time: <code class="whole">nanosleep</code> on Linux, or a timer on a chip. Even if the loop were kept, its duration would be different on each computer.</p>
+
+<h3 id="2-writing-something-that-nobody-reads"><ol start="2">
+<li>Writing something that nobody reads</li>
+</ol></h3>
+
+<figure class="code"><figcaption><span class="file">password.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">void</span> <span class="t-fn">ask</span>(<span class="t-key">char</span> *text, size_t size);
+</span><span class="ln" data-n="4"><span class="t-key">void</span> <span class="t-fn">check</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text);
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">void</span> <span class="t-fn">login</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> password[<span class="t-num">32</span>];
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">ask</span>(password, <span class="t-key">sizeof</span> password);
+</span><span class="ln" data-n="11">    <span class="t-fn">check</span>(password);
+</span><span class="ln" data-n="12">    <span class="t-fn">memset</span>(password, <span class="t-num">0</span>, <span class="t-key">sizeof</span> password);       <span class="t-com">/* leave no traces */</span>
+</span><span class="ln" data-n="13">}
+</span></code></pre></figure>
+<p>A careful person wants to delete the password from memory. But after <code class="whole">memset</code>, nobody reads the array any more, and the function is at its end. A &quot;dead store&quot;:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O0 -S -o - password.c | grep -c memset</kbd>
+1
+<kbd>$ gcc -std=c17 -O2 -S -o - password.c | grep -c memset</kbd>
+0</samp></pre></figure>
+<p>With <code class="whole">-O0</code>, <code class="whole">memset</code> is called. With <code class="whole">-O2</code>, the word does not appear any more. (<code class="whole">grep -c</code> counts the lines.) The password remains in memory, until something else happens to be written over it.</p>
+<p>For this purpose, there is <code class="whole">explicit_bzero</code> in Linux and <code class="whole">memset_explicit</code> in C23: functions whose effect the compiler must not remove.</p>
+
+<h3 id="3-waiting-for-something-that-changes-from-outside"><ol start="3">
+<li>Waiting for something that changes from outside</li>
+</ol></h3>
+<p>This program waits until an alarm goes off after one second. The operating system then calls <code class="whole">ring</code>, no matter where the program is at the moment. (How this works comes in <span class="soon" title="This chapter is not written yet">Signals</span>. Here, only the loop matters.)</p>
+
+<figure class="code"><figcaption><span class="file">alarm.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> done;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">ring</span>(<span class="t-key">int</span> signal_number)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    (<span class="t-key">void</span>)signal_number;
+</span><span class="ln" data-n="10">    done = <span class="t-num">1</span>;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">signal</span>(SIGALRM, ring);
+</span><span class="ln" data-n="16">    <span class="t-fn">alarm</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="17">    <span class="t-key">while</span> (!done) {
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;ring!\n&quot;</span>);
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic alarm.c -o alarm</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic alarm.c -o alarm">Copy</button></div></details></figure>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=gnu17 -O0 alarm.c -o alarm &amp;&amp; timeout 3 ./alarm; echo &quot;result $?&quot;</kbd>
+ring!
+result 0
+<kbd>$ gcc -std=gnu17 -O2 alarm.c -o alarm &amp;&amp; timeout 3 ./alarm; echo &quot;result $?&quot;</kbd>
+result 124</samp></pre></figure>
+<p>With <code class="whole">-O0</code>, it rings. With <code class="whole">-O2</code>, it hangs, and <code class="whole">timeout</code> ends it after three seconds (result 124). Why? The compiler looks at the loop: nothing <em>in</em> it changes <code class="whole">done</code>. So it is enough to look once. And if it was 0 then, it stays 0 for ever.</p>
+<p>The remedy is a promise in the other direction. With <strong><code class="whole">volatile</code></strong>, you say to the compiler: &quot;This variable can change without your seeing it. So really do each access, exactly as it is written.&quot;</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> <span class="t-key">volatile</span> sig_atomic_t done;
+</span></code></pre></figure>
+<p>(<code class="whole">sig_atomic_t</code> is an integer type that is written in one piece.) <code class="whole">volatile</code> is important in firmware, because the registers of the hardware change by themselves. It is <em>not</em> suitable for making threads work together. More about it in <span class="soon" title="This chapter is not written yet">Volatile</span>.</p>
+
+<h3 id="4-checks-that-can-never-be-true"><ol start="4">
+<li>Checks that &quot;can never be true&quot;</li>
+</ol></h3>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">overflow-check.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">add_hundred</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> sum = x + <span class="t-num">100</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (sum &lt; x) {
+</span><span class="ln" data-n="9">        <span class="t-fn">printf</span>(<span class="t-str">&quot;overflow! &quot;</span>);
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> INT_MAX;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> sum;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> near_the_end = INT_MAX - <span class="t-num">5</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">add_hundred</span>(near_the_end));
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic overflow-check.c -o overflow-check</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic overflow-check.c -o overflow-check">Copy</button></div><div class="cmd"><code>./overflow-check</code><button type="button" class="copy" data-copy="./overflow-check">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>overflow! 2147483647</samp></pre></figure><figure class="term"><figcaption>Output when built with -O2</figcaption><pre tabindex="0"><samp>-2147483554</samp></pre></figure></div></div></div>
+<p>With <code class="whole">-O2</code>, the check is gone. The reasoning of the compiler: an overflow of <code class="whole">int</code> is undefined, so I may assume that it does not happen. Without an overflow, <code class="whole">sum</code> is always larger than <code class="whole">x</code>. So the condition is always false, and I can remove it.</p>
+<p>This is the most important point of the whole chapter: <strong>the compiler assumes that undefined behaviour does not occur, and draws conclusions from it.</strong> It does not look for your mistakes in order to punish you. It simply believes you.</p>
+<p>So check <em>before</em> the calculation, and without an overflow: <code class="whole">if (x &gt; INT_MAX - 100)</code>.</p>
+
+<h2 id="which-level">Which level?</h2>
+<table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>What for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">-O0</code></td>
+  <td>the normal case without an option. Everything is as it was written. Good for debugging.</td>
+</tr>
+<tr>
+  <td><code class="whole">-Og</code></td>
+  <td>a bit of optimisation, but still easy to debug</td>
+</tr>
+<tr>
+  <td><code class="whole">-O1</code></td>
+  <td>the most important optimisations</td>
+</tr>
+<tr>
+  <td><code class="whole">-O2</code></td>
+  <td>the usual level for finished programs</td>
+</tr>
+<tr>
+  <td><code class="whole">-O3</code></td>
+  <td>even more, mostly for calculations with large arrays. Not always faster.</td>
+</tr>
+<tr>
+  <td><code class="whole">-Os</code></td>
+  <td>as small as possible. Popular in firmware.</td>
+</tr>
+</tbody>
+</table>
+<p>If you debug a program with <code class="whole">-O2</code>, the debugger jumps back and forth between the lines, and often says <code class="whole">&lt;optimized out&gt;</code>: the variable does not exist at this place any more. That is why one debugs with <code class="whole">-O0</code> or <code class="whole">-Og</code>.</p>
+<p>But the finished program should be tested as it is delivered. So always run your tests <strong>with both</strong>. If they give different results, then there is nearly always undefined behaviour in your program, and only very rarely a mistake in the compiler. The tools of this book do exactly this with every example.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Small, and yet not too clever</span></p><p>Firmware is mostly translated with <code class="whole">-Os</code>, because the flash memory is small. And in firmware, all the four cases come up at the same time: waiting loops for a display, variables that are changed by an interrupt, registers that have to be written twice in a row, buffers that a different part of the chip reads. That is why the rumour persists there that &quot;optimisation breaks programs&quot;. Mostly, a <code class="whole">volatile</code> was missing. With it, one can optimise without fear.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">&quot;It works without -O2, so the compiler is broken&quot;</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">uninitialised.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">int</span> list[], <span class="t-key">int</span> count, <span class="t-key">int</span> wanted)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> place;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="8">        <span class="t-key">if</span> (list[i] == wanted) {
+</span><span class="ln" data-n="9">            place = i;
+</span><span class="ln" data-n="10">        }
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> place;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">const</span> <span class="t-key">int</span> list[] = {<span class="t-num">4</span>, <span class="t-num">8</span>, <span class="t-num">15</span>};
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">find</span>(list, <span class="t-num">3</span>, <span class="t-num">15</span>));
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">find</span>(list, <span class="t-num">3</span>, <span class="t-num">99</span>));
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic uninitialised.c -o uninitialised</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic uninitialised.c -o uninitialised">Copy</button></div><div class="cmd"><code>./uninitialised</code><button type="button" class="copy" data-copy="./uninitialised">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp>2
+2</samp></pre></figure><figure class="term"><figcaption>Output when built with -O2 <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp>2
+0</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> 15 is at place 2, that is right. But 99 is not in the list at all, and yet there is an answer. Without optimisation, it is 2 again. With <code class="whole">-O2</code>, it is 0. (On your computer, it can be something else.)</p>
+<p><strong>Why:</strong> if nothing is found, <code class="whole">place</code> never gets a value. Without optimisation, the number from the call before happens to be still in its place on the stack. With optimisation, there is not even a place.</p>
+<p><strong>Fixed:</strong> <code class="whole">int place = -1;</code></p>
+<p><strong>How to avoid it:</strong> if a program behaves differently with <code class="whole">-O2</code>, do not change the option, but look for the undefined behaviour. The sanitizers and Valgrind help with it.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Measuring something that is not there</span></p><figure class="code"><figcaption><span class="file">benchmark.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">void</span> <span class="t-fn">benchmark</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; <span class="t-num">100000000</span>; i++) {
+</span><span class="ln" data-n="4">        <span class="t-key">int</span> rest = <span class="t-num">1000000007</span> % i;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6">        rest = rest * <span class="t-num">3</span>;
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O0 -S -masm=intel -o - benchmark.c | grep -c div</kbd>
+1
+<kbd>$ gcc -std=c17 -O2 -S -masm=intel -o - benchmark.c | grep -c div</kbd>
+0</samp></pre></figure>
+<p><strong>What you see:</strong> &quot;A hundred million divisions in 0.0 seconds!&quot; With <code class="whole">-O0</code>, there is a division in the assembly. With <code class="whole">-O2</code>, there is none left.</p>
+<p><strong>Why:</strong> nobody uses the results. So nobody needs to calculate them.</p>
+<p><strong>Fixed:</strong> use the result: add everything up, and print the sum at the end.</p>
+<p><strong>How to avoid it:</strong> if a measurement is too good to be true, it is not true. Look at the assembly, or check whether twice the work takes twice as long.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code class="whole">volatile</code> everywhere</strong>, &quot;to be on the safe side&quot;. It switches off optimisation for these variables and hides the real mistake.</li>
+<li><strong>Tricks in place of clear code.</strong> <code class="whole">x &gt;&gt; 1</code> for <code class="whole">x / 2</code>, or one's own loop in place of <code class="whole">memcpy</code>. The compiler knows all of them, and often better ones.</li>
+<li><strong>Turning off optimisation for the finished program</strong> because of an unexplained mistake. It is still there. It is only asleep.</li>
+<li><strong><code class="whole">register</code></strong> in front of a variable. Compilers have been ignoring this wish for decades.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Does optimisation change my results?</strong> Not if the program has no undefined behaviour. For <code class="whole">double</code>, there is one exception: with <code class="whole">-ffast-math</code>, you allow the compiler to reorder calculations, and then the last digits can change. Without this option, it does not do so.</p>
+<p><strong>Why is <code class="whole">-O2</code> not simply always on?</strong> Translating takes longer, and debugging becomes harder. While writing, one wants it fast and simple.</p>
+<p><strong>May the compiler reorder my <code class="whole">printf</code> calls?</strong> No. Output is observable, and so is its order.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Use it as a second reviewer</span></p><p>With <code class="whole">-O2</code>, GCC follows the ways of the values more thoroughly. It finds unset variables, overflowing arrays and wrong <code class="whole">free</code> calls that it does not see with <code class="whole">-O0</code>. So translate with <code class="whole">-O2 -Wall -Wextra</code> before each commit, even if you use <code class="whole">-O0</code> for your daily work.</p>
+</section>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">&quot;Not a bug&quot;</span></p><p>In November 2002, somebody reported a serious problem to the developers of GCC. Their function deleted a password from memory with <code class="whole">memset</code> before it returned. But the finished program did not contain this <code class="whole">memset</code> any more. &quot;Optimizer removes code necessary for security&quot; is the title of the report, with the number 8537.</p>
+<p>The answer: this is not a bug. The C standard says nothing about &quot;deleting traces&quot;. It only knows observable behaviour, and an array that nobody reads any more is not part of it. The compiler had kept to the contract.</p>
+<p>Formally, that was right. But for all those who write software for passwords and keys, it was a shock. How many programs had this hole? Since then, the case has had an entry of its own in the large catalogue of typical security flaws (CWE-14). Many projects built their own functions for deleting, which the optimiser does not see through. It took more than twenty years until the C standard itself got one: <code class="whole">memset_explicit</code>, in C23.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="a-look-at-the-reasoning">A look at the reasoning</h2><span class="tag">Deeper</span></summary><p>The strangest effect comes from checks that are done too late:</p>
+
+<figure class="code"><figcaption><span class="file">too-late.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> <span class="t-fn">first</span>(<span class="t-key">const</span> <span class="t-key">int</span> *p)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">int</span> value = *p;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">    <span class="t-key">if</span> (p == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="6">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> value;
+</span><span class="ln" data-n="9">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O2 -S -masm=intel -fno-asynchronous-unwind-tables -o - too-late.c | grep -A3 &#x27;^first:&#x27;</kbd>
+first:
+	endbr64
+	mov	eax, DWORD PTR [rdi]
+	ret</samp></pre></figure>
+<p>The check for <code class="whole">NULL</code> has disappeared. The chain of thought: in the first line, <code class="whole">*p</code> is read. If <code class="whole">p</code> were <code class="whole">NULL</code>, this would be undefined. So it is not <code class="whole">NULL</code>. So the check is unnecessary.</p>
+<p>In 2009, exactly such a check, in the wrong order, opened a hole in the Linux kernel. You met it in <a href="02-08-when-c-makes-no-promise.html">When C makes no promise</a>. Since then, the kernel has been translated with <code>-fno-delete-null-pointer-checks</code>.</p>
+<p>Such options change the contract: <code class="whole">-fwrapv</code> makes the overflow of <code class="whole">int</code> defined (it wraps round), and <code class="whole">-fno-strict-aliasing</code> switches off the assumption about types. Large old projects use them. For your own code, it is better to keep to the normal contract, because it is the only one that holds everywhere.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li>The rule is in section 5.1.2.3 of the standard: a conforming implementation must reproduce only the observable behaviour of the abstract machine.</li>
+<li>If an execution of the program contains undefined behaviour, the standard makes no demands on it at all. According to the common reading, this also applies to what comes <em>before</em> the undefined operation. (For output that has already been given, C23 has clarified that it stays.)</li>
+<li>Accesses to a <code class="whole">volatile</code> variable happen strictly according to the rules of the abstract machine. What exactly &quot;access&quot; means is implementation-defined.</li>
+<li>Reordering across functions is possible only if the compiler knows their content. A call of an unknown function is a barrier for everything that this function could see. With <code class="whole">-flto</code> (link-time optimisation), it also looks into other files.</li>
+<li>An infinite loop without any side effect, whose condition is not a constant, may be assumed to end. <code class="whole">while (1) { }</code> is exempt from this.</li>
+<li>With several threads, &quot;observable&quot; also includes the rules of the memory model. See Part 15.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/09-02/</code>, and check them from there with
+<code>python3 ../../tools/try.py 09-02 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>What does this program print? And which of its lines will hardly leave a trace in the machine code with <code class="whole">-O2</code>?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> a = <span class="t-num">6</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> b = a * <span class="t-num">7</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> unused = b * b;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    a = <span class="t-num">100</span>;
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">1000</span>; i++) {
+</span><span class="ln" data-n="11">        unused++;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    a = <span class="t-num">5</span>;
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, a, b);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5 42</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>. Remove everything that does not belong to the observable behaviour. Three statements remain (one of them is <code class="whole">return 0;</code>).</p>
+
+<details class="hint"><summary>Hint</summary><p>Go backwards from <code class="whole">printf</code>: which values does it need?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Is <code class="whole">a = 100</code> ever read?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> b = <span class="t-num">6</span> * <span class="t-num">7</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, <span class="t-num">5</span>, b);
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5 42</samp></pre></figure></div></div></div>
+<p>This is approximately what the compiler makes of it, too. It would even put the 42 there directly.</p>
+</details><p>Save your program as <code>my-work/09-02/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-02 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-02 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-02#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the safe calculations</span></h3><p>Complete three functions so that they recognise an overflow <em>before</em> it happens. None of them may contain undefined behaviour, whatever the parameters are. Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* All three: store the result and return true, or return false in case of overflow. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">add</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">negate</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">divide</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-com">/* your code here: there are two cases in which it is not possible */</span>
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">int</span> r = <span class="t-num">0</span>;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-fn">assert</span>(<span class="t-fn">add</span>(<span class="t-num">2</span>, <span class="t-num">3</span>, &amp;r) &amp;&amp; r == <span class="t-num">5</span>);
+</span><span class="ln" data-n="27">    <span class="t-fn">assert</span>(<span class="t-fn">add</span>(INT_MAX, <span class="t-num">0</span>, &amp;r) &amp;&amp; r == INT_MAX);
+</span><span class="ln" data-n="28">    <span class="t-fn">assert</span>(!<span class="t-fn">add</span>(INT_MAX, <span class="t-num">1</span>, &amp;r));
+</span><span class="ln" data-n="29">    <span class="t-fn">assert</span>(!<span class="t-fn">add</span>(INT_MIN, -<span class="t-num">1</span>, &amp;r));
+</span><span class="ln" data-n="30">    <span class="t-fn">assert</span>(<span class="t-fn">add</span>(INT_MIN, INT_MAX, &amp;r) &amp;&amp; r == -<span class="t-num">1</span>);
+</span><span class="ln" data-n="31">    <span class="t-fn">assert</span>(<span class="t-fn">negate</span>(<span class="t-num">5</span>, &amp;r) &amp;&amp; r == -<span class="t-num">5</span>);
+</span><span class="ln" data-n="32">    <span class="t-fn">assert</span>(!<span class="t-fn">negate</span>(INT_MIN, &amp;r));
+</span><span class="ln" data-n="33">    <span class="t-fn">assert</span>(<span class="t-fn">divide</span>(-<span class="t-num">7</span>, <span class="t-num">2</span>, &amp;r) &amp;&amp; r == -<span class="t-num">3</span>);
+</span><span class="ln" data-n="34">    <span class="t-fn">assert</span>(!<span class="t-fn">divide</span>(<span class="t-num">1</span>, <span class="t-num">0</span>, &amp;r));
+</span><span class="ln" data-n="35">    <span class="t-fn">assert</span>(!<span class="t-fn">divide</span>(INT_MIN, -<span class="t-num">1</span>, &amp;r));
+</span><span class="ln" data-n="36">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="37">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="38">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>For <code class="whole">add</code>, treat positive and negative <code class="whole">b</code> separately. If <code class="whole">b &gt; 0</code>: is <code class="whole">a &gt; INT_MAX - b</code>?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>There is one negative number more than there are positive ones. So <code class="whole">-INT_MIN</code> does not exist, and <code class="whole">INT_MIN / -1</code> would be the same number.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* All three: store the result and return true, or return false in case of overflow. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">add</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> ((b &gt; <span class="t-num">0</span> &amp;&amp; a &gt; INT_MAX - b) || (b &lt; <span class="t-num">0</span> &amp;&amp; a &lt; INT_MIN - b)) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    *result = a + b;
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">negate</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (a == INT_MIN) {
+</span><span class="ln" data-n="19">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    *result = -a;
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">divide</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">if</span> (b == <span class="t-num">0</span> || (a == INT_MIN &amp;&amp; b == -<span class="t-num">1</span>)) {
+</span><span class="ln" data-n="28">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    *result = a / b;
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">int</span> r = <span class="t-num">0</span>;
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-fn">assert</span>(<span class="t-fn">add</span>(<span class="t-num">2</span>, <span class="t-num">3</span>, &amp;r) &amp;&amp; r == <span class="t-num">5</span>);
+</span><span class="ln" data-n="39">    <span class="t-fn">assert</span>(<span class="t-fn">add</span>(INT_MAX, <span class="t-num">0</span>, &amp;r) &amp;&amp; r == INT_MAX);
+</span><span class="ln" data-n="40">    <span class="t-fn">assert</span>(!<span class="t-fn">add</span>(INT_MAX, <span class="t-num">1</span>, &amp;r));
+</span><span class="ln" data-n="41">    <span class="t-fn">assert</span>(!<span class="t-fn">add</span>(INT_MIN, -<span class="t-num">1</span>, &amp;r));
+</span><span class="ln" data-n="42">    <span class="t-fn">assert</span>(<span class="t-fn">add</span>(INT_MIN, INT_MAX, &amp;r) &amp;&amp; r == -<span class="t-num">1</span>);
+</span><span class="ln" data-n="43">    <span class="t-fn">assert</span>(<span class="t-fn">negate</span>(<span class="t-num">5</span>, &amp;r) &amp;&amp; r == -<span class="t-num">5</span>);
+</span><span class="ln" data-n="44">    <span class="t-fn">assert</span>(!<span class="t-fn">negate</span>(INT_MIN, &amp;r));
+</span><span class="ln" data-n="45">    <span class="t-fn">assert</span>(<span class="t-fn">divide</span>(-<span class="t-num">7</span>, <span class="t-num">2</span>, &amp;r) &amp;&amp; r == -<span class="t-num">3</span>);
+</span><span class="ln" data-n="46">    <span class="t-fn">assert</span>(!<span class="t-fn">divide</span>(<span class="t-num">1</span>, <span class="t-num">0</span>, &amp;r));
+</span><span class="ln" data-n="47">    <span class="t-fn">assert</span>(!<span class="t-fn">divide</span>(INT_MIN, -<span class="t-num">1</span>, &amp;r));
+</span><span class="ln" data-n="48">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="49">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="50">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>All tests passed.</samp></pre></figure></div></div></div>
+<p>C23 brings <code class="whole">ckd_add</code> and its siblings for this in <code class="whole">stdckdint.h</code>. GCC has had <code class="whole">__builtin_add_overflow</code> for a long time.</p>
+</details><p>Save your program as <code>my-work/09-02/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-02 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-02 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-02#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the average</span></h3><p>With <code class="whole">-O0</code>, this program sometimes prints the right thing. It should print <code class="whole">average 20</code> and then <code class="whole">no values</code>, with <em>every</em> option. There are three cases of undefined behaviour in it. Save it as <code class="whole">ex3.c</code>, and translate it with <code class="whole">-O0</code>, <code class="whole">-O2</code> and the sanitizers.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">average</span>(<span class="t-key">const</span> <span class="t-key">int</span> *values, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> first = values[<span class="t-num">0</span>];
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> total;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (values == NULL || count == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="9">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt;= count; i++) {
+</span><span class="ln" data-n="12">        total += values[i];
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> (first + total) / count;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">const</span> <span class="t-key">int</span> values[] = {<span class="t-num">10</span>, <span class="t-num">20</span>, <span class="t-num">30</span>};
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> result = <span class="t-fn">average</span>(values, <span class="t-num">3</span>);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;average %d\n&quot;</span>, result);
+</span><span class="ln" data-n="23">    result = <span class="t-fn">average</span>(NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (result &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="25">        <span class="t-fn">printf</span>(<span class="t-str">&quot;no values\n&quot;</span>);
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>In which order do the check and the first access stand?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Which value does <code class="whole">total</code> have before the loop? And which element is the last one that is read?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">average</span>(<span class="t-key">const</span> <span class="t-key">int</span> *values, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">if</span> (values == NULL || count == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="8">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="11">        total += values[i];
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> total / count;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">const</span> <span class="t-key">int</span> values[] = {<span class="t-num">10</span>, <span class="t-num">20</span>, <span class="t-num">30</span>};
+</span><span class="ln" data-n="19">    <span class="t-key">int</span> result = <span class="t-fn">average</span>(values, <span class="t-num">3</span>);
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;average %d\n&quot;</span>, result);
+</span><span class="ln" data-n="22">    result = <span class="t-fn">average</span>(NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (result &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="24">        <span class="t-fn">printf</span>(<span class="t-str">&quot;no values\n&quot;</span>);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>average 20
+no values</samp></pre></figure></div></div></div>
+<p>The access before the check, <code class="whole">total</code> without a start value, and the element <code class="whole">values[3]</code>.</p>
+</details><p>Save your program as <code>my-work/09-02/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-02 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-02 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-02#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Be the optimiser yourself. A tiny program for an imaginary machine consists of lines like these:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">a = 5
+</span><span class="ln" data-n="2">b = 7
+</span><span class="ln" data-n="3">a = 9
+</span><span class="ln" data-n="4">print a
+</span><span class="ln" data-n="5">c = 3
+</span></code></pre></figure>
+<p>Variables are single small letters. There is only the assignment of a whole number and <code class="whole">print</code>. Write a program <code class="whole">ex4.c</code> that reads at most 100 such lines and prints only the assignments that are <em>needed</em>, and all the <code class="whole">print</code> lines, in the same order:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">a = 9
+</span><span class="ln" data-n="2">print a
+</span></code></pre></figure>
+<p>(<code class="whole">a = 5</code> is a dead store, because <code class="whole">a</code> is written again before it is read. <code class="whole">b</code> and <code class="whole">c</code> are never read.)</p>
+
+<details class="hint"><summary>Hint</summary><p>Read everything into an array of structures first. Then go through it <em>backwards</em>. For each variable, remember whether its value will still be needed.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Backwards: with <code class="whole">print a</code>, <code class="whole">a</code> is needed. With <code class="whole">a = 5</code>: if <code class="whole">a</code> is needed, keep the line, and after that (that is, further up) <code class="whole">a</code> is not needed any more. If it is not needed, remove the line.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { MAX = <span class="t-num">100</span>, LETTERS = <span class="t-num">26</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> line {
+</span><span class="ln" data-n="7">    <span class="t-key">bool</span> is_print;
+</span><span class="ln" data-n="8">    <span class="t-key">bool</span> keep;
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> name;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> value;                  <span class="t-com">/* only for an assignment */</span>
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">struct</span> line program[MAX] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="16">    <span class="t-key">bool</span> needed[LETTERS] = {<span class="t-key">false</span>};
+</span><span class="ln" data-n="17">    <span class="t-key">char</span> text[<span class="t-num">32</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="18">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">while</span> (count &lt; MAX &amp;&amp; <span class="t-fn">fgets</span>(text, <span class="t-key">sizeof</span> text, stdin) != NULL) {
+</span><span class="ln" data-n="21">        <span class="t-key">struct</span> line *l = &amp;program[count];
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">        l-&gt;is_print = <span class="t-fn">sscanf</span>(text, <span class="t-str">&quot;print %c&quot;</span>, &amp;l-&gt;name) == <span class="t-num">1</span>;
+</span><span class="ln" data-n="24">        <span class="t-key">if</span> (!l-&gt;is_print &amp;&amp; <span class="t-fn">sscanf</span>(text, <span class="t-str">&quot;%c = %d&quot;</span>, &amp;l-&gt;name, &amp;l-&gt;value) != <span class="t-num">2</span>) {
+</span><span class="ln" data-n="25">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="26">        }
+</span><span class="ln" data-n="27">        <span class="t-key">if</span> (l-&gt;name &lt; <span class="t-str">&#x27;a&#x27;</span> || l-&gt;name &gt; <span class="t-str">&#x27;z&#x27;</span>) {
+</span><span class="ln" data-n="28">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="29">        }
+</span><span class="ln" data-n="30">        count++;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-key">for</span> (<span class="t-key">int</span> i = count - <span class="t-num">1</span>; i &gt;= <span class="t-num">0</span>; i--) {
+</span><span class="ln" data-n="34">        <span class="t-key">int</span> k = program[i].name - <span class="t-str">&#x27;a&#x27;</span>;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">        program[i].keep = program[i].is_print || needed[k];
+</span><span class="ln" data-n="37">        needed[k] = program[i].is_print;
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="41">        <span class="t-key">if</span> (program[i].keep &amp;&amp; program[i].is_print) {
+</span><span class="ln" data-n="42">            <span class="t-fn">printf</span>(<span class="t-str">&quot;print %c\n&quot;</span>, program[i].name);
+</span><span class="ln" data-n="43">        } <span class="t-key">else</span> <span class="t-key">if</span> (program[i].keep) {
+</span><span class="ln" data-n="44">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%c = %d\n&quot;</span>, program[i].name, program[i].value);
+</span><span class="ln" data-n="45">        }
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a = 5
+b = 7
+a = 9
+print a
+c = 3
+a = 9
+print a</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>x = 1
+print x
+print x
+x = 2
+x = 3
+print x
+x = 1
+print x
+print x
+x = 3
+print x</samp></pre></figure></div></div></div>
+<p>This is a real optimisation, and real compilers also do it backwards. It is called <em>liveness analysis</em>: at which places is a variable still &quot;alive&quot;? (The program relies on the small letters lying next to each other, as in ASCII.)</p>
+</details><p>Save your program as <code>my-work/09-02/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-02 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-02 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-02#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Folding with variables</span></h3><p>Extend the machine from exercise 4: on the right of an assignment, there may now also be a sum of two operands, each of them a number or a variable:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">a = 2
+</span><span class="ln" data-n="2">b = a + 3
+</span><span class="ln" data-n="3">c = b + b
+</span><span class="ln" data-n="4">print c
+</span></code></pre></figure>
+<p>Your optimiser goes through the program <em>forwards</em>, and remembers which variables have a known value. If both operands are known, it calculates the result. After that, dead stores are removed as before. From the example, this remains:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">c = 10
+</span><span class="ln" data-n="2">print c
+</span></code></pre></figure>
+<p>There is one more instruction, <code class="whole">read a</code>: the value comes from outside, and is not known. <code class="whole">read</code> may never be removed (it is observable). Test with:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">read a
+</span><span class="ln" data-n="2">b = 4
+</span><span class="ln" data-n="3">c = a + b
+</span><span class="ln" data-n="4">b = c + 1
+</span><span class="ln" data-n="5">print b
+</span></code></pre></figure>
+<p>This must become</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">read a
+</span><span class="ln" data-n="2">c = a + 4
+</span><span class="ln" data-n="3">b = c + 1
+</span><span class="ln" data-n="4">print b
+</span></code></pre></figure>
+<p>You may assume that there is exactly one space between the parts, and that no variable is used before it has a value.</p>
+
+<details class="hint"><summary>Hint</summary><p>A structure <code>struct operand { bool is_name; char name; long value; }</code>, and for a line: the kind (read, print, assign), the target, the number of operands, and two operands.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Forwards: replace each operand whose variable is known with its value. If all operands of an assignment are numbers, add them up into one, and remember the target as known. With <code class="whole">read</code> or an unknown result, the target becomes unknown. Backwards: a line that is kept also <em>needs</em> the variables on its right.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { MAX = <span class="t-num">100</span>, LETTERS = <span class="t-num">26</span> };
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> kind { KIND_READ, KIND_PRINT, KIND_ASSIGN };
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">struct</span> operand {
+</span><span class="ln" data-n="11">    <span class="t-key">bool</span> is_name;
+</span><span class="ln" data-n="12">    <span class="t-key">char</span> name;
+</span><span class="ln" data-n="13">    <span class="t-key">long</span> value;
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">struct</span> line {
+</span><span class="ln" data-n="17">    <span class="t-key">enum</span> kind kind;
+</span><span class="ln" data-n="18">    <span class="t-key">bool</span> keep;
+</span><span class="ln" data-n="19">    <span class="t-key">char</span> target;
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> operands;               <span class="t-com">/* 1 or 2 for an assignment */</span>
+</span><span class="ln" data-n="21">    <span class="t-key">struct</span> operand operand[<span class="t-num">2</span>];
+</span><span class="ln" data-n="22">};
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse_operand</span>(<span class="t-key">const</span> <span class="t-key">char</span> *word, <span class="t-key">struct</span> operand *o)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">if</span> (<span class="t-fn">islower</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)word[<span class="t-num">0</span>]) &amp;&amp; word[<span class="t-num">1</span>] == <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="29">        *o = (<span class="t-key">struct</span> operand){.is_name = <span class="t-key">true</span>, .name = word[<span class="t-num">0</span>]};
+</span><span class="ln" data-n="30">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    *o = (<span class="t-key">struct</span> operand){.value = <span class="t-fn">strtol</span>(word, &amp;end, <span class="t-num">10</span>)};
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> end != word &amp;&amp; *end == <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse_line</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">struct</span> line *l)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-key">char</span> target[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="39">    <span class="t-key">char</span> left[<span class="t-num">16</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="40">    <span class="t-key">char</span> right[<span class="t-num">16</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    *l = (<span class="t-key">struct</span> line){<span class="t-num">0</span>};
+</span><span class="ln" data-n="43">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(text, <span class="t-str">&quot;read %1[a-z]&quot;</span>, target) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="44">        l-&gt;kind = KIND_READ;
+</span><span class="ln" data-n="45">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(text, <span class="t-str">&quot;print %1[a-z]&quot;</span>, target) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="46">        l-&gt;kind = KIND_PRINT;
+</span><span class="ln" data-n="47">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="48">        <span class="t-key">int</span> found = <span class="t-fn">sscanf</span>(text, <span class="t-str">&quot;%1[a-z] = %15s + %15s&quot;</span>, target, left, right);
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">        <span class="t-key">if</span> (found &lt; <span class="t-num">2</span>) {
+</span><span class="ln" data-n="51">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="52">        }
+</span><span class="ln" data-n="53">        l-&gt;kind = KIND_ASSIGN;
+</span><span class="ln" data-n="54">        l-&gt;operands = found - <span class="t-num">1</span>;
+</span><span class="ln" data-n="55">        <span class="t-key">if</span> (!<span class="t-fn">parse_operand</span>(left, &amp;l-&gt;operand[<span class="t-num">0</span>])
+</span><span class="ln" data-n="56">            || (l-&gt;operands == <span class="t-num">2</span> &amp;&amp; !<span class="t-fn">parse_operand</span>(right, &amp;l-&gt;operand[<span class="t-num">1</span>]))) {
+</span><span class="ln" data-n="57">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="58">        }
+</span><span class="ln" data-n="59">    }
+</span><span class="ln" data-n="60">    l-&gt;target = target[<span class="t-num">0</span>];
+</span><span class="ln" data-n="61">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="62">}
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">fold</span>(<span class="t-key">struct</span> line program[], <span class="t-key">int</span> count)
+</span><span class="ln" data-n="65">{
+</span><span class="ln" data-n="66">    <span class="t-key">bool</span> known[LETTERS] = {<span class="t-key">false</span>};
+</span><span class="ln" data-n="67">    <span class="t-key">long</span> value[LETTERS] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="68"> 
+</span><span class="ln" data-n="69">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="70">        <span class="t-key">struct</span> line *l = &amp;program[i];
+</span><span class="ln" data-n="71">        <span class="t-key">int</span> t = l-&gt;target - <span class="t-str">&#x27;a&#x27;</span>;
+</span><span class="ln" data-n="72">        <span class="t-key">bool</span> all_numbers = <span class="t-key">true</span>;
+</span><span class="ln" data-n="73"> 
+</span><span class="ln" data-n="74">        <span class="t-key">if</span> (l-&gt;kind == KIND_READ) {
+</span><span class="ln" data-n="75">            known[t] = <span class="t-key">false</span>;
+</span><span class="ln" data-n="76">        }
+</span><span class="ln" data-n="77">        <span class="t-key">if</span> (l-&gt;kind != KIND_ASSIGN) {
+</span><span class="ln" data-n="78">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="79">        }
+</span><span class="ln" data-n="80">        <span class="t-key">for</span> (<span class="t-key">int</span> k = <span class="t-num">0</span>; k &lt; l-&gt;operands; k++) {
+</span><span class="ln" data-n="81">            <span class="t-key">struct</span> operand *o = &amp;l-&gt;operand[k];
+</span><span class="ln" data-n="82"> 
+</span><span class="ln" data-n="83">            <span class="t-key">if</span> (o-&gt;is_name &amp;&amp; known[o-&gt;name - <span class="t-str">&#x27;a&#x27;</span>]) {
+</span><span class="ln" data-n="84">                *o = (<span class="t-key">struct</span> operand){.value = value[o-&gt;name - <span class="t-str">&#x27;a&#x27;</span>]};
+</span><span class="ln" data-n="85">            }
+</span><span class="ln" data-n="86">            all_numbers = all_numbers &amp;&amp; !o-&gt;is_name;
+</span><span class="ln" data-n="87">        }
+</span><span class="ln" data-n="88">        <span class="t-key">if</span> (all_numbers &amp;&amp; l-&gt;operands == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="89">            l-&gt;operand[<span class="t-num">0</span>].value += l-&gt;operand[<span class="t-num">1</span>].value;
+</span><span class="ln" data-n="90">            l-&gt;operands = <span class="t-num">1</span>;
+</span><span class="ln" data-n="91">        }
+</span><span class="ln" data-n="92">        known[t] = all_numbers;
+</span><span class="ln" data-n="93">        value[t] = l-&gt;operand[<span class="t-num">0</span>].value;
+</span><span class="ln" data-n="94">    }
+</span><span class="ln" data-n="95">}
+</span><span class="ln" data-n="96"> 
+</span><span class="ln" data-n="97"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">mark_needed</span>(<span class="t-key">struct</span> line program[], <span class="t-key">int</span> count)
+</span><span class="ln" data-n="98">{
+</span><span class="ln" data-n="99">    <span class="t-key">bool</span> needed[LETTERS] = {<span class="t-key">false</span>};
+</span><span class="ln" data-n="100"> 
+</span><span class="ln" data-n="101">    <span class="t-key">for</span> (<span class="t-key">int</span> i = count - <span class="t-num">1</span>; i &gt;= <span class="t-num">0</span>; i--) {
+</span><span class="ln" data-n="102">        <span class="t-key">struct</span> line *l = &amp;program[i];
+</span><span class="ln" data-n="103">        <span class="t-key">int</span> t = l-&gt;target - <span class="t-str">&#x27;a&#x27;</span>;
+</span><span class="ln" data-n="104"> 
+</span><span class="ln" data-n="105">        <span class="t-key">if</span> (l-&gt;kind == KIND_PRINT) {
+</span><span class="ln" data-n="106">            l-&gt;keep = <span class="t-key">true</span>;
+</span><span class="ln" data-n="107">            needed[t] = <span class="t-key">true</span>;
+</span><span class="ln" data-n="108">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="109">        }
+</span><span class="ln" data-n="110">        l-&gt;keep = l-&gt;kind == KIND_READ || needed[t];
+</span><span class="ln" data-n="111">        needed[t] = <span class="t-key">false</span>;
+</span><span class="ln" data-n="112">        <span class="t-key">for</span> (<span class="t-key">int</span> k = <span class="t-num">0</span>; l-&gt;keep &amp;&amp; k &lt; l-&gt;operands; k++) {
+</span><span class="ln" data-n="113">            <span class="t-key">if</span> (l-&gt;operand[k].is_name) {
+</span><span class="ln" data-n="114">                needed[l-&gt;operand[k].name - <span class="t-str">&#x27;a&#x27;</span>] = <span class="t-key">true</span>;
+</span><span class="ln" data-n="115">            }
+</span><span class="ln" data-n="116">        }
+</span><span class="ln" data-n="117">    }
+</span><span class="ln" data-n="118">}
+</span><span class="ln" data-n="119"> 
+</span><span class="ln" data-n="120"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_line</span>(<span class="t-key">const</span> <span class="t-key">struct</span> line *l)
+</span><span class="ln" data-n="121">{
+</span><span class="ln" data-n="122">    <span class="t-key">if</span> (l-&gt;kind != KIND_ASSIGN) {
+</span><span class="ln" data-n="123">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s %c\n&quot;</span>, l-&gt;kind == KIND_READ ? <span class="t-str">&quot;read&quot;</span> : <span class="t-str">&quot;print&quot;</span>, l-&gt;target);
+</span><span class="ln" data-n="124">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="125">    }
+</span><span class="ln" data-n="126">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%c =&quot;</span>, l-&gt;target);
+</span><span class="ln" data-n="127">    <span class="t-key">for</span> (<span class="t-key">int</span> k = <span class="t-num">0</span>; k &lt; l-&gt;operands; k++) {
+</span><span class="ln" data-n="128">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s&quot;</span>, k &gt; <span class="t-num">0</span> ? <span class="t-str">&quot; + &quot;</span> : <span class="t-str">&quot; &quot;</span>);
+</span><span class="ln" data-n="129">        <span class="t-key">if</span> (l-&gt;operand[k].is_name) {
+</span><span class="ln" data-n="130">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%c&quot;</span>, l-&gt;operand[k].name);
+</span><span class="ln" data-n="131">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="132">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld&quot;</span>, l-&gt;operand[k].value);
+</span><span class="ln" data-n="133">        }
+</span><span class="ln" data-n="134">    }
+</span><span class="ln" data-n="135">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="136">}
+</span><span class="ln" data-n="137"> 
+</span><span class="ln" data-n="138"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="139">{
+</span><span class="ln" data-n="140">    <span class="t-key">static</span> <span class="t-key">struct</span> line program[MAX];
+</span><span class="ln" data-n="141">    <span class="t-key">char</span> text[<span class="t-num">64</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="142">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="143"> 
+</span><span class="ln" data-n="144">    <span class="t-key">while</span> (count &lt; MAX &amp;&amp; <span class="t-fn">fgets</span>(text, <span class="t-key">sizeof</span> text, stdin) != NULL) {
+</span><span class="ln" data-n="145">        <span class="t-key">if</span> (!<span class="t-fn">parse_line</span>(text, &amp;program[count])) {
+</span><span class="ln" data-n="146">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="147">        }
+</span><span class="ln" data-n="148">        count++;
+</span><span class="ln" data-n="149">    }
+</span><span class="ln" data-n="150">    <span class="t-fn">fold</span>(program, count);
+</span><span class="ln" data-n="151">    <span class="t-fn">mark_needed</span>(program, count);
+</span><span class="ln" data-n="152">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="153">        <span class="t-key">if</span> (program[i].keep) {
+</span><span class="ln" data-n="154">            <span class="t-fn">print_line</span>(&amp;program[i]);
+</span><span class="ln" data-n="155">        }
+</span><span class="ln" data-n="156">    }
+</span><span class="ln" data-n="157">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="158">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>read a
+b = 4
+c = a + b
+b = c + 1
+print b
+read a
+c = a + 4
+b = c + 1
+print b</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a = 2
+b = a + 3
+c = b + b
+print c
+c = 10
+print c</samp></pre></figure></div></div></div>
+<p>Two simple passes, and yet, the first example shrinks to its result. GCC does the same thing with more than two hundred such passes, and one makes work for the next one: only because the values were put in did <code class="whole">a = 2</code> become a dead store.</p>
+</details><p>Save your program as <code>my-work/09-02/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-02 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-02 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-02#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What must the compiler keep?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Every line of the source code</span><span class="fb" hidden>Lines can be combined, moved or left out.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>The observable behaviour, such as the output and its order</span><span class="fb" hidden>Yes. This is the as-if rule.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The running time</span><span class="fb" hidden>On the contrary, it is supposed to become shorter.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The menu is fixed, and not the kitchen.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why may the compiler remove the check <code class="whole">if (x + 1 &lt; x)</code> for an <code class="whole">int</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Because comparisons are slow</span><span class="fb" hidden>This would not be a reason to change the behaviour.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Because it is a bug in GCC</span><span class="fb" hidden>It keeps to the contract.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>Because it would be true only after an overflow, and an overflow is undefined</span><span class="fb" hidden>Yes. The compiler may assume that it does not happen.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>So check before the calculation, and not after it.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program works with <code class="whole">-O0</code> and crashes with <code class="whole">-O2</code>. What is the most likely reason?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The optimiser is broken</span><span class="fb" hidden>This happens, but very rarely.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>Undefined behaviour in the program</span><span class="fb" hidden>Yes. It was there before. It just did not show.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">-O2</code> is only meant for large programs</span><span class="fb" hidden>It is suitable for all programs.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The sanitizers are the next step.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">volatile</code> say to the compiler?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>&quot;Optimise this variable particularly well.&quot;</span><span class="fb" hidden>On the contrary.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>&quot;Really do every access, because the value can change without your seeing it.&quot;</span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>&quot;This variable is constant.&quot;</span><span class="fb" hidden>That would be <code class="whole">const</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>For hardware registers and signals, and not as a cure-all.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>The standard describes an abstract machine. The real program only has to behave as if it were this machine.</li>
+<li>Observable are output, interaction, and accesses to <code class="whole">volatile</code>. Time, variables and steps are not.</li>
+<li>The compiler assumes that there is no undefined behaviour, and draws conclusions from this.</li>
+<li>What can disappear: empty waiting loops, writes that nobody reads, repeated reading of a variable, checks after the damage.</li>
+<li>Write clearly. The small tricks are the compiler's job, and the right method is yours.</li>
+<li>Test with <code class="whole">-O0</code> and with <code class="whole">-O2</code>. Differences are nearly always undefined behaviour.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>debug</td>
+  <td><code class="whole">-O0 -g</code> or <code class="whole">-Og -g</code></td>
+</tr>
+<tr>
+  <td>finished program</td>
+  <td><code class="whole">-O2</code></td>
+</tr>
+<tr>
+  <td>small program</td>
+  <td><code class="whole">-Os</code></td>
+</tr>
+<tr>
+  <td>really read each time</td>
+  <td><code class="whole">volatile</code></td>
+</tr>
+<tr>
+  <td>delete secrets</td>
+  <td><code class="whole">explicit_bzero</code>, C23: <code class="whole">memset_explicit</code></td>
+</tr>
+<tr>
+  <td>check for overflow</td>
+  <td><code class="whole">if (x &gt; INT_MAX - 100)</code> before calculating</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Now you know what happens between the source text and the assembly. But <code class="whole">gcc hello.c -o hello</code> does even more. Where does <code class="whole">printf</code> come from? What is in an <code class="whole">.o</code> file? And why are there mistakes that appear only when the compiler has long been finished? In the next chapter, you take the whole path apart, and look at the file after every single step.</p>
+
+<label class="tick read"><input type="checkbox" data-read="09-02-what-the-optimiser-may-do"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="09-01-how-a-compiler-works.html"><small>Previous</small>How a compiler works</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

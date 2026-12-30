@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Review 09-01** (drafted, passes the check), then write 09-02.
+**Review 09-02** (drafted, passes the check), then write 09-03.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat (v5, 09-99) starts from the solution of 08-99. No warm-up; include true stories.
 
@@ -594,7 +594,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Project: thermostat v4: structs and enums
 
 ### Part 9: Larger programs and how they are built
-- 09-01-how-a-compiler-works | How a compiler works | todo
+- 09-01-how-a-compiler-works | How a compiler works | reviewed
 - 09-02-what-the-optimiser-may-do | What the optimiser may do | todo
 - 09-03-how-the-build-works | How the build works | todo
 - 09-04-symbols-and-linking | Symbols and linking | todo

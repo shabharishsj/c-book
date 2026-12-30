@@ -329,16 +329,16 @@ Before finishing a chapter, check its text against its lines here and update the
 08-99 | reviewed | part project and mixed revision quiz
 
 ## Part 9: Larger programs and how they are built
-09-01 | todo | why a compiler is needed
-09-01 | todo | compiler vs interpreter
-09-01 | todo | tokens
-09-01 | todo | syntax tree
-09-01 | todo | meaning and type checks
-09-01 | todo | intermediate code
-09-01 | todo | assembly output
-09-01 | todo | why errors and warnings appear
-09-01 | todo | what a compiler cannot catch
-09-01 | todo | one line of C through every step
+09-01 | reviewed | why a compiler is needed
+09-01 | reviewed | compiler vs interpreter
+09-01 | reviewed | tokens
+09-01 | reviewed | syntax tree
+09-01 | reviewed | meaning and type checks
+09-01 | reviewed | intermediate code
+09-01 | reviewed | assembly output
+09-01 | reviewed | why errors and warnings appear
+09-01 | reviewed | what a compiler cannot catch
+09-01 | reviewed | one line of C through every step
 09-02 | todo | optimisation
 09-02 | todo | the abstract machine
 09-02 | todo | observable behaviour
