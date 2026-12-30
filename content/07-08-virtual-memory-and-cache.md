@@ -81,9 +81,10 @@ So between them, there are small, very fast memories, the **caches**. What is fe
 
 The most important thing about it for you: the cache never fetches a single number. It always fetches a **cache line** of mostly 64 bytes. So if you read `grid[0][0]`, the next 15 `int`s arrive at the same time, for free.
 
-```layers alt="A cache line of 64 bytes holds 16 ints. Reading along a row, one fetch serves 16 numbers. Reading down a column, each number is in a line of its own."
-along the row | fetch, 15 for free | fetch, 15 for free | ...
-down the column | fetch | fetch | fetch | ...
+```layers alt="The numbers in the order in which they are read. Along the row, the first one has to be fetched, the 2nd to the 16th have arrived with it, and the 17th has to be fetched again. Down the column, each number lies in a line of its own and has to be fetched."
+Number | 1st | 2nd | 3rd | ... | 16th | 17th
+Along the row | wait | free | free | free | free | wait
+Down the column | wait | wait | wait | wait | wait | wait
 ```
 
 That solves the riddle. Along the rows, one of 16 accesses has to wait. Down the columns, the next number is 16,000 bytes further. Every access needs a new line. And until you come to the second column, the first lines have long been pushed out again. (The second way is not 16 times slower, because the processor does not only wait. It works on several accesses at the same time.)
@@ -123,12 +124,19 @@ But the order of the steps is always: first write it correctly and simply. Then 
 
 Start the same program twice at the same time. In GDB, both of them have a variable at the address `0x7fffffffe52c`, for example. Two programs, the same address, and yet each has its own value. How is that possible?
 
-The addresses that a program sees are **virtual**. For each access, the processor translates them into a **physical** address, that of the real memory chip. For this, there is a table for each process. It is divided into **pages** of 4096 bytes:
+```layers alt="Program A and program B both use the virtual address 7fff...e52c. For A, the table leads to the physical address 1a40052c, for B to 3f91752c. There lie two different values."
+| Program A | Program B
+Address in the program | `0x7fffffffe52c` | `0x7fffffffe52c`
+Real place in the memory chip | `0x1a40052c` | `0x3f91752c`
+Value there | 5 | 99
+```
+
+(The real places are only an example.) The addresses that a program sees are **virtual**. For each access, the processor translates them into a **physical** address, that of the real memory chip. For this, there is a table for each process. It is divided into **pages** of 4096 bytes:
 
 ```flow alt="A program uses a virtual address. The page table of this process says in which physical page it lies. If there is an entry, the access is made. If not, the operating system decides: provide a page, or stop the program."
-virtual address -> page table of this process: is there an entry? -yes-> physical address in the RAM [good]
-page table of this process: is there an entry? -no-> was this area promised to the program? -yes-> provide a page
-was this area promised to the program? -no-> SIGSEGV [bad]
+The program uses a virtual address -> Is there an entry for it in the page table of this process? -yes-> The processor goes to the physical address in the RAM [good]
+Is there an entry for it in the page table of this process? -no-> Was this area promised to the program, for example by `malloc`? -yes-> The system provides a page, and the program goes on
+Was this area promised to the program, for example by `malloc`? -no-> Segmentation fault: the program is stopped [bad]
 ```
 
 This explains many things that you have already seen:
