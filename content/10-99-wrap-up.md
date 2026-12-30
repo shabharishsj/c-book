@@ -1,10 +1,14 @@
 # Part 10 wrap-up
 
-On the morning of 1 January 2011, many people overslept. Their iPhone lay beside the bed, the alarm was set, and it had not made a sound. Only alarms that were meant to ring *once* were affected. Those that repeated every day or every week worked. Apple confirmed the fault, did not name a cause, and announced that everything would be right again on 3 January. Until then, the advice was: set a repeating alarm. On 3 January, some people still reported silent phones.
+On the morning of 1 January 2011, many people overslept. The evening before, they had set the alarm on their iPhone. In the morning, it did not ring.
 
-Nothing had been changed on these phones, no new version had arrived. Only the date was a new one. Code that deals with time can work for months, and then fail on a certain day. That is why it needs tests that do not wait for this day, but bring it about.
+Not all alarms were affected. On the iPhone, you can set an alarm that rings only *once*, or one that repeats, for example every weekday. The repeating ones worked. The ones for a single day stayed silent. Apple confirmed the fault, and said that everything would work again on 3 January. Until then, people should set a repeating alarm. The company did not say what the cause was. On 3 January, some people still reported silent phones.
 
-Your thermostat gets a clock now. It writes a journal with the time of each reading, and calculates from it how the day went. And from the beginning, it is built in such a way that you can put its clock forward, to New Year's Eve, or to the night when summer time begins.
+The interesting thing is what had *not* happened. Nobody had installed a new version that night. It was the same program as the day before. Only the date was different. A program that deals with time can work for months, and then fail on one certain day.
+
+How do you find such a mistake before your customers do? You cannot wait for New Year's Day. You need a way to tell the program: "pretend that it is 31 December, 23:50."
+
+Your thermostat gets a clock now. It writes a journal with the time of each reading, and calculates from it how the day went. And from the beginning, it is built in such a way that you can set its clock to any moment, also to New Year's Eve.
 
 ::: goals
 - Use the standard library in a larger program: time, numbers from text, sorting, mathematics

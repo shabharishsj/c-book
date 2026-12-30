@@ -165,11 +165,18 @@ A tool that is read by other programs, a server, or a device: no `setlocale` at 
 :::
 
 ::: bug-story No class without a dot
-In July 2002, somebody reported a strange fault in PHP, a language in which many websites are written. Their website worked in English, Spanish, French and Greek. As soon as they switched to Turkish, the program broke off: a part of it with the name `InfoOracle` did not exist, it said. But it was there. If they wrote the name in small letters, it was found.
+PHP is a language in which many websites are written. In PHP, you can give names to the parts of your program. For some of these names, capital and small letters make no difference: `InfoOracle` and `infooracle` mean the same part. PHP does this with a simple trick. It turns every name into small letters, both when it stores the name and when it looks for it. Then both are always equal.
 
-What had happened? In PHP, capital and small letters make no difference in such names. So the program turned each name into small letters before it searched. For this, it used a function that follows the locale. In most languages, the small letter of `I` is `i`. In Turkish, it is not. There are two different letters: `I` belongs to `ı` without a dot, and `İ` belongs to `i`. The result was a name that nobody had ever stored.
+In July 2002, somebody reported a strange fault. Their website could be shown in several languages. In English, Spanish, French and Greek, everything worked. As soon as they switched it to Turkish, it stopped with an error: the part `InfoOracle` did not exist. But it did.
 
-The fault was repaired, but came back in a later version. In the end, a function was needed that knows only the 26 letters of ASCII, and does not ask where it is.
+This is what had happened:
+
+1. PHP read the program, still with the normal settings. It stored the name in small letters: `infooracle`.
+2. The website switched to Turkish, with `setlocale`.
+3. Now PHP looked for `InfoOracle`, and turned it into small letters again. But in Turkish, the small letter of `I` is not `i`. Turkish has two different letters: `I` and `ı` without a dot belong together, and so do `İ` and `i` with a dot.
+4. So this time, the name did not become `infooracle`. PHP looked for the changed name, and did not find it.
+
+The fault was repaired, but came back in a later version. The lasting solution was a function that knows only the 26 letters from `A` to `Z`, and pays no attention to any language.
 
 The lesson: names in a program, commands and keys in files are not language. Never treat them with the rules of a country.
 :::

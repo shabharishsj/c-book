@@ -317,11 +317,18 @@ It gets worse. There is a specifier that does not print, but *writes*: `%n` stor
 (On Ubuntu, GCC warns without your having to ask. On other systems, you need the option `-Wformat=2`.)
 
 ::: bug-story Seven years in the open
-In the year 2000, WU-FTPD was one of the most widely used programs for making files available on the internet. It had a command with which a user could start certain harmless tools on the server. The server confirmed the command by sending its text back.
+FTP is an old way of offering files on the internet. In the year 2000, one of the most widely used programs for this was WU-FTPD. It ran on servers all over the world. On many of them, everybody could log in without a password, in order to download files.
 
-For this, there was a function such as your `log_line`: format, then dots. In one place, the text of the user was handed over directly as the format, without a `"%s"` in front. Whoever sent the right percent signs could write into the memory of the server, and in the end carry out their own commands there, with the highest rights. For this, it was not even necessary to have an account: the public access without a password was enough on many servers.
+The user sent commands to the server as lines of text. For one of these commands, the server answered by sending the same text back, as a confirmation. For sending answers, WU-FTPD had a function like your `log_line`: first a format, then the arguments. And in one place, the programmer had written the short form:
 
-CERT, the American centre for computer security, found that the mistake had probably been in the program since 1993. For seven years, everybody could have read it in the source code. But nobody had known that such a line is dangerous. In the months that followed, the same mistake was found in many other programs.
+```c
+reply(text);            /* what it was */
+reply("%s", text);      /* what it should have been */
+```
+
+(The names are simplified here.) So the text of the user was used as the *format*. If somebody sent `hello`, this made no difference. But an attacker could send a text full of `%` signs, with `%n` in it. With it, they could write into the memory of the server, and in the end, run their own commands there, with the highest rights.
+
+According to CERT, a centre for computer security in the United States, the mistake had probably been in the program since 1993. The source code was public, so everybody could have seen it for seven years. But hardly anybody knew that such a line is dangerous. After this case, people searched, and found the same mistake in many other programs.
 
 The repair was five characters long: `"%s",` in front of the text.
 :::

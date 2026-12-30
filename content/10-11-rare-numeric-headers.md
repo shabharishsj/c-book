@@ -1,8 +1,19 @@
 # Rare numeric headers
 
-A company had a problem that made no sense. Its program calculated correctly, day after day. But when somebody printed something, it crashed a little later, in the middle of a harmless calculation. Without printing, there was never a crash.
+A company had a program that worked well, day after day. But some of its customers reported crashes. One of them had noticed something odd: it tended to happen *after printing a report*. What could printing have to do with it?
 
-The Microsoft engineer Raymond Chen told the solution to the riddle in 2008. When a program prints, the driver of the printer is loaded into it. This particular driver changed a setting of the processor while it was starting: what should happen if a calculation has no valid result. Normally, the answer is NaN, and the program goes on. Now, each such case became a crash. The driver never put the setting back. It had come to print, and had moved the furniture.
+Raymond Chen, a programmer at Microsoft, explained this case in 2008. You need to know two things to understand it.
+
+**First: the processor has a setting for impossible calculations.** You know that 0.0 / 0.0 gives NaN, "not a number", and that the program then simply goes on. But this is only the normal setting. The processor can also be told: "if there is no valid result, stop the program at once." Then the same calculation is a crash.
+
+**Second: printing loads foreign code.** Each printer comes with a small program of its own, the *driver*. When you print, Windows loads the driver *into your program*. From then on, it runs as a part of it.
+
+And this is what happened:
+
+1. The program had a hidden mistake: some of its floating-point variables had no start value, and so contained nonsense, sometimes a kind of NaN. With the normal setting, this did no harm, and nobody had noticed it.
+2. The customer printed a report. The printer driver was loaded, and while starting, it changed the setting of the processor to "stop at once".
+3. The driver did its work, but never put the setting back.
+4. The next time the program touched one of the nonsense values, it crashed. Without printing, there was no crash.
 
 This setting is a part of the **floating-point environment**, and the header `fenv.h` gives you access to it. It is one of three headers that you will rarely need. Many C programmers work for years without them. But if you know that they exist, you recognise the cases in which nothing else helps.
 

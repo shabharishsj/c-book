@@ -427,11 +427,17 @@ the shop really sent 566000
 From one code, the attacker has found the seed, and with it all other codes. This takes a fraction of a second. A better mixture in the generator would not help at all, because the *seed* is what is being guessed.
 
 ::: bug-story Reading the cards of the others
-In 1999, several online poker rooms used the same software for shuffling. To show how fair it was, its maker had published the shuffling code. A group of security experts at the company Reliable Software Technologies read it.
+In 1999, people could already play poker for real money on the internet. A program on the server shuffled the cards. Several poker websites used the same program for this, from the company ASF Software. To show its customers that the shuffling was fair, the company published this part of its source code.
 
-They found three things that you now know. The shuffle was not even: a loop of the naive kind, and an index that was off by one. The number of possible orders of 52 cards has 68 digits, but the seed had only 32 bits, so at most about four billion of them could ever appear. And the seed came from the clock: the milliseconds since midnight. A day has only 86.4 million of these.
+A group of security experts at another company, Reliable Software Technologies, read the code. They found three mistakes:
 
-By matching their clock with that of the server, they made the number of possible seeds still much smaller. Their program looked at the cards that it could see, tried the seeds that were left, and found the only pack that fitted. Then it knew the cards of all players, and those that were still to come. They did not play for money with it. They informed the company, and the shuffle was changed.
+1. **The shuffle was unfair.** It used the "naive" way that you have just measured, so some orders came more often than others. In addition, an index was off by one.
+2. **The seed was too small.** It had 32 bits. So there were at most about 4 billion different seeds, and from each seed comes exactly one order of the cards. But 52 cards can lie in a gigantic number of orders, a number with 68 digits. Nearly all of them could never appear.
+3. **The seed came from the clock.** The program took the milliseconds since midnight. A day has 86,400,000 milliseconds, so there were only 86,400,000 possible orders per day.
+
+The third mistake was the worst. The experts knew roughly what time it was on the server. So only a small number of seeds came into question. Their own program tried them one after the other. For each seed, it shuffled a pack in the same way as the server, and compared: does this pack begin with the cards that I can see on the table and in my hand? Only one seed fitted. And with this seed, the program knew the whole pack: the cards of all other players, and the cards that were still to come.
+
+The experts did not use this to win money. They told the company, and it changed the program.
 :::
 
 For everything that must stay secret, ask the operating system. It collects real chance: the exact times of key presses, network packets and disk accesses, and noise from the processor's hardware. On Linux, the function is `getrandom`:

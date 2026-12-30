@@ -1,14 +1,26 @@
 # Numbers from text
 
-In January 2011, a single number could stop a web server:
+In January 2011, people found out that they could stop a web server by sending it one single number:
 
 `2.2250738585072011e-308`
 
-It is tiny, but there is nothing special about how it looks. Many web pages were then written in PHP, a language whose own core is a C program. If a visitor typed this number into a form, and the page turned the text into a number, PHP never finished. It calculated on and on, until something stopped it by force. A few of these requests, and the server had no time left for anybody else.
+This is a very small number, 0.000...0002225, with 307 zeros between the point and the first 2. Otherwise, there is nothing special about it.
 
-The mistake was in PHP's own copy of a famous C function: `strtod`, which turns a text into a `double`. It gets close to the result, and then corrects it step by step until it fits. On certain older processors, a step was lost through rounding each time, and the function started the same step again. As far as is known, only this one value was affected, so nobody had noticed for years.
+How can a number stop a server? Many websites are written in the language PHP. When you type something into a form on such a website, for example a price, the server first receives it as *text*. PHP then has to turn the text into a number. PHP itself is a large C program, and for this job, it had its own copy of a well-known C function: `strtod`. The name stands for "string to double".
 
-There are two lessons in this. Turning text into numbers is harder than it looks, so leave it to the library. And a text from outside can be *anything*. This chapter shows you all the functions for it, what they accept without telling you, and how to check their results.
+`strtod` works in steps. It first calculates a `double` that is nearly right. Then it compares this `double` with the number in the text, and corrects it a little. It repeats this until there is no better `double`.
+
+On some computers with older 32-bit processors, this went wrong for exactly this number. These processors calculate with more digits than a `double` has room for. The additional digits are cut off only when the result is stored in memory. So this happened:
+
+1. The function corrected its result a little.
+2. The correction was so tiny that it was only in the additional digits. When the result was stored, it was rounded, and the correction was gone.
+3. The function compared again, saw the same difference as before, and went back to step 1.
+
+So it never finished. The program was in an endless loop, and kept the processor busy. Whoever sent the number a few times kept the whole server busy, and other visitors got no answer any more.
+
+The makers of PHP published a repaired version within a few days.
+
+There are two lessons in this. Turning text into numbers is so hard that even experts made a mistake that nobody noticed for years. So do not write such a function yourself, and do not copy one into your program, where nobody repairs it any more. Use the one in the library of your system. And a text from outside can be *anything*, also something that nobody has ever tried. This chapter shows you all the functions for this job, what they accept without telling you, and how to check their results.
 
 ::: goals
 - Choose the right function from the `strtol` family, and say why `atoi` is not one of them
@@ -18,9 +30,9 @@ There are two lessons in this. Turning text into numbers is harder than it looks
 - Read and print the fixed-size types with `inttypes.h`
 :::
 
-## The family, and the black sheep [Core]
+## The family, and the ones to avoid [Core]
 
-In [Safe input](06-13-safe-input.md), you learned `strtol`. It has many relatives, one for each large type:
+In [Safe input](06-13-safe-input.md), you learned `strtol`. It has many relatives. Each one is for a different type:
 
 | Function | Result | Has a base? |
 |---|---|---|
@@ -75,7 +87,7 @@ It gets worse with a number that is too large. For `strtol`, the behaviour is de
 ::: mental-model A coin counting machine
 You pour a handful of things into a coin counting machine. It counts coin after coin, until something arrives that is no coin: a button. There it stops. `strtol` shows you two things: the sum so far, and the place where the button lies. `atoi` shows only the sum. If it says 0, you do not know whether you poured in nothing, or whether the very first thing was a button.
 
-**Where this breaks down:** with coins, the order does not matter. With digits, it does: 12 is not 21. And a real machine becomes full at some point and says so. `atoi` does not.
+**Where this breaks down:** with coins, the order does not matter. With digits, it does: 12 is not 21. And if too many coins come, a real machine shows a message that it is full. If a number is too large, `atoi` tells you nothing.
 :::
 
 ### Several numbers in one text
@@ -111,8 +123,8 @@ sum 35, stopped at [ x 5]
 ```
 
 ```step-through for=sum.c vars="p, n, sum"
-13 | the first number has been read | p = 0x555555556004 "12 -7  30 x 5" ; n = 12 ; sum = 0
-16 | it is added; then p moves to the place where strtol stopped | p = 0x555555556004 "12 -7  30 x 5" ; n = 12 ; sum = 0
+13 | the first number has been read, but not yet added to sum | p = 0x555555556004 "12 -7  30 x 5" ; n = 12 ; sum = 0
+16 | this line will add it, and the next one moves p to the place where strtol stopped | p = 0x555555556004 "12 -7  30 x 5" ; n = 12 ; sum = 0
 13 | strtol skips the space by itself, and also understands the minus sign | p = 0x555555556006 " -7  30 x 5" ; n = -7 ; sum = 12
 16 | - | p = 0x555555556006 " -7  30 x 5" ; n = -7 ; sum = 12
 13 | two spaces are no problem either | p = 0x555555556009 "  30 x 5" ; n = 30 ; sum = 5
@@ -264,7 +276,7 @@ All tests passed.
 
 Three details are worth copying:
 
-- **A larger type for reading.** `unsigned long long` has at least 64 bits everywhere. `unsigned long` has only 32 bits on Windows and on most microcontrollers, so on those `n > max` could never be true for `UINT32_MAX`.
+- **A larger type for reading.** `n` is an `unsigned long long`, and this has at least 64 bits everywhere. Why not the shorter `unsigned long`? On Windows and on most microcontrollers, it has only 32 bits. Then `n` could never be larger than `UINT32_MAX`, and the check `n > max` would be useless there.
 - **The check comes before the cast.** Afterwards, it would be too late.
 - **`*result` is written only on success.** Whoever calls the function can put a start value into the variable, and it stays if the text is nonsense.
 
@@ -273,8 +285,8 @@ Here is the order of the questions for all functions of this family:
 ```flow alt="Did it use at least one character? If no: not a number. If yes: is anything left over? If yes: rubbish behind the number. If no: ERANGE or outside of my range? If yes: too large or too small. If no: use it."
 strto...: read -> used at least one character? -no-> not a number
 used at least one character? -yes-> anything left over? -yes-> rubbish behind it
-anything left over? -no-> outside of the range? -yes-> too large or too small
-outside of the range? -no-> use the value
+anything left over? -no-> ERANGE, or outside of my range? -yes-> too large or too small
+ERANGE, or outside of my range? -no-> use the value
 ```
 
 ## Numbers with a point: strtod [Core]
@@ -322,12 +334,12 @@ nano       nan  left over [o]
 Go through the surprises:
 
 - **`1e`** is read as 1, and the `e` is left over. An `e` belongs to the number only if digits follow.
-- **`21,5`** gives 21. In many countries, people write a comma. `strtod` waits for a point, as long as the program has not chosen a language with `setlocale` ([10-09](10-09-locale-and-wide-text.md)).
+- **`21,5`** gives 21. In many countries, people write a comma. `strtod` accepts only a point, as long as the program has not chosen a language with `setlocale` ([10-09](10-09-locale-and-wide-text.md)).
 - **`0x10`** is read as hexadecimal, and gives 16.
-- **`inf`** and **`nan`** are words that `strtod` knows. So `nano` is "not a number", followed by an `o`.
+- **`inf`** and **`nan`** are words that `strtod` knows. You get the special values infinity and NaN, and for `strtod`, this is a success. In `nano`, it reads the first three letters as NaN, and the `o` is left over.
 - **`1e999`** is too large for a `double`. You get infinity and `ERANGE`. **`1e-999`** is too close to 0. You get 0, and here also `ERANGE`. (For numbers that are too small, the standard leaves it to the library whether it sets `errno`.)
 
-Does this mean ten different checks? No. One single question for the *permitted* range handles all of them:
+Do you need a separate check for each surprise? No. These three questions are enough for nearly every program:
 
 ```c
 if (end == text || *end != '\0' || !(x >= low && x <= high)) {
@@ -335,14 +347,16 @@ if (end == text || *end != '\0' || !(x >= low && x <= high)) {
 }
 ```
 
-Infinity is not in your range. And with NaN, every comparison is false, so `x >= low` is false, too. This is why the condition is written with `!( ... && ... )`. The seemingly equal `x < low || x > high` would let NaN pass. Your `parse_double` from [Safe input](06-13-safe-input.md) works in just this way.
+The first two questions refuse rubbish. The third asks for the *permitted* range. Infinity is not in your range. And with NaN, every comparison is false, so `x >= low` is false, too. This is why the condition is written with `!( ... && ... )`. The seemingly equal `x < low || x > high` would let NaN pass. Your `parse_double` from [Safe input](06-13-safe-input.md) works in just this way.
+
+Two of the surprises still pass: `0x10` counts as 16, and `1e-999` as 0. For a temperature or a price, this does no harm. If it matters to you, look at the text itself before, or at `errno` afterwards.
 
 ::: tip Say what you expect
-A message such as "invalid input" helps nobody. Because you know *which* question failed, you can answer precisely: `"21,5" is not a number. Write it with a point: 21.5`. This costs three more lines, and saves the person in front of the screen a lot of trouble.
+A message such as "invalid input" helps nobody. If you ask the three questions one after the other, each in an `if` of its own, you know *which* one failed, and can answer precisely. If something is left over, look at `*end`. If it is a comma, write: `"21,5" is not a number. Write it with a point: 21.5`. This costs a few more lines, and saves the person in front of the screen a lot of trouble.
 :::
 
 ::: in-firmware strtod is large
-On a small chip, every kilobyte of program memory counts. For this book, a tiny program was built for a Cortex-M3 with a library made for small chips (newlib-nano). With `strtol`, it grew by about 700 bytes. With `strtod`, it grew by about 20,000. On a chip with 32 kilobytes, that is more than half.
+On a small chip, every kilobyte of program memory counts. For this book, a tiny program was compiled for a common small processor, the Cortex-M3 from Arm, together with a C library that is made for such chips. With `strtol`, it grew by about 700 bytes. With `strtod`, it grew by about 20,000. On a chip with 32 kilobytes, that is more than half.
 
 So firmware often avoids it. A temperature of `21.5` is read as a whole number of tenths: 215. In the challenge, you write a function that does this. How calculating with such numbers works in detail is the topic of 18-10.
 :::
@@ -476,6 +490,8 @@ room 08   -> 0
 :::
 
 ::: mistake Cutting first, checking afterwards
+Programs that talk over a network use *port numbers*, from 0 to 65535. They fit exactly into 16 bits. This program reads one:
+
 ```c file=late-check.c broken
 #include <stdio.h>
 #include <stdlib.h>
@@ -508,7 +524,7 @@ late-check.c:10:45: warning: comparison is always false due to limited range of 
 
 **What you see:** 65616 is accepted, and becomes port 80.
 
-**Why:** the cast has cut the number down to 16 bits. After that, `port > 65535` can never be true. GCC has noticed this: "comparison is always false". The warning comes from `-Wextra`. Without this option, you would see nothing at all.
+**Why:** the cast has cut the number down to 16 bits: 65616 - 65536 is 80. After that, `port > 65535` can never be true. GCC has noticed this: "comparison is always false". The warning comes from `-Wextra`. Without this option, you would see nothing at all.
 
 **Fixed:** `long n = strtol(text, &end, 10);`, then check `n`, and only then convert.
 
@@ -567,13 +583,13 @@ int main(void)
 %a     0x1.3333333333334p-2   same value
 ```
 
-`%a` prints in hexadecimal and is exact without any rounding. `strtod` reads this form, too. The name `DBL_DECIMAL_DIG` from `float.h` stands for the 17.
+`%a` prints the number exactly as it is stored, in hexadecimal. In `0x1.3333333333334p-2`, there are hexadecimal digits also behind the point, and `p-2` means "times 2 to the power of -2", so divided by 4. Nothing is rounded here. `strtod` reads this form, too. The name `DBL_DECIMAL_DIG` from `float.h` stands for the 17.
 
-Such a journey only works because `strtod` finds the *nearest* `double` for a text, or at least does so in good libraries. For this, it sometimes has to calculate with hundreds of digits. This is why it is so large, and why the mistake in PHP could stay hidden in it for so long.
+With 17 digits, the way back works because `strtod` finds the `double` that is *nearest* to the text. The usual libraries for PCs do this. (The standard only recommends it.) To find the nearest one, `strtod` sometimes has to calculate with hundreds of digits. This is why it is such a large function.
 
 ### C23 reads binary numbers
 
-In C23, `strtol` and its relatives also accept `0b101` in base 2 and in base 0. This changes what an old program does if you compile it again as C23. The same file, first as C17 and then as C23 (this needs glibc 2.38 or newer, and GCC 13 or newer):
+In C23, you may write whole numbers in binary, with `0b` in front: `0b101` is 5. `strtol` and its relatives accept this form as well, in base 2 and in base 0. This changes what an old program does if you compile it again as C23. The same file, first as C17 and then as C23 (this needs glibc 2.38 or newer, and GCC 13 or newer):
 
 ```c file=binary.c quiet
 #include <stdio.h>
@@ -677,7 +693,7 @@ In the first program, `b` was 0, because an `x` is not a number. A program that 
 :::
 
 ::: exercise 2 Complete the list reader
-`read_list` should read numbers that are separated by exactly one comma, such as `3,-4,15`. It stores at most `size` numbers in `list`, and hands back how many there were. Spaces in front of a number and a plus sign are allowed, because `strtol` accepts them. For anything that is not a clean list, it hands back -1. Complete it, and save the program as `ex2.c`.
+`read_list` should read numbers that are separated by exactly one comma, such as `3,-4,15`. It stores at most `size` numbers in `list`, and hands back how many there were. Spaces in front of a number and a plus sign are allowed, because `strtol` accepts them. For anything that is not a clean list, it hands back -1. Complete it, and save the program as `ex2.c`. (The three lines with `(void)` only keep the compiler from warning about unused variables. Delete them.)
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -873,7 +889,7 @@ Rules:
 
 - The unit is `C` or `F`, also as a small letter. Spaces between number and unit are allowed: `"21.5 C"`.
 - The formulas are `c * 9.0 / 5.0 + 32.0` and `(f - 32.0) * 5.0 / 9.0`. All numbers are printed with one digit behind the point.
-- Permitted are values from -1000 to 1000. This must also refuse `infC` and `nanC`.
+- The number that is typed must be from -1000 to 1000. (The converted one may be larger.) This must also refuse `infC` and `nanC`.
 - For anything else, print `Usage: ex4 NUMBER(C or F), for example 21.5C` on `stderr`, and return 2.
 
 ::: hint
@@ -953,6 +969,8 @@ Why is `end[1]` safe here? Because `||` stops early. If `*end` is the end mark, 
 Write the function that a small thermostat needs:
 
 `static bool parse_tenths(const char *text, int *tenths)`
+
+It stores the temperature in tenths of a degree in `*tenths`, and hands back `true`. If the text is not usable, it hands back `false`, and leaves `*tenths` as it is.
 
 `"21.5"` gives 215, `"-0.5"` gives -5, and `"7"` gives 70. It uses no `double` and no `strtod`. Exactly one digit may follow the point. The number in front of the point has a limit of 999. Refuse everything else: `""`, `"-"`, `"."`, `"5."`, `".5"`, `"21.55"`, `"21,5"`, `"1000"`, `"+3"`, `" 3"`.
 

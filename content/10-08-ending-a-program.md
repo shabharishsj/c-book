@@ -403,13 +403,22 @@ I can do anything here
 For the shell, a semicolon ends a command, and a new one begins. It cannot know that this text was meant as a file name. In place of `echo`, there could be anything: delete files, send passwords, install a program. This attack is called **command injection**.
 
 ::: bug-story A semicolon in the address
-In December 2016, a security warning from CERT, an American centre for computer security, concerned several home routers of the maker Netgear. The routers had a small web page for the settings. Whoever entered an address of this form in a browser started a command on the router, with all rights:
+A router is the small box that connects your home to the internet. It is a little computer, and it has a web page of its own, on which you can change its settings. If you open an address such as `http://192.168.1.1/cgi-bin/name`, a program on the router looks at the word after `cgi-bin/`, and does something with it.
+
+In December 2016, it became known that several routers of the maker Netgear had a dangerous mistake in this program. It put the word from the address into a line of text, and handed this line to a shell. You have just seen what a shell does with a semicolon. So with this address, everybody could run any command on the router:
 
 `http://<router>/cgi-bin/;COMMAND`
 
-No password was necessary. The program on the router had put a part of the address into a line for the shell, and the shell did what a shell does with a semicolon.
+The router did not ask for a password.
 
-The worst thing was this: the attacker did not even have to be in the house. It was enough if somebody in the home network opened a prepared web page. A web page may contain pictures from other addresses, and the browser fetches them by itself. If the address of such a "picture" was that of the router with a command in it, the browser sent the command. Netgear had to publish new firmware for a whole list of devices.
+Normally, only somebody who is at home, in the same network, can reach the router's page. But the attacker did not have to be there:
+
+1. The attacker puts a picture into some web page of their own. As the address of the picture, they write the address of the router, with a command in it.
+2. You open this web page at home.
+3. Your browser wants to load the picture. So it calls the address, and this is *your* router.
+4. The router runs the command.
+
+You do not notice anything, except perhaps that a picture is missing. Netgear had to repair the software of a whole list of devices, and every owner had to install the new version.
 :::
 
 How do you protect yourself?

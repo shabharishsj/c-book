@@ -155,11 +155,13 @@ return 0;
 For `double`, the subtraction has a second fault. `return (int)(a - b);` turns a difference of 0.3 into 0, so "equal".
 
 ::: bug-story Contradictions in the library
-In January 2024, the security company Qualys published a report about `qsort` in glibc, the C library of most Linux systems. The researchers had read an old note of the mail program Postfix, from February 2002. It said, in short: make all comparisons free of contradictions, because otherwise `qsort` crashes on the system Solaris.
+In February 2002, the makers of the mail program Postfix wrote a short note about a correction. On the operating system Solaris, their program had sometimes crashed inside `qsort`. The reason was a comparison function of theirs that contradicted itself. After they had repaired this function, the crashes were gone.
 
-A crash in `qsort`? They looked at how glibc handled this. If the comparison function contradicted itself, and if there was too little memory at the same moment, `qsort` read and wrote outside of the array. As an example of such a function, the report names precisely `return a - b`. All versions from 1992 on were affected.
+More than twenty years later, researchers at the security company Qualys read this old note, and were surprised. A contradiction should give a wrong *order*. But why a *crash*? They wanted to know whether this could also happen on Linux, and read the source code of `qsort` in glibc, the C library of most Linux systems.
 
-Who was to blame? The makers of glibc answered that a function which contradicts itself is a mistake of the program, and that the standard then promises nothing. They are right about that. But they had already repaired `qsort` in the meantime, all the same.
+It could. While sorting, `qsort` moves an element towards the front as long as `compare` says "smaller". Normally, this ends at the latest at the first element, because nothing is smaller than the smallest one. But a function that contradicts itself can say "smaller" even there. Then `qsort` went on, out of the array, and wrote over memory that did not belong to it. (This happened only if the computer had too little memory at the same moment, because `qsort` used this method only then.) As an example of such a function, the report names `return a - b`: the one from the beginning of this chapter. Qualys published the report in January 2024. All versions of glibc since 1992 were affected.
+
+Whose fault was it? The makers of glibc said: the program's. The standard demands a comparison function without contradictions, and promises nothing for others. They are right. But by then, they had also changed `qsort` so that it stays inside the array in any case.
 
 The lesson is for you as the *caller*: a wrong answer in a comparison function can not only give a wrong order. It can destroy memory, far away from the line with the mistake.
 :::
