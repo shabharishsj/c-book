@@ -221,11 +221,11 @@ For log files, "line by line" is a good compromise: each finished line is handed
 `fflush` hands the data over to the **operating system**. But this does not write it to the disk at once either! It has a buffer of its own, for the same reason: disks are slow. It writes everything after some seconds, or when it has time.
 
 ```layers alt="The way of the data. Your program calls printf. The data goes into the buffer of the C library. With fflush it goes into the buffer of the operating system. With fsync it goes to the disk."
-Station | sent on by | what can happen to the data here
-1. Your program | `printf`, `fputs` | 
-2. Buffer of the C library | `fflush`, `fclose`, or when it is full | lost if the program crashes
-3. Buffer of the operating system | `fsync`, or after some time | lost in a power failure
-4. Disk | | safe
+Station | sent on by | the data here are
+Your program | `printf`, `fputs` | 
+Buffer of the C library | `fflush`, `fclose`, or when it is full | lost if the program crashes
+Buffer of the operating system | `fsync`, or after some time | lost in a power failure
+Disk | | safe
 ```
 
 So there are two different kinds of "safe":

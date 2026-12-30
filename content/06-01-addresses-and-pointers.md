@@ -1,6 +1,6 @@
 # Addresses and pointers
 
-This program changes the variable `apples`, although the name `apples` appears only once after its declaration, and nothing is ever assigned to it:
+This program changes the variable `apples`. But look closely: after its declaration, there is no `apples = ...` anywhere:
 
 ```c file=other-way.c
 #include <stdio.h>
@@ -68,13 +68,13 @@ b: 0x7fffa48c40e4
 c: 0x7fffa48c40df
 ```
 
-`%p` prints an address, usually in [hex](01-06-binary-and-hex.md). It expects the type `void *`, "address of anything", and that is why there is a cast in front.
+`%p` prints an address, usually in [hex](01-06-binary-and-hex.md). It expects an address of a certain kind, and `(void *)` in front turns yours into this kind. You will understand it soon. For now, simply copy it.
 
-Start the program again, and you will get other numbers. At each start, the operating system chooses other addresses for the program, to make it harder for attackers. So the number itself is of no interest. You never have to write one down. What matters is only *what lies there*.
+Start the program again, and you will get other numbers. At each start, the operating system chooses other addresses for the program, to make it harder for attackers. Also, the compiler decides in which order the variables lie. (Here, `c` came first, although it was declared last.) So the number itself is of no interest. You never have to write one down. What matters is only *what lies there*.
 
 ## A pointer stores an address [Core]
 
-A variable for an address needs a type. The type says *what* lies at this address:
+A variable for an address needs a type. The type says *what* lies at this address. For an `int`, it is called `int *`, "pointer to int":
 
 ```c
 int *p;         /* p: address of an int */
@@ -90,7 +90,7 @@ char *r;        /* r: address of a char */
 | `&a` | "address of a" | where `a` lies |
 | `*p` | "what p points to" | the variable that lies at this address |
 
-`*p` is called **dereferencing**: you follow the address. And `*p` is not a copy. It *is* the variable. So it can also stand to the left of a `=`:
+With `*p`, you follow the address. This is called **dereferencing** the pointer. And `*p` is not a copy. It *is* the variable. So it can also stand to the left of a `=`:
 
 ```c file=follow.c
 #include <stdio.h>
@@ -172,8 +172,8 @@ So `int *p = &a;` is short for `int *p;` and then `p = &a;`. (And the `*` for mu
 
 So far, `*p = 6` is only a more complicated form of `a = 6`. Pointers become useful where you cannot use the name, or do not know it:
 
-- A **function** is to change a variable of its caller. The name of the variable does not count there, but the address does. This is the topic of [the next chapter](06-02-the-swap-example.md).
-- **Large data** are to be handed over without copying them. That is what happens with every array.
+- A **function** should change a variable of its caller. It cannot use the name of this variable, but it can use the address. This is the topic of [the next chapter](06-02-the-swap-example.md).
+- A function should work with **large data**, and they should not be copied. That is what happens with every array: only the address is handed over.
 - You do not know in advance *which* variable is meant:
 
 ```c file=which.c
@@ -204,7 +204,7 @@ The winner has 65 points and gets 10 more.
 
 A pointer can be wrong in three ways. In all three, `*p` is undefined behaviour.
 
-**1. The pointer has no value yet.** Like every local variable, it then contains something random, and that is taken for an address. This is called a **wild pointer**:
+**1. The pointer has no value yet.** Like every local variable, it then contains something random. If you follow it, the program goes to this random place. This is called a **wild pointer**:
 
 ```c file=wild.c broken exit=any
 #include <stdio.h>
@@ -231,7 +231,7 @@ wild.c:5:10: note: ‘p’ was declared here
 
 Perhaps it crashes. Perhaps it changes a variable of yours, somewhere. With `-Wall`, GCC finds the simple cases.
 
-**2. The pointer deliberately points to nothing.** For this, there is the value `NULL`. It means "no address", and it is defined in `stdio.h`, `stddef.h` and other headers. Nothing of yours ever lies there. So you can ask before you use it:
+**2. The pointer deliberately points to nothing.** For this, there is the value `NULL`. It means "no address". (On all usual computers, it is stored as the address 0.) It is defined in `stdio.h`, `stddef.h` and other headers. Nothing of yours ever lies there. So you can ask before you use it:
 
 ```c file=null.c
 #include <stdio.h>
@@ -293,6 +293,8 @@ READ of size 4 at 0x720feecf0020 thread T0
 [...]
 ```
 
+(The first output is GCC's warning, and the second one the beginning of the report of AddressSanitizer. `stack-use-after-scope` means: a local variable was used after its block had ended.)
+
 `inside` lives only until the closing brace. After it, `p` contains the number of a locker that already belongs to somebody else. GCC sees it in this small example. In larger programs, it often does not. Without the warning and the sanitizer, you would probably see 42, and believe that everything is fine.
 
 ```flow alt="Before you follow a pointer, ask three questions. Has it got a value? Is it different from NULL? Does its target still exist? Only then follow it."
@@ -305,11 +307,11 @@ Does the variable it points to still exist? -no-> Dangling pointer: undefined be
 The program can check only the second question by itself. The first and the third are up to you. That is why the most important rule for pointers is: **know what they point to, and how long it lives.**
 
 ::: in-firmware Addresses with a fixed meaning
-On a PC, addresses are different each time. On a chip, some are printed in the manual, and they always mean the same. For example: "at address 0x40020014 lie the 16 output pins". A program writes a number to this place, and a lamp goes on. It does this with nothing but a pointer:
+On a PC, addresses are different each time. On a chip, some are printed in the manual, and they always mean the same. For example: "at address 0x40020014 lie the 16 output pins". A *pin* is a small metal leg of the chip, and one can connect something to it, such as a lamp. Each bit at this address belongs to one pin. A program writes a number to this place, and a lamp goes on. It does this with nothing but a pointer:
 
 `*(volatile uint32_t *)0x40020014 = 1U << 5;`
 
-You do not have to understand each part of this line yet. In front of the number, there is only a cast, which says: this number is an address. Then comes the star. So the line goes to this address and writes a number there in which bit 5 is set. With that, you have seen the heart of all firmware.
+You do not have to understand each part of this line yet. Read it from right to left. `0x40020014` is only a number. The cast in round brackets says: "this number is an address of a `uint32_t`". (The word `volatile` in it is a topic of its own, in Part 13.) And the star at the very front says: "go there". So the line goes to this address and writes a number there in which bit 5 is set. With that, you have seen the heart of all firmware.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -346,6 +348,8 @@ star.c:9:7: error: assignment to ‘int *’ from ‘int’ makes pointer from i
 
 **Fixed:** `p = &n;` and `*p = 7;`
 
+(GCC speaks of a cast. But a cast is not the solution here. It would only make GCC silent.)
+
 **How to avoid it:** both sides must be of the same kind. On the left and on the right, there is either an address or a value. `p` and `&n` are addresses. `*p` and `n` are values.
 :::
 
@@ -374,9 +378,9 @@ two.c:9:7: error: assignment to ‘int’ from ‘int *’ makes integer from po
 
 **What you see:** an error for `q`, although you wanted two pointers.
 
-**Why:** the star belongs to the *name* and not to the type. So `p` is a pointer, and `q` is a normal `int`.
+**Why:** in a declaration with several names, the star counts only for the *name* directly behind it. So `p` is a pointer, and `q` is a normal `int`.
 
-**Fixed:** `int *p = &a;` and below it `int *q = &a;`
+**Fixed:** two lines, `int *p = &a;` and `int *q = &a;`. The two assignments are then no longer needed, and the `printf` prints `*p` and `*q`.
 
 **How to avoid it:** one declaration per line. For this reason, this book writes the star next to the name.
 :::
@@ -401,7 +405,7 @@ Nobody can work out pointers in their head, at least not at the beginning. Take 
 :::
 
 ::: fun-fact The billion-dollar mistake
-In 1965, the British computer scientist Tony Hoare was designing a language with references, which are close relatives of pointers. His plan was: each reference always leads to something that exists. Then nobody would ever have to check it, and following one could never go wrong.
+In 1965, the British computer scientist Tony Hoare was designing a language with *references*. A reference is like a pointer that you cannot calculate with: it only leads to something. His plan was: each reference always leads to something that exists. Then nobody would ever have to check it, and following one could never go wrong.
 
 But then he added a special value for "nothing", simply because it was so easy to do. With that, the promise was gone. From now on, each reference could be "nothing", and each program had to ask before it followed one. People forget to ask, and then the program crashes.
 
@@ -412,17 +416,17 @@ In 2009, he apologised for it in a talk. He called this value his "billion-dolla
 
 How does the processor deal with `*p`? It has instructions for exactly that: "load the value from the address that is in register 5". Other languages hide this. C shows it, and that is why it can be so close to the hardware.
 
-The addresses that you see on a PC are not those of the memory chips. Each process gets addresses of its own, and the processor translates them on the way. So two programs can use the same address and still not disturb each other. This is called virtual memory, and you will find out more in [Part 7](07-08-virtual-memory-and-cache.md).
+The addresses that you see on a PC are not those of the memory chips. Each running program gets addresses of its own, and the processor translates them on the way. So two programs can use the same address and still not disturb each other. This is called virtual memory, and you will find out more in [Part 7](07-08-virtual-memory-and-cache.md).
 
 It also explains the crash with `NULL`. The area around the address 0 is never assigned to anything. If a program touches it, the translation fails, and the operating system sends the signal SIGSEGV.
 
 ## The exact rules [Expert]
 
-- `NULL` is a macro. In C17, it can be `0` or `((void *)0)`. A whole-number constant 0 in a place where a pointer is needed becomes the "null pointer". Its bits do not have to be zeros, though practically everywhere they are. C23 also has the keyword `nullptr`.
+- `NULL` is a name made with [`#define`](04-11-values-and-constants.md). In C17, the library may define it as `0` or as `((void *)0)`, and both work. A whole-number constant 0 in a place where a pointer is needed becomes the "null pointer". Its bits do not have to be zeros, though practically everywhere they are. C23 also has the keyword `nullptr`.
 - `if (p)` and `if (!p)` are allowed and common. They mean `p != NULL` and `p == NULL`.
-- If the target of a pointer ends, the *value of the pointer* becomes indeterminate by the standard. Strictly speaking, you must not even compare it any more.
-- In `&*p`, the two operators cancel each other out. The standard says that neither of them is carried out, so nothing is read, and the result is simply `p`. Because of that, `&*p` is allowed even if `p` is `NULL`.
-- You cannot take the address of a `register` variable, of a bit-field, of a constant such as `5`, or of a result such as `a + b`. For `&`, you need an lvalue or a function.
+- If the target of a pointer ends, the *value of the pointer* is no longer valid by the standard. Strictly speaking, you must not even compare it any more, for example with `NULL`. So set it to `NULL` yourself.
+- `&*p` means the same as `p`. (You meet it mostly as `&p[0]`.) The standard says that nothing is read there, so it is allowed even if `p` is `NULL`.
+- You cannot take the address of a constant such as `5`, or of a result such as `a + b`. For `&`, you need a place in memory. (Functions have an address, too. More about it in [Function pointers](06-08-function-pointers.md).)
 - Pointers to different types may have different sizes and forms. On common computers, all of them are equal. A `void *` can hold any address of a variable, and gives it back unchanged.
 - An address must fit its type: an `int` often has to lie at an address that can be divided by 4. This is called alignment, and has [a chapter of its own](07-07-alignment.md).
 
@@ -496,7 +500,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the search for the smaller one
-The program should store the address of the variable with the *smallest* value in `smallest`, and then set exactly this variable to 0. It should print `8 0 5`. Save it as `ex2.c`, and add the missing lines. After the comment, the names `a`, `b` and `c` may appear only with a `&` in front or in comparisons with `*smallest`.
+The program should store the address of the variable with the *smallest* value in `smallest`, and then set exactly this variable to 0. It should print `8 0 5`. Save it as `ex2.c`, and add the missing lines. In your own lines, do not change `a`, `b` or `c` by name. Use them only in comparisons with `*smallest`, or with a `&` in front. The last change must go through the pointer.
 
 ```c file=ex2-starter.c starter
 #include <stdio.h>
@@ -628,7 +632,7 @@ Only the switching has to compare: if `active` is `&red`, it becomes `&blue`, an
 :::
 
 ::: hint
-Read with `getchar` into an `int`, until `'\n'` or `EOF` comes. Adding is `*active += 1`.
+Read with `getchar` into an `int`, as in [the chapter on `while`](03-05-repeating-with-while.md), until `'\n'` or `EOF` comes. Adding is `*active += 1`.
 :::
 
 ::: solution
