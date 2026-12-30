@@ -75,7 +75,7 @@ So the processor has to do different things for `a[3]` and `p[3]`:
 - `a[3]`: the place of `a` is known. Go three elements further, and read.
 - `p[3]`: *first read the address out of `p`*. Then go three elements further from there, and read.
 
-Now you can explain the crash at the beginning. `extern int *numbers;` says: "at the place `numbers`, there lies an address". In truth, the numbers 10 and 20 lie there. The program took these bytes, thought that they were an address, and went there. The compiler could not notice it, because it sees only one file at a time.
+Now you can explain the crash at the beginning. `extern int *numbers;` says: "at the place `numbers`, there lies an address". In truth, the numbers lie there. An address has 8 bytes, so the program took the first two numbers, 10 and 20, together, thought that they were an address, and went there. The compiler could not notice it, because it sees only one file at a time.
 
 | | Array `int a[5]` | Pointer `int *p` |
 |---|---|---|
@@ -93,12 +93,12 @@ An array is a row of houses. A pointer is a visiting card on which an address is
 
 ## When an array turns into an address [Core]
 
-You already know the word **decay**. The complete rule is short: *wherever the name of an array is used, the compiler puts the address of its first element in its place*. There are only three exceptions:
+You already know the word **decay**. The complete rule is short: *wherever an array is used, the compiler puts the address of its first element in its place*. That holds for the name of an array, for a row of a grid, and also for a text in quotes, which is an array of characters. There are only three exceptions:
 
 | Exception | What you get |
 |---|---|
 | `sizeof a` | the size of the whole array |
-| `&a` | the address of the array as a whole |
+| `&a` | the address of the array as a whole. It is the same number as the address of `a[0]`, but `&a + 1` would jump over the entire array. |
 | `char s[] = "cat";` | the text in quotes is copied into the array |
 
 Everything else is decay:
@@ -215,7 +215,7 @@ North south
 
 The last line is important in practice:
 
-```c file=month-name.c
+```c file=size-name.c
 #include <stdio.h>
 
 const char *size_name(int litres)
@@ -233,7 +233,7 @@ int main(void)
 }
 ```
 
-```output for=month-name.c
+```output for=size-name.c
 small medium large
 ```
 
@@ -331,7 +331,7 @@ Some shorter ones:
 - **"Arrays are pointers."** The sentence is in many books and forums. Now you can disprove it with one line: `sizeof`.
 
 ::: wondering
-**Why did C do it like this?** In the language B, the predecessor of C, an array really was a pointer: there was an additional variable with the address. When C got structures, that did not fit any more, because they were to lie in memory exactly as the hardware prescribed. So Dennis Ritchie had the idea: the address is not stored any more, but is formed whenever the name is used. In this way, old programs still worked.
+**Why did C do it like this?** In the language B, the predecessor of C, an array really was a pointer: there was an additional variable with the address. Later, C was to describe data in memory exactly as they lie there, byte by byte, and such a hidden variable did not fit into that. So Dennis Ritchie had the idea: the address is not stored any more, but is formed whenever the name is used. In this way, old programs still worked.
 
 **What is the difference between `a` and `&a`?** The number is the same, and the type is not. `a + 1` goes one element further, and `&a + 1` jumps over the whole array.
 
@@ -384,7 +384,7 @@ This also makes `static 1` interesting: it is a short way to say "never `NULL`".
 - `a` in an expression has the type `int *`. `&a` has the type `int (*)[5]`, "pointer to an array of 5 `int`". `sizeof *&a` is therefore 20.
 - A string literal is an array as well: `sizeof "north"` is 6. It decays like every other one, except behind `sizeof`, behind `&` and as the initialiser of an array.
 - For an array of arrays, only the *outermost* dimension decays. `int g[3][4]` becomes `int (*)[4]`, and not `int **`. That is why you cannot hand a grid to a function with the parameter `int **g`: there are no pointers in a grid to which the second star could lead.
-- In parameters, qualifiers may stand in the brackets: `int f(int a[const])` is the same as `int f(int *const a)`.
+- In parameters, a `const` may stand in the brackets: `int f(int a[const])` is the same as `int f(int *const a)`. The next chapter explains this form.
 - Functions behave similarly: the name of a function turns into its address, except behind `sizeof` and `&`. You will use that in [Function pointers](06-08-function-pointers.md).
 - Two files that declare the same name with different types violate a rule of the standard, and the behaviour is undefined. No message is required. GCC can find such cases with `-flto`, which looks at all files together.
 
@@ -746,7 +746,7 @@ why: Copy the elements one by one, or use a function for it.
 
 ::: summary
 - An array contains its elements. A pointer contains an address.
-- In nearly all expressions, the name of an array turns into the address of its first element. The exceptions are `sizeof`, `&`, and a text as an initialiser.
+- In nearly all expressions, the name of an array turns into the address of its first element. The exceptions are `sizeof`, `&`, and a text in quotes that fills a new array.
 - As a parameter, an array is always a pointer. The size in the brackets has no effect.
 - `char s[]` for a text that you change, and `const char *s` for a text that is only read.
 - A pointer has no memory for elements. Always ask who has created the target.

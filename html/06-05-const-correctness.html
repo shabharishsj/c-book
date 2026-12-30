@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Const correctness - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="06-05" data-slug="06-05-const-correctness">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 6: Pointers, then text <i>/</i> <b>Const correctness</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 06-05</p>
+<h1>Const correctness</h1>
+<p>Can one variable have two values at the same time?</p>
+
+<figure class="code is-bad"><figcaption><span class="file">two-values.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">int</span> limit = <span class="t-num">5</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> *p = (<span class="t-key">int</span> *)&amp;limit;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    *p = <span class="t-num">6</span>;
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;limit = %d, *p = %d\n&quot;</span>, limit, *p);
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;same place: %d\n&quot;</span>, &amp;limit == p);
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic two-values.c -o two-values</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic two-values.c -o two-values">Copy</button></div><div class="cmd"><code>./two-values</code><button type="button" class="copy" data-copy="./two-values">Copy</button></div></details></figure>
+<p>Compiled with <code class="whole">-O2</code>, the program prints this:</p>
+
+<figure class="term"><figcaption>Output when built with -O2</figcaption><pre tabindex="0"><samp>limit = 5, *p = 6
+same place: 1</samp></pre></figure>
+<p>It is one and the same place in memory, and it is said to contain 5 and 6. What has happened? The program promised with <code class="whole">const</code> that <code class="whole">limit</code> never changes. The compiler believed it and put a 5 directly into the <code class="whole">printf</code>, without looking into memory. Then the program broke its promise, with a cast. The behaviour is undefined, and this is what it can look like.</p>
+<p><code class="whole">const</code> is a promise to the compiler, and also to every person who reads your code. In this chapter, you learn how to say precisely <em>what</em> you promise. With pointers, there are two different things that can stay constant.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Read and write the four combinations of a pointer and <code class="whole">const</code></li>
+<li>Put <code class="whole">const</code> in the right places in your functions</li>
+<li>Explain why you can add a <code class="whole">const</code>, but should never take it away</li>
+<li>Read an error message about <code class="whole">const</code>, and find the real cause</li>
+</ul>
+</section>
+
+<h2 id="two-things-can-be-constant">Two things can be constant</h2>
+<p>With a pointer, there are always two objects: the pointer itself, and the thing at the end of the arrow. Each of them can be constant or not:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">four.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> n = <span class="t-num">1</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> m = <span class="t-num">2</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> *a = &amp;n;                <span class="t-com">/* everything may change */</span>
+</span><span class="ln" data-n="9">    <span class="t-key">const</span> <span class="t-key">int</span> *b = &amp;n;          <span class="t-com">/* not the target */</span>
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> *<span class="t-key">const</span> c = &amp;n;          <span class="t-com">/* not the pointer */</span>
+</span><span class="ln" data-n="11">    <span class="t-key">const</span> <span class="t-key">int</span> *<span class="t-key">const</span> d = &amp;n;    <span class="t-com">/* neither of them */</span>
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    *a = <span class="t-num">10</span>;
+</span><span class="ln" data-n="14">    a = &amp;m;
+</span><span class="ln" data-n="15">    b = &amp;m;
+</span><span class="ln" data-n="16">    *c = <span class="t-num">30</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d %d\n&quot;</span>, *a, *b, *c, *d);
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic four.c -o four</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic four.c -o four">Copy</button></div><div class="cmd"><code>./four</code><button type="button" class="copy" data-copy="./four">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2 2 30 30</samp></pre></figure></div></div></div>
+<table>
+<thead>
+<tr>
+  <th>Declaration</th>
+  <th><code class="whole">*p = 5</code></th>
+  <th><code class="whole">p = &amp;m</code></th>
+  <th>In words</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">int *p</code></td>
+  <td>yes</td>
+  <td>yes</td>
+  <td>pointer to <code class="whole">int</code></td>
+</tr>
+<tr>
+  <td><code class="whole">const int *p</code></td>
+  <td><strong>no</strong></td>
+  <td>yes</td>
+  <td>pointer to a constant <code class="whole">int</code></td>
+</tr>
+<tr>
+  <td><code class="whole">int *const p</code></td>
+  <td>yes</td>
+  <td><strong>no</strong></td>
+  <td>constant pointer to <code class="whole">int</code></td>
+</tr>
+<tr>
+  <td><code class="whole">const int *const p</code></td>
+  <td><strong>no</strong></td>
+  <td><strong>no</strong></td>
+  <td>constant pointer to a constant <code class="whole">int</code></td>
+</tr>
+</tbody>
+</table>
+<p>How can you remember this? <strong>Read from right to left, beginning at the name:</strong></p>
+<ul>
+<li><code class="whole">const int *p</code>: <em>p is a pointer to an int that is const.</em></li>
+<li><code class="whole">int *const p</code>: <em>p is a const pointer to an int.</em></li>
+</ul>
+<p>Or remember what the <code class="whole">const</code> stands next to: if it stands in front of the star, it protects the <em>target</em>. If it stands behind the star, directly at the name, it protects the <em>pointer</em>.</p>
+<p>(<code class="whole">int const *p</code> means the same as <code class="whole">const int *p</code>. What counts is only on which side of the star it stands.)</p>
+<p>If you break the promise by accident, the compiler tells you:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">broken-promise.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> n = <span class="t-num">1</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> m = <span class="t-num">2</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">int</span> *b = &amp;n;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> *<span class="t-key">const</span> c = &amp;n;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    *b = <span class="t-num">5</span>;
+</span><span class="ln" data-n="11">    c = &amp;m;
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, *b, *c);
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>broken-promise.c: In function ‘main’:
+broken-promise.c:10:8: error: assignment of read-only location ‘*b’
+   10 |     *b = 5;
+      |        ^
+broken-promise.c:11:7: error: assignment of read-only variable ‘c’
+   11 |     c = &amp;m;
+      |       ^</samp></pre></figure></div></div></div>
+<p>&quot;read-only location '*b'&quot;: the target is protected. &quot;read-only variable 'c'&quot;: the pointer itself is protected. The two messages say exactly which of the two it is.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A museum guide</span></p><p><code class="whole">const int *p</code> is like a visitor in a museum. The visitor walks from one picture to the next, but must not touch any of them. <code class="whole">int *const p</code> is like the restorer who works on one certain picture. This person may paint on it, but is not allowed to go to another one.</p>
+<p><strong>Where this breaks down:</strong> the visitor must not touch the picture, but the restorer may still change it at the same time. <code class="whole">const int *p</code> does not say &quot;this value never changes&quot;. It only says &quot;it is not changed <em>through p</em>&quot;.</p>
+</section>
+<p>The last sentence is important. In <code class="whole">four.c</code>, <code class="whole">b</code> first pointed to <code class="whole">n</code>, and <code class="whole">*a = 10</code> changed <code class="whole">n</code>. The target need not be constant itself. <code class="whole">const int *</code> is a promise about the <em>path</em>, and not about the variable.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>const char *text = &quot;Mia&quot;;</code> Which line is allowed?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q1"> <span><code class="whole">text = &quot;Pia&quot;;</code></span><span class="fb" hidden>Yes. The pointer itself is not protected. It now leads to another text.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">text[0] = 'P';</code></span><span class="fb" hidden>The letters are protected. The <code class="whole">const</code> stands in front of the star.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>Neither of them</span><span class="fb" hidden>This would be so for <code class="whole">const char *const text</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>In front of the star, the target is protected. The pointer may move.</p></details></fieldset>
+
+<h2 id="const-in-your-functions">const in your functions</h2>
+<p>In practice, you need mainly <em>one</em> of the four: <code class="whole">const type *</code> as a parameter. It is the sign for &quot;I only look&quot;:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">functions.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">count_above</span>(<span class="t-key">const</span> <span class="t-key">int</span> *list, size_t count, <span class="t-key">int</span> limit)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> found = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="8">        <span class="t-key">if</span> (list[i] &gt; limit) {
+</span><span class="ln" data-n="9">            found++;
+</span><span class="ln" data-n="10">        }
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> found;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">void</span> <span class="t-fn">cut_to</span>(<span class="t-key">int</span> *list, size_t count, <span class="t-key">int</span> limit)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="18">        <span class="t-key">if</span> (list[i] &gt; limit) {
+</span><span class="ln" data-n="19">            list[i] = limit;
+</span><span class="ln" data-n="20">        }
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">const</span> <span class="t-key">int</span> fixed[<span class="t-num">3</span>] = {<span class="t-num">5</span>, <span class="t-num">50</span>, <span class="t-num">500</span>};
+</span><span class="ln" data-n="27">    <span class="t-key">int</span> changing[<span class="t-num">3</span>] = {<span class="t-num">5</span>, <span class="t-num">50</span>, <span class="t-num">500</span>};
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">count_above</span>(fixed, <span class="t-num">3</span>, <span class="t-num">10</span>));
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">count_above</span>(changing, <span class="t-num">3</span>, <span class="t-num">10</span>));
+</span><span class="ln" data-n="31">    <span class="t-fn">cut_to</span>(changing, <span class="t-num">3</span>, <span class="t-num">100</span>);
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, changing[<span class="t-num">2</span>]);
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic functions.c -o functions</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic functions.c -o functions">Copy</button></div><div class="cmd"><code>./functions</code><button type="button" class="copy" data-copy="./functions">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2
+2
+100</samp></pre></figure></div></div></div>
+<p><code class="whole">count_above</code> accepts both arrays. <code class="whole">cut_to</code> accepts only the one that may be changed. With <code class="whole">cut_to(fixed, 3, 100)</code>, the compiler would warn.</p>
+<p>This has a consequence that surprises many people: a missing <code class="whole">const</code> is <em>infectious</em>. Suppose <code class="whole">count_above</code> had no <code class="whole">const</code>, although it changes nothing. Then you could not use it for constant tables or for texts in quotes. And no other function that promises <code class="whole">const</code> could call it. So put the <code class="whole">const</code> in <strong>from the beginning</strong>, in every function that only reads. Adding it later to a large program is hard work, because one function after the other is affected.</p>
+<p>This habit, <code class="whole">const</code> everywhere where nothing is changed, is called <strong>const correctness</strong>.</p>
+<table>
+<thead>
+<tr>
+  <th>Parameter</th>
+  <th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">const int *list</code></td>
+  <td>the function only reads</td>
+</tr>
+<tr>
+  <td><code class="whole">int *list</code></td>
+  <td>the function changes the target, or fills it</td>
+</tr>
+<tr>
+  <td><code class="whole">int n</code></td>
+  <td>a normal value. It is copied, so a <code class="whole">const</code> tells the caller nothing.</td>
+</tr>
+</tbody>
+</table>
+
+<h3 id="what-to-hand-back">What to hand back</h3>
+<p>If a function hands back a pointer to something that the caller must not change, the <em>result</em> should be <code class="whole">const</code> as well:</p>
+<p><code>const char *weekday(int number);</code></p>
+<p>If the caller then writes <code class="whole">char *day = weekday(3);</code>, the compiler warns. Without the <code class="whole">const</code>, somebody would sooner or later try to change the text in place, and the program would crash.</p>
+
+<h2 id="adding-is-allowed-removing-is-not">Adding is allowed, removing is not</h2>
+<p>From <code class="whole">int *</code> to <code class="whole">const int *</code>, it goes by itself. You only promise more than you have to. In the opposite direction, it is dangerous:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">remove.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">int</span> table[<span class="t-num">3</span>] = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>};
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> *p = table;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, p[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic remove.c -o remove</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic remove.c -o remove">Copy</button></div><div class="cmd"><code>./remove</code><button type="button" class="copy" data-copy="./remove">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>remove.c: In function ‘main’:
+remove.c:6:14: warning: initialization discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+    6 |     int *p = table;
+      |              ^~~~~</samp></pre></figure></div></div></div>
+<p>&quot;discards 'const' qualifier&quot;: the promise gets lost here. Through <code class="whole">p</code>, one could now change the table, and nobody would notice.</p>
+<p>What do you do with such a warning? There are three possibilities, and mostly it is the first one:</p>
+<ol>
+<li><strong>The new pointer needs a <code class="whole">const</code>, too.</strong> <code class="whole">const int *p = table;</code></li>
+<li><strong>The original should not be <code class="whole">const</code></strong>, because it is really supposed to change.</li>
+<li>A cast, <code class="whole">(int *)table</code>. This only silences the warning. If somebody writes through <code class="whole">p</code>, you get the program from the beginning of this chapter.</li>
+</ol>
+
+<figure class="diagram flow" role="img" aria-label="The compiler says: discards const. Is something to be changed through the new pointer? If no, write const in front of it as well. If yes: may the original be changed at all? If yes, remove the const there. If no, make a copy and change that."><div aria-hidden="true"><div class="flow-row"><span class="node">&quot;discards const&quot;</span><span class="arrow"><b>→</b></span><span class="node ask">do you want to write through the pointer?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">give the new pointer a const, too</span></div><div class="flow-row"><span class="node ask">do you want to write through the pointer?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node ask">may the original change?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">remove the const there</span></div><div class="flow-row"><span class="node ask">may the original change?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">make a copy, and change the copy</span></div></div></figure>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Read-only registers</span></p><p>On a chip, there are registers that the hardware writes and that the program may only read, for example the value of a sensor. For these, you find in the header files of the manufacturers:</p>
+<p><code>const volatile uint32_t *sensor;</code></p>
+<p>It looks like a contradiction. <code class="whole">const</code>: <em>you</em> must not change it. <code class="whole">volatile</code>: it can change nevertheless, at any time, through the hardware. Both are true. If somebody writes to this register by accident, the compiler stops them.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">const in the wrong place</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">wrong-side.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">void</span> <span class="t-fn">show_all</span>(<span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> text)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">while</span> (*text != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="6">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%c-&quot;</span>, *text);
+</span><span class="ln" data-n="7">        text++;
+</span><span class="ln" data-n="8">    }
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-fn">show_all</span>(<span class="t-str">&quot;abc&quot;</span>);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>wrong-side.c: In function ‘show_all’:
+wrong-side.c:7:13: error: increment of read-only parameter ‘text’
+    7 |         text++;
+      |             ^~</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> an error for <code class="whole">text++</code>, although the letters are not being changed.</p>
+<p><strong>Why:</strong> the second <code class="whole">const</code> protects the pointer, and it is supposed to walk.</p>
+<p><strong>Fixed:</strong> <code class="whole">const char *text</code></p>
+<p><strong>How to avoid it:</strong> ask what should stay as it is: the letters, or the place to which you are pointing? For parameters, it is nearly always the letters.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">A const that promises too much</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">still-changes.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> level = <span class="t-num">20</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">int</span> *view = &amp;level;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> before = *view;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    level = <span class="t-num">90</span>;
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;before %d, now %d\n&quot;</span>, before, *view);
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic still-changes.c -o still-changes</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic still-changes.c -o still-changes">Copy</button></div><div class="cmd"><code>./still-changes</code><button type="button" class="copy" data-copy="./still-changes">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>before 20, now 90</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> the value behind a <code class="whole">const int *</code> has changed.</p>
+<p><strong>Why:</strong> <code class="whole">view</code> only promises not to write <em>itself</em>. <code class="whole">level</code> is a normal variable, and everybody who knows its name can change it.</p>
+<p><strong>Fixed:</strong> if you need the old value, copy it, as <code class="whole">before</code> does.</p>
+<p><strong>How to avoid it:</strong> read <code class="whole">const int *p</code> as &quot;read-only access&quot;, and not as &quot;constant value&quot;.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>Leaving <code class="whole">const</code> out because &quot;it works without it&quot;.</strong> It works until somebody hands over a constant table.</li>
+<li><strong><code class="whole">const</code> in front of simple parameters.</strong> <code class="whole">int f(const int n)</code> is allowed, but it interests only the author of <code class="whole">f</code>. In the prototype, it says nothing.</li>
+<li><strong>Casting it away to call an old function.</strong> If you know for certain that the function does not write, it is acceptable. Then write a comment that says so.</li>
+<li><strong><code class="whole">const int *p, q;</code>.</strong> The <code class="whole">const int</code> holds for both, and the star only for <code class="whole">p</code>.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Does <code class="whole">const</code> make a program faster?</strong> With real constants such as <code class="whole">const int limit = 5;</code>, sometimes a little, as you have seen at the beginning. With <code class="whole">const int *</code> as a parameter, practically never, because the target may change in other ways. The gain is that people make fewer mistakes.</p>
+<p><strong>Why is <code class="whole">strchr</code> strange?</strong> The library function gets a <code class="whole">const char *</code> and hands back a <code class="whole">char *</code>. So one can lose the <code class="whole">const</code> without any warning. This is a known weakness from the early days. C23 repairs it.</p>
+<p><strong>Must I initialise a constant pointer at once?</strong> Yes. You can never do it later.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Start with const, and remove it if necessary</span></p><p>Get used to writing each pointer parameter with <code class="whole">const</code> first. If the compiler then complains because your function really has to write, delete the <code class="whole">const</code>. In this way, you have never forgotten one, and each parameter <em>without</em> <code class="whole">const</code> has a meaning: here, something is changed.</p>
+</section>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">&quot;Noalias must go&quot;</span></p><p>When C was standardised in the 1980s, the committee took over the word <code class="whole">const</code>, and in the last phase, it wanted to add a third word next to <code class="whole">const</code> and <code class="whole">volatile</code>: <code class="whole">noalias</code>. It was to help the compiler with optimising.</p>
+<p>Dennis Ritchie, who had invented C, normally kept out of the committee's work. But in March 1988, he wrote the committee a long and unusually sharp comment. One sentence of his from those days became famous: &quot;Noalias must go.&quot; His argument: <code class="whole">const</code> in a prototype is useful information for the reader, and <code class="whole">noalias</code> is a trap. The word disappeared from the draft.</p>
+<p>Eleven years later, the idea came back, more carefully worked out, under the name <code class="whole">restrict</code>. You will meet it in <span class="soon" title="This chapter is not written yet">the chapter on memory functions</span>.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="const-and-typedef-const-and-arrays">const and typedef, const and arrays</h2><span class="tag">Deeper</span></summary><p>For an array, <code class="whole">const int a[5]</code> protects all elements. There is nothing else to protect, because the array itself cannot be moved anyway.</p>
+<p>With names that you give to types yourself (<code class="whole">typedef</code>, in <span class="soon" title="This chapter is not written yet">Part 8</span>), there is a trap. If <code class="whole">IntPtr</code> stands for <code class="whole">int *</code>, then <code class="whole">const IntPtr p</code> is a <em>constant pointer</em>, so <code class="whole">int *const p</code>, and not <code class="whole">const int *p</code>. The <code class="whole">const</code> belongs to the whole type and is not simply put in front as text. This is one of the reasons why one should not hide stars behind such names.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="pointers-to-pointers-and-const">Pointers to pointers and const</h2><span class="tag">Expert</span></summary><p>You can add a <code class="whole">const</code> at the first level: <code class="whole">int *</code> becomes <code class="whole">const int *</code>. At the second level, that does not work: <code class="whole">int **</code> does <em>not</em> become <code class="whole">const int **</code>. Newer versions of GCC report an error, and with good reason. Otherwise, one could remove a <code class="whole">const</code> without any cast:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">const</span> <span class="t-key">int</span> fixed = <span class="t-num">1</span>;
+</span><span class="ln" data-n="2"><span class="t-key">int</span> *p;
+</span><span class="ln" data-n="3"><span class="t-key">const</span> <span class="t-key">int</span> **pp = &amp;p;    <span class="t-com">/* suppose that this were allowed */</span>
+</span><span class="ln" data-n="4">*pp = &amp;fixed;           <span class="t-com">/* fine: both are const int * */</span>
+</span><span class="ln" data-n="5">*p = <span class="t-num">2</span>;                 <span class="t-com">/* and now fixed would be changed */</span>
+</span></code></pre></figure>
+<p><code class="whole">const int *const *</code> would be safe. C++ allows it, but C does not, so GCC reports an error here as well. Then you need a cast, and this is one of the rare cases in which it does no harm.</p>
+<p>Further details:</p>
+<ul>
+<li>Writing through a pointer from which <code class="whole">const</code> was cast away is only undefined if the <em>original variable</em> was declared with <code class="whole">const</code>. If it is a normal variable, it is allowed.</li>
+<li>With <code class="whole">-Wcast-qual</code>, GCC warns also about casts that remove a <code class="whole">const</code>.</li>
+<li>The <code class="whole">const</code> of a parameter itself (<code class="whole">int *const p</code>) is not part of the type of the function. Declaration and definition may differ in it.</li>
+<li>String literals have the type <code class="whole">char []</code> in C, although they must not be changed. With <code class="whole">-Wwrite-strings</code>, they become <code class="whole">const char []</code>.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/06-05/</code>, and check them from there with
+<code>python3 ../../tools/try.py 06-05 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>What does this program print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> x = <span class="t-num">3</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> y = <span class="t-num">4</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">int</span> *p = &amp;x;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> *<span class="t-key">const</span> q = &amp;y;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    x = <span class="t-num">5</span>;
+</span><span class="ln" data-n="11">    *q = *p + <span class="t-num">1</span>;
+</span><span class="ln" data-n="12">    p = q;
+</span><span class="ln" data-n="13">    y = y + <span class="t-num">10</span>;
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d %d\n&quot;</span>, x, y, *p, *q);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5 16 16 16</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>, and change only the line <code class="whole">p = q;</code>, so that it prints <code class="whole">5 16 5 16</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Where does <code class="whole">p</code> have to point at the end?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Which address does it already contain before this line?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> x = <span class="t-num">3</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> y = <span class="t-num">4</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">int</span> *p = &amp;x;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> *<span class="t-key">const</span> q = &amp;y;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    x = <span class="t-num">5</span>;
+</span><span class="ln" data-n="11">    *q = *p + <span class="t-num">1</span>;
+</span><span class="ln" data-n="12">    p = &amp;x;
+</span><span class="ln" data-n="13">    y = y + <span class="t-num">10</span>;
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d %d\n&quot;</span>, x, y, *p, *q);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5 16 5 16</samp></pre></figure></div></div></div>
+<p>You could also delete the line, because <code class="whole">p</code> already points to <code class="whole">x</code>.</p>
+</details><p>Save your program as <code>my-work/06-05/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 06-05 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 06-05 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="06-05#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the prototypes</span></h3><p>Four functions, and in each one, it should be visible what it changes. Add <code class="whole">const</code> in all places where it is right, and nowhere else. Then complete <code class="whole">copy_list</code>. Save the program as <code class="whole">ex2.c</code>. It must compile without warnings.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">sum</span>(<span class="t-key">int</span> *list, size_t count)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="9">        total += list[i];
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> total;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">void</span> <span class="t-fn">add_to_all</span>(<span class="t-key">int</span> *list, size_t count, <span class="t-key">int</span> amount)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="17">        list[i] += amount;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">void</span> <span class="t-fn">copy_list</span>(<span class="t-key">int</span> *to, <span class="t-key">int</span> *from, size_t count)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">char</span> *<span class="t-fn">unit</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-str">&quot;litres&quot;</span>;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">const</span> <span class="t-key">int</span> fixed[<span class="t-num">3</span>] = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>};
+</span><span class="ln" data-n="33">    <span class="t-key">int</span> work[<span class="t-num">3</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-fn">copy_list</span>(work, fixed, <span class="t-num">3</span>);
+</span><span class="ln" data-n="36">    <span class="t-fn">add_to_all</span>(work, <span class="t-num">3</span>, <span class="t-num">10</span>);
+</span><span class="ln" data-n="37">    <span class="t-fn">assert</span>(<span class="t-fn">sum</span>(fixed, <span class="t-num">3</span>) == <span class="t-num">6</span>);
+</span><span class="ln" data-n="38">    <span class="t-fn">assert</span>(<span class="t-fn">sum</span>(work, <span class="t-num">3</span>) == <span class="t-num">36</span>);
+</span><span class="ln" data-n="39">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %s\n&quot;</span>, <span class="t-fn">sum</span>(work, <span class="t-num">3</span>), <span class="t-fn">unit</span>());
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="41">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>For each parameter with a star: does the function write to <code class="whole">*parameter</code> or <code class="whole">parameter[i]</code>?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Three places need a <code class="whole">const</code>. One of them is not a parameter.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">sum</span>(<span class="t-key">const</span> <span class="t-key">int</span> *list, size_t count)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="9">        total += list[i];
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> total;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">void</span> <span class="t-fn">add_to_all</span>(<span class="t-key">int</span> *list, size_t count, <span class="t-key">int</span> amount)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="17">        list[i] += amount;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">void</span> <span class="t-fn">copy_list</span>(<span class="t-key">int</span> *to, <span class="t-key">const</span> <span class="t-key">int</span> *from, size_t count)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="24">        to[i] = from[i];
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">unit</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-str">&quot;litres&quot;</span>;
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">const</span> <span class="t-key">int</span> fixed[<span class="t-num">3</span>] = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>};
+</span><span class="ln" data-n="36">    <span class="t-key">int</span> work[<span class="t-num">3</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-fn">copy_list</span>(work, fixed, <span class="t-num">3</span>);
+</span><span class="ln" data-n="39">    <span class="t-fn">add_to_all</span>(work, <span class="t-num">3</span>, <span class="t-num">10</span>);
+</span><span class="ln" data-n="40">    <span class="t-fn">assert</span>(<span class="t-fn">sum</span>(fixed, <span class="t-num">3</span>) == <span class="t-num">6</span>);
+</span><span class="ln" data-n="41">    <span class="t-fn">assert</span>(<span class="t-fn">sum</span>(work, <span class="t-num">3</span>) == <span class="t-num">36</span>);
+</span><span class="ln" data-n="42">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %s\n&quot;</span>, <span class="t-fn">sum</span>(work, <span class="t-num">3</span>), <span class="t-fn">unit</span>());
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>36 litres</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/06-05/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 06-05 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 06-05 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="06-05#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the title</span></h3><p>This program should print a title with a line of <code class="whole">=</code> below it, and after that, the same title again, unchanged. Somebody has distributed <code class="whole">const</code> and casts at random until the compiler was silent. It crashes. Repair it without a single cast. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">Report
+</span><span class="ln" data-n="2">======
+</span><span class="ln" data-n="3">Report
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">void</span> <span class="t-fn">underline</span>(<span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> text)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">char</span> *p = (<span class="t-key">char</span> *)text;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">while</span> (*p != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="8">        *p = <span class="t-str">&#x27;=&#x27;</span>;
+</span><span class="ln" data-n="9">        p++;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, text);
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> <span class="t-key">char</span> *title = <span class="t-str">&quot;Report&quot;</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, title);
+</span><span class="ln" data-n="19">    <span class="t-fn">underline</span>(title);
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, title);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Does <code class="whole">underline</code> have to write anything into the text at all?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Walk through the text, and print a <code class="whole">=</code> for each letter. For that, <code class="whole">const char *text</code> is enough.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">void</span> <span class="t-fn">underline</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">while</span> (*text != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="6">        <span class="t-fn">printf</span>(<span class="t-str">&quot;=&quot;</span>);
+</span><span class="ln" data-n="7">        text++;
+</span><span class="ln" data-n="8">    }
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">const</span> <span class="t-key">char</span> *title = <span class="t-str">&quot;Report&quot;</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, title);
+</span><span class="ln" data-n="17">    <span class="t-fn">underline</span>(title);
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, title);
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Report
+======
+Report</samp></pre></figure></div></div></div>
+<p>The <code class="whole">const</code> in the parameter was right from the beginning. It only said something that the function did not keep.</p>
+</details><p>Save your program as <code>my-work/06-05/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 06-05 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 06-05 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="06-05#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a program <code class="whole">ex4.c</code> with two functions:</p>
+<ul>
+<li><code>const int *find_largest(const int *list, size_t count)</code> hands back the <em>address</em> of the largest element, or <code class="whole">NULL</code> for an empty list.</li>
+<li><code>void swap(int *x, int *y)</code>, as you know it.</li>
+</ul>
+<p><code class="whole">main</code> has the numbers 4, 8, 15, 16, 2 in a normal array. It looks for the largest one, prints its value and its index (<code class="whole">largest: 16 at index 3</code>), and exchanges it with the last element. Then it prints the array: <code class="whole">4 8 15 2 16</code>.</p>
+<p>The result of <code class="whole">find_largest</code> is a <code class="whole">const int *</code>, and <code class="whole">swap</code> needs an <code class="whole">int *</code>. How do you solve this without a cast?</p>
+
+<details class="hint"><summary>Hint</summary><p>From the address, you get an index by subtraction. What can you do with an index in your own array?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code>size_t where = (size_t)(largest - list);</code>, and then <code class="whole">&amp;list[where]</code> is a normal <code class="whole">int *</code>, because <code class="whole">list</code> belongs to you and is not <code class="whole">const</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">const</span> <span class="t-key">int</span> *<span class="t-fn">find_largest</span>(<span class="t-key">const</span> <span class="t-key">int</span> *list, size_t count)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">int</span> *best = list;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (count == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="9">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">int</span> *p = list + <span class="t-num">1</span>; p &lt; list + count; p++) {
+</span><span class="ln" data-n="12">        <span class="t-key">if</span> (*p &gt; *best) {
+</span><span class="ln" data-n="13">            best = p;
+</span><span class="ln" data-n="14">        }
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> best;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">void</span> <span class="t-fn">swap</span>(<span class="t-key">int</span> *x, <span class="t-key">int</span> *y)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">int</span> temp = *x;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    *x = *y;
+</span><span class="ln" data-n="24">    *y = temp;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">int</span> list[] = {<span class="t-num">4</span>, <span class="t-num">8</span>, <span class="t-num">15</span>, <span class="t-num">16</span>, <span class="t-num">2</span>};
+</span><span class="ln" data-n="30">    size_t count = <span class="t-key">sizeof</span> list / <span class="t-key">sizeof</span> list[<span class="t-num">0</span>];
+</span><span class="ln" data-n="31">    <span class="t-key">const</span> <span class="t-key">int</span> *largest = <span class="t-fn">find_largest</span>(list, count);
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-fn">assert</span>(<span class="t-fn">find_largest</span>(list, <span class="t-num">0</span>) == NULL);
+</span><span class="ln" data-n="34">    <span class="t-fn">assert</span>(largest != NULL);
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    size_t where = (size_t)(largest - list);
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-fn">printf</span>(<span class="t-str">&quot;largest: %d at index %zu\n&quot;</span>, *largest, where);
+</span><span class="ln" data-n="39">    <span class="t-fn">swap</span>(&amp;list[where], &amp;list[count - <span class="t-num">1</span>]);
+</span><span class="ln" data-n="40">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="41">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, list[i]);
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>largest: 16 at index 3
+4 8 15 2 16</samp></pre></figure></div></div></div>
+<p>The cast to <code class="whole">size_t</code> is a conversion of a number. It has nothing to do with <code class="whole">const</code>.</p>
+</details><p>Save your program as <code>my-work/06-05/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 06-05 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 06-05 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="06-05#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The longest word</span></h3><p>Write a function that finds the longest word in a text, without copying and without changing anything. It has two results: where the word begins, and how long it is. So:</p>
+<p><code>const char *longest_word(const char *text, size_t *length)</code></p>
+<p>Words are separated by spaces. If several are equally long, the first one counts. If there is no word, it hands back <code class="whole">NULL</code>, and <code class="whole">*length</code> becomes 0. Test it with <code class="whole">assert</code>, and then print for the text <code>&quot;to be or not to be that is the question&quot;</code>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">question (8)
+</span></code></pre></figure>
+<p><code class="whole">length</code> has no <code class="whole">const</code>, and <code class="whole">text</code> has one. Say aloud why.</p>
+
+<details class="hint"><summary>Hint</summary><p>In <a href="06-03-pointer-arithmetic.html">Pointer arithmetic</a>, you have counted words with three loops. Here, you also need to remember where the word began, and how far it went.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For printing, you need <code class="whole">%.*s</code> from <a href="06-04-arrays-versus-pointers.html">the last chapter</a>, with the length as an <code class="whole">int</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">longest_word</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, size_t *length)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">char</span> *best = NULL;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    *length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">while</span> (*text != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="10">        <span class="t-key">while</span> (*text == <span class="t-str">&#x27; &#x27;</span>) {
+</span><span class="ln" data-n="11">            text++;
+</span><span class="ln" data-n="12">        }
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">        <span class="t-key">const</span> <span class="t-key">char</span> *start = text;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">        <span class="t-key">while</span> (*text != <span class="t-str">&#x27; &#x27;</span> &amp;&amp; *text != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="17">            text++;
+</span><span class="ln" data-n="18">        }
+</span><span class="ln" data-n="19">        <span class="t-key">if</span> ((size_t)(text - start) &gt; *length) {
+</span><span class="ln" data-n="20">            best = start;
+</span><span class="ln" data-n="21">            *length = (size_t)(text - start);
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> best;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">const</span> <span class="t-key">char</span> *line = <span class="t-str">&quot;to be or not to be that is the question&quot;</span>;
+</span><span class="ln" data-n="30">    size_t length = <span class="t-num">99</span>;
+</span><span class="ln" data-n="31">    <span class="t-key">const</span> <span class="t-key">char</span> *word = <span class="t-fn">longest_word</span>(<span class="t-str">&quot;   &quot;</span>, &amp;length);
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-fn">assert</span>(word == NULL &amp;&amp; length == <span class="t-num">0</span>);
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    word = <span class="t-fn">longest_word</span>(<span class="t-str">&quot;ab cd&quot;</span>, &amp;length);
+</span><span class="ln" data-n="36">    <span class="t-fn">assert</span>(word != NULL &amp;&amp; word[<span class="t-num">0</span>] == <span class="t-str">&#x27;a&#x27;</span> &amp;&amp; length == <span class="t-num">2</span>);
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    word = <span class="t-fn">longest_word</span>(line, &amp;length);
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> (word != NULL) {
+</span><span class="ln" data-n="40">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%.*s (%zu)\n&quot;</span>, (<span class="t-key">int</span>)length, word, length);
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>question (8)</samp></pre></figure></div></div></div>
+<p><code class="whole">text</code> is only read. <code class="whole">length</code> is an out parameter, and the function writes to it.</p>
+</details><p>Save your program as <code>my-work/06-05/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 06-05 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 06-05 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="06-05#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">int *const p = &amp;n;</code> protect?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The value of <code class="whole">n</code></span><span class="fb" hidden>It can be changed with <code class="whole">*p = 5</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>The address in <code class="whole">p</code></span><span class="fb" hidden>Yes. <code class="whole">p</code> always points to <code class="whole">n</code>, and <code class="whole">*p</code> may be written.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Both</span><span class="fb" hidden>For that, there would have to be a <code class="whole">const</code> on both sides of the star.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The <code class="whole">const</code> stands directly at the name, so it belongs to the pointer.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A function only reads a list. Why should the parameter be a <code class="whole">const int *</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Because the program becomes much faster</span><span class="fb" hidden>Mostly, it makes no difference to the speed.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Because otherwise the list is copied</span><span class="fb" hidden>A list is never copied when you hand it over.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>Because the caller then sees that nothing is changed, and can also hand over constant tables</span><span class="fb" hidden>Yes. And if you write by accident, the compiler tells you.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">const</code> is information for people, checked by the compiler.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>GCC says &quot;initialization discards 'const' qualifier&quot;. What is usually the right answer?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>A cast</span><span class="fb" hidden>It silences the warning, and the danger stays.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>Write <code class="whole">const</code> in front of the new pointer as well</span><span class="fb" hidden>Yes, if nothing is to be changed through it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Switch off the warning</span><span class="fb" hidden>Then you will not notice the next one, which may be serious.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The promise has to be passed on.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">const int *p = &amp;n;</code> Can the value of <code class="whole">*p</code> change?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>No, <code class="whole">const</code> means constant</span><span class="fb" hidden>The variable <code class="whole">n</code> has made no such promise.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Only with a cast</span><span class="fb" hidden>No cast is needed for <code class="whole">n = 7</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>Yes, for example by <code class="whole">n = 7;</code></span><span class="fb" hidden>Yes. Only the way through <code class="whole">p</code> is blocked.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">const int *</code> is a read-only view of something that others may change.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>In front of the star, <code class="whole">const</code> protects the target. Behind the star, it protects the pointer.</li>
+<li>Read declarations from right to left, beginning at the name.</li>
+<li>Every pointer parameter through which nothing is written gets a <code class="whole">const</code>.</li>
+<li>Adding a <code class="whole">const</code> is always possible. Removing it with a cast is dangerous.</li>
+<li><code class="whole">const int *p</code> is a read-only view. The variable behind it can still change.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>only read a list</td>
+  <td><code class="whole">const int *list</code></td>
+</tr>
+<tr>
+  <td>fill a list</td>
+  <td><code class="whole">int *list</code></td>
+</tr>
+<tr>
+  <td>a pointer that never moves</td>
+  <td><code class="whole">int *const p = &amp;n;</code></td>
+</tr>
+<tr>
+  <td>hand back a fixed text</td>
+  <td><code class="whole">const char *name(void)</code></td>
+</tr>
+<tr>
+  <td>let GCC find casts that remove it</td>
+  <td><code class="whole">-Wcast-qual</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>You have now seen one star in a hundred different places. What about two? <code class="whole">char **argv</code> stands in the first line of countless programs, and it frightens many people. The next chapter shows that it is only a slip of paper on which the number of another slip is written.</p>
+
+<label class="tick read"><input type="checkbox" data-read="06-05-const-correctness"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="06-04-arrays-versus-pointers.html"><small>Previous</small>Arrays versus pointers</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

@@ -217,10 +217,10 @@ Before finishing a chapter, check its text against its lines here and update the
 06-03 | reviewed | valid comparisons
 06-03 | reviewed | pointer subtraction
 06-03 | reviewed | ptrdiff_t
-06-04 | todo | arrays vs pointers
-06-04 | todo | array-to-pointer decay in full
-06-04 | todo | passing arrays
-06-04 | todo | array parameters with static
+06-04 | reviewed | arrays vs pointers
+06-04 | reviewed | array-to-pointer decay in full
+06-04 | reviewed | passing arrays
+06-04 | reviewed | array parameters with static
 06-05 | todo | const correctness
 06-05 | todo | pointer to const vs const pointer
 06-06 | todo | double pointers
