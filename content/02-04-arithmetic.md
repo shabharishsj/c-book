@@ -54,7 +54,7 @@ The first three lines hold no surprise. The last two belong together.
 When both operands are `int`, `/` gives a whole number. **The part after the decimal point is thrown away.** It is not rounded: 23 / 7 is 3.28..., so you get 3, and 20 / 7 is 2.85..., so you
 get 2.
 
-What is left over is not lost. The operator `%` gives you the **remainder**: 23 % 7 is 2, because 3 times 7 is 21, and 2 are missing to 23. In code, `%` has nothing to do with per cent. Read it as
+What is left over is not lost. The operator `%` gives you the **remainder**: 23 % 7 is 2, because 3 times 7 is 21, and from 21 to 23 there are 2 more. In code, `%` has nothing to do with per cent. Read it as
 "remainder of 23 divided by 7", or, as programmers say, "23 modulo 7".
 
 | Expression | Value | Because |
@@ -186,7 +186,13 @@ int main(void)
 }
 ```
 
-Trace it on paper before you go through the steps:
+Trace it on paper, and then type your prediction:
+
+```output for=short.c predict
+2
+```
+
+Check each step of your trace:
 
 ```step-through for=short.c vars="points"
 7 | The start. | points = 10
@@ -195,10 +201,6 @@ Trace it on paper before you go through the steps:
 10 | 30 + 1 | points = 31
 11 | 31 divided by 7 is 4, and 3 are left. | points = 3
 13 | 3 - 1 | points = 2
-```
-
-```output for=short.c predict
-2
 ```
 
 One trap is hidden here. In a compound assignment, the *whole* right side is worked out first. `total *= 2 + 3;` means `total = total * (2 + 3);`.
@@ -236,11 +238,11 @@ Before
 bash: line 3: 59041 Floating point exception   ./zero
 ```
 
-The message is misleading. "Floating point" refers to numbers with a decimal point, and there are none in this program. It is an old name for all kinds of arithmetic trouble.
+Ignore the two numbers: they are a line number of the shell and the number of the process. The message itself is misleading. "Floating point" refers to numbers with a decimal point, and there are none in this program. It is an old name for all kinds of arithmetic trouble.
 
 Do not rely on this stop. On a computer with an Arm processor, such as a newer Mac, the same division usually gives 0, and the program goes on with a wrong number. C allows both, and anything else as well.
 
-GCC warns you only if it can see the zero, as in `23 / 0`. Here it said nothing. But there is a helper that watches a program while it runs. The option `-fsanitize=undefined` builds it in, and then the program itself reports what went wrong:
+GCC warns you only if it can see the zero, as in `23 / 0`. Here it said nothing. But there is a helper that watches a program while it runs. The option `-fsanitize=undefined` builds it in. You type it like the other options: `gcc -std=c17 -Wall -Wextra -Wpedantic -fsanitize=undefined zero.c -o zero`. Then the program itself reports what went wrong, with the line and the column:
 
 ```output for=zero.c tool=sanitizer match="division by zero" lines=1-2
 Before
@@ -343,7 +345,7 @@ average: 20
 Some shorter ones:
 
 - **`x^2` for "x squared".** `^` exists in C, but it does something quite different with bits. Write `x * x`.
-- **`=+` in place of `+=`.** `total =+ 5;` is correct C, but it means `total = +5;`. The old value is lost, and GCC says nothing.
+- **`=+` in place of `+=`.** `total =+ 5;` is correct C, but it means "total becomes plus five", because you may write `+5` for 5, just as you write `-5`. The old value is lost, and GCC says nothing.
 - **Expecting `/` to round.** 199 / 100 is 1.
 - **`count + 1;`** changes nothing. You need `count += 1;` or `count++;`.
 - **Results that become too large.** An `int` has a limit, and `*` reaches it quickly. [Part 4](04-06-integer-types-and-limits.md) shows what happens then.
@@ -353,7 +355,7 @@ Some shorter ones:
 
 **Is `count++` faster than `count = count + 1`?** No. The compiler makes the same machine code from both. It is only shorter to write.
 
-**Can I write `a = b = c + 1` or put `count++` into the middle of a calculation?** C allows a lot here. Some of it is hard to read, and some of it is a mistake that nobody notices. Use one change in each statement, and you are always safe.
+**Can I put `count++` into the middle of a calculation?** C allows it, but it is hard to read, and sometimes it is a mistake that nobody notices. Change one variable in each statement, and you are always safe.
 :::
 
 ## Negative numbers [Deeper]
@@ -382,7 +384,7 @@ int main(void)
 
 This matters when you test whether a number is odd. "The remainder is 1" fails for -7, because its remainder is -1. "The remainder is not 0" is always right.
 
-Not all languages do it like this. In Python, `-7 // 2` is -4, and `-7 % 2` is 1. In the first C standard, it was even left to the compiler. Since C99, the rule is fixed.
+Not all languages do it like this. In the language Python, the same division gives -4, with a remainder of 1. In the first C standard, it was even left to the compiler. Since C99, the rule is fixed.
 
 If you want to go round in a circle with negative steps, like the clock, add the size of the circle first: `(hour - 5 + 12) % 12`.
 
@@ -412,7 +414,7 @@ a is 6, and we got 5
 b is 6, and we got 6
 ```
 
-As a statement of its own, there is no difference. Never change a variable twice in one statement, as in `a = a++;` or `printf("%d %d\n", a++, a);`. That is undefined behaviour, and [a later chapter](04-10-order-in-expressions.md) explains why.
+As a statement of its own, there is no difference. Do not use `++` on a variable that appears a second time in the same statement, as in `a = a++;` or `printf("%d %d\n", a++, a);`. C does not say which of the two is done first. That is undefined behaviour, and [a later chapter](04-10-order-in-expressions.md) explains why.
 
 ## Exercises [Core]
 

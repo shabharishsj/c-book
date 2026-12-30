@@ -81,6 +81,10 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 02-05, Patriot battery, Dhahran 1991: gao.gov/assets/imtec-92-26.pdf
+- 02-06, DEL and paper tape: en.wikipedia.org/wiki/Delete_character, history.computer.org/pioneers/bemer.html
+- 02-07 (planned), Linux backdoor attempt 2003 (`=` for `==`): blog.citp.princeton.edu/2013/10/09/the-linux-backdoor-attempt-of-2003
+- 02-08 (planned), Linux tun check removed by GCC, 2009: nvd.nist.gov/vuln/detail/CVE-2009-1897
 - 02-01, Ada Lovelace's Note G: ams.org/journals/notices/202403/noti2890, en.wikipedia.org/wiki/Note_G
 - 02-02, Apple "goto fail", February 2014: imperialviolet.org/2014/02/22/applebug.html, queue.acm.org/detail.cfm?id=2620662
 - 02-03, iPhone Wi-Fi name "%p%s%s%s%s%n", 2021: malwarebytes.com/blog (how-one-word-can-disable-an-iphones-wifi)
@@ -205,7 +209,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Note: Parts 2-4 run in two passes. Pass 1 covers int, double, char, printf, arithmetic, comparison, if, loops and simple functions. Before `if`, use fixed values, not input.
 - 02-02-comments-names-and-layout | Comments, names and layout | reviewed
 - 02-03-printing-with-printf | Printing with printf | reviewed
-- 02-04-arithmetic | Arithmetic | todo
+- 02-04-arithmetic | Arithmetic | reviewed
 - 02-05-numbers-with-a-decimal-point | Numbers with a decimal point | todo
 - 02-06-characters | Characters | todo
 - 02-07-true-false-and-comparing | True, false and comparing | todo

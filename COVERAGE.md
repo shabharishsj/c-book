@@ -50,12 +50,12 @@ Before finishing a chapter, check its text against its lines here and update the
 02-03 | reviewed | format specifiers
 02-03 | reviewed | width and precision in printf
 02-03 | reviewed | format mismatch
-02-04 | todo | arithmetic operators
-02-04 | todo | integer division and remainder
-02-04 | todo | division by zero
-02-04 | todo | compound assignment
-02-04 | todo | increment and decrement
-02-04 | todo | first look at precedence
+02-04 | reviewed | arithmetic operators
+02-04 | reviewed | integer division and remainder
+02-04 | reviewed | division by zero
+02-04 | reviewed | compound assignment
+02-04 | reviewed | increment and decrement
+02-04 | reviewed | first look at precedence
 02-05 | todo | double
 02-05 | todo | floating literals
 02-05 | todo | mixing int and double
