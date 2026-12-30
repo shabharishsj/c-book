@@ -67,9 +67,3 @@ Short on time? Turn on **Core only** at the top of the page, and the book hides 
 | 20 | Good practice | planned |
 
 119 of 269 chapters are ready.
-
-## Feedback
-
-Found a mistake, or a part that's hard to understand?
-[Open an issue](https://github.com/shabharishsj/c-book/issues). The book is written with the help of
-AI, so mistakes can slip through. To change something yourself, see [AGENTS.md](AGENTS.md).
