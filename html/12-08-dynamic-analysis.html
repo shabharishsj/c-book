@@ -1,0 +1,1283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dynamic analysis - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="12-08" data-slug="12-08-dynamic-analysis">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 12: Debugging, testing and analysis <i>/</i> <b>Dynamic analysis</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 12-08</p>
+<h1>Dynamic analysis</h1>
+<p>Here is a small weather station. It gets three temperatures, 12, 9 and 14 degrees, and prints the lowest.</p>
+
+<figure class="code"><figcaption><span class="file">station.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> station {
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> count;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> lowest;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">struct</span> station *<span class="t-fn">station_new</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> station *s = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *s);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (s != NULL) {
+</span><span class="ln" data-n="14">        s-&gt;count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> s;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">station_add</span>(<span class="t-key">struct</span> station *s, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (value &lt; s-&gt;lowest) {
+</span><span class="ln" data-n="22">        s-&gt;lowest = value;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    s-&gt;count++;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">struct</span> station *s = <span class="t-fn">station_new</span>();
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (s == NULL) {
+</span><span class="ln" data-n="32">        <span class="t-key">return</span> EXIT_FAILURE;
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-fn">station_add</span>(s, <span class="t-num">12</span>);
+</span><span class="ln" data-n="35">    <span class="t-fn">station_add</span>(s, <span class="t-num">9</span>);
+</span><span class="ln" data-n="36">    <span class="t-fn">station_add</span>(s, <span class="t-num">14</span>);
+</span><span class="ln" data-n="37">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d values, lowest: %d\n&quot;</span>, s-&gt;count, s-&gt;lowest);
+</span><span class="ln" data-n="38">    <span class="t-fn">free</span>(s);
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> EXIT_SUCCESS;
+</span><span class="ln" data-n="40">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -Wall -Wextra -g station.c -o station</kbd>
+<kbd>$ ./station</kbd>
+3 values, lowest: 0</samp></pre></figure>
+<p>Zero degrees? You do what you have learned, and build it with the sanitizers:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -Wall -Wextra -g -fsanitize=address,undefined station.c -o watched</kbd>
+<kbd>$ ./watched</kbd>
+3 values, lowest: -1094795586</samp></pre></figure>
+<p>Not a single report. But now the result is about minus one thousand million degrees.</p>
+<p>There is a mistake with memory here, and both sanitizers say nothing about it. They are not broken. Each tool watches over certain things, and not over others. This chapter shows which one watches over what, and how to get everything out of their reports that is in them.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Choose the right tool for a mistake</li>
+<li>Read a sanitizer report from the top to the bottom</li>
+<li>Find where a value comes from that was never set</li>
+<li>Let the tools take part in your tests</li>
+<li>Know the mistakes that none of them sees</li>
+</ul>
+</section>
+
+<h2 id="watching-not-reading">Watching, not reading</h2>
+<p>The tools of the <a href="12-07-static-analysis.html">last chapter</a> read your program. The tools of this chapter let it run, and watch. This is called <strong>dynamic analysis</strong>. You already know three of them: AddressSanitizer (short: ASan), UndefinedBehaviorSanitizer (short: UBSan) and Valgrind.</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th>Static analysis</th>
+  <th>Dynamic analysis</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>looks at</td>
+  <td>the source text</td>
+  <td>one run of the program</td>
+</tr>
+<tr>
+  <td>sees</td>
+  <td>also ways that are never taken</td>
+  <td>only what really happens</td>
+</tr>
+<tr>
+  <td>a report is</td>
+  <td>perhaps a false alarm</td>
+  <td>nearly always a real mistake</td>
+</tr>
+<tr>
+  <td>needs</td>
+  <td>nothing</td>
+  <td>an input that leads to the mistake</td>
+</tr>
+</tbody>
+</table>
+<p>The last line is the important one. A tool that watches is only as good as the runs that you give it. So it belongs together with <a href="12-05-unit-testing.html">unit tests</a> and <a href="12-06-coverage-and-fuzzing.html">fuzzing</a>: they provide the runs, and the tools look on.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Three guards in a museum</span></p><p>Three guards look after a museum, and each one has another task.</p>
+<ul>
+<li>The first one stands at the ropes and doors. Whoever reaches over a rope is stopped at once. This is <strong>ASan</strong>: it guards the <em>borders</em> in memory.</li>
+<li>The second one knows the house rules by heart. Whoever breaks a rule is reported. This is <strong>UBSan</strong>: it checks <em>single operations</em>, such as an addition or a shift.</li>
+<li>The third one follows each visitor closely, and keeps a record of everything that they touch. With this guard, a visit takes all day. This is <strong>Valgrind</strong>: it knows for <em>every bit</em> whether somebody has ever written it.</li>
+</ul>
+<p>If something is missing in the evening, it makes sense to ask all three.</p>
+<p><strong>Where this breaks down:</strong> human guards also notice things that do not belong to their task. These three do not. What is not on their list, they do not see, even if it happens right in front of them.</p>
+</section>
+
+<h2 id="eight-mistakes-three-tools">Eight mistakes, three tools</h2>
+<p>Which tool finds what? We do not have to look it up. We can try it. This program contains eight mistakes, and the number on the command line chooses one:</p>
+
+<figure class="code"><figcaption><span class="file">bugs.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> person {
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> name[<span class="t-num">4</span>];
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> age;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">int</span> table[<span class="t-num">4</span>] = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">4</span>};
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">volatile</span> <span class="t-key">int</span> one = <span class="t-num">1</span>;    <span class="t-com">/* the compiler must not know the value */</span>
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run</span>(<span class="t-key">int</span> number)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">int</span> local[<span class="t-num">4</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> *heap = <span class="t-fn">malloc</span>(<span class="t-num">4</span> * <span class="t-key">sizeof</span> *heap);
+</span><span class="ln" data-n="18">    <span class="t-key">struct</span> person ada = {<span class="t-str">&quot;Ada&quot;</span>, <span class="t-num">36</span>};
+</span><span class="ln" data-n="19">    <span class="t-key">char</span> *letters = ada.name;
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> big = INT_MAX;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (heap == NULL) {
+</span><span class="ln" data-n="23">        <span class="t-fn">exit</span>(EXIT_FAILURE);
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">switch</span> (number) {
+</span><span class="ln" data-n="26">    <span class="t-key">case</span> <span class="t-num">1</span>:
+</span><span class="ln" data-n="27">        <span class="t-fn">printf</span>(<span class="t-str">&quot;heap: one behind the end\n&quot;</span>);
+</span><span class="ln" data-n="28">        heap[<span class="t-num">3</span> + one] = <span class="t-num">7</span>;
+</span><span class="ln" data-n="29">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="30">    <span class="t-key">case</span> <span class="t-num">2</span>:
+</span><span class="ln" data-n="31">        <span class="t-fn">printf</span>(<span class="t-str">&quot;heap: used after free\n&quot;</span>);
+</span><span class="ln" data-n="32">        <span class="t-fn">free</span>(heap);
+</span><span class="ln" data-n="33">        heap[one] = <span class="t-num">7</span>;
+</span><span class="ln" data-n="34">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="35">    <span class="t-key">case</span> <span class="t-num">3</span>:
+</span><span class="ln" data-n="36">        <span class="t-fn">printf</span>(<span class="t-str">&quot;heap: never freed\n&quot;</span>);
+</span><span class="ln" data-n="37">        heap = NULL;
+</span><span class="ln" data-n="38">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="39">    <span class="t-key">case</span> <span class="t-num">4</span>:
+</span><span class="ln" data-n="40">        <span class="t-fn">printf</span>(<span class="t-str">&quot;heap: read before written\n&quot;</span>);
+</span><span class="ln" data-n="41">        <span class="t-key">if</span> (heap[one] == <span class="t-num">7</span>) {
+</span><span class="ln" data-n="42">            <span class="t-fn">printf</span>(<span class="t-str">&quot;seven\n&quot;</span>);
+</span><span class="ln" data-n="43">        }
+</span><span class="ln" data-n="44">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="45">    <span class="t-key">case</span> <span class="t-num">5</span>:
+</span><span class="ln" data-n="46">        <span class="t-fn">printf</span>(<span class="t-str">&quot;stack: one behind the end\n&quot;</span>);
+</span><span class="ln" data-n="47">        local[<span class="t-num">3</span> + one] = <span class="t-num">7</span>;
+</span><span class="ln" data-n="48">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="49">    <span class="t-key">case</span> <span class="t-num">6</span>:
+</span><span class="ln" data-n="50">        <span class="t-fn">printf</span>(<span class="t-str">&quot;global: one behind the end\n&quot;</span>);
+</span><span class="ln" data-n="51">        table[<span class="t-num">3</span> + one] = <span class="t-num">7</span>;
+</span><span class="ln" data-n="52">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="53">    <span class="t-key">case</span> <span class="t-num">7</span>:
+</span><span class="ln" data-n="54">        <span class="t-fn">printf</span>(<span class="t-str">&quot;overflow of an int\n&quot;</span>);
+</span><span class="ln" data-n="55">        big += one;
+</span><span class="ln" data-n="56">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="57">    <span class="t-key">case</span> <span class="t-num">8</span>:
+</span><span class="ln" data-n="58">        <span class="t-fn">printf</span>(<span class="t-str">&quot;inside a structure\n&quot;</span>);
+</span><span class="ln" data-n="59">        letters[<span class="t-num">3</span> + one] = <span class="t-str">&#x27;x&#x27;</span>;         <span class="t-com">/* this is already ada.age */</span>
+</span><span class="ln" data-n="60">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="61">    <span class="t-key">default</span>:
+</span><span class="ln" data-n="62">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="63">    }
+</span><span class="ln" data-n="64">    <span class="t-key">if</span> (big == ada.age || local[<span class="t-num">0</span>] == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="65">        <span class="t-fn">printf</span>(<span class="t-str">&quot;never\n&quot;</span>);
+</span><span class="ln" data-n="66">    }
+</span><span class="ln" data-n="67">    <span class="t-fn">free</span>(heap);
+</span><span class="ln" data-n="68">}
+</span><span class="ln" data-n="69"> 
+</span><span class="ln" data-n="70"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="71">{
+</span><span class="ln" data-n="72">    <span class="t-fn">run</span>(argc &gt; <span class="t-num">1</span> ? <span class="t-fn">atoi</span>(argv[<span class="t-num">1</span>]) : <span class="t-num">0</span>);
+</span><span class="ln" data-n="73">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="74">}
+</span></code></pre></figure>
+<p>(<code class="whole">one</code> is always 1. But because of <code class="whole">volatile</code>, the compiler must not rely on that. Otherwise it could see some of the mistakes itself, and warn or change the program.)</p>
+<p>And this script builds it three times, runs all mistakes with all tools, and looks only at the exit status. <code class="whole">ask</code> is a function of the shell: it runs the command that stands behind it (<code class="whole">&quot;$@&quot;</code>), and prints <code class="whole">found</code> if that ended with a failure. ASan always ends the program with a failure after a report. UBSan does this only with <code>-fno-sanitize-recover=all</code>, and Valgrind only with <code class="whole">--error-exitcode=1</code>:</p>
+
+<figure class="code"><figcaption><span class="file">which.sh</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">gcc -std=c17 -g bugs.c -o plain
+</span><span class="ln" data-n="2">gcc -std=c17 -g -fsanitize=address bugs.c -o asan
+</span><span class="ln" data-n="3">gcc -std=c17 -g -fsanitize=undefined -fno-sanitize-recover=all bugs.c -o ubsan
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">ask() {                         <span class="t-com"># ask COMMAND...: did it end with a failure?</span>
+</span><span class="ln" data-n="6">    if <span class="t-str">&quot;$@&quot;</span> &gt; /dev/null 2&gt;&amp;1; then echo <span class="t-str">&quot;-&quot;</span>; else echo <span class="t-str">&quot;found&quot;</span>; fi
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">printf &#x27;%-28s %-6s %-6s %-6s %s\n&#x27; MISTAKE alone ASan UBSan Valgrind
+</span><span class="ln" data-n="10">for i in 1 2 3 4 5 6 7 8; do
+</span><span class="ln" data-n="11">    printf &#x27;%-28s %-6s %-6s %-6s %s\n&#x27; <span class="t-str">&quot;$(./plain $i | head -n 1)&quot;</span> \
+</span><span class="ln" data-n="12">        <span class="t-str">&quot;$(ask ./plain $i)&quot;</span> <span class="t-str">&quot;$(ask ./asan $i)&quot;</span> <span class="t-str">&quot;$(ask ./ubsan $i)&quot;</span> \
+</span><span class="ln" data-n="13">        <span class="t-str">&quot;$(ask valgrind -q --leak-check=full --error-exitcode=1 ./plain $i)&quot;</span>
+</span><span class="ln" data-n="14">done
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ sh which.sh</kbd>
+MISTAKE                      alone  ASan   UBSan  Valgrind
+heap: one behind the end     -      found  -      found
+heap: used after free        -      found  -      found
+heap: never freed            -      found  -      found
+heap: read before written    -      -      -      found
+stack: one behind the end    -      found  found  -
+global: one behind the end   -      found  found  -
+overflow of an int           -      -      found  -
+inside a structure           -      -      -      -</samp></pre></figure>
+<p>Take some time for this table. It is the heart of the chapter.</p>
+<ul>
+<li><strong>Column &quot;alone&quot;:</strong> without a tool, not one of the eight mistakes shows itself. All these programs end normally, with exit status 0.</li>
+<li><strong>ASan</strong> sees all borders: heap, stack and global variables. It does not see values that were never set.</li>
+<li><strong>Valgrind</strong> sees borders only in the heap. It sees only the finished machine code. Nothing in there says where one local array ends and the next variable begins. But it is the only one that knows about unset values.</li>
+<li><strong>UBSan</strong> knows the size of an array only if it can be seen in the source text, as with <code class="whole">local[4]</code>. About the piece to which a pointer like <code class="whole">heap</code> points, it knows nothing. But it is the only one that sees the overflow.</li>
+<li><strong>The last line</strong> nobody sees. The write goes from <code class="whole">name</code> into <code class="whole">age</code>. Both belong to the same structure, so for ASan, the memory is allowed.</li>
+</ul>
+<p>So the usual pair is <code>-fsanitize=address,undefined</code>, and in addition, from time to time, one run with Valgrind. (There are two more sanitizers. <code class="whole">-fsanitize=thread</code> is for programs with <span class="soon" title="This chapter is not written yet">threads</span>. MemorySanitizer looks for unset values, faster than Valgrind, but only the compiler Clang has it, and not GCC.)</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program prints a different wrong total at each start. ASan and UBSan say nothing. What do you try next?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>Nothing, the memory is in order</span><span class="fb" hidden>The two do not see everything.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>Valgrind</span><span class="fb" hidden>Yes. &quot;Different each time&quot; often means a value that was never set. Of the three, only Valgrind sees that.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>Build with <code class="whole">-O2</code>, then perhaps it goes away</span><span class="fb" hidden>Perhaps it does. The mistake stays.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Ask yourself which guard is responsible for this kind of mistake.</p></details></fieldset>
+
+<h2 id="an-asan-report-from-top-to-bottom">An ASan report from top to bottom</h2>
+<p>Most people read the first line of a report and then look at their code. There is much more in it. Here is a hotel that says goodbye to its guests:</p>
+
+<figure class="code"><figcaption><span class="file">guest.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> guest {
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> room;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">struct</span> guest *<span class="t-fn">guest_new</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">int</span> room)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">struct</span> guest *g = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *g);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (g == NULL) {
+</span><span class="ln" data-n="15">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    g-&gt;room = room;
+</span><span class="ln" data-n="18">    g-&gt;name = <span class="t-fn">malloc</span>(<span class="t-fn">strlen</span>(name) + <span class="t-num">1</span>);
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (g-&gt;name == NULL) {
+</span><span class="ln" data-n="20">        <span class="t-fn">free</span>(g);
+</span><span class="ln" data-n="21">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-fn">strcpy</span>(g-&gt;name, name);
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> g;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">guest_check_out</span>(<span class="t-key">struct</span> guest *g)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;room %d is free again\n&quot;</span>, g-&gt;room);
+</span><span class="ln" data-n="30">    <span class="t-fn">free</span>(g-&gt;name);
+</span><span class="ln" data-n="31">    <span class="t-fn">free</span>(g);
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">guest_say_goodbye</span>(<span class="t-key">const</span> <span class="t-key">struct</span> guest *g)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-fn">printf</span>(<span class="t-str">&quot;goodbye, %s\n&quot;</span>, g-&gt;name);
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="40">{
+</span><span class="ln" data-n="41">    <span class="t-key">struct</span> guest *g = <span class="t-fn">guest_new</span>(<span class="t-str">&quot;Ada&quot;</span>, <span class="t-num">12</span>);
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">    <span class="t-key">if</span> (g == NULL) {
+</span><span class="ln" data-n="44">        <span class="t-key">return</span> EXIT_FAILURE;
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-fn">guest_check_out</span>(g);
+</span><span class="ln" data-n="47">    <span class="t-fn">guest_say_goodbye</span>(g);
+</span><span class="ln" data-n="48">    <span class="t-key">return</span> EXIT_SUCCESS;
+</span><span class="ln" data-n="49">}
+</span></code></pre></figure>
+<p>The full report has nearly 60 lines. The frames from the C library are left out here, and so is the end:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -Wall -Wextra -g -fsanitize=address guest.c -o guest</kbd>
+<kbd>$ ./guest 2&gt;&amp;1 | grep -E &#x27;ERROR|READ|located|by thread|guest.c&#x27; | grep -v SUMMARY</kbd>
+==685==ERROR: AddressSanitizer: heap-use-after-free on address 0x787295be0010 at pc 0x5ca9498e54a7 bp 0x7ffcecbab030 sp 0x7ffcecbab020
+READ of size 8 at 0x787295be0010 thread T0
+    #0 0x5ca9498e54a6 in guest_say_goodbye ~/12-08-dynamic-analysis/guest.c:36
+    #1 0x5ca9498e5511 in main ~/12-08-dynamic-analysis/guest.c:47
+0x787295be0010 is located 0 bytes inside of 16-byte region [0x787295be0010,0x787295be0020)
+freed by thread T0 here:
+    #1 0x5ca9498e5472 in guest_check_out ~/12-08-dynamic-analysis/guest.c:31
+    #2 0x5ca9498e5505 in main ~/12-08-dynamic-analysis/guest.c:46
+previously allocated by thread T0 here:
+    #1 0x5ca9498e52e5 in guest_new ~/12-08-dynamic-analysis/guest.c:12
+    #2 0x5ca9498e54e7 in main ~/12-08-dynamic-analysis/guest.c:41</samp></pre></figure>
+<p>It answers five questions, one after the other:</p>
+<table>
+<thead>
+<tr>
+  <th>Question</th>
+  <th>Where it stands</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>1. <em>What</em> happened?</td>
+  <td><code class="whole">heap-use-after-free</code></td>
+</tr>
+<tr>
+  <td>2. <em>How</em> was the memory touched?</td>
+  <td><code class="whole">READ of size 8</code>: reading, 8 bytes, so probably a pointer</td>
+</tr>
+<tr>
+  <td>3. <em>Where</em> did it happen?</td>
+  <td>the first list of calls: <code class="whole">guest_say_goodbye</code>, called from <code class="whole">main</code></td>
+</tr>
+<tr>
+  <td>4. Which piece was it, and <em>where in it</em>?</td>
+  <td><code>located 0 bytes inside of 16-byte region</code></td>
+</tr>
+<tr>
+  <td>5. <em>Where</em> was the piece freed, and <em>where</em> was it created?</td>
+  <td>the second and the third list</td>
+</tr>
+</tbody>
+</table>
+<p>Each <code class="whole">#0</code>, <code class="whole">#1</code> ... is a frame, as in <a href="12-03-after-the-crash.html">After the crash</a>. Often <code class="whole">#0</code> lies in the library, in <code class="whole">free</code> or <code class="whole">strlen</code>. Then <strong>the first line that names one of your own files</strong> is the one to look at.</p>
+<p>Question 4 is the one that most people skip. It is a small calculation. The piece has 16 bytes. This fits <code class="whole">struct guest</code>: 8 for the pointer, 4 for the <code class="whole">int</code>, and 4 bytes of padding, as in <a href="07-07-alignment.html">Alignment</a>. &quot;0 bytes inside&quot; is its very first member, <code class="whole">name</code>. So <code class="whole">g-&gt;name</code> was read, and not <code class="whole">g-&gt;room</code>.</p>
+<p>With a step beyond the end, the same line looks like this:</p>
+<ul>
+<li><code>0 bytes after 40-byte region</code>: the first byte behind it. Nearly always <code class="whole">&lt;=</code> in place of <code class="whole">&lt;</code>, or a forgotten <code class="whole">+ 1</code> for the end mark.</li>
+<li><code>8 bytes after 40-byte region</code>: with <code class="whole">int</code>, this is index 12 of 10 elements.</li>
+<li><code>4 bytes before 40-byte region</code>: index -1.</li>
+</ul>
+<p>And question 5 shows the real mistake. Neither line 36, where the program was stopped, nor line 31, where the piece was freed, is wrong. The <em>order</em> in <code class="whole">main</code> is wrong: first check out, then say goodbye. The report cannot say that. But it puts all three places next to each other, and the answer lies between them.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">From the last line to the first question</span></p><p>At the very end stands a line that begins with <code class="whole">SUMMARY</code>. It contains the kind of mistake, the file, the line and the function. If you have many reports, <code class="whole">grep SUMMARY</code> gives you a list. Two reports with the same line are nearly always the same mistake.</p>
+</section>
+
+<h2 id="where-does-this-value-come-from">Where does this value come from?</h2>
+<p>Now back to the weather station. The guard who is responsible is Valgrind:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g station.c -o station</kbd>
+<kbd>$ valgrind -q --track-origins=yes ./station 2&gt;&amp;1 | head -n 8</kbd>
+==689== Conditional jump or move depends on uninitialised value(s)
+==689==    at 0x40011D3: station_add (station.c:21)
+==689==    by 0x4001224: main (station.c:34)
+==689==  Uninitialised value was created by a heap allocation
+==689==    at 0x4850858: malloc (vg_replace_malloc.c:447)
+==689==    by 0x400119E: station_new (station.c:11)
+==689==    by 0x4001201: main (station.c:29)
+==689== </samp></pre></figure>
+<p>(<code class="whole">-q</code> leaves out the introduction.) &quot;Conditional jump&quot; is how the processor sees an <code class="whole">if</code>: it jumps to another place, or it does not. So the first line means: a decision depended on a value that nobody has ever written.</p>
+<p>Here, too, there are two places, and it is easy to mix them up:</p>
+<ul>
+<li><strong>Where it was noticed:</strong> in <code class="whole">station_add</code>, at the <code class="whole">if</code>.</li>
+<li><strong>Where it was created:</strong> in <code class="whole">station_new</code>, at the <code class="whole">malloc</code>. You only get this part with <code class="whole">--track-origins=yes</code>.</li>
+</ul>
+<p>The mistake is at neither of these lines. Between them, somebody should have written <code class="whole">lowest</code>, and did not. You have to look for something that is <em>missing</em>.</p>
+<p>(In this small program, GCC sees it as well, if you switch on the optimiser: <code class="whole">gcc -Wall -O2</code> warns that <code class="whole">lowest</code> &quot;may be used uninitialized&quot;. For this, it must see both functions together. In a larger program with several files, it cannot.)</p>
+<p>Why did the sanitizers not only stay silent, but also print another number? ASan fills new pieces from <code class="whole">malloc</code> with the byte <code class="whole">0xBE</code>, so that forgotten values attract attention. Four of them are <code class="whole">0xBEBEBEBE</code>. The highest bit is 1, so as an <code class="whole">int</code> this is a negative number, -1094795586. If you see this number in your output, you know at once what has happened. Without ASan, there happened to be zeros in the fresh memory. This is often so at the beginning of a program, but nobody promises it.</p>
+<p>What should <code class="whole">station_add</code> compare the first value with? Not with 0, because then the lowest temperature would never be above 0. There is nothing to compare it with yet. So the first value has to be accepted in any case:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">station-fixed.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> station {
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> count;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> lowest;                 <span class="t-com">/* has a meaning only if count &gt; 0 */</span>
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">struct</span> station *<span class="t-fn">station_new</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> station *s = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *s);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (s != NULL) {
+</span><span class="ln" data-n="14">        *s = (<span class="t-key">struct</span> station){<span class="t-num">0</span>};
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> s;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">station_add</span>(<span class="t-key">struct</span> station *s, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (s-&gt;count == <span class="t-num">0</span> || value &lt; s-&gt;lowest) {
+</span><span class="ln" data-n="22">        s-&gt;lowest = value;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    s-&gt;count++;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">struct</span> station *s = <span class="t-fn">station_new</span>();
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (s == NULL) {
+</span><span class="ln" data-n="32">        <span class="t-key">return</span> EXIT_FAILURE;
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-fn">station_add</span>(s, <span class="t-num">12</span>);
+</span><span class="ln" data-n="35">    <span class="t-fn">station_add</span>(s, <span class="t-num">9</span>);
+</span><span class="ln" data-n="36">    <span class="t-fn">station_add</span>(s, <span class="t-num">14</span>);
+</span><span class="ln" data-n="37">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d values, lowest: %d\n&quot;</span>, s-&gt;count, s-&gt;lowest);
+</span><span class="ln" data-n="38">    <span class="t-fn">free</span>(s);
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> EXIT_SUCCESS;
+</span><span class="ln" data-n="40">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic station-fixed.c -o station-fixed</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic station-fixed.c -o station-fixed">Copy</button></div><div class="cmd"><code>./station-fixed</code><button type="button" class="copy" data-copy="./station-fixed">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3 values, lowest: 9</samp></pre></figure></div></div></div>
+<p>Two things were repaired. Now <code class="whole">station_new</code> fills the whole structure. And <code class="whole">station_add</code> no longer looks at <code class="whole">lowest</code> as long as <code class="whole">count</code> is 0, so the 0 in there does no harm. The second change is the important one. If you had only written <code class="whole">calloc</code> in place of <code class="whole">malloc</code>, Valgrind would have been satisfied, and the program would still have printed 0.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">The one who hears the grass grow</span></p><p>Julian Seward wrote a tool that notices what goes wrong in memory. At first, it had the name <em>Heimdall</em>. In Norse mythology, this is the watchman of the gods. He can see for a hundred miles, and hears the grass grow.</p>
+<p>But the name was already taken: a security program was called Heimdal. So shortly before it was published, in 2002, the tool needed another one. The developers stayed with Norse mythology, and took <em>Valgrind</em>. This is the main entrance to Valhalla, the hall of the fallen warriors. A wolf, a boar's head and an eagle guard it, and only those who are found worthy may pass.</p>
+<p>So the name suits a tool that lets only good programs pass. It is pronounced &quot;val&quot; as in &quot;value&quot;, and &quot;grind&quot; with a short &quot;i&quot;, so that it rhymes with &quot;tinned&quot;. The developers write that nearly everybody gets it wrong at first.</p>
+</section>
+
+<h2 id="which-one-first">Which one first?</h2>
+
+<figure class="diagram flow" role="img" aria-label="Is there a mistake that you can bring about again? No: first look for an input, with tests or a fuzzer. Yes: build with address and undefined, and run it. Is there a report? Yes: read the five answers, repair the cause, run again. No: run it with Valgrind and track-origins. Is there a report now? Yes: read the five answers. No: the memory is probably in order, look at the logic with a debugger or assertions."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node ask"><span>Can you bring the mistake about again?</span></span></div><div class="at" style="grid-area:1/3/2/4"><span class="node bad"><span>Look for an input: tests, fuzzer</span></span></div><div class="right" style="grid-area:1/2/2/3"><b>no</b></div><div class="down" style="grid-area:2/1/3/2"><b>yes</b></div><div class="at" style="grid-area:3/1/4/2"><span class="node "><span>Run it with <code>-fsanitize=address,undefined</code></span></span></div><div class="down" style="grid-area:4/1/5/2"></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Do the sanitizers report anything?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node good"><span>Read the report, repair the <em>cause</em>, run again</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>yes</b></div><div class="down" style="grid-area:6/1/7/2"><b>no</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node "><span>Run the normal program with Valgrind</span></span></div><div class="down" style="grid-area:8/1/9/2"></div><div class="at" style="grid-area:9/1/10/2"><span class="node ask"><span>Does Valgrind report anything?</span></span></div><div class="at" style="grid-area:9/3/10/4"><span class="node good"><span>Read the report, repair the <em>cause</em>, run again</span></span></div><div class="right" style="grid-area:9/2/10/3"><b>yes</b></div><div class="down" style="grid-area:10/1/11/2"><b>no</b></div><div class="at" style="grid-area:11/1/12/2"><span class="node still"><span>Then it is probably the logic: assertions, log, GDB</span></span></div></div></div></figure>
+<p><strong>Repair only the first report, and then run it again.</strong> After a mistake in memory, everything that follows is uncertain. The second report is often only a consequence of the first.</p>
+
+<h3 id="as-part-of-your-tests">As part of your tests</h3>
+<p>If you have to think of the tools, you will forget them. So let your tests run with them, always. For this, every report must become a failure, which means an exit status other than 0:</p>
+<table>
+<thead>
+<tr>
+  <th>Tool</th>
+  <th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>ASan</td>
+  <td>nothing, it stops with status 1</td>
+</tr>
+<tr>
+  <td>UBSan</td>
+  <td>build with <code>-fno-sanitize-recover=all</code></td>
+</tr>
+<tr>
+  <td>Valgrind</td>
+  <td><code>valgrind -q --leak-check=full --error-exitcode=1 ./tests</code></td>
+</tr>
+</tbody>
+</table>
+<p>Further settings are given in environment variables. The two most useful ones are:</p>
+<ul>
+<li><code>UBSAN_OPTIONS=print_stacktrace=1</code> adds the list of calls to the reports of UBSan. Otherwise you get only one line, as here for mistake 7:</li>
+</ul>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g -fsanitize=undefined bugs.c -o ubsan</kbd>
+<kbd>$ ./ubsan 7</kbd>
+overflow of an int
+bugs.c:55:13: runtime error: signed integer overflow: 1 + 2147483647 cannot be represented in type &#x27;int&#x27;</samp></pre></figure>
+<ul>
+<li><code>ASAN_OPTIONS=detect_leaks=0</code> switches off the search for leaks, for example if the program is running in GDB, where that search does not work.</li>
+</ul>
+<p>With CMake, the options for the sanitizers belong into a <em>preset</em> of their own, as in <a href="11-09-cmake-options-tests-presets.html">Options, tests and presets</a>.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Where no guard fits in</span></p><p>ASan needs two to three times the memory, and Valgrind needs an operating system. Neither of them fits on a small chip. So people do two things.</p>
+<p>They build all parts that do not touch hardware for the PC as well, and run the tests there with all tools. That is one more reason to separate calculating from hardware.</p>
+<p>And on the chip itself, they build small guards by hand. A known pattern is written behind an important buffer, or at the end of the stack, and the program checks regularly whether it is still there. If it is damaged, somebody has written too far. In exercise 4, you build such a guard.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Repairing the place of the report</span></p><p>The report names line 36: <code>printf(&quot;goodbye, %s\n&quot;, g-&gt;name);</code>. So somebody writes in <code class="whole">guest_check_out</code>, behind <code class="whole">free(g-&gt;name);</code>, the line <code class="whole">g-&gt;name = NULL;</code>, and in line 36 <code class="whole">if (g-&gt;name != NULL)</code>.</p>
+<p><strong>What you see:</strong> the same report again, for the same line. <code class="whole">g</code> itself was freed as well, so even the question in the <code class="whole">if</code> reads forbidden memory.</p>
+<p><strong>Why:</strong> the line of the report is where the damage was <em>noticed</em>. The cause is somewhere between &quot;created&quot;, &quot;freed&quot; and &quot;used&quot;.</p>
+<p><strong>Fixed:</strong> in <code class="whole">main</code>, <code class="whole">guest_say_goodbye(g)</code> comes before <code class="whole">guest_check_out(g)</code>.</p>
+<p><strong>How to avoid it:</strong> before you change anything, say in one sentence who did what in the wrong order. &quot;The guest was freed, although we still needed the name.&quot;</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">&quot;The sanitizers say nothing, so the memory is in order&quot;</span></p><div class="pair"><div><figure class="code"><figcaption><span class="file">badge.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> badge {
+</span><span class="ln" data-n="5">    <span class="t-key">char</span> name[<span class="t-num">8</span>];
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> role[<span class="t-num">8</span>];
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">badge_name</span>(<span class="t-key">struct</span> badge *b, <span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">char</span> *p = b-&gt;name;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">while</span> (*name != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="14">        *p++ = *name++;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    *p = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">struct</span> badge b = {<span class="t-str">&quot;&quot;</span>, <span class="t-str">&quot;guest&quot;</span>};
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-fn">badge_name</span>(&amp;b, <span class="t-str">&quot;Rosalindadmin&quot;</span>);
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;role: %s\n&quot;</span>, b.role);
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic badge.c -o badge</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic badge.c -o badge">Copy</button></div><div class="cmd"><code>./badge</code><button type="button" class="copy" data-copy="./badge">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>role: admin</samp></pre></figure></div></div></div>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -Wall -Wextra -g -fsanitize=address,undefined badge.c -o badge &amp;&amp; ./badge</kbd>
+role: admin
+<kbd>$ gcc -std=c17 -g badge.c -o badge-plain</kbd>
+<kbd>$ valgrind -q --leak-check=full --error-exitcode=1 ./badge-plain &amp;&amp; echo &quot;Valgrind: nothing&quot;</kbd>
+role: admin
+Valgrind: nothing</samp></pre></figure>
+<p><strong>What you see:</strong> a guest has made themselves an administrator, only by a long name. No tool complains.</p>
+<p><strong>Why:</strong> <code class="whole">name</code> and <code class="whole">role</code> lie in the same structure. For the tools, it is <em>one</em> piece of memory, and the program may write there. It is still undefined behaviour: the pointer belongs to <code class="whole">name</code>, and must not go beyond its end.</p>
+<p><strong>How to avoid it:</strong> check the length when something is copied, and write a test with a name that is too long. The tools do not replace this check.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>Forgetting <code class="whole">-g</code>.</strong> Then the report shows only addresses in place of lines.</li>
+<li><strong>Running a program with sanitizers in Valgrind.</strong> The two do not go together. Use a normal program for Valgrind.</li>
+<li><strong>Testing only with a small, tidy input.</strong> The tools see only what happens. Give them the empty list, the full one, and one more.</li>
+<li><strong>Delivering a program that was built with ASan.</strong> It is slow, needs much memory, and is not meant as protection against attackers.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Does a program behave differently under these tools?</strong> Yes, and that is an advantage and a disadvantage. Under a tool, the pieces lie at other addresses than usual, and contain other bytes. Sometimes a crash disappears. But a program without mistakes gives the same results everywhere, only more slowly.</p>
+<p><strong>Can such a report be a false alarm?</strong> With ASan and UBSan, this is very rare. Valgrind sometimes complains about code in libraries that does something clever on purpose. For this, there are <em>suppressions</em>: a file with reports that it should leave out.</p>
+<p><strong>Should I test with <code class="whole">-O0</code> or <code class="whole">-O2</code>?</strong> At first with <code class="whole">-O0</code> or <code class="whole">-O1</code>, because then the lines are right. But some mistakes only show themselves when the optimiser has been at work. So it is a good idea to run the tests a second time with the settings of the finished program.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="how-asan-knows-it-so-quickly">How ASan knows it so quickly</h2><span class="tag">Deeper</span></summary><p>Would it not be terribly slow to look up for each access whether the address is allowed? ASan has a trick for this. For every 8 bytes of your memory, it keeps <em>one</em> byte of its own, in a separate area, the <strong>shadow memory</strong>. This byte says how many of the 8 may be used:</p>
+<ul>
+<li><code class="whole">00</code>: all 8 bytes</li>
+<li><code class="whole">01</code> to <code class="whole">07</code>: only the first 1 to 7</li>
+<li><code class="whole">fa</code>: nothing, this is a strip around a piece from the heap, a <strong>red zone</strong></li>
+<li><code class="whole">fd</code>: nothing, this piece was freed</li>
+</ul>
+<p>Around every piece and every array, ASan puts such red zones. So a step beyond the end does not land in the neighbouring variable, but on forbidden ground.</p>
+
+<figure class="diagram memory-map" role="img" aria-label="From top to bottom: red zone, forbidden. Then 13 bytes that you have requested, allowed. Then 3 bytes, forbidden. Then the next red zone, forbidden."><div aria-hidden="true"><div class="areas"><div class="edge">high addresses</div><div class="area free"><b>Red zone</b><small>shadow <code class="whole">fa</code>: no access</small></div><div class="area heap"><b>Your 13 bytes</b><small>shadow <code class="whole">00</code> and <code class="whole">05</code>: 8 bytes, and 5 more</small></div><div class="area free"><b>3 bytes to fill up the block of 8</b><small>belong to the same <code class="whole">05</code>: no access</small></div><div class="area free"><b>Red zone</b><small>shadow <code class="whole">fa</code>: no access</small></div><div class="edge">low addresses</div></div></div></figure>
+<p>This little program calculates the shadow bytes for a piece:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">shadow.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">int</span> size)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%2d bytes: fa&quot;</span>, size);
+</span><span class="ln" data-n="6">    <span class="t-key">for</span> (<span class="t-key">int</span> rest = size; rest &gt; <span class="t-num">0</span>; rest -= <span class="t-num">8</span>) {
+</span><span class="ln" data-n="7">        <span class="t-fn">printf</span>(<span class="t-str">&quot; %02x&quot;</span>, rest &gt;= <span class="t-num">8</span> ? <span class="t-num">0U</span> : (<span class="t-key">unsigned</span>)rest);
+</span><span class="ln" data-n="8">    }
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot; fa\n&quot;</span>);
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-fn">show</span>(<span class="t-num">8</span>);
+</span><span class="ln" data-n="15">    <span class="t-fn">show</span>(<span class="t-num">13</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">show</span>(<span class="t-num">24</span>);
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic shadow.c -o shadow</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic shadow.c -o shadow">Copy</button></div><div class="cmd"><code>./shadow</code><button type="button" class="copy" data-copy="./shadow">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp> 8 bytes: fa 00 fa
+13 bytes: fa 00 05 fa
+24 bytes: fa 00 00 00 fa</samp></pre></figure></div></div></div>
+<p>Before each access, the compiler inserts: calculate the address of the shadow byte (divide by 8, and add a fixed number), read it, compare it. That is only a few instructions. And at the end of the full report, you see a piece of exactly this memory, with <code class="whole">=&gt;</code> in front of the line in question.</p>
+<p>From this follows what ASan <em>cannot</em> see: a step so large that it jumps over the red zone (at least 16 bytes) and lands in another piece that is allowed. And, as you have seen, steps within one piece.</p>
+<p>Valgrind goes to the other extreme. It translates each instruction while the program is running, and keeps for every <em>bit</em> whether it has a defined value. Copying an unset value is allowed, and the &quot;unset&quot; is copied with it. It reports only when something depends on the value: an <code class="whole">if</code>, an address that is calculated from it, or an output, when the value is handed to the operating system. If it complained about every copy, it would complain about the padding bytes of each structure. That is why the report often appears far from the cause.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li>The C standard knows none of these tools. A report means: <em>here, this implementation has noticed undefined behaviour</em>. No report proves nothing.</li>
+<li>UBSan consists of many single checks, such as <code class="whole">signed-integer-overflow</code>, <code class="whole">shift</code>, <code class="whole">bounds</code>, <code class="whole">alignment</code> and <code class="whole">null</code>. Some are not contained in <code class="whole">undefined</code>, for example <code class="whole">float-divide-by-zero</code> and <code class="whole">float-cast-overflow</code>, and have to be named separately.</li>
+<li>After a function has returned, its frame can be watched as well (<code class="whole">stack-use-after-return</code>). In GCC, this is set at run time, with <code>ASAN_OPTIONS=detect_stack_use_after_return=1</code>. Whether it is on by default depends on the version and the system.</li>
+<li>Valgrind is a collection of several tools, chosen with <code class="whole">--tool=</code>. What you have used is <em>Memcheck</em>. <em>Helgrind</em> looks for mistakes with threads, <em>Massif</em> measures the heap, and <em>Callgrind</em> counts instructions.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/12-08/</code>, and check them from there with
+<code>python3 ../../tools/try.py 12-08 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then calculate backwards</span></h3><p>This program says what ASan would write in the line with &quot;located&quot;. What does it print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">locate</span>(<span class="t-key">int</span> count, <span class="t-key">int</span> size, <span class="t-key">int</span> index)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> region = count * size;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> offset = index * size;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (offset &gt;= region) {
+</span><span class="ln" data-n="9">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d bytes after %d-byte region\n&quot;</span>, offset - region, region);
+</span><span class="ln" data-n="10">    } <span class="t-key">else</span> <span class="t-key">if</span> (offset &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="11">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d bytes before %d-byte region\n&quot;</span>, -offset, region);
+</span><span class="ln" data-n="12">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="13">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d bytes inside of %d-byte region\n&quot;</span>, offset, region);
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-fn">locate</span>(<span class="t-num">10</span>, <span class="t-num">4</span>, <span class="t-num">10</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">locate</span>(<span class="t-num">10</span>, <span class="t-num">4</span>, <span class="t-num">12</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">locate</span>(<span class="t-num">5</span>, <span class="t-num">8</span>, -<span class="t-num">1</span>);
+</span><span class="ln" data-n="22">    <span class="t-fn">locate</span>(<span class="t-num">16</span>, <span class="t-num">1</span>, <span class="t-num">3</span>);
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0 bytes after 40-byte region
+8 bytes after 40-byte region
+8 bytes before 40-byte region
+3 bytes inside of 16-byte region</samp></pre></figure></details></section></div></div></div>
+<p>In everyday work, you need the other direction. Save as <code class="whole">ex1.c</code> a program with the function <code>static void explain(int after, int region, int size)</code>. It gets the numbers from the report and the size of one element, and prints how many elements there are, and which index was used. <code class="whole">explain(0, 40, 4)</code>, <code class="whole">explain(8, 40, 4)</code> and <code class="whole">explain(16, 24, 8)</code> should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">10 elements, index 10
+</span><span class="ln" data-n="2">10 elements, index 12
+</span><span class="ln" data-n="3">3 elements, index 5
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>How many bytes lie between the <em>beginning</em> of the piece and the forbidden place?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">explain</span>(<span class="t-key">int</span> after, <span class="t-key">int</span> region, <span class="t-key">int</span> size)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d elements, index %d\n&quot;</span>, region / size, (region + after) / size);
+</span><span class="ln" data-n="6">}
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-fn">explain</span>(<span class="t-num">0</span>, <span class="t-num">40</span>, <span class="t-num">4</span>);
+</span><span class="ln" data-n="11">    <span class="t-fn">explain</span>(<span class="t-num">8</span>, <span class="t-num">40</span>, <span class="t-num">4</span>);
+</span><span class="ln" data-n="12">    <span class="t-fn">explain</span>(<span class="t-num">16</span>, <span class="t-num">24</span>, <span class="t-num">8</span>);
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>10 elements, index 10
+10 elements, index 12
+3 elements, index 5</samp></pre></figure></div></div></div>
+<p>Index 10 of 10 elements is one step too far: look for a <code class="whole">&lt;=</code>. Index 12 of 10 is rather a wrong calculation.</p>
+</details><p>Save your program as <code>my-work/12-08/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-08 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-08 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-08#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the report reader</span></h3><p>Reports are long, and most lines come from libraries. This program should print only what you need: for each of the lists of calls the first line in <em>your own</em> code. Complete <code class="whole">own_frame</code>. It is true if the line is a frame of your own. Then it has stored the name of the function and the place. Save the program as <code class="whole">ex2.c</code>.</p>
+<p>A frame looks like this: <code>#1 0x5561 in guest_new guest.c:12</code>. It is a frame of a library if the place begins with <code class="whole">../</code> or with <code class="whole">(</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { WORD_SIZE = <span class="t-num">100</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* true if line is a frame in our own code. Then function and place are set. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">own_frame</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line, <span class="t-key">char</span> function[WORD_SIZE],
+</span><span class="ln" data-n="9">                      <span class="t-key">char</span> place[WORD_SIZE])
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">char</span> line[<span class="t-num">300</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="18">    <span class="t-key">const</span> <span class="t-key">char</span> *title = <span class="t-str">&quot;used&quot;</span>;
+</span><span class="ln" data-n="19">    <span class="t-key">bool</span> waiting = <span class="t-key">true</span>;                <span class="t-com">/* no own frame in this list yet */</span>
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="22">        <span class="t-key">char</span> function[WORD_SIZE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="23">        <span class="t-key">char</span> place[WORD_SIZE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (<span class="t-fn">strncmp</span>(line, <span class="t-str">&quot;freed by&quot;</span>, <span class="t-num">8</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="26">            title = <span class="t-str">&quot;freed&quot;</span>;
+</span><span class="ln" data-n="27">            waiting = <span class="t-key">true</span>;
+</span><span class="ln" data-n="28">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strncmp</span>(line, <span class="t-str">&quot;previously allocated&quot;</span>, <span class="t-num">20</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="29">            title = <span class="t-str">&quot;created&quot;</span>;
+</span><span class="ln" data-n="30">            waiting = <span class="t-key">true</span>;
+</span><span class="ln" data-n="31">        } <span class="t-key">else</span> <span class="t-key">if</span> (waiting &amp;&amp; <span class="t-fn">own_frame</span>(line, function, place)) {
+</span><span class="ln" data-n="32">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s, %s\n&quot;</span>, title, place, function);
+</span><span class="ln" data-n="33">            waiting = <span class="t-key">false</span>;
+</span><span class="ln" data-n="34">        }
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>For the report</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">heap-use-after-free on address 0x7b10
+</span><span class="ln" data-n="2"><span class="t-com">#0 0x7f01 in strlen ../sanitizer/strlen.cpp:51</span>
+</span><span class="ln" data-n="3"><span class="t-com">#1 0x5561 in guest_print guest.c:36</span>
+</span><span class="ln" data-n="4"><span class="t-com">#2 0x5570 in main guest.c:47</span>
+</span><span class="ln" data-n="5">freed by thread T0 here:
+</span><span class="ln" data-n="6"><span class="t-com">#0 0x7f22 in free ../sanitizer/malloc.cpp:51</span>
+</span><span class="ln" data-n="7"><span class="t-com">#1 0x5564 in guest_check_out guest.c:31</span>
+</span><span class="ln" data-n="8"><span class="t-com">#2 0x5570 in main guest.c:46</span>
+</span><span class="ln" data-n="9">previously allocated by thread T0 here:
+</span><span class="ln" data-n="10"><span class="t-com">#0 0x7f33 in malloc ../sanitizer/malloc.cpp:67</span>
+</span><span class="ln" data-n="11"><span class="t-com">#1 0x7f34 in strdup (libc.so+0x12)</span>
+</span><span class="ln" data-n="12"><span class="t-com">#2 0x5561 in guest_new guest.c:12</span>
+</span></code></pre></figure>
+<p>it should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">used: guest.c:36, guest_print
+</span><span class="ln" data-n="2">freed: guest.c:31, guest_check_out
+</span><span class="ln" data-n="3">created: guest.c:12, guest_new
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">sscanf</code> can take the line apart. <code class="whole">%*s</code> reads a word and throws it away. Do not forget the greatest width for the two words that you keep.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { WORD_SIZE = <span class="t-num">100</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* true if line is a frame in our own code. Then function and place are set. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">own_frame</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line, <span class="t-key">char</span> function[WORD_SIZE],
+</span><span class="ln" data-n="9">                      <span class="t-key">char</span> place[WORD_SIZE])
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot; #%*s %*s in %99s %99s&quot;</span>, function, place) != <span class="t-num">2</span>) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> place[<span class="t-num">0</span>] != <span class="t-str">&#x27;(&#x27;</span> &amp;&amp; <span class="t-fn">strncmp</span>(place, <span class="t-str">&quot;../&quot;</span>, <span class="t-num">3</span>) != <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">char</span> line[<span class="t-num">300</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="20">    <span class="t-key">const</span> <span class="t-key">char</span> *title = <span class="t-str">&quot;used&quot;</span>;
+</span><span class="ln" data-n="21">    <span class="t-key">bool</span> waiting = <span class="t-key">true</span>;                <span class="t-com">/* no own frame in this list yet */</span>
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="24">        <span class="t-key">char</span> function[WORD_SIZE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="25">        <span class="t-key">char</span> place[WORD_SIZE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">        <span class="t-key">if</span> (<span class="t-fn">strncmp</span>(line, <span class="t-str">&quot;freed by&quot;</span>, <span class="t-num">8</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="28">            title = <span class="t-str">&quot;freed&quot;</span>;
+</span><span class="ln" data-n="29">            waiting = <span class="t-key">true</span>;
+</span><span class="ln" data-n="30">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strncmp</span>(line, <span class="t-str">&quot;previously allocated&quot;</span>, <span class="t-num">20</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="31">            title = <span class="t-str">&quot;created&quot;</span>;
+</span><span class="ln" data-n="32">            waiting = <span class="t-key">true</span>;
+</span><span class="ln" data-n="33">        } <span class="t-key">else</span> <span class="t-key">if</span> (waiting &amp;&amp; <span class="t-fn">own_frame</span>(line, function, place)) {
+</span><span class="ln" data-n="34">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s, %s\n&quot;</span>, title, place, function);
+</span><span class="ln" data-n="35">            waiting = <span class="t-key">false</span>;
+</span><span class="ln" data-n="36">        }
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>heap-use-after-free on address 0x7b10
+#0 0x7f01 in strlen ../sanitizer/strlen.cpp:51
+#1 0x5561 in guest_print guest.c:36
+used: guest.c:36, guest_print
+#2 0x5570 in main guest.c:47
+freed by thread T0 here:
+#0 0x7f22 in free ../sanitizer/malloc.cpp:51
+#1 0x5564 in guest_check_out guest.c:31
+freed: guest.c:31, guest_check_out
+#2 0x5570 in main guest.c:46
+previously allocated by thread T0 here:
+#0 0x7f33 in malloc ../sanitizer/malloc.cpp:67
+#1 0x7f34 in strdup (libc.so+0x12)
+#2 0x5561 in guest_new guest.c:12
+created: guest.c:12, guest_new</samp></pre></figure></div></div></div>
+<p>These three lines are the story of the mistake: created here, freed there, and then used after all.</p>
+</details><p>Save your program as <code>my-work/12-08/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-08 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-08 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-08#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Three guards, three mistakes</span></h3><p>This program adds up flight times. It contains three mistakes, and not one of our three tools finds all of them. Find them with the tools, and not by reading. Repair the program, and save it as <code class="whole">ex3.c</code>. It should print <code class="whole">longest: 700 hours</code> and <code class="whole">total: 2570400000 ms</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> log {
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> longest;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> total_ms;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> *hours;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">struct</span> log *<span class="t-fn">log_new</span>(<span class="t-key">const</span> <span class="t-key">int</span> *hours, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">struct</span> log *l = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *l);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (l == NULL) {
+</span><span class="ln" data-n="15">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    l-&gt;total_ms = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">    l-&gt;hours = <span class="t-fn">malloc</span>((size_t)count * <span class="t-key">sizeof</span> *l-&gt;hours);
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (l-&gt;hours == NULL) {
+</span><span class="ln" data-n="20">        <span class="t-fn">free</span>(l);
+</span><span class="ln" data-n="21">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="24">        l-&gt;hours[i] = hours[i];
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (hours[i] &gt; l-&gt;longest) {
+</span><span class="ln" data-n="26">            l-&gt;longest = hours[i];
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">        l-&gt;total_ms += hours[i] * <span class="t-num">3600</span> * <span class="t-num">1000</span>;
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> l;
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">const</span> <span class="t-key">int</span> hours[] = {<span class="t-num">3</span>, <span class="t-num">11</span>, <span class="t-num">700</span>};
+</span><span class="ln" data-n="36">    <span class="t-key">int</span> count = (<span class="t-key">int</span>)(<span class="t-key">sizeof</span> hours / <span class="t-key">sizeof</span> hours[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="37">    <span class="t-key">struct</span> log *l = <span class="t-fn">log_new</span>(hours, count);
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> (l == NULL) {
+</span><span class="ln" data-n="40">        <span class="t-key">return</span> EXIT_FAILURE;
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-key">if</span> (hours[count] &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="43">        <span class="t-fn">printf</span>(<span class="t-str">&quot;there is one more flight\n&quot;</span>);
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-fn">printf</span>(<span class="t-str">&quot;longest: %d hours\n&quot;</span>, l-&gt;longest);
+</span><span class="ln" data-n="46">    <span class="t-fn">printf</span>(<span class="t-str">&quot;total: %d ms\n&quot;</span>, l-&gt;total_ms);
+</span><span class="ln" data-n="47">    <span class="t-fn">free</span>(l-&gt;hours);
+</span><span class="ln" data-n="48">    <span class="t-fn">free</span>(l);
+</span><span class="ln" data-n="49">    <span class="t-key">return</span> EXIT_SUCCESS;
+</span><span class="ln" data-n="50">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Build three programs: one with <code class="whole">-fsanitize=address</code>, one with <code class="whole">-fsanitize=undefined</code>, and one without any of them for Valgrind.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For the total, <code class="whole">int</code> is too small. <code class="whole">long long</code> helps, but only if the <em>multiplication</em> is already done in this type.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> log {
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> longest;
+</span><span class="ln" data-n="6">    <span class="t-key">long</span> <span class="t-key">long</span> total_ms;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> *hours;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">struct</span> log *<span class="t-fn">log_new</span>(<span class="t-key">const</span> <span class="t-key">int</span> *hours, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">struct</span> log *l = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *l);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (l == NULL) {
+</span><span class="ln" data-n="15">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    l-&gt;longest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">    l-&gt;total_ms = <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">    l-&gt;hours = <span class="t-fn">malloc</span>((size_t)count * <span class="t-key">sizeof</span> *l-&gt;hours);
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (l-&gt;hours == NULL) {
+</span><span class="ln" data-n="21">        <span class="t-fn">free</span>(l);
+</span><span class="ln" data-n="22">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="25">        l-&gt;hours[i] = hours[i];
+</span><span class="ln" data-n="26">        <span class="t-key">if</span> (hours[i] &gt; l-&gt;longest) {
+</span><span class="ln" data-n="27">            l-&gt;longest = hours[i];
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29">        l-&gt;total_ms += hours[i] * <span class="t-num">3600LL</span> * <span class="t-num">1000</span>;
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> l;
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">const</span> <span class="t-key">int</span> hours[] = {<span class="t-num">3</span>, <span class="t-num">11</span>, <span class="t-num">700</span>};
+</span><span class="ln" data-n="37">    <span class="t-key">int</span> count = (<span class="t-key">int</span>)(<span class="t-key">sizeof</span> hours / <span class="t-key">sizeof</span> hours[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="38">    <span class="t-key">struct</span> log *l = <span class="t-fn">log_new</span>(hours, count);
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-key">if</span> (l == NULL) {
+</span><span class="ln" data-n="41">        <span class="t-key">return</span> EXIT_FAILURE;
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-fn">printf</span>(<span class="t-str">&quot;longest: %d hours\n&quot;</span>, l-&gt;longest);
+</span><span class="ln" data-n="44">    <span class="t-fn">printf</span>(<span class="t-str">&quot;total: %lld ms\n&quot;</span>, l-&gt;total_ms);
+</span><span class="ln" data-n="45">    <span class="t-fn">free</span>(l-&gt;hours);
+</span><span class="ln" data-n="46">    <span class="t-fn">free</span>(l);
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> EXIT_SUCCESS;
+</span><span class="ln" data-n="48">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>longest: 700 hours
+total: 2570400000 ms</samp></pre></figure></div></div></div>
+<ul>
+<li>ASan finds reading behind the end of <code class="whole">hours</code> in <code class="whole">main</code>. UBSan finds it as well, because the size of this array can be seen in the source text. The question makes no sense, and is gone.</li>
+<li>Only UBSan finds the overflow in the multiplication.</li>
+<li>Only Valgrind notices that <code class="whole">longest</code> was never set. Here, 0 is a correct start, because no flight takes less than 0 hours.</li>
+</ul>
+</details><p>Save your program as <code>my-work/12-08/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-08 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-08 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-08#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Build a guard as firmware uses it, without any tool. Write <code class="whole">ex4.c</code>. It reads a number and a word from the standard input, for example <code class="whole">5 Ada</code>. It requests a piece of this many <em>bytes</em>, copies the word into it with <code class="whole">strcpy</code>, without checking the length, and afterwards says what the guard has seen:</p>
+<table>
+<thead>
+<tr>
+  <th>Input</th>
+  <th>Output</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">5 Ada</code></td>
+  <td><code class="whole">fine</code></td>
+</tr>
+<tr>
+  <td><code class="whole">3 Ada</code></td>
+  <td><code class="whole">1 byte too far</code> (the end mark)</td>
+</tr>
+<tr>
+  <td><code class="whole">3 Grace</code></td>
+  <td><code class="whole">3 bytes too far</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Write three functions: <code>void *guard_malloc(size_t size)</code> requests 8 bytes more than wanted, and fills these last 8 with the pattern <code class="whole">0xA5</code>. <code>int guard_check(const void *p, size_t size)</code> returns how many bytes too far somebody has written: the position of the <em>last</em> damaged byte. <code>int guard_free(void *p, size_t size)</code> checks, then frees, and returns the result of the check. Only <code class="whole">main</code> prints.</li>
+<li>Because the 8 bytes really belong to the piece, nothing forbidden happens as long as nobody writes further than that. So you may rely on this: in the input, the word is never more than 7 characters longer than the number.</li>
+<li>The word has at most 99 characters.</li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p>The pattern lies in <code class="whole">p[size]</code> to <code class="whole">p[size + 7]</code>. Use <code class="whole">unsigned char</code>, otherwise the comparison with <code class="whole">0xA5</code> fails.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Go backwards through the 8 bytes. The first one that is not <code class="whole">0xA5</code> is the last damaged one.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { ZONE = <span class="t-num">8</span>, PATTERN = <span class="t-num">0xA5</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* A piece with a guarded zone behind it. NULL if there is no memory. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">guard_malloc</span>(size_t size)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">unsigned</span> <span class="t-key">char</span> *p = <span class="t-fn">malloc</span>(size + ZONE);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (p != NULL) {
+</span><span class="ln" data-n="13">        <span class="t-fn">memset</span>(p + size, PATTERN, ZONE);
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> p;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-com">/* How many bytes behind the end were written? */</span>
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">guard_check</span>(<span class="t-key">const</span> <span class="t-key">void</span> *piece, size_t size)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *zone = (<span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *)piece + size;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (<span class="t-key">int</span> i = ZONE; i &gt; <span class="t-num">0</span>; i--) {
+</span><span class="ln" data-n="24">        <span class="t-key">if</span> (zone[i - <span class="t-num">1</span>] != PATTERN) {
+</span><span class="ln" data-n="25">            <span class="t-key">return</span> i;
+</span><span class="ln" data-n="26">        }
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">guard_free</span>(<span class="t-key">void</span> *piece, size_t size)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">int</span> damage = <span class="t-fn">guard_check</span>(piece, size);
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-fn">free</span>(piece);
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> damage;
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="40">{
+</span><span class="ln" data-n="41">    <span class="t-key">char</span> word[<span class="t-num">100</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="42">    size_t size = <span class="t-num">0</span>;
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">    <span class="t-key">if</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%zu %99s&quot;</span>, &amp;size, word) != <span class="t-num">2</span>) {
+</span><span class="ln" data-n="45">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;usage: SIZE WORD\n&quot;</span>);
+</span><span class="ln" data-n="46">        <span class="t-key">return</span> EXIT_FAILURE;
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">    <span class="t-key">char</span> *text = <span class="t-fn">guard_malloc</span>(size);
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51">    <span class="t-key">if</span> (text == NULL) {
+</span><span class="ln" data-n="52">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;no memory\n&quot;</span>);
+</span><span class="ln" data-n="53">        <span class="t-key">return</span> EXIT_FAILURE;
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-fn">strcpy</span>(text, word);
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57">    <span class="t-key">int</span> damage = <span class="t-fn">guard_free</span>(text, size);
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59">    <span class="t-key">if</span> (damage == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="60">        <span class="t-fn">printf</span>(<span class="t-str">&quot;fine\n&quot;</span>);
+</span><span class="ln" data-n="61">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="62">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d byte%s too far\n&quot;</span>, damage, damage == <span class="t-num">1</span> ? <span class="t-str">&quot;&quot;</span> : <span class="t-str">&quot;s&quot;</span>);
+</span><span class="ln" data-n="63">    }
+</span><span class="ln" data-n="64">    <span class="t-key">return</span> EXIT_SUCCESS;
+</span><span class="ln" data-n="65">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3 Grace
+3 bytes too far</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3 Ada
+1 byte too far</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5 Ada
+fine</samp></pre></figure></div></div></div>
+<p>Compare it with ASan. Our guard only notices the damage <em>later</em>, when somebody asks, and does not know who did it. It does not notice reading at all. And if somebody happens to write the byte <code class="whole">0xA5</code>, it sees nothing. But it costs only 8 bytes, and runs on every chip.</p>
+</details><p>Save your program as <code>my-work/12-08/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-08 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-08 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-08#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A small Valgrind</span></h3><p>Write <code class="whole">ex5.c</code>, a tool that watches over the memory of a very simple language. Each line of the input is one instruction. The pieces have names of one small letter:</p>
+<table>
+<thead>
+<tr>
+  <th>Instruction</th>
+  <th>Means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">a x 3</code></td>
+  <td>allocate piece <code class="whole">x</code> with 3 cells</td>
+</tr>
+<tr>
+  <td><code class="whole">w x 0</code></td>
+  <td>write into cell 0 of <code class="whole">x</code></td>
+</tr>
+<tr>
+  <td><code class="whole">r x 0</code></td>
+  <td>read cell 0 of <code class="whole">x</code></td>
+</tr>
+<tr>
+  <td><code class="whole">f x</code></td>
+  <td>free <code class="whole">x</code></td>
+</tr>
+</tbody>
+</table>
+<p>For each mistake, print the number of the line and one of these messages: <code class="whole">out of bounds</code>, <code class="whole">use after free</code>, <code class="whole">never written</code> (reading a cell that nobody has written), <code class="whole">double free</code>. If <code class="whole">a</code> uses a name whose piece has not been freed, the old one can no longer be reached: <code class="whole">leak</code>. At the end, print one line <code class="whole">end: leak of x</code> for each piece that is still there, in the order of the alphabet. If nothing was found at all, print <code class="whole">0 mistakes</code>.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">a x 3
+</span><span class="ln" data-n="2">w x 0
+</span><span class="ln" data-n="3">r x 1
+</span><span class="ln" data-n="4">r x 3
+</span><span class="ln" data-n="5">a y 2
+</span><span class="ln" data-n="6">f x
+</span><span class="ln" data-n="7">r x 0
+</span><span class="ln" data-n="8">f x
+</span></code></pre></figure>
+<p>gives</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">3: never written
+</span><span class="ln" data-n="2">4: out of bounds
+</span><span class="ln" data-n="3">7: use after free
+</span><span class="ln" data-n="4">8: double free
+</span><span class="ln" data-n="5">end: leak of y
+</span></code></pre></figure>
+<ul>
+<li>A line with a mistake has no effect. The exception is <code class="whole">a</code> with a <code class="whole">leak</code>: the new piece is created.</li>
+<li>There are at most 100 cells per piece. Each name is allocated before it is used for the first time, and the lines are always well formed.</li>
+<li>With a freed piece, the message is always <code class="whole">use after free</code>, even if the number is also too large.</li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p>For each letter, one structure: is it in use, how many cells, and for each cell a <code class="whole">bool</code> &quot;was written&quot;. This is the principle of Valgrind.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Read whole lines with <code class="whole">fgets</code>, and then use <code>sscanf(line, &quot;%c %c %d&quot;, ...)</code>. For <code class="whole">f</code>, it returns 2, and for the others 3.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { MAX_CELLS = <span class="t-num">100</span>, LETTERS = <span class="t-num">26</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> piece {
+</span><span class="ln" data-n="7">    <span class="t-key">bool</span> alive;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> size;
+</span><span class="ln" data-n="9">    <span class="t-key">bool</span> written[MAX_CELLS];
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* Allocates. Returns the message for a mistake, or NULL. */</span>
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">do_allocate</span>(<span class="t-key">struct</span> piece *p, <span class="t-key">int</span> size)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">const</span> <span class="t-key">char</span> *message = p-&gt;alive ? <span class="t-str">&quot;leak&quot;</span> : NULL;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    *p = (<span class="t-key">struct</span> piece){.alive = <span class="t-key">true</span>, .size = size};
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> message;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">do_free</span>(<span class="t-key">struct</span> piece *p)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (!p-&gt;alive) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> <span class="t-str">&quot;double free&quot;</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    p-&gt;alive = <span class="t-key">false</span>;
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">do_access</span>(<span class="t-key">struct</span> piece *p, <span class="t-key">int</span> cell, <span class="t-key">bool</span> write)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">if</span> (!p-&gt;alive) {
+</span><span class="ln" data-n="33">        <span class="t-key">return</span> <span class="t-str">&quot;use after free&quot;</span>;
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">if</span> (cell &lt; <span class="t-num">0</span> || cell &gt;= p-&gt;size) {
+</span><span class="ln" data-n="36">        <span class="t-key">return</span> <span class="t-str">&quot;out of bounds&quot;</span>;
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    <span class="t-key">if</span> (write) {
+</span><span class="ln" data-n="39">        p-&gt;written[cell] = <span class="t-key">true</span>;
+</span><span class="ln" data-n="40">    } <span class="t-key">else</span> <span class="t-key">if</span> (!p-&gt;written[cell]) {
+</span><span class="ln" data-n="41">        <span class="t-key">return</span> <span class="t-str">&quot;never written&quot;</span>;
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="44">}
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="47">{
+</span><span class="ln" data-n="48">    <span class="t-key">static</span> <span class="t-key">struct</span> piece pieces[LETTERS];
+</span><span class="ln" data-n="49">    <span class="t-key">char</span> line[<span class="t-num">100</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="50">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="51">    <span class="t-key">int</span> mistakes = <span class="t-num">0</span>;
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="54">        <span class="t-key">char</span> what = <span class="t-str">&#x27; &#x27;</span>;
+</span><span class="ln" data-n="55">        <span class="t-key">char</span> name = <span class="t-str">&#x27;a&#x27;</span>;
+</span><span class="ln" data-n="56">        <span class="t-key">int</span> value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="57">        <span class="t-key">const</span> <span class="t-key">char</span> *message = NULL;
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59">        number++;
+</span><span class="ln" data-n="60">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%c %c %d&quot;</span>, &amp;what, &amp;name, &amp;value) &lt; <span class="t-num">2</span>
+</span><span class="ln" data-n="61">            || name &lt; <span class="t-str">&#x27;a&#x27;</span> || name &gt; <span class="t-str">&#x27;z&#x27;</span>) {
+</span><span class="ln" data-n="62">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="63">        }
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65">        <span class="t-key">struct</span> piece *p = &amp;pieces[name - <span class="t-str">&#x27;a&#x27;</span>];
+</span><span class="ln" data-n="66"> 
+</span><span class="ln" data-n="67">        <span class="t-key">if</span> (what == <span class="t-str">&#x27;a&#x27;</span> &amp;&amp; value &lt;= MAX_CELLS) {
+</span><span class="ln" data-n="68">            message = <span class="t-fn">do_allocate</span>(p, value);
+</span><span class="ln" data-n="69">        } <span class="t-key">else</span> <span class="t-key">if</span> (what == <span class="t-str">&#x27;f&#x27;</span>) {
+</span><span class="ln" data-n="70">            message = <span class="t-fn">do_free</span>(p);
+</span><span class="ln" data-n="71">        } <span class="t-key">else</span> <span class="t-key">if</span> (what == <span class="t-str">&#x27;r&#x27;</span> || what == <span class="t-str">&#x27;w&#x27;</span>) {
+</span><span class="ln" data-n="72">            message = <span class="t-fn">do_access</span>(p, value, what == <span class="t-str">&#x27;w&#x27;</span>);
+</span><span class="ln" data-n="73">        }
+</span><span class="ln" data-n="74">        <span class="t-key">if</span> (message != NULL) {
+</span><span class="ln" data-n="75">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d: %s\n&quot;</span>, number, message);
+</span><span class="ln" data-n="76">            mistakes++;
+</span><span class="ln" data-n="77">        }
+</span><span class="ln" data-n="78">    }
+</span><span class="ln" data-n="79">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; LETTERS; i++) {
+</span><span class="ln" data-n="80">        <span class="t-key">if</span> (pieces[i].alive) {
+</span><span class="ln" data-n="81">            <span class="t-fn">printf</span>(<span class="t-str">&quot;end: leak of %c\n&quot;</span>, <span class="t-str">&#x27;a&#x27;</span> + i);
+</span><span class="ln" data-n="82">            mistakes++;
+</span><span class="ln" data-n="83">        }
+</span><span class="ln" data-n="84">    }
+</span><span class="ln" data-n="85">    <span class="t-key">if</span> (mistakes == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="86">        <span class="t-fn">printf</span>(<span class="t-str">&quot;0 mistakes\n&quot;</span>);
+</span><span class="ln" data-n="87">    }
+</span><span class="ln" data-n="88">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="89">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a x 3
+w x 0
+r x 1
+3: never written
+r x 3
+4: out of bounds
+a y 2
+f x
+r x 0
+7: use after free
+f x
+8: double free
+end: leak of y</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a x 2
+w x 1
+a x 1
+3: leak
+w x 0
+r x 0
+f x</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a z 1
+w z 0
+r z 0
+f z
+0 mistakes</samp></pre></figure></div></div></div>
+<p>This is the idea of Memcheck in 100 lines: for each piece, whether it is alive, and for each cell, whether it was written. The real difficulty lies in watching a program that knows nothing about it. (The addition <code class="whole">'a' + i</code> relies on the small letters lying next to each other. The standard does not promise this, but it is so in ASCII.)</p>
+</details><p>Save your program as <code>my-work/12-08/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-08 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-08 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-08#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What can none of the tools of this chapter do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Name the line in which memory was freed</span><span class="fb" hidden>ASan and Valgrind both do that.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>Find a mistake in a function that is never called in this run</span><span class="fb" hidden>Yes. They see only what happens. Your tests decide what that is.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Notice a mistake that has no visible consequence</span><span class="fb" hidden>This is exactly their strength.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Dynamic analysis watches one run. Everything outside of it stays in the dark.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The report says <code>WRITE of size 1 ... located 0 bytes after 6-byte region</code>. The piece was created with <code class="whole">malloc(strlen(word))</code>. What is wrong?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The end mark had no room</span><span class="fb" hidden>Yes. One byte, directly behind the end: this is the classic missing <code class="whole">+ 1</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The word contains a letter that is too large</span><span class="fb" hidden>Letters have no such effect.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">free</code> was forgotten</span><span class="fb" hidden>This would be reported as a leak at the end.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Size, distance and the size of the region together often show the mistake before you open the file.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Valgrind reports an uninitialised value in an <code class="whole">if</code> in line 80. Line 80 is correct. Where do you look?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>At the <code class="whole">else</code> of this <code class="whole">if</code></span><span class="fb" hidden>The value was wrong before.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>With <code class="whole">--track-origins=yes</code>, for the place where the value was created, and then for the missing write</span><span class="fb" hidden>Yes. You are looking for something that is not there.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>In the library</span><span class="fb" hidden>It could be, but it is rare.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Valgrind reports only when a decision depends on the value. This can be long after its creation.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program prints -1094795586, but only with ASan. What does this tell you?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>ASan calculates wrongly</span><span class="fb" hidden>It does not calculate anything for your program.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>A value from the heap was used before it was written</span><span class="fb" hidden>Yes. This is <code class="whole">0xBEBEBEBE</code>, the filling of ASan.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>An <code class="whole">int</code> has overflowed</span><span class="fb" hidden>UBSan would report that.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Fresh pieces are filled with 0xBE on purpose, so that this attracts attention.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does ASan not see the write from <code class="whole">name</code> into <code class="whole">role</code> in the same structure?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span>Because it only watches over the heap</span><span class="fb" hidden>It also watches over the stack and global variables.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span>Because there is no red zone between members</span><span class="fb" hidden>Yes. If it inserted one, <code class="whole">sizeof</code> and the layout of the structure would change.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span>Because <code class="whole">char</code> is too small</span><span class="fb" hidden>It sees single bytes very well.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The borders that ASan knows are those of whole pieces and variables.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Dynamic analysis watches a run. It sees only what happens, but there it sees very exactly.</li>
+<li>ASan guards borders and freed pieces, UBSan single operations, and Valgrind values that were never set.</li>
+<li>An ASan report answers five questions: what, how, where, in which piece, and where that was created and freed.</li>
+<li>The line of a report is the place where it was <em>noticed</em>. The cause is often elsewhere.</li>
+<li>Repair the first report, and then run it again.</li>
+<li>Steps within one structure are seen by nobody. Check lengths yourself.</li>
+<li>Run your tests with the tools always, and let every report become a failure.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>the usual pair</td>
+  <td><code>gcc -g -fsanitize=address,undefined x.c -o x</code></td>
+</tr>
+<tr>
+  <td>stop at every report</td>
+  <td><code>-fno-sanitize-recover=all</code></td>
+</tr>
+<tr>
+  <td>unset values, with their origin</td>
+  <td><code>valgrind -q --track-origins=yes ./x</code></td>
+</tr>
+<tr>
+  <td>Valgrind in a test</td>
+  <td><code>valgrind -q --leak-check=full --error-exitcode=1 ./x</code></td>
+</tr>
+<tr>
+  <td>list of calls from UBSan</td>
+  <td><code>UBSAN_OPTIONS=print_stacktrace=1 ./x</code></td>
+</tr>
+<tr>
+  <td>only the short form</td>
+  <td><code class="whole">./x 2&gt;&amp;1 | grep SUMMARY</code></td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+  <th>Mistake</th>
+  <th>Tool</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>beyond the end, heap</td>
+  <td>ASan, Valgrind</td>
+</tr>
+<tr>
+  <td>beyond the end, stack or global</td>
+  <td>ASan, often UBSan</td>
+</tr>
+<tr>
+  <td>after <code class="whole">free</code>, double <code class="whole">free</code>, leak</td>
+  <td>ASan, Valgrind</td>
+</tr>
+<tr>
+  <td>never set</td>
+  <td>Valgrind</td>
+</tr>
+<tr>
+  <td>overflow, shift, <code class="whole">NULL</code>, alignment</td>
+  <td>UBSan</td>
+</tr>
+<tr>
+  <td>threads</td>
+  <td><code class="whole">-fsanitize=thread</code></td>
+</tr>
+<tr>
+  <td>inside a structure</td>
+  <td>none: check it yourself</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>You now have a full tool box: a method, the debugger, core files, assertions, tests, a fuzzer, and tools that read and watch. In the <span class="soon" title="This chapter is not written yet">wrap-up</span>, you need all of it: somebody has hidden mistakes in the thermostat.</p>
+
+<label class="tick read"><input type="checkbox" data-read="12-08-dynamic-analysis"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="12-07-static-analysis.html"><small>Previous</small>Static analysis</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

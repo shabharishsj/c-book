@@ -547,9 +547,9 @@ Before finishing a chapter, check its text against its lines here and update the
 12-07 | reviewed | clang-tidy
 12-07 | reviewed | cppcheck
 12-07 | reviewed | false alarms
-12-08 | todo | dynamic analysis
-12-08 | todo | reading sanitizer reports
-12-08 | todo | which tool finds which bug
+12-08 | reviewed | dynamic analysis
+12-08 | reviewed | reading sanitizer reports
+12-08 | reviewed | which tool finds which bug
 12-99 | todo | part project and mixed revision quiz
 
 ## Part 13: Advanced C
