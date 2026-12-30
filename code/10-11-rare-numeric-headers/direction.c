@@ -12,7 +12,7 @@ static double third(int mode)
 
     volatile double result = one / three;
 
-    fesetround(old);                    /* put the furniture back */
+    fesetround(old);                    /* restore the old mode */
     return result;
 }
 

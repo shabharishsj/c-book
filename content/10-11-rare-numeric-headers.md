@@ -4,18 +4,18 @@ A company had a program that worked well, day after day. But some of its custome
 
 Raymond Chen, a programmer at Microsoft, explained this case in 2008. You need to know two things to understand it.
 
-**First: the processor has a setting for impossible calculations.** You know that 0.0 / 0.0 gives NaN, "not a number", and that the program then simply goes on. But this is only the normal setting. The processor can also be told: "if there is no valid result, stop the program at once." Then the same calculation is a crash.
+**First: the processor has a setting for impossible calculations.** You know that 0.0 / 0.0 gives NaN, "not a number", and that the program then simply goes on. But this is only the normal setting. The processor can also be told: "if something is not possible, stop the program at once." Then the same calculation is a crash.
 
-**Second: printing loads foreign code.** Each printer comes with a small program of its own, the *driver*. When you print, Windows loads the driver *into your program*. From then on, it runs as a part of it.
+**Second: when you print, a part of the printer's software runs inside your program.** Each printer comes with a small piece of software, the *driver*, which knows how to talk to this printer. On Windows, the driver is loaded into the program that wants to print. From then on, the program and the driver share everything, also the settings of the processor.
 
 And this is what happened:
 
-1. The program had a hidden mistake: some of its floating-point variables had no start value, and so contained nonsense, sometimes a kind of NaN. With the normal setting, this did no harm, and nobody had noticed it.
-2. The customer printed a report. The printer driver was loaded, and while starting, it changed the setting of the processor to "stop at once".
-3. The driver did its work, but never put the setting back.
-4. The next time the program touched one of the nonsense values, it crashed. Without printing, there was no crash.
+1. The program had a hidden mistake. It copied some `double` variables that had never been given a value. They contained whatever happened to be in memory. This nonsense was never used for a result, so nobody noticed.
+2. Now and then, the nonsense happened to be a special pattern, a *signaling NaN*. Whenever the processor handles such a pattern, it reports "not possible". With the normal setting, this report has no consequences.
+3. The customer printed a report. While the printer driver was starting, it changed the setting to "stop at once". It was old software, and probably nobody had thought about what this means for other programs. The driver never put the setting back.
+4. The next time the program copied one of these nonsense values, the processor stopped it. Without printing, this never happened.
 
-This setting is a part of the **floating-point environment**, and the header `fenv.h` gives you access to it. It is one of three headers that you will rarely need. Many C programmers work for years without them. But if you know that they exist, you recognise the cases in which nothing else helps.
+All these settings and reports of the processor together are called the **floating-point environment**. The header `fenv.h` gives you access to most of it. In this chapter, you get to know this header and two others that you will rarely need: `complex.h` and `tgmath.h`. Many C programmers work for years without them. But if you know that they exist, you recognise the cases in which nothing else helps.
 
 ::: goals
 - Calculate with complex numbers from `complex.h`
@@ -26,11 +26,18 @@ This setting is a part of the **floating-point environment**, and the header `fe
 
 ## complex.h: numbers with two parts [Core]
 
-In [Math](10-04-math.md), `sqrt(-1.0)` was an impossible question. For engineers and physicists, it is an everyday one. They calculate with **complex numbers**, which consist of two parts: an ordinary one, called the *real* part, and one that is a multiple of i. The number i has the property i × i = -1. It is written, for example, 3 + 4i.
+In [Math](10-04-math.md), `sqrt(-1.0)` was an impossible question. No ordinary number gives -1 if you multiply it by itself. So mathematicians invented a new number for this, and called it **i**. By definition, i × i = -1. If you combine i with ordinary numbers, you get **complex numbers**, for example 3 + 4i. They have two parts: the ordinary number 3, called the *real* part, and the 4, which says how many times i. Engineers and physicists use such numbers every day.
 
-You do not have to have learned this at school. Think of a map: each complex number is a *point*, with one value to the right and one upwards. What makes these numbers special is how they are multiplied: multiplying *turns* the points.
+You do not have to have learned this at school. Think of a map with a middle: each complex number is a *point* on it. 3 + 4i is the point that you reach if you go 3 steps to the right and 4 steps up. What makes these numbers special is how they are multiplied: multiplying *turns* the points.
 
-You can calculate a product by hand as usual, multiplying every part by every part, and replacing i × i by -1. (3 + 4i) × (1 - 2i) is 3 - 6i + 4i - 8 × i × i, so 3 - 2i + 8, and this is 11 - 2i. The program confirms it:
+How do you multiply (3 + 4i) by (1 - 2i)? As with brackets at school: each part of the first by each part of the second.
+
+- 3 × 1 = 3
+- 3 × (-2i) = -6i
+- 4i × 1 = 4i
+- 4i × (-2i) = -8 × i × i. And i × i is -1, so this is +8.
+
+Together: 3 + 8 is 11, and -6i + 4i is -2i. The result is 11 - 2i. The program confirms it in the line `a * b`:
 
 ```c file=complex.c flags="-lm"
 #include <complex.h>
@@ -71,20 +78,21 @@ distance of a from 0: 5.0
 | `I` | the number i, a macro from `complex.h` |
 | `+ - * /` and `==` | work as usual. `<` does not exist: points have no order |
 | `creal(z)`, `cimag(z)` | the two parts |
-| `cabs(z)`, `carg(z)` | distance from 0, and angle (in radians) |
-| `conj(z)` | the same with the other sign in front of i: the mirror image |
+| `cabs(z)` | the distance of the point from the middle |
+| `carg(z)` | the direction of the point, as an angle in radians. To the right is 0, up is π / 2, as with `atan2` |
+| `conj(z)` | turns 3 + 4i into 3 - 4i. The point is mirrored: what was above the middle is now below it |
 | `csqrt`, `cexp`, `csin`, `cpow` ... | the sisters of the functions from `math.h`, with a `c` in front |
 
 `printf` has no letter for a complex number. You print the two parts one by one. The `i` in the output is an ordinary letter from the format, and the `+` in `%+5.1f` shows the sign also for positive numbers.
 
-Look at the line `a * i`. The point (3, 4) has become (-4, 3). This is the same point, turned by 90 degrees around the middle:
+Look at the line `a * i`. The point 3 + 4i has become -4 + 3i. This is the same point, turned by 90 degrees around the middle:
 
 ```memory-diagram title="Multiplying by i: a quarter turn to the left"
 # Before: 3 to the right, 4 up
 [main]
 a (right) | 1000 | 3.0
 a (up) | 1008 | 4.0
-# After a = a * I: 4 to the left, 3 up
+# After the statement a = a * I; : 4 to the left, 3 up
 [main]
 a (right) | 1000 | -4.0
 a (up) | 1008 | 3.0
@@ -92,7 +100,7 @@ a (up) | 1008 | 3.0
 
 The diagram also shows how the type lies in memory: the real part first, directly followed by the other one, like an array of two `double`s. The standard guarantees this.
 
-What is this good for? For everything that turns or oscillates: alternating current, radio signals, sound, control engineering. A rotation that would otherwise need four multiplications with sine and cosine becomes a single `*`.
+What is this good for? For everything that turns, or that swings evenly back and forth, such as alternating current, radio waves and sound. If you want to turn a point with ordinary numbers, you have to calculate the new x and the new y separately, with two sines and two cosines. With complex numbers, it is a single `*`.
 
 ::: mental-model A map with a turntable
 A complex number is a pin on a round map that lies on a turntable. *Adding* moves the pin: so many steps to the right, so many up. *Multiplying* turns the turntable, and stretches the map at the same time. The *angle* of the second number says how far to turn, and its *distance* from the middle says by which factor to stretch. The point i has the angle 90 degrees and the distance 1: a quarter turn, and no stretching.
@@ -164,10 +172,11 @@ int main(void)
 1e+300 / 1e-300 = inf      overflow inexact
 ```
 
-- `feclearexcept` wipes the marks away, and `fetestexcept` reads them. The names are combined as [flags](08-04-enums-and-flags.md), with `|` and `&`.
+- `feclearexcept` deletes the marks, and `fetestexcept` reads them. You name the ones that you mean, and combine several with `|`, as you know it from [flags](08-04-enums-and-flags.md). `FE_ALL_EXCEPT` stands for all of them together. (To keep the lines short, the program does not print `FE_UNDERFLOW`.)
 - `-nan` is an ordinary NaN. The sign in front of it means nothing.
 - `inexact` comes with nearly every calculation. It is not an error, but the normal case.
-- The `volatile` is there for the compiler. GCC does not know that you look at the flags, and could calculate the division earlier, later, or already while compiling. Strictly speaking, the standard wants the line `#pragma STDC FENV_ACCESS ON` for this. GCC does not support it, and gives a warning. So this way with `volatile` works in practice with GCC, but the standard does not guarantee it.
+- Why is there a `volatile` everywhere? GCC does not know that the division has a side effect, the mark in the processor. So it might move the division in front of `feclearexcept`, or do it already while compiling. Then you would test the marks at the wrong time. `volatile` forces it to calculate exactly at this place.
+- The standard has a different solution for this. The line `#pragma STDC FENV_ACCESS ON` tells the compiler: "attention, I look at the marks." But GCC does not support this line, and warns about it. So use `volatile` with GCC. It works in practice, although the standard does not promise it.
 
 In the standard, these marks are called "floating-point exceptions". Do not be misled by the name: nothing is interrupted, and the program goes on normally.
 
@@ -177,7 +186,7 @@ In the standard, these marks are called "floating-point exceptions". Do not be m
 
 | Mode | Direction |
 |---|---|
-| `FE_TONEAREST` | to the nearest, middle to even. This is the normal state |
+| `FE_TONEAREST` | to the nearest mark. If the value lies exactly between two, then to the one whose last bit is 0. This is the normal state |
 | `FE_UPWARD` | always up |
 | `FE_DOWNWARD` | always down |
 | `FE_TOWARDZERO` | towards 0 |
@@ -197,7 +206,7 @@ static double third(int mode)
 
     volatile double result = one / three;
 
-    fesetround(old);                    /* put the furniture back */
+    fesetround(old);                    /* restore the old mode */
     return result;
 }
 
@@ -219,20 +228,22 @@ up   0.33333333333333337034
 neighbours: yes
 ```
 
-One third lies between these two numbers, that is certain. If you do a long calculation once with all roundings down and once with all up, you get a range in which the true result must lie. This is called **interval arithmetic**, and it is the main use of these modes. (It is so simple only for sums of positive numbers. If something is *subtracted*, it has to be rounded in the opposite direction, so that the range does not become too narrow.)
+One third lies between these two numbers, that is certain. This is the main use of these modes. Suppose you add up a thousand positive numbers, and each addition is rounded a little. How large is the error at the end? Calculate the sum twice, once with all roundings down, and once with all up. The true sum must lie between the two results. This is called **interval arithmetic**. (For calculations with subtractions, it is more complicated than this. There are special libraries for it.)
 
-In math, you met `nearbyint` and the "current rounding mode". Now you know what it means: `fesetround(FE_UPWARD)`, and `nearbyint(2.1)` is 3.
+In the chapter [Math](10-04-math.md), you read that `nearbyint` follows a setting of the processor. This is the setting. After `fesetround(FE_UPWARD)`, `nearbyint(2.1)` is 3.
 
-The most important line in the program is `fesetround(old)`. The mode applies to *everything* that comes afterwards, also in functions of other people, and with glibc, it even applies to the output of `printf`. Whoever changes it must put it back. For the whole environment, flags and modes together, there is a pair for this: `fegetenv(&saved)` and `fesetenv(&saved)`.
+The most important line in the program is `fesetround(old)`. The mode applies to *everything* that comes afterwards, also in functions of other people, and on Linux, it even applies to the output of `printf`. Whoever changes it must put it back.
+
+If you want to save and restore *everything*, marks and modes together, declare `fenv_t saved;`. Then `fegetenv(&saved)` stores the present state in it, and `fesetenv(&saved)` restores it.
 
 ::: tip Look for the first NaN
-A long calculation ends with NaN, and you do not know where it was born. On Linux, there is a trick for debugging: `feenableexcept(FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW)` from glibc (needs `#define _GNU_SOURCE`) turns each such case into a crash with `SIGFPE`. In the debugger, the program then stops exactly at the line in question. It is the same setting that the printer driver had switched on, but this time on purpose.
+A long calculation ends with NaN, and you do not know where it was born. On Linux, there is a trick for debugging. Write `#define _GNU_SOURCE` in the very first line of your file, in front of all the includes. Then `fenv.h` offers an additional function, `feenableexcept(FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW)`. Call it at the start of `main`. From then on, the first impossible calculation stops the program with the signal `SIGFPE`, and the debugger shows you exactly this line. It is the same setting that the printer driver had switched on, but this time on purpose.
 :::
 
 ::: in-firmware Flags on a small chip
-A Cortex-M4 with floating-point hardware has the same marks, in a register with the name `FPSCR`. In the same register, there are switches. One of them tells the chip to treat numbers that are extremely close to 0 as 0, because this can be faster.
+Some small chips can calculate with `float` directly, for example many with the Cortex-M4 processor. They have the same marks as your PC, and also settings, such as the one for rounding.
 
-If interrupts also calculate with `float`, the registers with the floating-point numbers have to be saved each time. This costs time and stack. Many projects therefore have the rule: no floating point in interrupts.
+An interrupt means that the chip leaves its present work for a moment, does something urgent, and then goes on. (Part 16 explains this.) If the urgent work also calculates with `float`, the chip must first store the intermediate results of the interrupted calculation, and fetch them again afterwards. This costs time and memory. Many projects therefore have the rule: no floating point in interrupts.
 :::
 
 ## tgmath.h: one name for all types [Core]
@@ -264,15 +275,15 @@ double  1.4142135624, 8 bytes
 complex 1.4142135624 i, 16 bytes
 ```
 
-Three times `sqrt`, and three different functions. (The root of -2 is about 1.41 × i. That is why the last line shows the part with the i.) The first line shows the lower precision of `float`: after about seven digits, the result differs.
+Three times `sqrt`, and three different functions. `sizeof sqrt(f)` does not call the function. It only says how many bytes a result of this type has: 4 for a `float`, 8 for a `double`, and 16 for two `double`s. (The root of -2 is about 1.41 × i. That is why the last line shows the part with the i.) The first line shows the lower precision of `float`: after about seven digits, the result differs.
 
-This is useful in code that is meant to run with `float` on a chip and with `double` on a PC: `typedef float real;`, and then only `real` and `sqrt` everywhere. In normal programs with nothing but `double`, it brings no advantage. How such macros are built, with `_Generic`, comes in [13-05](13-05-compatible-types-and-generic.md).
+This is useful in code that is meant to run with `float` on a chip and with `double` on a PC: `typedef float number;`, and then only `number` and `sqrt` everywhere. For the PC, you change this one line to `typedef double number;`. In normal programs with nothing but `double`, it brings no advantage. How such macros are built, with `_Generic`, comes in [13-05](13-05-compatible-types-and-generic.md).
 
-One trap: for an `int`, the `double` version is chosen, and for `float` together with `int`, also `double`. So `pow(f, 2)` is calculated with `double`, and `pow(f, 2.0f)` with `float`.
+One trap: whole numbers count as `double` here. So `sqrt(2)` calls the version for `double`. And if a function has two arguments, a single `double` among them is enough. In `pow(f, 2)`, the 2 is a whole number, so the calculation is done with `double`, although `f` is a `float`. Write `pow(f, 2.0f)` if you want `float`.
 
 ## Mistakes everyone makes [Core]
 
-::: mistake Leaving the furniture where it is
+::: mistake Forgetting to restore the rounding mode
 ```c file=left-over.c broken flags="-lm"
 #include <fenv.h>
 #include <stdio.h>
@@ -311,10 +322,10 @@ int main(void)
 
 **Fixed:** `int old = fegetround();` at the beginning, and `fesetround(old);` at the end, on *every* way out of the function.
 
-**How to avoid it:** treat each global setting like something borrowed. This is also true for the locale, for `errno`, and for the state of `rand`.
+**How to avoid it:** treat each setting for the whole program like something borrowed: remember how it was, use it, and give it back in the same state. The same goes for the locale.
 :::
 
-::: mistake Calculating with real functions on complex numbers
+::: mistake Using a function for ordinary numbers on a complex one
 ```c file=wrong-sister.c broken flags="-lm"
 #include <complex.h>
 #include <math.h>
@@ -344,14 +355,14 @@ wrong-sister.c:9:22: warning: using floating-point absolute value function ‘fa
 
 **Why:** `fabs` wants a `double`. C converts the complex number by throwing its second part away. This is allowed. With an assignment such as `double x = z;`, it happens without any warning.
 
-**Fixed:** `cabs(z)`, or include `tgmath.h`.
+**Fixed:** `cabs(z)`. Or include `tgmath.h`: then `fabs(z)` looks at the type, and calls `cabs` by itself.
 
 **How to avoid it:** compile code with complex numbers with `-Wconversion`. Then GCC reports each place in which a part gets lost.
 :::
 
 Some shorter ones:
 
-- **`I` as a name of your own.** After `#include <complex.h>`, `I` is a macro. If this disturbs you: write `#undef I`, and then use `_Complex_I`, another name for the same number.
+- **`I` as a name of your own.** After `#include <complex.h>`, `I` is a macro. If you now write `double I = 2.5;` for an electric current, you get strange error messages, because the preprocessor replaces the name. If you need the name yourself, write `#undef I` after the include, and use `_Complex_I` for the number i.
 - **`4i`** as in mathematics. GCC knows it as an extension. In standard C, it is `4.0 * I`.
 - **`if (a < b)`** with complex numbers. This does not compile. Compare `cabs(a) < cabs(b)`.
 - **`-ffast-math` together with `fenv.h`.** This option allows the compiler to ignore flags and modes.
@@ -359,16 +370,23 @@ Some shorter ones:
 ::: wondering
 **Does every compiler have complex numbers?** No. In C17, they are optional. If the macro `__STDC_NO_COMPLEX__` is defined, they are missing. Microsoft's compiler has only a form of its own, with other types.
 
-**Why is the macro called `I`, and not `i`?** Because `i` is the most frequent name for a counter in the world. The real name of the type is `_Complex`, for the same reason. `complex` is a macro for it.
+**Why is the macro called `I`, and not `i`?** Because `i` is the most frequent name for a counter in the world. The type has a similar problem: some old programs already used `complex` as a name of their own. So the real keyword is `_Complex`, and `complex` is only a macro for it, which you get with the header.
 
 **Do I have to know this for firmware?** Knowing that it exists is enough. For signal processing on chips, there are special libraries, and they mostly use two separate arrays or a small structure.
 :::
 
 ## Finding a frequency [Deeper]
 
-How does a tuning device recognise which note is being played? It compares the sound with hands that turn at different speeds. For each speed, it multiplies each measured value by the present position of the hand, and adds up. If hand and sound have the same rhythm, all contributions point in the same direction, and the sum becomes large. Otherwise, they cancel out.
+A sound is an even back and forth of the air. A computer measures it many times per second, and gets a long list of numbers. A high note goes back and forth quickly, a low one slowly. If two notes sound at the same time, both movements are added, and you can no longer see from the list which notes they were. How can a program find out?
 
-This is the **discrete Fourier transform**, and with complex numbers, it is only a few lines long:
+Imagine an arrow that turns evenly, like the hand of a clock. To test for a certain note, let it turn exactly as fast as this note goes back and forth. Now go through the list of measured values. For each value, draw an arrow in the direction in which the hand is pointing *at this moment*, and as long as the value is large. (If the value is negative, the arrow points the opposite way.) Put all these arrows one behind the other.
+
+- **The note is in the sound.** Then the values are large whenever the hand points in one certain direction, and negative whenever it points the opposite way. So all arrows point to about the same side. One behind the other, they lead far away from the start.
+- **The note is not in the sound.** Then large values come in all directions of the hand. The arrows point here and there, and in the end, you are back at the start.
+
+So the distance between start and end says how strongly the note is contained. Repeat this with other speeds of the hand, and you know all the notes. This is called the **discrete Fourier transform**.
+
+An arrow is a point on the map, so a complex number. `cexp(angle * I)` is the arrow with the length 1 that points in the direction `angle`. (`cexp` is the sister of `exp` for complex numbers. That it gives just this arrow is a famous discovery by Leonhard Euler.) Multiplied by the measured value, it gets the right length. And putting arrows one behind the other is adding:
 
 ```c file=frequency.c flags="-lm"
 #include <complex.h>
@@ -385,7 +403,9 @@ static double strength(const double *signal, int turns)
     double complex sum = 0.0;
 
     for (int i = 0; i < SAMPLES; i++) {
-        sum += signal[i] * cexp(-2.0 * pi * I * turns * i / SAMPLES);
+        double angle = 2.0 * pi * turns * i / SAMPLES;
+
+        sum += signal[i] * cexp(-angle * I);
     }
     return cabs(sum) * 2.0 / SAMPLES;
 }
@@ -424,17 +444,23 @@ int main(void)
 10: 0.00
 ```
 
-The two notes, 4 and 9, are found, with the right strength. `cexp(angle * I)` is exactly such a hand: the point on a circle with the radius 1 that belongs to this angle. Its two parts are `cos(angle)` and `sin(angle)`. With the minus sign, the hand turns the other way, and so it cancels the turning of the sound. The factor `2.0 / SAMPLES` at the end makes the strength of the note out of the sum. In this simple form, the work grows with the square of the number of values. The famous *fast* version, the FFT, gets by with much less. It is in every telephone.
+The signal in this program is a list of 32 values. The first note goes back and forth 4 times during this list, and the second one 9 times. `strength` finds both, with the right strength, 3 and 1.5, and nothing else.
+
+- `angle` is where the hand points at the value number `i`. During the whole list, it makes `turns` full turns.
+- The minus sign lets the hand turn clockwise. This is only a convention. The distance would be the same without it.
+- `2.0 / SAMPLES` at the end: for a note with the strength 1, the arrows lead exactly `SAMPLES / 2` steps away. The program divides by this number, and so gets the strength.
+
+For each speed, the program goes through the whole list. With a million values and a million speeds, this would take far too long. There is a very clever method that gets the same result with much less work, the *fast Fourier transform*, FFT for short. It is in every telephone.
 
 ## The exact rules [Expert]
 
 - `complex.h` and the type `_Complex` are optional since C11 (`__STDC_NO_COMPLEX__`). An additional purely imaginary type `_Imaginary` was allowed, but GCC does not have it.
-- `x + y * I` can give surprising results with infinities or NaN, because `I` has a real part of 0, and 0 times infinity is NaN. The macro `CMPLX(x, y)` puts the two parts together without calculating.
-- The access to flags and modes is only guaranteed where `#pragma STDC FENV_ACCESS ON` is active. GCC does not implement this pragma. The options `-frounding-math` and `-ftrapping-math` get closer to it, but are not complete.
-- `fetestexcept` and `feraiseexcept` can also be used in your own functions, in order to report an error in the same way as `math.h` does.
-- `FLT_ROUNDS` from `float.h` says how addition is rounded: 1 means to the nearest. Together with `fesetround`, its value may change at run time.
-- Each thread has a floating-point environment of its own.
-- Whether an implementation supports the individual flags and modes, you can see from whether the macros are defined.
+- `x + y * I` is a calculation, and can go wrong if `y` is infinite. The number `I` is 0 + 1i. So `y` is multiplied by both parts, also by the 0, and infinity times 0 is NaN. The macro `CMPLX(x, y)` puts the two parts together without calculating.
+- The access to flags and modes is only guaranteed where `#pragma STDC FENV_ACCESS ON` is active. GCC does not implement this pragma. With the options `-frounding-math` and `-ftrapping-math`, GCC is more careful with such calculations, but it does not promise everything that the pragma promises.
+- `feraiseexcept(FE_INVALID)` sets a mark on purpose. With it, a function of your own can report an error in the same way as `math.h` does.
+- `FLT_ROUNDS` from `float.h` tells you the present rounding mode as a number. 1 means "to the nearest". After a call of `fesetround`, it can have a different value.
+- If a program does several things at the same time (in *threads*, Part 13), each of them has marks and modes of its own.
+- Not every system has all the marks and modes. If one is missing, its macro is not defined. You can test this with `#ifdef FE_UPWARD`.
 - C23 adds types for decimal floating-point numbers (optional), with rounding modes of their own, and the pragma `FENV_ROUND` for fixed rounding in a block.
 
 ## Exercises [Core]
@@ -600,7 +626,7 @@ high is above 1: yes
 0.35 as usual: 0.3
 ```
 
-There are three mistakes. Save it as `ex3.c`. (0.35 is stored a tiny bit too small. That is why it becomes 0.3 with normal rounding.)
+There are three mistakes. In addition, declare `total` as `volatile`, as in the text. Save it as `ex3.c`. (0.35 is stored a tiny bit too small. That is why it becomes 0.3 with normal rounding.)
 
 ```c file=ex3-starter.c starter flags="-lm"
 #include <fenv.h>
@@ -694,7 +720,7 @@ x = -1.0000 -2.0000i
 ```
 
 - Always print two solutions, first the one with `+` in front of the root, then the one with `-`. They may be the same.
-- The formula is the old one. Only the root is `csqrt`.
+- The formula is the old one: d = b² - 4·a·c, and then (-b + √d) / (2·a) and (-b - √d) / (2·a). Only the root is `csqrt` now, so d may be negative.
 - For a wrong number of arguments, for something that is no number, for values outside of -1000000 to 1000000, and for a = 0, print `Usage: ex4 A B C (A must not be 0)` on `stderr`, and return 2.
 
 ::: hint
@@ -780,8 +806,8 @@ Take a point c on the map, and begin with z = 0. Calculate z = z² + c again and
 Write `ex5.c`, which draws it with characters:
 
 - 21 lines with 61 characters each. In the line `row` (0 to 20) and the column `col` (0 to 60), c is the point with x = -2.1 + col × 0.05 and y = 1.0 - row × 0.1.
-- For each point, calculate at most 50 steps. `steps` is the number of steps until `cabs(z) > 2.0`. Check after each step.
-- If z is still there after 50 steps, print `#`. Otherwise, print the character with the index `steps / 2` from the string `" .:-=+*"`, or the last one if `steps / 2` is too large.
+- For each point, calculate at most 50 steps. After each step, check whether `cabs(z) > 2.0`. If so, z has flown away. `steps` is then the number of steps so far, including this one.
+- If z has not flown away after 50 steps, print `#`. Otherwise, print the character with the index `steps / 2` from the string `" .:-=+*"`, or the last one if `steps / 2` is too large.
 
 ::: hint
 Three loops: rows, columns, steps. A function `static int steps_until_gone(double complex c)` that hands back 50 if the point stays makes it easy to follow.

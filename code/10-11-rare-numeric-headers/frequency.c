@@ -12,7 +12,9 @@ static double strength(const double *signal, int turns)
     double complex sum = 0.0;
 
     for (int i = 0; i < SAMPLES; i++) {
-        sum += signal[i] * cexp(-2.0 * pi * I * turns * i / SAMPLES);
+        double angle = 2.0 * pi * turns * i / SAMPLES;
+
+        sum += signal[i] * cexp(-angle * I);
     }
     return cabs(sum) * 2.0 / SAMPLES;
 }
