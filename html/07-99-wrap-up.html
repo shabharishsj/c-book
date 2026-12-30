@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Part 7 wrap-up - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="07-99" data-slug="07-99-wrap-up">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 7: Memory <i>/</i> <b>Part 7 wrap-up</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 07-99</p>
+<h1>Part 7 wrap-up</h1>
+<p>A colleague sends you a file. The program that should read it says &quot;broken&quot;. The editor shows only strange signs. What is really in it?</p>
+<p>For this moment, there is a tool that is nearly as old as the computer. It shows the <em>bytes</em>, without any interpretation: on the left the place, in the middle the numbers in hex, on the right the same thing as characters. Whoever has got used to it sees at one glance whether a file is a picture, whether lines end as in Windows, or where the damage begins:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ printf &#x27;Hi!\r\n\0\0\001\002Zo\303\253\n&#x27; &gt; strange.bin</kbd>
+<kbd>$ od -A x -t x1z strange.bin</kbd>
+000000 48 69 21 0d 0a 00 00 01 02 5a 6f c3 ab 0a        &gt;Hi!......Zo...&lt;
+00000E</samp></pre></figure>
+<p>This is called a <strong>hex dump</strong>. In this wrap-up, you write such a tool yourself. And because it can show any memory, you use it on your own program at once, and look at an array, a text and a <code class="whole">double</code> as they really lie there.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Write a tool that shows bytes clearly</li>
+<li>Work with any data, through a pointer and a length</li>
+<li>Read input of any size with memory that grows, and give everything back</li>
+<li>Find out which chapters deserve a second look</li>
+</ul>
+</section>
+
+<h2 id="what-you-can-do-now">What you can do now</h2>
+<table>
+<thead>
+<tr>
+  <th>Can you ...</th>
+  <th>If not, look here</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>say where a <code class="whole">static</code> variable lives, and where one from <code class="whole">malloc</code>?</td>
+  <td><a href="07-01-how-memory-behaves.html">How memory behaves</a></td>
+</tr>
+<tr>
+  <td>write a <code class="whole">malloc</code> for 20 <code class="whole">double</code>s without thinking?</td>
+  <td><a href="07-02-dynamic-memory.html">Dynamic memory</a></td>
+</tr>
+<tr>
+  <td>say what is wrong with <code class="whole">p = realloc(p, n)</code>?</td>
+  <td><a href="07-03-growing-memory-safely.html">Growing memory safely</a></td>
+</tr>
+<tr>
+  <td>say for each pointer who has to free it?</td>
+  <td><a href="07-04-ownership-and-memory-bugs.html">Ownership and memory bugs</a></td>
+</tr>
+<tr>
+  <td>read &quot;definitely lost&quot; in Valgrind?</td>
+  <td><a href="07-04-ownership-and-memory-bugs.html">Ownership and memory bugs</a></td>
+</tr>
+<tr>
+  <td>explain how a function finds its way back?</td>
+  <td><a href="07-05-the-stack-up-close.html">The stack up close</a></td>
+</tr>
+<tr>
+  <td>say what fragmentation is?</td>
+  <td><a href="07-06-how-a-heap-works.html">How a heap works</a></td>
+</tr>
+<tr>
+  <td>get an <code class="whole">int</code> out of a row of bytes safely?</td>
+  <td><a href="07-07-alignment.html">Alignment</a></td>
+</tr>
+<tr>
+  <td>say why the loop over the rows is faster?</td>
+  <td><a href="07-08-virtual-memory-and-cache.html">Virtual memory and cache</a></td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="project-a-hex-dump-tool">Project: a hex dump tool</h2>
+
+<h3 id="what-it-does">What it does</h3>
+<p>The tool reads <em>everything</em> from its standard input into the memory, and then prints it. Each line shows 16 bytes:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ./ex1 &lt; strange.bin</kbd>
+00000000  48 69 21 0d 0a 00 00 01  02 5a 6f c3 ab 0a        |Hi!......Zo...|
+0000000e</samp></pre></figure>
+<ul>
+<li>First the place of the first byte in hex, 8 digits, and two spaces.</li>
+<li>Then the bytes, each with two hex digits and a space. After the eighth, there is one additional space.</li>
+<li>Then a space, and between two <code class="whole">|</code> the same bytes as characters. Everything that is not a printable ASCII character becomes a point.</li>
+<li>The last line may have fewer bytes. Then spaces fill the gap, so that the <code class="whole">|</code> stands in the right column.</li>
+<li>At the end, a line with the total number of bytes, in hex.</li>
+<li>If the input is empty, it prints only <code class="whole">00000000</code>.</li>
+</ul>
+
+<h3 id="options">Options</h3>
+<table>
+<thead>
+<tr>
+  <th>Call</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">./ex1 &lt; file</code></td>
+  <td>everything</td>
+</tr>
+<tr>
+  <td><code class="whole">./ex1 -n 32 &lt; file</code></td>
+  <td>only the first 32 bytes</td>
+</tr>
+<tr>
+  <td><code class="whole">./ex1 -s 16 &lt; file</code></td>
+  <td>skip the first 16 bytes. The places are still counted from the beginning.</td>
+</tr>
+</tbody>
+</table>
+<p>Both options can be combined, in any order. The numbers may be from 0 to 1,000,000,000. For wrong options, it prints a help text on <code class="whole">stderr</code> and returns 1. If there is not enough memory, it does the same with a message.</p>
+
+<h3 id="the-plan">The plan</h3>
+<p>Three functions, each with a clear task:</p>
+<table>
+<thead>
+<tr>
+  <th>Function</th>
+  <th>Task</th>
+  <th>Owner of the memory</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>unsigned char *read_all(size_t *size)</code></td>
+  <td>reads the whole input</td>
+  <td>gives it away: the caller frees it</td>
+</tr>
+<tr>
+  <td><code>void dump_line(size_t place, const unsigned char *data, size_t count)</code></td>
+  <td>prints one line with at most 16 bytes</td>
+  <td>only borrows</td>
+</tr>
+<tr>
+  <td><code>void dump(const void *data, size_t size, size_t first_place)</code></td>
+  <td>prints a whole area</td>
+  <td>only borrows</td>
+</tr>
+</tbody>
+</table>
+<p><code class="whole">dump</code> gets a <code class="whole">const void *</code>. So it can show <em>everything</em>: the content of a file, but also a variable of your own program.</p>
+
+<figure class="diagram flow" role="img" aria-label="Read a piece of the input into the buffer. Is the buffer full? Then double it with realloc. Is the input at its end? Then the caller gets the buffer and its size."><div aria-hidden="true"><div class="flow-row"><span class="node">read a piece with fread</span><span class="arrow"><b>→</b></span><span class="node ask">end of the input?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">hand over buffer and size</span></div><div class="flow-row"><span class="node ask">end of the input?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node ask">buffer full?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">double it with realloc</span><span class="arrow"><b>→</b></span><span class="node">read a piece with fread</span></div><div class="flow-row"><span class="node ask">buffer full?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">read a piece with fread</span></div></div></figure>
+
+<h3 id="reading-bytes-not-lines">Reading bytes, not lines</h3>
+<p>The input may contain zeros, so <code class="whole">fgets</code> is not suitable: with it, you could not say how many bytes have really arrived. There is a function for raw bytes:</p>
+<p><code>size_t n = fread(buffer, 1, count, stdin);</code></p>
+<p>It reads at most <code class="whole">count</code> elements of the size 1 and hands back how many there really were. If the number is smaller than <code class="whole">count</code>, the input is at its end, or there was an error. (You will learn more about it in <span class="soon" title="This chapter is not written yet">Part 9</span>.) On Linux, <code class="whole">stdin</code> delivers every byte unchanged.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A row of small photographs</span></p><p>A hex dump is like a contact sheet, on which a photographer sees all pictures of a film next to each other, small and unprocessed. It does not say what is on them. But the practised eye finds the damaged one at once.</p>
+<p><strong>Where this breaks down:</strong> in a photo, you recognise faces without having to learn it. With a hex dump, you have to know what you expect. <code class="whole">e8 03 00 00</code> becomes the number 1000 only if you know that an <code class="whole">int</code> begins there.</p>
+</section>
+
+<h3 id="step-by-step">Step by step</h3>
+<ol>
+<li><strong>One line.</strong> <code class="whole">dump_line</code> with fixed data from an array. First 16 bytes, then 5, then 0.</li>
+<li><strong>An area.</strong> <code class="whole">dump</code> calls <code class="whole">dump_line</code> for every 16 bytes. Try it with an <code class="whole">int</code> array and a text.</li>
+<li><strong>Reading.</strong> <code class="whole">read_all</code> with a buffer that begins with 256 bytes and doubles.</li>
+<li><strong>The options.</strong> <code class="whole">parse_size</code> in the style of <a href="06-13-safe-input.html"><code class="whole">parse_int</code></a>.</li>
+<li><strong>The enemies.</strong> Empty input, exactly 16 bytes, 17 bytes (if you type the input, the Enter key counts as well: it is the byte <code class="whole">0a</code>), <code class="whole">-s</code> beyond the end, <code class="whole">-n 0</code>, a file of 10 MB. And everything once with Valgrind.</li>
+</ol>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Compare with the original</span></p><p>Linux has the tool <code class="whole">hexdump</code>. With <code class="whole">hexdump -C -v file</code>, its output is exactly like yours. (Without <code class="whole">-v</code>, it summarises equal lines with a <code class="whole">*</code>. And for an empty file, it prints nothing at all.) With <code class="whole">diff</code>, you can let the computer compare:</p>
+<p><code class="whole">./ex1 &lt; file &gt; mine.txt</code>, then <code>hexdump -C -v file &gt; theirs.txt</code>, then <code class="whole">diff mine.txt theirs.txt</code>.</p>
+</section>
+
+<section class="box box-project" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/></svg> Project 1 <span class="box-title">The hex dump</span></h3><p>Write the tool. Save it as <code class="whole">my-work/07-99/ex1.c</code>, and check it with <code>python3 ../../tools/try.py 07-99 1</code>. Compile it with all warnings and the sanitizers. Valgrind should report 0 errors and 0 lost bytes, also for wrong options.</p>
+
+<details class="hint"><summary>Hint</summary><p>For a line, go through 16 places twice. In the first loop: if <code class="whole">i &lt; count</code>, print <code class="whole">%02x </code>, and otherwise three spaces. After <code class="whole">i == 7</code>, one more space.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>A character is printable in ASCII if it is from 32 to 126. This is safer than <code class="whole">isprint</code>, which depends on the settings of the country.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The last line must use <code class="whole">size - place</code> bytes, but at most 16. If you calculate with <code class="whole">size_t</code>, make sure that nothing becomes negative.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For <code class="whole">-s</code>: if <code class="whole">skip</code> is larger than the size, nothing is left. The last line then shows the place at which the output ended. So <code class="whole">first_place + size</code> after skipping, and never more than the real size.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { PER_LINE = <span class="t-num">16</span>, START = <span class="t-num">256</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-com">/* ---- showing: these functions only borrow the data ---- */</span>
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">dump_line</span>(size_t place, <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *data, size_t count)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%08zx  &quot;</span>, place);
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; PER_LINE; i++) {
+</span><span class="ln" data-n="15">        <span class="t-key">if</span> (i &lt; count) {
+</span><span class="ln" data-n="16">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%02x &quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)data[i]);
+</span><span class="ln" data-n="17">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="18">            <span class="t-fn">printf</span>(<span class="t-str">&quot;   &quot;</span>);
+</span><span class="ln" data-n="19">        }
+</span><span class="ln" data-n="20">        <span class="t-key">if</span> (i == PER_LINE / <span class="t-num">2</span> - <span class="t-num">1</span>) {
+</span><span class="ln" data-n="21">            <span class="t-fn">printf</span>(<span class="t-str">&quot; &quot;</span>);
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot; |&quot;</span>);
+</span><span class="ln" data-n="25">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="26">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%c&quot;</span>, data[i] &gt;= <span class="t-num">32</span> &amp;&amp; data[i] &lt;= <span class="t-num">126</span> ? data[i] : <span class="t-str">&#x27;.&#x27;</span>);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;|\n&quot;</span>);
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-com">/* Shows size bytes. first_place is the number shown for the first one. */</span>
+</span><span class="ln" data-n="32"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">dump</span>(<span class="t-key">const</span> <span class="t-key">void</span> *data, size_t size, size_t first_place)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *bytes = data;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; size; i += PER_LINE) {
+</span><span class="ln" data-n="37">        size_t left = size - i;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">        <span class="t-fn">dump_line</span>(first_place + i, bytes + i, left &lt; PER_LINE ? left : PER_LINE);
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%08zx\n&quot;</span>, first_place + size);
+</span><span class="ln" data-n="42">}
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44"><span class="t-com">/* ---- reading ---- */</span>
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46"><span class="t-com">/* Reads the whole input. The caller must free the result.</span>
+</span><span class="ln" data-n="47"><span class="t-com">   NULL if there is not enough memory. */</span>
+</span><span class="ln" data-n="48"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *<span class="t-fn">read_all</span>(size_t *size)
+</span><span class="ln" data-n="49">{
+</span><span class="ln" data-n="50">    size_t capacity = START;
+</span><span class="ln" data-n="51">    size_t used = <span class="t-num">0</span>;
+</span><span class="ln" data-n="52">    <span class="t-key">unsigned</span> <span class="t-key">char</span> *data = <span class="t-fn">malloc</span>(capacity);
+</span><span class="ln" data-n="53"> 
+</span><span class="ln" data-n="54">    <span class="t-key">if</span> (data == NULL) {
+</span><span class="ln" data-n="55">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="58">        size_t n = <span class="t-fn">fread</span>(data + used, <span class="t-num">1</span>, capacity - used, stdin);
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60">        used += n;
+</span><span class="ln" data-n="61">        <span class="t-key">if</span> (used &lt; capacity) {
+</span><span class="ln" data-n="62">            <span class="t-key">break</span>;    <span class="t-com">/* less than requested: the end */</span>
+</span><span class="ln" data-n="63">        }
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65">        <span class="t-key">unsigned</span> <span class="t-key">char</span> *larger = capacity &gt; (size_t)-<span class="t-num">1</span> / <span class="t-num">2</span> ? NULL : <span class="t-fn">realloc</span>(data, capacity * <span class="t-num">2</span>);
+</span><span class="ln" data-n="66"> 
+</span><span class="ln" data-n="67">        <span class="t-key">if</span> (larger == NULL) {
+</span><span class="ln" data-n="68">            <span class="t-fn">free</span>(data);
+</span><span class="ln" data-n="69">            <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="70">        }
+</span><span class="ln" data-n="71">        data = larger;
+</span><span class="ln" data-n="72">        capacity *= <span class="t-num">2</span>;
+</span><span class="ln" data-n="73">    }
+</span><span class="ln" data-n="74">    *size = used;
+</span><span class="ln" data-n="75">    <span class="t-key">return</span> data;
+</span><span class="ln" data-n="76">}
+</span><span class="ln" data-n="77"> 
+</span><span class="ln" data-n="78"><span class="t-com">/* ---- options ---- */</span>
+</span><span class="ln" data-n="79"> 
+</span><span class="ln" data-n="80"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse_size</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, size_t *result)
+</span><span class="ln" data-n="81">{
+</span><span class="ln" data-n="82">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="83"> 
+</span><span class="ln" data-n="84">    errno = <span class="t-num">0</span>;
+</span><span class="ln" data-n="85">    <span class="t-key">long</span> n = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="86"> 
+</span><span class="ln" data-n="87">    <span class="t-key">if</span> (end == text || *end != <span class="t-str">&#x27;\0&#x27;</span> || errno == ERANGE || n &lt; <span class="t-num">0</span> || n &gt; <span class="t-num">1000000000</span>) {
+</span><span class="ln" data-n="88">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="89">    }
+</span><span class="ln" data-n="90">    *result = (size_t)n;
+</span><span class="ln" data-n="91">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="92">}
+</span><span class="ln" data-n="93"> 
+</span><span class="ln" data-n="94"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse_options</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[], size_t *skip, size_t *limit)
+</span><span class="ln" data-n="95">{
+</span><span class="ln" data-n="96">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i += <span class="t-num">2</span>) {
+</span><span class="ln" data-n="97">        size_t *target = NULL;
+</span><span class="ln" data-n="98"> 
+</span><span class="ln" data-n="99">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[i], <span class="t-str">&quot;-n&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="100">            target = limit;
+</span><span class="ln" data-n="101">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[i], <span class="t-str">&quot;-s&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="102">            target = skip;
+</span><span class="ln" data-n="103">        }
+</span><span class="ln" data-n="104">        <span class="t-key">if</span> (target == NULL || i + <span class="t-num">1</span> &gt;= argc || !<span class="t-fn">parse_size</span>(argv[i + <span class="t-num">1</span>], target)) {
+</span><span class="ln" data-n="105">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="106">        }
+</span><span class="ln" data-n="107">    }
+</span><span class="ln" data-n="108">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="109">}
+</span><span class="ln" data-n="110"> 
+</span><span class="ln" data-n="111"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="112">{
+</span><span class="ln" data-n="113">    size_t skip = <span class="t-num">0</span>;
+</span><span class="ln" data-n="114">    size_t limit = (size_t)-<span class="t-num">1</span>;
+</span><span class="ln" data-n="115">    size_t size = <span class="t-num">0</span>;
+</span><span class="ln" data-n="116"> 
+</span><span class="ln" data-n="117">    <span class="t-key">if</span> (!<span class="t-fn">parse_options</span>(argc, argv, &amp;skip, &amp;limit)) {
+</span><span class="ln" data-n="118">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: dump [-n COUNT] [-s SKIP] &lt; file\n&quot;</span>);
+</span><span class="ln" data-n="119">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="120">    }
+</span><span class="ln" data-n="121"> 
+</span><span class="ln" data-n="122">    <span class="t-key">unsigned</span> <span class="t-key">char</span> *data = <span class="t-fn">read_all</span>(&amp;size);
+</span><span class="ln" data-n="123"> 
+</span><span class="ln" data-n="124">    <span class="t-key">if</span> (data == NULL) {
+</span><span class="ln" data-n="125">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Not enough memory.\n&quot;</span>);
+</span><span class="ln" data-n="126">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="127">    }
+</span><span class="ln" data-n="128">    <span class="t-key">if</span> (skip &gt; size) {
+</span><span class="ln" data-n="129">        skip = size;
+</span><span class="ln" data-n="130">    }
+</span><span class="ln" data-n="131"> 
+</span><span class="ln" data-n="132">    size_t left = size - skip;
+</span><span class="ln" data-n="133"> 
+</span><span class="ln" data-n="134">    <span class="t-fn">dump</span>(data + skip, left &lt; limit ? left : limit, skip);
+</span><span class="ln" data-n="135">    <span class="t-fn">free</span>(data);
+</span><span class="ln" data-n="136">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="137">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Hi!
+This is a hex dump.
+00000000  48 69 21 0a 54 68 69 73  20 69 73 20 61 20 68 65  |Hi!.This is a he|
+00000010  78 20 64 75 6d 70 2e 0a                           |x dump..|
+00000018</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>00000000</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0123456789abcde
+00000000  30 31 32 33 34 35 36 37  38 39 61 62 63 64 65 0a  |0123456789abcde.|
+00000010</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex1 -s 16 -n 4)</span></figcaption><pre tabindex="0"><samp>0123456789abcdefghijklmnop
+00000010  67 68 69 6a                                       |ghij|
+00000014</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex1 -n 0)</span></figcaption><pre tabindex="0"><samp>abc
+00000000</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex1 -s 100)</span></figcaption><pre tabindex="0"><samp>abc
+00000004</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex1 -n; exit status 1)</span></figcaption><pre tabindex="0"><samp>Usage: dump [-n COUNT] [-s SKIP] &lt; file</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex1 -x 5; exit status 1)</span></figcaption><pre tabindex="0"><samp>Usage: dump [-n COUNT] [-s SKIP] &lt; file</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/07-99/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-99 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-99 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-99#1" data-points="50" data-kind="project"> My program passed <span class="points">+50 points</span></label></section>
+
+<h3 id="now-look-into-your-own-program">Now look into your own program</h3>
+<p>Take <code class="whole">dump_line</code> and <code class="whole">dump</code> out of it, and use them on things that you know. This is the real gain:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">look.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">dump</span>(<span class="t-key">const</span> <span class="t-key">void</span> *data, size_t size)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *p = data;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; size; i++) {
+</span><span class="ln" data-n="9">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%02x%s&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)p[i], i % <span class="t-num">8</span> == <span class="t-num">7</span> || i + <span class="t-num">1</span> == size ? <span class="t-str">&quot;\n&quot;</span> : <span class="t-str">&quot; &quot;</span>);
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">int</span> numbers[<span class="t-num">3</span>] = {<span class="t-num">1</span>, -<span class="t-num">1</span>, <span class="t-num">1000</span>};
+</span><span class="ln" data-n="16">    <span class="t-key">char</span> name[<span class="t-num">8</span>] = <span class="t-str">&quot;Zoë&quot;</span>;
+</span><span class="ln" data-n="17">    <span class="t-key">double</span> tenth = <span class="t-num">0.1</span>;
+</span><span class="ln" data-n="18">    <span class="t-key">const</span> <span class="t-key">char</span> *text = <span class="t-str">&quot;Hello&quot;</span>;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;three int:\n&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">dump</span>(numbers, <span class="t-key">sizeof</span> numbers);
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;a text in an array:\n&quot;</span>);
+</span><span class="ln" data-n="23">    <span class="t-fn">dump</span>(name, <span class="t-key">sizeof</span> name);
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;0.1 as a double:\n&quot;</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">dump</span>(&amp;tenth, <span class="t-key">sizeof</span> tenth);
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;a pointer:\n&quot;</span>);
+</span><span class="ln" data-n="27">    <span class="t-fn">dump</span>(&amp;text, <span class="t-key">sizeof</span> text);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic look.c -o look</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic look.c -o look">Copy</button></div><div class="cmd"><code>./look</code><button type="button" class="copy" data-copy="./look">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp>three int:
+01 00 00 00 ff ff ff ff
+e8 03 00 00
+a text in an array:
+5a 6f c3 ab 00 00 00 00
+0.1 as a double:
+9a 99 99 99 99 99 b9 3f
+a pointer:
+13 40 41 2d ca 64 00 00</samp></pre></figure></div></div></div>
+<p>Find these things in it:</p>
+<ul>
+<li>the 1000 as <code class="whole">e8 03 00 00</code>, with the lowest byte first,</li>
+<li>the -1 as <code class="whole">ff ff ff ff</code> (<a href="04-07-how-integers-are-stored.html">two's complement</a>),</li>
+<li>the <code class="whole">ë</code> as <code class="whole">c3 ab</code>, and the zeros behind it,</li>
+<li>the endless <code class="whole">9999...</code> of <a href="04-13-how-floating-point-works.html">0.1</a>,</li>
+<li>the address in the pointer, read from the back to the front.</li>
+</ul>
+<p>Half of this book lies in these few lines.</p>
+
+<h3 id="make-it-yours">Make it yours</h3>
+<ul>
+<li><strong>Summarise equal lines.</strong> If several lines in a row contain the same bytes, print only a <code class="whole">*</code>, as <code class="whole">hexdump</code> does. <code class="whole">memcmp</code> with the previous line helps.</li>
+<li><strong>The way back.</strong> Write a tool that turns a dump into the original bytes again.</li>
+<li><strong>Search.</strong> With <code class="whole">-f 0d0a</code>, show all places at which these bytes occur.</li>
+</ul>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The most used function of all</span></p><p>In nearly every firmware project, there is a function <code class="whole">dump(address, length)</code> somewhere, which sends memory over the serial connection. Is the message from the sensor right? Has the configuration in the flash survived the update? What lies behind the end of this array? If you have no debugger at hand, it is your only eye. Now you have one of your own, and it needs nothing but a function that can print a character.</p>
+</section>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">What the bytes said</span></p><p>In February 2003, a government office in London gave a report to the press and put it on its website, as a file of the program Word. On the screen, one saw the text, and nothing else.</p>
+<p>But some people looked at the <em>bytes</em>. In the file, there was more than Word showed. The program had automatically noted the names of the last people who had worked on the document. Nobody in the office had known that. The names were in the newspapers soon after.</p>
+<p>It was not an attack, and no password was broken. Somebody had simply looked at what was really in the file. Think of it when you pass on files yourself. And think of it when you write a program that stores something: what is still in the memory that you write out in one piece?</p>
+</section>
+
+<h2 id="one-more-repair">One more repair</h2>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">The broken phone list</span></h3><p>This program collects entries in a list that grows, sorts them, and prints them. It should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">Ada
+</span><span class="ln" data-n="2">Bob
+</span><span class="ln" data-n="3">Mia
+</span><span class="ln" data-n="4">Tom
+</span><span class="ln" data-n="5">Zoe
+</span><span class="ln" data-n="6">5 names
+</span></code></pre></figure>
+<p>It has seven mistakes from all over Part 7. Some of them show only with the sanitizers or with Valgrind. Save it as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">char</span> *<span class="t-fn">copy_of</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> *copy = <span class="t-fn">malloc</span>(<span class="t-fn">strlen</span>(text));
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">strcpy</span>(copy, text);
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> copy;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">bool</span> <span class="t-fn">append</span>(<span class="t-key">char</span> **list, size_t *count, size_t *capacity, <span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (*count == *capacity) {
+</span><span class="ln" data-n="17">        *capacity = *capacity * <span class="t-num">2</span>;
+</span><span class="ln" data-n="18">        list = <span class="t-fn">realloc</span>(list, *capacity);
+</span><span class="ln" data-n="19">        <span class="t-key">if</span> (list == NULL) {
+</span><span class="ln" data-n="20">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="21">        }
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    list[*count] = <span class="t-fn">copy_of</span>(text);
+</span><span class="ln" data-n="24">    *count += <span class="t-num">1</span>;
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">compare</span>(<span class="t-key">const</span> <span class="t-key">void</span> *a, <span class="t-key">const</span> <span class="t-key">void</span> *b)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> *x = a;
+</span><span class="ln" data-n="31">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> *y = b;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-fn">strcmp</span>(*x, *y);
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-key">const</span> <span class="t-key">char</span> *names[] = {<span class="t-str">&quot;Mia&quot;</span>, <span class="t-str">&quot;Tom&quot;</span>, <span class="t-str">&quot;Ada&quot;</span>, <span class="t-str">&quot;Zoe&quot;</span>, <span class="t-str">&quot;Bob&quot;</span>};
+</span><span class="ln" data-n="39">    size_t count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="40">    size_t capacity = <span class="t-num">2</span>;
+</span><span class="ln" data-n="41">    <span class="t-key">char</span> **list = <span class="t-fn">malloc</span>(capacity * <span class="t-key">sizeof</span> *list);
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="44">        <span class="t-key">if</span> (!<span class="t-fn">append</span>(list, &amp;count, &amp;capacity, names[i])) {
+</span><span class="ln" data-n="45">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="46">        }
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48">    <span class="t-fn">qsort</span>(list, count, <span class="t-key">sizeof</span> *list, compare);
+</span><span class="ln" data-n="49">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="50">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, list[i]);
+</span><span class="ln" data-n="51">    }
+</span><span class="ln" data-n="52">    <span class="t-fn">free</span>(list);
+</span><span class="ln" data-n="53">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu names\n&quot;</span>, count);
+</span><span class="ln" data-n="54">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="55">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>(<code class="whole">qsort</code> is the library function that you built yourself in <a href="06-09-void-pointers.html">Void pointers</a>. It is used correctly here.)</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">append</code> has to change a pointer of its caller. How many stars does this take? And what happens to the old list if <code class="whole">realloc</code> fails?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Count bytes twice: in <code class="whole">copy_of</code> and in <code class="whole">realloc</code>. Look for calls of <code class="whole">malloc</code> whose result nobody checks. And who frees the names?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* The caller must free the result. NULL if there is no memory. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">char</span> *<span class="t-fn">copy_of</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> *copy = <span class="t-fn">malloc</span>(<span class="t-fn">strlen</span>(text) + <span class="t-num">1</span>);
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (copy != NULL) {
+</span><span class="ln" data-n="12">        <span class="t-fn">strcpy</span>(copy, text);
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> copy;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">bool</span> <span class="t-fn">append</span>(<span class="t-key">char</span> ***list, size_t *count, size_t *capacity, <span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (*count == *capacity) {
+</span><span class="ln" data-n="20">        <span class="t-key">char</span> **larger = <span class="t-fn">realloc</span>(*list, *capacity * <span class="t-num">2</span> * <span class="t-key">sizeof</span> *larger);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">        <span class="t-key">if</span> (larger == NULL) {
+</span><span class="ln" data-n="23">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="24">        }
+</span><span class="ln" data-n="25">        *list = larger;
+</span><span class="ln" data-n="26">        *capacity *= <span class="t-num">2</span>;
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">char</span> *copy = <span class="t-fn">copy_of</span>(text);
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (copy == NULL) {
+</span><span class="ln" data-n="32">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    (*list)[*count] = copy;
+</span><span class="ln" data-n="35">    *count += <span class="t-num">1</span>;
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-key">int</span> <span class="t-fn">compare</span>(<span class="t-key">const</span> <span class="t-key">void</span> *a, <span class="t-key">const</span> <span class="t-key">void</span> *b)
+</span><span class="ln" data-n="40">{
+</span><span class="ln" data-n="41">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> *x = a;
+</span><span class="ln" data-n="42">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> *y = b;
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> <span class="t-fn">strcmp</span>(*x, *y);
+</span><span class="ln" data-n="45">}
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="48">{
+</span><span class="ln" data-n="49">    <span class="t-key">const</span> <span class="t-key">char</span> *names[] = {<span class="t-str">&quot;Mia&quot;</span>, <span class="t-str">&quot;Tom&quot;</span>, <span class="t-str">&quot;Ada&quot;</span>, <span class="t-str">&quot;Zoe&quot;</span>, <span class="t-str">&quot;Bob&quot;</span>};
+</span><span class="ln" data-n="50">    size_t count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="51">    size_t capacity = <span class="t-num">2</span>;
+</span><span class="ln" data-n="52">    <span class="t-key">char</span> **list = <span class="t-fn">malloc</span>(capacity * <span class="t-key">sizeof</span> *list);
+</span><span class="ln" data-n="53">    <span class="t-key">bool</span> ok = list != NULL;
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span> &amp;&amp; ok; i++) {
+</span><span class="ln" data-n="56">        ok = <span class="t-fn">append</span>(&amp;list, &amp;count, &amp;capacity, names[i]);
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">    <span class="t-key">if</span> (ok) {
+</span><span class="ln" data-n="59">        <span class="t-fn">qsort</span>(list, count, <span class="t-key">sizeof</span> *list, compare);
+</span><span class="ln" data-n="60">        <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="61">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, list[i]);
+</span><span class="ln" data-n="62">        }
+</span><span class="ln" data-n="63">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu names\n&quot;</span>, count);
+</span><span class="ln" data-n="64">    }
+</span><span class="ln" data-n="65">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="66">        <span class="t-fn">free</span>(list[i]);
+</span><span class="ln" data-n="67">    }
+</span><span class="ln" data-n="68">    <span class="t-fn">free</span>(list);
+</span><span class="ln" data-n="69">    <span class="t-key">return</span> ok ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="70">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Ada
+Bob
+Mia
+Tom
+Zoe
+5 names</samp></pre></figure></div></div></div>
+<p>The seven: the end mark in <code class="whole">copy_of</code>, no check there, the missing star in <code class="whole">append</code>, <code class="whole">realloc</code> without a second variable, bytes in place of elements, no check of the first <code class="whole">malloc</code>, and the names that were never freed. (In addition, the way out with an error left everything lying there.)</p>
+</details><p>Save your program as <code>my-work/07-99/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-99 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-99 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-99#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Repairing until it is quiet</span></p><p>The sanitizer reports something. You add a <code class="whole">+ 1</code>, then a <code class="whole">+ 8</code> to be on the safe side, then the message is gone.</p>
+<p><strong>Why that is a mistake:</strong> the number of bytes is not a matter of taste. If you do not know why it is right, it is wrong, and only the test does not show it any more.</p>
+<p><strong>How to avoid it:</strong> say for each <code class="whole">malloc</code> aloud what the bytes are for: &quot;the letters, and one for the end mark.&quot; If a number is left for which you have no reason, take it out.</p>
+</section>
+
+<h2 id="mixed-quiz">Mixed quiz</h2>
+<p>These questions come from Parts 1 to 7.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>int *p = malloc(10 * sizeof *p); p++; free(p);</code> What is wrong?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">sizeof *p</code> is not allowed, because <code class="whole">p</code> has no value yet</span><span class="fb" hidden><code class="whole">sizeof</code> looks only at the type.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>Nothing</span><span class="fb" hidden>The heap would look for its header at a wrong place.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span><code class="whole">free</code> gets an address that did not come from <code class="whole">malloc</code></span><span class="fb" hidden>Yes. <code class="whole">p</code> has moved by one element.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Only the original address may be given back. (And the check for <code class="whole">NULL</code> is missing, too.)</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Where does the text <code class="whole">&quot;Hello&quot;</code> live in <code class="whole">char s[] = &quot;Hello&quot;;</code> inside of a function?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>Only in the read-only data</span><span class="fb" hidden>The <em>original</em> lies there. But <code class="whole">s</code> is an array of its own.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>On the heap</span><span class="fb" hidden>Only what comes from <code class="whole">malloc</code> lies there.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>On the stack, as a copy</span><span class="fb" hidden>Yes. That is why you may change <code class="whole">s</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>An array contains its elements, and it is a local variable.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A function frees a pointer that it got as a parameter. What belongs in its comment?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Nothing, this is the normal case</span><span class="fb" hidden>The normal case is that a function only borrows.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>That it takes over the memory, and the caller must not use it any more</span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>That the caller must free it afterwards</span><span class="fb" hidden>This would be a double free.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Taking over is the exception, and exceptions have to be written down.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>size_t n = 0; if (n - 1 &lt; 10) { printf(&quot;yes&quot;); }</code> What happens?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It prints &quot;yes&quot;, because -1 is smaller than 10</span><span class="fb" hidden>A <code class="whole">size_t</code> cannot be -1.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>Nothing is printed</span><span class="fb" hidden>Yes. <code class="whole">n - 1</code> wraps around to a gigantic number.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It crashes</span><span class="fb" hidden>The wrap-around is defined for unsigned types.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Write <code class="whole">n &lt; 11</code>, or check <code class="whole">n &gt; 0</code> first.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code>memcpy(&amp;x, bytes + 3, sizeof x)</code> do better than <code class="whole">x = *(int *)(bytes + 3)</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It is always faster</span><span class="fb" hidden>On a PC, both become the same instruction.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It turns the order of the bytes round</span><span class="fb" hidden>It copies them as they are.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>It works at every address, and does not break any rule about types</span><span class="fb" hidden>Yes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Bytes may lie anywhere.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program needs 1 KB more memory every minute, although always the same thing happens. What is it?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q6"> <span>A leak</span><span class="fb" hidden>Yes. Something is requested for each round and not given back.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Fragmentation</span><span class="fb" hidden>This makes requests fail, but it does not grow so evenly.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The cache</span><span class="fb" hidden>It has a fixed size and is not counted as the memory of the program.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Growing with every repetition is the typical sign.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>for (int i = 0; i &lt;= 10; i++) { a[i] = 0; }</code> with <code class="whole">int a[10];</code>. What can happen?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span>The compiler reports an error in every case</span><span class="fb" hidden>At most a warning.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span>The last element stays unchanged</span><span class="fb" hidden>All ten are set, and one too many.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span>Something behind the array is overwritten, and nobody can say what</span><span class="fb" hidden>Yes, undefined behaviour.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>From 0, <em>smaller</em> than the size.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why is <code>const void *data, size_t size</code> a good pair of parameters for a function that shows memory?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q8"> <span>Because <code class="whole">void *</code> knows how large the data are</span><span class="fb" hidden>It knows nothing about them. That is why the size is there.</span></label><label class="opt" data-ok="1"><input type="radio" name="q8"> <span>It accepts the address of any data, promises not to change it, and knows where the end is</span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q8"> <span>Because this makes copying the data unnecessary, unlike with an <code class="whole">int *</code></span><span class="fb" hidden>With an <code class="whole">int *</code>, nothing is copied either.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Address, promise and length: with these, a function can work safely.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A recursive function sorts a list of a million elements by halving it. How deep does the stack become?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q9"> <span>About 20 calls</span><span class="fb" hidden>Yes, because 2^20 is about a million.</span></label><label class="opt" data-ok="0"><input type="radio" name="q9"> <span>A million calls</span><span class="fb" hidden>This would be so if each call took away only one element.</span></label><label class="opt" data-ok="0"><input type="radio" name="q9"> <span>2 calls</span><span class="fb" hidden>Each half is halved again.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Halving is harmless, and taking away one at a time is not.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">free(NULL)</code> do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q10"> <span>It crashes</span><span class="fb" hidden>This would be very impractical for tidying up.</span></label><label class="opt" data-ok="0"><input type="radio" name="q10"> <span>It gives back all the memory of the program</span><span class="fb" hidden>Nobody can do that with one call.</span></label><label class="opt" data-ok="1"><input type="radio" name="q10"> <span>Nothing</span><span class="fb" hidden>Yes, and it is guaranteed.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>That is why pointers that have not been filled yet are set to <code class="whole">NULL</code>.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A hex dump shows bytes without interpreting them: place, numbers, characters.</li>
+<li>With <code class="whole">const void *</code> and a size, a function can show any data.</li>
+<li><code class="whole">fread</code> reads raw bytes and says how many there were. Lines and end marks play no role.</li>
+<li>Input of unknown size: a buffer that doubles, and an owner who frees it in the end.</li>
+<li>Whoever can read bytes finds mistakes that nobody else sees.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Building block</th>
+  <th>Where it is in the tool</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>read everything</td>
+  <td><code class="whole">read_all</code> with <code class="whole">fread</code> and <code class="whole">realloc</code></td>
+</tr>
+<tr>
+  <td>give it away</td>
+  <td>the comment &quot;The caller must free the result&quot;</td>
+</tr>
+<tr>
+  <td>only borrow</td>
+  <td><code>const unsigned char *data</code></td>
+</tr>
+<tr>
+  <td>options in any order</td>
+  <td><code class="whole">parse_options</code> with a pointer to the target</td>
+</tr>
+<tr>
+  <td>never negative</td>
+  <td><code>left &lt; limit ? left : limit</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>You can now make memory of any size. But it still consists only of rows of equal things: ten numbers, a hundred characters. A person has a name <em>and</em> an age <em>and</em> an address. In Part 8, you build types of your own, and the thermostat finally gets its state into one single variable.</p>
+
+<label class="tick read"><input type="checkbox" data-read="07-99-wrap-up"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="07-08-virtual-memory-and-cache.html"><small>Previous</small>Virtual memory and cache</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

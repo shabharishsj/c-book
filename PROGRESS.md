@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 07-99** (Part 7 wrap-up, hex dump tool), after the newbie review of 07-08 (drafted, passes the check).
+**Finish 07-08 and 07-99** (Part 7 wrap-up): newbie reviews, browser check, Part 7 rows in the tables below. Then write 08-01.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 07-99, names in a Word file, February 2003: seclists.org/politech/2003/Jun/105, oreilly.com/library/view/internet-forensics/059610006X/ch08s02.html
 - 07-08, Grace Hopper's nanoseconds: si.edu/es/object/nanoseconds-associated-grace-hopper:nmah_692464
 - 07-07, MariaDB, misaligned stores and the vectorizer, 2013: gcc.gnu.org/bugzilla/show_bug.cgi?id=58039
 - 07-06, Holzmann's ten rules, 2006: eecs.umich.edu/~imarkov/10rules.pdf; Doug Lea's malloc, 1987: gee.cs.oswego.edu/dl/html/malloc.html
