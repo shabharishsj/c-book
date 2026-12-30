@@ -105,7 +105,7 @@ array, binary search), 10-08 (the router story), 10-10 (the `%n` attack), 10-05 
 - [x] 04-04-small-functions-and-assert (1)
 - [x] 04-05-recursion (1)
 - [x] 04-06-integer-types-and-limits (1)
-- [ ] 04-07-how-integers-are-stored (1)
+- [x] 04-07-how-integers-are-stored (1)
 - [ ] 04-08-integer-conversions (2)
 - [ ] 04-09-safe-conversions (1)
 - [ ] 04-10-order-in-expressions (1)

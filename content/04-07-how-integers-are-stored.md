@@ -2,7 +2,7 @@
 
 In 2015, the American authority for the safety of planes sent an unusual instruction to all airlines that owned a Boeing 787: *switch the electrical power of the plane off and on again at least every 120 days.*
 
-The reason: a Boeing 787 has four large generators, which make the electricity for the whole plane. Each of them is controlled by a small computer. Tests in the laboratory had shown that these computers stop working if they have been switched on for 248 days without a break. All four would do so at the same moment, and in the worst case, that would be during a flight.
+The reason: a Boeing 787 has four large generators, which make the electricity for the whole plane. Each of them is controlled by a small computer. Tests in the laboratory had shown that these computers stop working if they have been switched on for 248 days without a break. If all four had been switched on together, they would stop at the same moment, and in the worst case, that would be during a flight. Switching off and on helps, because the computers then begin again from the start. And 120 days is far enough from 248.
 
 Why 248 days? The authority wrote only that a counter in the software overflows. But you can check a guess with a calculator. Suppose that the counter goes up by 1 a hundred times a second, and that it is a signed integer with 32 bits:
 
@@ -63,9 +63,9 @@ int main(void)
 4294967295
 ```
 
-After 255 comes 0, as on the mileage counter of an old car. This is called **wraparound**. It works in the other direction, too: one below 0 is the largest value. For an `unsigned int`, that is 4,294,967,295.
+After 255 comes 0. The counter for the kilometres in an old car does the same: after 99999 comes 00000. This is called **wraparound**. It works in the other direction, too: one below 0 is the largest value. For an `unsigned int`, that is 4,294,967,295.
 
-For unsigned types, this is *not* an error. The C standard guarantees it: the result is always taken "modulo 2 to the power of the number of bits". That is why these types are good for things that go round, such as counters of ticks.
+For unsigned types, this is *not* an error. The C standard guarantees it: if a result does not fit, 256 is added or subtracted until it does. (That is for 8 bits. In general, it is the number of all patterns, so the largest value plus 1.) 255 + 1 becomes 256 - 256 = 0. That is why these types are good for things that go round, such as a counter that measures time.
 
 ## Signed: one place becomes negative [Core]
 
@@ -86,8 +86,8 @@ With 8 bits, the places are then worth **-128**, 64, 32, 16, 8, 4, 2 and 1:
 From this rule, everything else follows:
 
 - If the leftmost bit is 0, the number is not negative, and it looks the same in both types. If it is 1, the number is negative. That is why it is called the **sign bit**.
-- The largest number is `0111 1111`, or 127. The smallest is `1000 0000`, or -128. There is **one more negative number** than positive ones, because the zero is on the side of those whose sign bit is 0.
-- -1 is always the pattern with only ones, no matter how many bits there are.
+- The largest number is `0111 1111`, or 127. The smallest is `1000 0000`, or -128. There is **one more negative number** than positive ones, because there are 128 patterns with sign bit 1 and 128 with sign bit 0, and the zero needs one of the second group.
+- -1 is always the pattern with only ones, no matter how many bits there are. The negative place is always worth one more than all the others together: -128 + 127 with 8 bits, and -32,768 + 32,767 with 16.
 
 The same pattern means 255 in one type and -1 in the other. The bits do not know which is right. Only the *type* says how to read them.
 
@@ -103,17 +103,17 @@ goal: 0xFA
 ::: mental-model A clock with 256 marks
 Bend the row of numbers into a circle. At the top is 0. To the right come 1, 2, 3, and to the left of the 0 come -1, -2, -3. At the bottom, 127 and -128 are direct neighbours.
 
-If you go one step further on this circle, you always get the next pattern of bits. The *unsigned* reading begins at 0 and goes all the way round to 255. The *signed* reading goes to the right up to 127 and to the left down to -128. It is the same clock with two different dials.
+If you go one step further on this circle, you always get the next pattern of bits. The *unsigned* reading begins at 0 and goes all the way round to 255. The *signed* reading goes to the right up to 127 and to the left down to -128. It is the same clock, but with other numbers on the lower half.
 
-**Where this breaks down:** for unsigned types, C guarantees that you can go round. For signed types, the step from the largest to the smallest is forbidden. Nobody guarantees that the hand arrives there.
+**Where this breaks down:** for unsigned types, C guarantees that you can go round. For signed types, the step from the largest to the smallest is undefined behaviour. The two patterns are neighbours, but a C program must not take this step, and nobody guarantees what happens if it does.
 :::
 
 ## Changing the sign [Core]
 
-How do you find the pattern for -5? You could calculate: -128 + 123, and 123 is `111 1011`, so `1111 1011`. But there is a quicker way:
+How do you find the pattern for -5? You could calculate: the leftmost place gives -128, and you need 123 more to reach -5. 123 is 64 + 32 + 16 + 8 + 2 + 1. So the pattern is `1111 1011`. But there is a quicker way:
 
 1. Take the pattern of 5: `0000 0101`.
-2. Turn round every bit: `1111 1010`.
+2. Turn round every bit: each 0 becomes a 1, and each 1 becomes a 0. That gives `1111 1010`.
 3. Add 1: `1111 1011`.
 
 This also works in the other direction. From `1111 1011`, turning round gives `0000 0100`, plus 1 is `0000 0101`, or 5.
@@ -127,11 +127,11 @@ Plus 1: this is -5 | 1 | 1 | 1 | 1 | 1 | 0 | 1 | 1
 
 Check the last row: -128 + 64 + 32 + 16 + 8 + 2 + 1 is -5.
 
-Why does it work? A number and its opposite must give 0 together. If you add a pattern and its turned-round version, all bits are 1, and that is -1. One more, and you have 0.
+Why does it work? A number and its opposite must give 0 together. Add 5 and its turned-round version: `0000 0101` + `1111 1010` = `1111 1111`. There is a 1 in each place, and that is always -1. So the sum is one too small. With the 1 that you add at the end, it is 0. So the turned-round version *plus 1* is the opposite.
 
-This is also the reason why computers use this rule at all. The processor adds signed and unsigned numbers in exactly the same way, bit by bit. It needs only one circuit for both, and subtracting is nothing but adding the opposite.
+This is also the reason why computers use this rule at all. The processor adds signed and unsigned numbers in exactly the same way, bit by bit. It needs only one part for both, and subtracting is nothing but adding the opposite.
 
-You can see it with your own eyes. This function prints the bits of a byte with the divisions you know:
+You can see it with your own eyes. This function prints the bits of a byte with the divisions you know. For example, is the place worth 4 in the number 5 a 1? 5 / 4 is 1, and 1 % 2 is 1. Yes. And the place worth 2? 5 / 2 is 2, and 2 % 2 is 0. No. (`%3d` prints a number with at least three places, so that the columns stand below each other.)
 
 ```c file=bits.c
 #include <stdint.h>
@@ -189,9 +189,9 @@ why: 65,536 patterns, one half with sign bit 1 and one half with 0, and the zero
 
 ## Overflow and wraparound [Core]
 
-What happens when a signed number goes beyond its limit? If you look only at the bits, the answer seems clear: from `0111 1111`, or 127, one step leads to `1000 0000`, or -128. For the plane, that would mean: the counter jumps from its largest positive value to a large negative one. A program that is not prepared for a negative time takes this for a serious fault, and switches the generator off to be safe.
+What happens when a signed number goes beyond its limit? If you look only at the bits, the answer seems clear: from `0111 1111`, or 127, one step leads to `1000 0000`, or -128. The computers in the plane probably did just this. The authority wrote that after the overflow, they go into a safe state, and in this state, the generator gives no electricity. A counter that jumps from a large positive time to a large negative one explains that well: for the program, a negative time must look like a serious fault.
 
-But **in C, you may not rely on that.** For a signed type, a result that is too large is undefined behaviour. You saw in [Part 2](02-08-when-c-makes-no-promise.md) that GCC can draw conclusions from this that do not fit with the circle at all.
+But **in C, you may not rely on the jump.** For a signed type, a result that is too large is undefined behaviour. You saw in [Part 2](02-08-when-c-makes-no-promise.md) that GCC can draw conclusions from this that do not fit with the circle at all.
 
 | | Unsigned | Signed |
 |---|---|---|
@@ -253,7 +253,7 @@ char goes from -128 to 127
 -56
 ```
 
-With GCC on an ordinary PC, a `char` is signed, and with GCC for Arm it is unsigned. (Arm is the family of processors in phones, in newer Macs and in most small chips.) The number 200 does not fit into a signed `char`. GCC keeps the eight bits, and read as signed, they mean 200 - 256 = -56.
+With GCC on an ordinary PC, a `char` is signed. With GCC for Arm, it is normally unsigned. (Arm is the family of processors in phones and in most small chips. Newer Macs have such a processor, too, but there, Apple has decided that `char` is signed.) The number 200 does not fit into a signed `char`. GCC keeps the eight bits, and read as signed, they mean 200 - 256 = -56.
 
 The option `-funsigned-char` shows you the other case:
 
@@ -305,11 +305,12 @@ We have 4294967293 too many.
 **How to avoid it:** never subtract unsigned numbers unless you are sure that the first one is not smaller.
 :::
 
-::: mistake The absolute value of the smallest number
+::: mistake The opposite of the smallest number
 ```c file=absolute.c broken
 #include <limits.h>
 #include <stdio.h>
 
+/* The number without its minus sign: 5 for -5, and 5 for 5 */
 int absolute(int n)
 {
     return n < 0 ? -n : n;
@@ -328,7 +329,7 @@ int main(void)
 absolute.c:6:23: runtime error: negation of -2147483648 cannot be represented in type 'int'; cast to an unsigned type to negate this value to itself
 ```
 
-**Why:** there is no opposite for the smallest number, because the largest one is one less. So `-INT_MIN` is an overflow, and with that undefined behaviour. The report comes from `-fsanitize=undefined`.
+**Why:** there is no opposite for the smallest number, because the largest one is one less. So `-INT_MIN` is an overflow, and with that undefined behaviour. The report comes from `-fsanitize=undefined`. Its first part says the same: the result "cannot be represented", so it does not fit. (The second part is a hint for experts. You can ignore it.)
 
 **Fixed:** decide what should happen in this case. Often an `assert(n > INT_MIN);` is right.
 
@@ -344,7 +345,7 @@ Some shorter ones:
 ::: wondering
 **Are there other ways to store negative numbers?** In the past, there were two others, and C17 still allows them. No computer that you will meet uses them. Since C23, only two's complement is allowed.
 
-**Why does C forbid the overflow of signed numbers, if all computers do the same?** Because compilers can make programs faster if they may assume that it does not happen. In a loop with an `int` counter, for example, they know that it does not wrap around.
+**Why does C forbid the overflow of signed numbers, if all computers do the same?** Because compilers can make programs faster if they may assume that it does not happen. For example, `n + 1 > n` is then always true, and the compiler can leave the comparison out.
 
 **How does the processor know whether a number is signed?** It does not. The *compiler* knows it from the type, and it chooses the right instructions, for example for comparing or dividing.
 :::
@@ -356,10 +357,10 @@ If you want to understand something about bits, do it with `int8_t` and `uint8_t
 ::: fun-fact A game that ended in a mess
 In the arcade game Pac-Man from 1980, you play one level after the other. The number of the level is stored in 8 bits, and it starts at 0. So the 256th level has the number 255. Players who came that far saw a screen whose right half was full of random letters and signs. Why?
 
-1. At the bottom of the screen, the program draws some pieces of fruit. To find out how many, it adds 1 to the number of the level.
-2. In the 256th level, that is 255 + 1. In 8 bits, the result wraps around to 0.
+1. At the bottom of the screen, the program draws some pieces of fruit. To find out how many, it adds 1 to the number of the level. If the result is 8 or more, it uses 7, because there is room for only seven.
+2. In the 256th level, that is 255 + 1. In 8 bits, the result wraps around to 0. And 0 is less than 8, so it is used as it is.
 3. The loop that draws the fruit works like a `do` loop: it draws one piece, subtracts 1, and stops when the counter is 0. But 0 - 1 wraps around to 255. So it goes on for 256 rounds.
-4. It draws 256 things in place of a few. Most of them are no fruit at all, and they cover half of the screen.
+4. It draws 256 things in place of seven. The game knows only a few pictures of fruit. For all the rest, the program reads other data from its memory and draws them as if they were pictures. So letters and signs appear, and they cover half of the screen.
 
 It was never repaired. To reach this screen with the highest possible number of points became the goal of the best players.
 :::
@@ -381,9 +382,9 @@ The types with exact sizes, such as `int32_t`, have no padding, and they use two
 
 ## Reading a pattern as another type [Expert]
 
-If you convert a negative number into an unsigned type, the result is defined exactly: add or subtract "largest value plus one" until it fits. For two's complement, that means that the bits stay as they are. In the other direction, from unsigned to signed, the result is implementation-defined if the number does not fit. GCC documents that it also keeps the bits. C23 did not change this rule: it only fixed two's complement as the way of storing.
+If you convert a negative number into an unsigned type, the result is defined exactly: add or subtract the largest value of the *new* type plus one, until it fits. From -5 to a `uint8_t`, that is -5 + 256 = 251. For two's complement, that means that the bits stay as they are. In the other direction, from unsigned to signed, the result is implementation-defined if the number does not fit. GCC documents that it also keeps the bits. C23 did not change this rule: it only fixed two's complement as the way of storing.
 
-`INT_MIN / -1` is undefined for the same reason as `-INT_MIN`. On the usual processors of PCs, it even stops the program with the same message as a division by zero. `INT_MIN % -1` is undefined as well, although the result would be 0.
+`INT_MIN / -1` is undefined for the same reason as `-INT_MIN`. On the usual processors of PCs, it even stops the program with `Floating point exception`, the same message as for a division by zero. `INT_MIN % -1` is undefined as well, although the result would be 0. The reason is that the processor works out both with one instruction, and the division part of it does not fit.
 
 With `<stdckdint.h>`, C23 has functions that calculate and tell you whether there was an overflow. GCC has had such functions of its own for a long time, `__builtin_add_overflow` and others. They are in [Part 13](13-21-c23-library.md).
 
@@ -393,7 +394,7 @@ Save your answers in `my-work/04-07/`, and check them from there with
 `python3 ../../tools/try.py 04-07 1`.
 
 ::: exercise 1 Predict, then change
-First work out on paper which signed numbers belong to these three patterns: `0100 0000`, `1100 0000` and `1111 0000`. Then predict the output.
+First work out on paper which signed numbers belong to these three patterns: `0100 0000`, `1100 0000` and `1111 0000`. Then predict the output. (GCC keeps the eight bits in the cast to `int8_t` and reads them as signed.)
 
 ```c file=ex1-start.c
 #include <stdint.h>
@@ -450,7 +451,7 @@ int main(void)
 :::
 :::
 
-::: exercise 2 Complete the reader
+::: exercise 2 Complete the function
 `signed_value` gets eight bits as an unsigned number and hands back the signed number that they mean. Do it with *calculation*, without a cast to `int8_t`. Save the program as `ex2.c`.
 
 ```c file=ex2-starter.c starter
@@ -541,7 +542,7 @@ Both conditions ask whether an unsigned number is negative.
 :::
 
 ::: hint
-Count with `int`. For the second one, compare `have` and `need` directly.
+Count with `int`, and print with `%d`. For the second one, compare `have` and `need` directly.
 :::
 
 ::: solution
@@ -579,7 +580,7 @@ Number: -5
 1111 1011
 ```
 
-Write a function `void print_bits(int number)` for it. It must work without a cast. For a wrong input, `main` returns 1 without a message.
+Write a function `void print_bits(int number)` for it. In contrast to the one in this chapter, its parameter is an `int`, which can be negative. It must work without a cast. For a wrong input, `main` returns 1 without a message.
 
 ::: hint
 For a number that is not negative, you can take the function from this chapter. What do you have to add to a negative number, so that you get its pattern as an unsigned number?
@@ -647,7 +648,7 @@ Number: 0
 ::: challenge 5 The clock that goes round
 A device counts milliseconds in a `uint32_t`. Write a function `bool is_over(uint32_t start, uint32_t now, uint32_t duration)`. It says whether at least `duration` milliseconds have passed since `start`, and it must also be right if the counter has gone round *once* in between.
 
-Prove it with a function `test_is_over` that contains at least five [`assert`s](04-04-small-functions-and-assert.md), two of them with a counter that has gone round. After that, `main` prints how many full days it takes for the counter to go round, and how many hours are left. Calculate it with `UINT32_MAX` from `stdint.h`:
+Prove it with a function `test_is_over` that contains at least five [`assert`s](04-04-small-functions-and-assert.md), two of them with a counter that has gone round. After that, `main` prints how many full days it takes for the counter to go round, and how many hours are left. Calculate it with `UINT32_MAX` from `stdint.h`. One hour has 60 x 60 x 1000 milliseconds. For printing, cast the two small results to `int`, and use `%d`:
 
 ```
 All tests passed.
