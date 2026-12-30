@@ -2,9 +2,9 @@
 
 In June 1949, a small group of people met in Cambridge to talk about the new computers. One of them was Alan Turing. He asked a question that every programmer knows: *how can one check a large program, in the sense of making sure that it is right?*
 
-His answer, in short: do not check it as a whole. Let the programmer write down, at certain places, what has to be true there. Then each of these statements can be checked one by one, and the whole follows from them.
+His answer, in short: do not check it as a whole. Let the programmer write down, at certain places, what has to be true there. Then a person can check each of these statements one by one. If each one is right, the whole program is right.
 
-You know half of this idea already, from [the chapter on loop invariants](03-08-loops-you-can-trust.md). This chapter gives you the other half: the program checks such statements by itself. And it shows you how to cut a problem into pieces that are small enough to be checked.
+You know half of this idea already, from [the chapter on loop invariants](03-08-loops-you-can-trust.md). This chapter gives you the other half: the program checks such statements by itself, while it runs. (So it checks them only for the values that really occur. That is less than a proof, but it finds many mistakes.) And it shows you how to cut a problem into pieces that are small enough to be checked.
 
 ::: goals
 - Divide a problem into functions, beginning at the top
@@ -39,6 +39,8 @@ Now two smaller problems are left: `is_valid_date` and `day_of_year`. Each of th
 A line that goes to the right or down means "uses".
 
 `is_leap` is so simple that you can write it down at once. Then you go back up, step by step. This way of working is called **top-down design**: divide a problem into smaller ones, until each of them is easy.
+
+A year is a leap year if it can be divided by 4. The full hundreds are an exception: 1900 was not a leap year. And they have an exception, too: if the year can be divided by 400, it is one, such as 2000.
 
 Here is the finished program:
 
@@ -117,7 +119,7 @@ In [the kitchen from Part 1](01-04-how-computers-run-programs.md), one cook foll
 
 How do you test `day_of_year`? You could start the program, type a date, and compare. For one date, that is fine. For twenty dates, after every change, nobody will do it.
 
-But `day_of_year` is a function that only depends on its arguments. So the *program* can call it with values for which you know the answer. For that, there is `assert`:
+But `day_of_year` is a function that only depends on its arguments. So the *program* can call it with values for which you know the answer. The same is true for `is_leap`, and we begin with that one, because it is the shortest. For such tests, there is `assert`:
 
 ```c file=test.c
 #include <assert.h>
@@ -186,9 +188,11 @@ int main(void)
 prog: test-fails.c:14: test_is_leap: Assertion `!is_leap(1900)' failed.
 ```
 
-At the beginning stands the name of the program, here `prog`. After it, the message contains everything you need: the file, the line, the function, and the condition that was false. (In a terminal, the shell adds the word `Aborted`.) The year 1900 has revealed the mistake.
+At the beginning stands the name of the program. Here it is `prog`. On your computer, it is the name that you gave after `-o`. After it, the message contains everything you need: the file, the line, the function, and the condition that was false. (In a terminal, the word `Aborted` follows. It means that the program was stopped in the middle.) The year 1900 has revealed the mistake.
 
-A function whose name begins with `test_` and that contains such statements is called a **test**, or more exactly a *unit test*, because it tests one unit on its own. After each change, you run it. That takes less than a second, and it finds mistakes that crept in where you thought you had changed nothing.
+A function whose name begins with `test_` and that contains such statements is called a **test**, or more exactly a *unit test*, because it tests one unit on its own. "Unit" is another word for such a piece.
+
+In a real program, the tests stand in the same file as the functions, and `main` calls them at the very beginning. So for the date program, you would add `test_is_leap` and, for example, a function `test_day_of_year` with the line `assert(day_of_year(1, 3, 2024) == 61);`. Then the tests run at each start. That takes less than a second, and it also finds mistakes in places where you thought you had changed nothing.
 
 ### Which functions can be tested so easily?
 
@@ -211,7 +215,7 @@ why: Values in, result out: such a function can be checked by the program itself
 
 `assert` is useful not only in tests. Look at `days_in_month` once more. What does it hand back for month 13? 31, because of `default`. That is nonsense, but it looks like a normal answer, and the caller goes on calculating with it. The mistake will show itself much later, in a completely different place.
 
-The function *assumes* that the month is between 1 and 12. You can write this assumption down:
+The function *assumes* that the month is between 1 and 12. You can write this assumption down. (Here, `days_in_month` is written with `if` in place of `switch`. It does the same.)
 
 ```c file=precondition.c broken exit=SIGABRT
 #include <assert.h>
@@ -256,11 +260,11 @@ The loop in `main` begins at 0, where it should begin at 1. Without the `assert`
 
 A condition that has to be true when a function begins is called a **precondition**. A statement about the result, "what I hand back is between 28 and 31", is a *postcondition*. Turing's idea was to write down exactly such statements.
 
-`assert` is also a kind of comment that cannot lie. "The month is from 1 to 12" can become wrong some day, and nobody notices. `assert(month >= 1 && month <= 12);` reports itself.
+`assert` is also better than a comment. If a comment says "the month is from 1 to 12", and one day that is no longer true, nobody notices. With `assert(month >= 1 && month <= 12);`, the program itself tells you.
 
 ### What assert is not for
 
-A wrong month typed by a *user* is something quite different. Users type wrong things every day. That is normal, and the program must react to it politely, with a message and a new question. It must not crash.
+A wrong month typed by a *user* is something quite different. Users type wrong things every day. That is normal, and the program must react to it politely, with a message. Then it asks again, or it ends in an orderly way, as our date program does. It must not crash.
 
 | Situation | Whose mistake? | What to do |
 |---|---|---|
@@ -299,13 +303,13 @@ $ ./side-effect
 Without its `assert`s, the program calculates something else. In the same way, a `scanf` in an `assert` would no longer read anything.
 
 ::: fun-fact More than seventy years old
-Turing's talk was printed on only three pages, and it was full of typing errors, so that hardly anybody took notice of it. Eighteen years later, in 1967, Robert Floyd had the same idea again and worked it out, and Tony Hoare made a complete method of it soon after. Only in the 1980s was Turing's text discovered again, and people were surprised how much was already in it.
+At that meeting in 1949, Turing gave a talk about his idea. It was printed on only three pages, and it was full of typing errors, so that hardly anybody took notice of it. Eighteen years later, in 1967, Robert Floyd had the same idea independently and worked it out, and Tony Hoare made a complete method of it soon after. Only in the 1980s was Turing's text discovered again, and people were surprised how much was already in it.
 
-He compared it with adding up a long column of numbers. If somebody notes only the final sum, the whole must be checked at once. If the carries are noted as well, each column can be checked on its own.
+Turing compared it with adding up long numbers on paper. If somebody writes down only the final sum, the whole must be checked at once. If they also write down the small numbers that they carry over to the next column, each column can be checked on its own.
 :::
 
 ::: in-firmware What should a device do?
-On your PC, a failed `assert` prints a message and ends the program. A pacemaker cannot do that, and it has no screen either. In firmware, one writes a version of one's own: it stores the file and the line in a safe place, brings the device into a safe state, for example "motor off", and then restarts it. At the next service, somebody reads out the place. The conditions stay in the finished product, because a mistake that is noticed is better than one that goes on.
+On your PC, a failed `assert` prints a message and ends the program. A pacemaker cannot do that, and it has no screen either. In firmware, programmers write their own form of `assert`: it stores the file and the line in a safe place, brings the device into a safe state, for example "motor off", and then restarts it. At the next service, somebody reads out the place. The conditions stay in the finished product, because a mistake that is noticed is better than one that goes on.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -368,10 +372,10 @@ if (scanf("%d", &month) == 1) {
 
 Some shorter ones:
 
-- **`assert(x = 5)`.** One `=` here changes `x`, and the condition is always true. In an `if`, GCC warns you about this, but not in an `assert`. So look twice.
+- **`assert(x = 5)`.** One `=` here stores 5 in `x`. The value of the whole is 5, and everything except 0 counts as true, so this `assert` never fails. In an `if`, GCC warns you about this, but not in an `assert`. So look twice.
 - **Several unrelated conditions in one `assert`.** If `assert(width > 0 && height > 0)` fails, you do not know which one it was. Write two. (For the two limits of *one* variable, as with the month, one is fine.)
-- **Comparing a `double` with `==`.** `assert(average(1, 3) == 0.333)` will fail. Test whether the result lies in a small range around the right one: `assert(a > 0.333 && a < 0.334)`.
-- **Functions that are too small.** `int add_one(int n)` helps nobody. A function should save the reader a thought.
+- **Comparing a `double` with `==`.** Suppose that `average(1, 3)` divides a total of 1 by a count of 3. Then `assert(average(1, 3) == 0.333)` will fail, because the result has many more digits. Test whether the result lies in a small range around the right one: `assert(a > 0.333 && a < 0.334)`.
+- **Functions that are too small.** `int add_one(int n)` helps nobody. A function is useful if its name is easier to understand than its body.
 
 ::: wondering
 **Do I leave the `assert`s in the finished program?** Opinions differ. They cost very little time, and many people leave them in. For programs in which every nanosecond counts, they are switched off with `-DNDEBUG`.
@@ -409,6 +413,8 @@ int main(void)
 [area] width 3, height 4
 [main] 12
 ```
+
+The function `area` has to run first, because its result is needed for the `printf` in `main`. That is why its line comes first.
 
 This is handy when you are searching for a mistake and want to see which functions are called, and with what. If you copy the line into another function, it prints the name of that function by itself.
 
@@ -451,9 +457,9 @@ int main(void)
 Error 7. The program ends.
 ```
 
-Without `_Noreturn`, GCC would warn that `divide` can reach its end without a `return`. With it, GCC knows that this never happens. If such a function does come back after all, the behaviour is undefined. The header `stdnoreturn.h` offers the nicer spelling `noreturn`. In C23, a new spelling, `[[noreturn]]`, takes its place.
+Without `_Noreturn`, GCC would warn that `divide` can reach its end without a `return`. With it, GCC knows that this never happens. If such a function does come back after all, the behaviour is undefined. The header `stdnoreturn.h` offers the nicer spelling `noreturn`. In C23, there is a new spelling for it, `[[noreturn]]`. The old word `_Noreturn` still works there, but it should not be used in new programs.
 
-`assert(condition)` is not a function, by the way, but a *macro*: before the translation, the compiler replaces it by a piece of code. That is why it can show the text of your condition. You will write macros yourself in [Part 9](09-10-macros.md).
+`assert(condition)` is not a function, by the way, but a *macro*: at the beginning of compiling, it is replaced by a piece of code. That is why it can show the text of your condition. You will write macros yourself in [Part 9](09-10-macros.md).
 
 ## Exercises [Core]
 
@@ -488,7 +494,7 @@ int main(void)
 ok
 ```
 
-Save it as `ex1.c`. Switch the two `assert`s on, and correct the *expected values*, so that they describe what the function really does. Then the program prints `ok` again. (`middle` stays as it is.)
+Save it as `ex1.c`. Remove the `/*` and `*/` around the two `assert`s, so that they are active, and correct the *expected values*, so that they describe what the function really does. Then the program prints `ok` again. (`middle` stays as it is.)
 
 ::: hint
 Both numbers are `int`. What happens to the half?
@@ -529,7 +535,7 @@ Whether the function *should* do this is another question. A test shows you what
 :::
 
 ::: exercise 2 Complete the function
-The tests are there, but the function is not finished. `grade` hands back a letter: `'A'` from 90 points on, `'B'` from 70, `'C'` from 50, and `'F'` below. Points below 0 or above 100 must not occur. That is a precondition, so check it with `assert`. Save the program as `ex2.c`.
+The tests are there, but the function is not finished. `grade` hands back a letter: `'A'` for 90 points or more, `'B'` for 70 to 89, `'C'` for 50 to 69, and `'F'` for less than 50. Points below 0 or above 100 must not occur. That is a precondition, so check it with `assert`. Save the program as `ex2.c`.
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -644,7 +650,7 @@ The message tells you which test fails. How often does the loop run for 0?
 :::
 
 ::: hint
-Which kind of loop runs at least once? And when is a negative number "used up"?
+Which kind of loop runs at least once? And which value has a negative number at the end, when all its digits are gone?
 :::
 
 ::: solution

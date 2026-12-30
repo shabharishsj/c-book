@@ -242,8 +242,8 @@ What makes sense, and what does not?
 And one condition holds for `-`, `<`, `>`, `<=` and `>=`: both must belong to **the same array** (the place behind the end counts as well). For pointers to different variables, these operations are undefined. Only `==` and `!=` are allowed for all.
 
 ```flow alt="May I calculate with this pointer? The new address must lie between the first element and the place behind the last one. Then the address is allowed. If it is not the place behind the last one, the star is allowed as well."
-You calculate a new address, `p + n` -> Where is it? -at an element of the array-> You may follow it: `*(p + n)` [good]
-Where is it? -directly behind the last element-> You may store and compare it, but not follow it
+You calculate a new address, `p + n` -> Where is it? -in the array-> You may follow it with a star [good]
+Where is it? -just behind the end-> You may store and compare it, but not follow it
 Where is it? -anywhere else-> Undefined, even without a star [bad]
 ```
 
