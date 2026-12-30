@@ -1,0 +1,26 @@
+#include <assert.h>
+#include <ctype.h>
+#include <stdio.h>
+#include <string.h>
+
+/* Removes white space at both ends. text is changed. */
+static char *trim(char *text)
+{
+    /* your code here: 1. go forward, 2. go back from the end */
+    return text;
+}
+
+int main(void)
+{
+    char a[] = "  dark grey \n";
+    char b[] = "red";
+    char c[] = " \t ";
+    char d[] = "";
+
+    assert(strcmp(trim(a), "dark grey") == 0);
+    assert(strcmp(trim(b), "red") == 0);
+    assert(strcmp(trim(c), "") == 0);
+    assert(strcmp(trim(d), "") == 0);
+    printf("All tests passed.\n");
+    return 0;
+}

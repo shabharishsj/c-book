@@ -435,9 +435,9 @@ Before finishing a chapter, check its text against its lines here and update the
 10-01 | reviewed | limits.h
 10-01 | reviewed | stdint.h recap
 10-01 | reviewed | stdlib.h tour
-10-02 | todo | ctype in full
-10-02 | todo | string.h leftovers: strspn, strcspn, strpbrk
-10-02 | todo | the unsigned char rule
+10-02 | reviewed | ctype in full
+10-02 | reviewed | string.h leftovers: strspn, strcspn, strpbrk
+10-02 | reviewed | the unsigned char rule
 10-03 | todo | strtol family vs atoi
 10-03 | todo | strtod
 10-03 | todo | inttypes.h
