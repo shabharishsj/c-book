@@ -30,7 +30,24 @@ What happens inside? There are three cases:
 2. **There is no room behind it.** A new piece is found somewhere else, everything is copied there, and the old one is given back. The address is a *different* one.
 3. **There is not enough memory.** The result is `NULL`. And now comes the important part: **the old piece stays as it is.** It is still yours, with all its data.
 
-Now look at the line from the beginning again: `list = realloc(list, new_size);`. In case 3, `NULL` is written into `list`. The old piece still exists, but its address was *only* in `list`. It has been overwritten. The data are lost, and nobody can ever give the memory back.
+Now look at the line from the beginning again: `list = realloc(list, new_size);`. In case 3, `NULL` is written into `list`. The old piece still exists, but its address was *only* in `list`. It has been overwritten:
+
+```memory-diagram title="realloc fails, and list = realloc(list, ...) loses the data"
+# Before the call: list leads to the data
+[main]
+list | 1000 | 5000 -> heap.a
+[heap]
+a | 5000 | 10
+b | 5004 | 20
+# After it: the data are still there, but no pointer leads to them
+[main]
+list | 1000 | NULL
+[heap]
+a | 5000 | 10
+b | 5004 | 20
+```
+
+The data are lost, and nobody can ever give the memory back.
 
 So the right way uses a second variable:
 
@@ -75,8 +92,8 @@ int main(void)
 Learn these three steps like a sentence: **into a new variable, check, only then take it over.**
 
 ```flow alt="Call realloc and store the result in a new variable. Is it NULL? Then the old piece is still valid: report the error, and go on with the old one or free it. If not, take over the new address. The old one must not be used any more."
-larger = realloc(list, size) -> is larger NULL? -yes-> list is still valid: report it [bad]
-is larger NULL? -no-> list = larger; the old address is dead [good]
+`larger = realloc(list, size);` -> Is `larger` equal to `NULL`? -no-> `list = larger;` From now on, only the new address is valid [good]
+Is `larger` equal to `NULL`? -yes-> Nothing has changed: `list` still has all its data. Report the error [bad]
 ```
 
 After success, the *old* address is dead, even if it happens to be the same number. Other pointers into the old piece are dangling as well. Remember this for later: whoever stores an address *in* a growing list stores something with an expiry date. Store the index instead.
@@ -379,9 +396,11 @@ The path "no memory" is hardly ever run, and so it is nearly always wrong. Write
 ::: bug-story A billion answers
 OpenSSH is the program with which administrators all over the world log in to their servers. It was written by people who take security very seriously. In June 2002, a hole was found in it.
 
-During the login, the server asked a question, and the other side sent the *number* of its answers first, and then the answers. The server asked for memory: number times size of an address. On the computers of that time, a size had 32 bits, and an address 4 bytes. If somebody sent the number 1,073,741,824, the product was exactly 2^32. And in 32 bits, that is 0.
-
-So the server got a tiny piece of memory, and then wrote one address after the other into it, far beyond the end. In this way, a stranger could take over the computer *before* having logged in.
+1. During the login, the server asked a question. The other side sent the *number* of its answers first, and then the answers.
+2. For each answer, the server needed room for one address. So it asked for memory: number times size of an address.
+3. On most computers of that time, a size had 32 bits, and an address had 4 bytes. Suppose that somebody sent the number 1,073,741,824. The product is 4,294,967,296, one more than fits into 32 bits. It wraps around to 0.
+4. So the server got a tiny piece of memory, or none that it could use.
+5. Then it wrote one address after the other into it, far beyond the end. In this way, a stranger could take over the computer *before* having logged in.
 
 One line with a sensible upper limit prevented it. "Nobody has more than 100 answers" is a perfectly good rule.
 :::
