@@ -28,9 +28,9 @@ So on the left stands the type that you get at the end. On the right stands the 
 ## The rule [Core]
 
 1. Find the **name**. Say: "(name) is ..."
-2. Look to the **right**. `[5]` means "an array of 5 ...". `(...)` means "a function that takes ... and hands back ...". Go on to the right until you come to the end, or to a `)` whose partner stands to the *left* of the name. (Pairs such as `[5]` or `(void)` belong together and are read as a whole.)
-3. Now look to the **left**. `*` means "a pointer to ...". Go on to the left until you come to a `(` or to the type.
-4. If there were brackets around it, go **out of them**, and begin again at step 2.
+2. Look to the **right**. `[5]` means "an array of 5 ...". `(...)` means "a function that takes ... and hands back ...". Go on to the right until you come to the end, or to a closing `)` that was opened on the *left* of the name, as in `(*a)`. (`[5]` or `(void)` is different: it is opened and closed on the right of the name, so you read it as a whole.)
+3. Now look to the **left**. `*` means "a pointer to ...", and `*const` means "a constant pointer to ...". Go on to the left until you come to a `(` or to the type.
+4. If you have stopped at a `(`, everything you have read so far stands in a pair of round brackets, as in `(*a)`. Go **out of this pair**, and begin again at step 2.
 5. At the very end, say the **type** on the left.
 
 In short: *right as far as possible, then left, then out.* It is called the **right-left rule**, or the spiral rule, because the path goes round the name like a spiral.
@@ -73,7 +73,7 @@ Step | `int *a[5]` | `int (*a)[5]`
 Only the order of "array" and "pointer" is different. And that makes them two completely different things.
 
 ::: mental-model Unpacking a parcel
-A declaration is like a parcel with several layers of wrapping paper. The name lies in the innermost place. You unpack from the *inside to the outside*. Each `[ ]`, each `( )` and each star is one layer, and round brackets show where a layer ends.
+A declaration is like a parcel with several layers of wrapping paper. The name lies in the innermost place. You unpack from the *inside to the outside*. Each `[5]`, each `(void)` and each star is one layer. Round brackets around a star and a name, as in `(*a)`, are no layer. They only say: "unpack this first".
 
 **Where this breaks down:** a real parcel is unpacked from the outside. Whoever tries that with declarations, that is, whoever reads from left to right, gets lost.
 :::
@@ -122,6 +122,10 @@ list: 24 bytes, row: 8 bytes
 | points to | single `int`s | a whole row of 4 `int`s |
 | `+ 1` means | the next address in the list | one complete row further |
 
+Now the second and the third line of the output. `list[2][1]` takes the address number 2 from the list, which leads to the third row, and there the element 1: that is 10. `*row` is the whole row to which `row` points, at first `{1, 2, 3, 4}`. So `(*row)[1]` is 2.
+
+After `row++`, `row` points to the second row, `{5, 6, 7, 8}`, and `(*row)[1]` is 6. And `row[1]` means, as with every pointer, "one further from here". Here, one further is one *row* further, so it is the third row, and `row[1][1]` is 10.
+
 You have been using a pointer to an array all the time without knowing it. If you hand a grid to a function, it turns into the address of its first element. The first element of a grid is a *row*. So these two parameters mean the same:
 
 ```c
@@ -168,16 +172,16 @@ int main(void)
 7 12
 ```
 
-`Row` is "an array of 4 int". `Row *second` can be read by anybody. And `Operation steps[2]` is "an array of 2 Operations". Without `typedef`, the same line would be: `int (*steps[2])(int, int)`. (How one uses pointers to functions comes in [the next chapter](06-08-function-pointers.md).)
+`Row` is "an array of 4 int". `Row *second` can be read by anybody: second is a pointer to a Row. And `Operation steps[2]` is "an array of 2 Operations". Without `typedef`, the same line would be: `int (*steps[2])(int, int)`. (How one uses pointers to functions comes in [the next chapter](06-08-function-pointers.md).)
 
 `typedef` creates no new type and no memory. It is only a second name. In this book, such names begin with a capital letter.
 
-(`steps[0](3, 4)` calls the function without a star. For functions, C allows it, because it is easier to read. The next chapter says more about it.)
+Two things about functions are new here. First, `add` without round brackets does not call the function. It stands for the *address* of the function, just as the name of an array stands for the address of its first element. So `{add, multiply}` is a list of two addresses. Second, `steps[0](3, 4)` calls the function that lies at this address. Strictly by the rule, one would write `(*steps[0])(3, 4)`, with a star to follow the address. C allows both, and the short form is easier to read. The next chapter says more about it.
 
 When is it worth it? Nearly always for pointers to functions, and for arrays that have a meaning of their own, such as a row or a board. For a simple `int *`, on the other hand, one should not hide the star. A reader has to see that it is a pointer.
 
 ::: in-firmware The table of interrupts
-At the beginning of the memory of a small chip lies a table with the addresses of functions. If a button is pressed or a timer runs out, the hardware takes an address from there and calls the function. In the source code, you find something like this:
+An *interrupt* is an event for which the chip interrupts its normal work for a moment. At the beginning of the memory of a small chip lies a table with the addresses of functions. Each event has its own place in this table. If a button is pressed or a timer runs out, the hardware takes the address from the place of this event and calls the function. In the source code, you find something like this:
 
 `void (*const vectors[])(void) = {reset_handler, button_handler, timer_handler};`
 
@@ -189,7 +193,7 @@ Right-left: *vectors is an array of constant pointers to functions that take not
 `void (*signal(int sig, void (*func)(int)))(int);`
 
 1. The name is `signal`.
-2. On the right, `(int sig, void (*func)(int))`: "a function that takes an `int`, and a second thing". What is this second thing? For it, the rule begins anew, as if it were a declaration of its own. The name is `func`, on the left stands a star: "a pointer to". Out of the brackets, on the right `(int)`: "a function that takes an int". On the left: "and hands back nothing".
+2. On the right, `(int sig, void (*func)(int))`: "a function that takes an `int`, and a second thing". What is this second thing? For it, the rule begins anew, as if it were a declaration of its own. The name is `func`. On the right stands a `)`, so there is nothing for now. On the left stands a star: "a pointer to". Out of the brackets, on the right `(int)`: "a function that takes an int". On the left of it all stands the type `void`: "and hands back nothing".
 3. Back to `signal`. On the left, a star: "it hands back a pointer to".
 4. Out of the brackets. On the right, `(int)`: "a function that takes an int".
 5. On the left, the type `void`: "and hands back nothing".
@@ -204,7 +208,7 @@ typedef void (*Handler)(int);
 Handler signal(int sig, Handler func);
 ```
 
-In this form, it is understood by everybody. It hands back the function that was responsible *before*, so that you can put it back later. What signals are good for comes in [Part 13](13-09-signals.md).
+In this form, it is understood by everybody. And what is it good for? With `signal`, you tell the system: "if the event with this number happens, call this function of mine." Such an event is, for example, that the user presses Ctrl+C. The result is the address of the function that was registered for this event *before*, so that you can register it again later. More about it comes in [Part 13](13-09-signals.md).
 
 ## Mistakes everyone makes [Core]
 
@@ -269,27 +273,27 @@ int main(void)
 
 Some shorter ones:
 
-- **`int* a, b;`.** This looks like two pointers. The star belongs to `a` only.
-- **`char *f()[5]`.** A function cannot hand back an array. The compiler reports it. It can hand back a pointer to one.
+- **`int* a, b;`.** This looks like two pointers. But the star belongs to `a` only, and `b` is a normal `int`. For two pointers, write `int *a, *b;`.
+- **`char *f(void)[5]`.** This says that f is a function that hands back an array, and that does not exist. The compiler reports it. A function can only hand back a *pointer* to an array: `char (*f(void))[5]`.
 - **`typedef int *IntPtr;`.** It hides the star. And `const IntPtr p` is then `int *const p`: the pointer is protected, and not the target, as most people would think.
-- **`int *(*f)(void)` and `int (*f)(void)`.** The first one points to a function that hands back an *address*.
+- **Confusing `int *(*f)(void)` with `int (*f)(void)`.** In both, f is a pointer to a function. But the function in the first one hands back a pointer to int, and in the second one an int. The star outside the brackets belongs to the result.
 
 ::: wondering
 **Do people really write such declarations?** Arrays of pointers: every day. Pointers to functions: often. Pointers to arrays: sometimes. Anything beyond that is nearly always hidden behind a `typedef`. But you have to be able to read it, because it does occur in error messages and in old code.
 
 **Is there a tool for it?** Yes, `cdecl`. It translates both ways between C and English, and there is a web page with the same name. It has been around since the 1980s. That such a tool exists at all says enough about the notation.
 
-**How do I write the type without a name, for example in a cast?** Write the declaration and leave out the name: `(int (*)[4])` or `sizeof(int *[3])`.
+**How do I write the type without a name, for example in a cast?** Write the declaration and leave out the name. `int (*row)[4]` becomes `int (*)[4]`, and `int *list[3]` becomes `int *[3]`. When you read such a type, first look for the place where the name is missing: it is directly behind the stars.
 :::
 
 ::: tip Write it the other way round
-If you have to write a difficult declaration, begin with the name and go through your sentence from the front to the back. "steps is an array of 3": `steps[3]`. "of pointers to": `*steps[3]`. "functions that take an int": now the brackets are needed, `(*steps[3])(int)`. "and hand back double": `double (*steps[3])(int)`. Each part of the sentence adds one layer on the outside.
+If you have to write a difficult declaration, begin with the name and go through your sentence from the front to the back. "steps is an array of 3": `steps[3]`. "of pointers to": `*steps[3]`. "functions that take an int": the `(int)` must be read *after* the star, so now the brackets are needed, `(*steps[3])(int)`. "and hand back double": `double (*steps[3])(int)`. Each part of the sentence adds one layer on the outside.
 :::
 
 ::: fun-fact Two inventors, two opinions
 In 1993, Dennis Ritchie looked back at the history of C. He wrote openly that beginners stumble over two things in particular: arrays and pointers, and the declarations that look like the use. If the star stood *behind* the name and not in front, many brackets would not be needed. A colleague had pointed that out, but it was too late to change it. Nevertheless, Ritchie was still content with his idea.
 
-Bjarne Stroustrup, who developed C++ from C, and so had to take over the notation, was less kind. He called it an experiment that failed.
+Bjarne Stroustrup, who developed C++ from C, and so had to take over the notation, was less kind. He called this way of writing declarations an experiment that failed.
 
 Newer languages do it differently. In Go, whose makers include Ken Thompson from the original Unix team, one writes `var a [5]*int`, and reads it from left to right: a, array of 5, pointers to int.
 :::
@@ -324,11 +328,11 @@ int main(void)
 9.0
 ```
 
-Here, `sizeof *v` works in the function, because `*v` is a real array. If you hand over an array with 2 elements, the compiler complains. The price is the unusual notation, `&point` in the call and `(*v)[i]` in the function. One sees it seldom, but it is the only way in C to have the exact length checked.
+Here, `sizeof *v` works in the function, because `*v` is a real array. If you hand over the address of an array with 2 elements, GCC reports `incompatible-pointer-types`. The price is the unusual notation, `&point` in the call and `(*v)[i]` in the function. One sees it seldom, but it is the only way in C to have the exact length checked.
 
 ## Sizes that are variables [Expert]
 
-In [the chapter on grids](05-04-grids.md), you saw a parameter such as `char grid[rows][cols]`. After the usual conversion, this is a pointer: `char (*grid)[cols]`. Its type depends on a *variable*. Such types are called **variably modified types**.
+In [the chapter on grids](05-04-grids.md), you saw a parameter such as `char grid[rows][cols]`. As a parameter, a grid is a pointer to its first row, so this means `char (*grid)[cols]`. Its type depends on a *variable*. Such types are called **variably modified types**.
 
 ```c file=variable.c
 #include <stdio.h>
@@ -359,13 +363,13 @@ int main(void)
 10 15
 ```
 
-They have nothing to do with the danger of large arrays on the stack, because only a pointer is created here. That is why C23 makes these *types* mandatory for all compilers again, although the variable-length arrays themselves remain optional.
+They have nothing to do with the danger of large arrays on the stack, because only a pointer is created here. Since C11, a compiler may leave out both, these types and the arrays of variable length. C23 has changed that for the types: every compiler must know them again, because they are useful and not dangerous. Creating variable-length arrays on the stack remains optional.
 
 In a prototype without names, one writes a star in place of the size: `long total(int, int, int (*)[*]);`.
 
 More details:
 
-- An array of functions, a function that hands back a function, and a function that hands back an array do not exist. If you arrive at one of them when reading, you have read wrongly, or the declaration is invalid.
+- An array of functions, a function that hands back a function, and a function that hands back an array do not exist. (*Pointers* to functions and to arrays may stand in all these places, as in `steps` and `signal`.) If you arrive at one of them when reading, you have read wrongly, or the declaration is invalid.
 - `int f()` means in C17: a function whose parameters are not said. From C23 on, it means the same as `int f(void)`.
 - Words such as `const` belong to what stands directly to their *left*. Only if there is nothing on the left, they belong to what stands on their right. So `const int *` and `int const *` are the same.
 
@@ -525,7 +529,7 @@ int main(void)
 :::
 
 ::: exercise 3 Repair the table
-This program should print the sum of each row, `6`, `15` and `24`. There are three mistakes, all of them about reading and following. Save it as `ex3.c`.
+This program should print the sum of each row, `6`, `15` and `24`. There are three mistakes: one in the declaration of the parameter, one where the function uses it, and one in the call. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -666,14 +670,14 @@ tic-tac-toe
 :::
 
 ::: challenge 5 A small translator
-Write a program that explains simple declarations. It reads one line without spaces around the name, in a simplified form: first the type as one word, then a space, then stars, a name of one letter, and at most one pair of `[number]` or `()`. The program prints the prompt `Declaration: `, the user types the declaration, and the program answers with a sentence. Behind the number, always write `pointer to`, and always `a`, even if that is not perfect English:
+Write a program that explains simple declarations. It reads one line in a simplified form: first the type as one word, then one space, and then a second word without any spaces. This second word consists of the stars (or none), a name of one letter, and at the end `[number]`, `()` or nothing. The program prints the prompt `Declaration: `, the user types the declaration, and the program answers with a sentence. For each star, print `pointer to`, always in the singular, even if that is not perfect English:
 
 ```
 Declaration: int **p[7]
 p is an array of 7 pointer to pointer to int
 ```
 
-Further examples: `char *f()` gives `f is a function returning pointer to char`, and `double x` gives `x is a double`. You need not check the grammar. If the input cannot be read, print `I cannot read that.` and return 1.
+Further examples: `char *f()` gives `f is a function returning pointer to char`, `double x` gives `x is a double`, and `int *p` gives `p is a pointer to int`. You need not check the grammar. Only if one of the two words or the name is missing, print `I cannot read that.` and return 1.
 
 Hint for the reading: `scanf("%15s %19s", type, rest)` reads both words.
 
@@ -799,7 +803,7 @@ why: It is only a name, and it is for the reader.
 |---|---|
 | array of 5 pointers to int | `int *a[5];` |
 | pointer to an array of 5 int | `int (*a)[5];` |
-| pointer to a function (int) returning int | `int (*f)(int);` |
+| pointer to a function that takes an int and hands back an int | `int (*f)(int);` |
 | array of 3 such pointers | `int (*f[3])(int);` |
 | a name for it | `typedef int (*Rule)(int);` |
 :::
