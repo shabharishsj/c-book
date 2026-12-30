@@ -1,8 +1,11 @@
 # Integer types and limits
 
-At the beginning of December 2014, YouTube wrote about the music video "Gangnam Style": they had never thought that a video would be watched more often than a 32-bit integer can count, which is 2,147,483,647 times. But that had been before they met the singer, PSY.
+Below each video, YouTube shows how often it has been watched. For each video, a computer has to store this number. When YouTube was built, its engineers chose a whole number with 32 bits for it. The largest value is 2,147,483,647. You know this number from [the chapter on undefined behaviour](02-08-when-c-makes-no-promise.md): it is the largest `int`. Who would
+watch one video more than two billion times?
 
-It was partly a joke. The engineers had seen it coming and had changed the counter months before. But the limit was real, and the number was exactly the one you know from [the chapter on undefined behaviour](02-08-when-c-makes-no-promise.md): the largest `int`.
+In 2014, it happened. The music video "Gangnam Style" by the singer PSY came close to this limit. At the beginning of December, YouTube wrote about it: they had never thought that a video would be watched more often than a 32-bit integer can count. But that had been before they met PSY.
+
+It was partly a joke. The engineers had seen it coming and had changed the counter to 64 bits months before. But the limit was real.
 
 What would you have done as an engineer at YouTube? You need a type with more room. C has a whole family of them, and this chapter introduces it.
 
@@ -136,7 +139,9 @@ int main(void)
 It would be wrong to test `a + b <= INT_MAX`. The addition itself would overflow, and then it is too late. So move the numbers around until no step can become too large. You did the same with [the middle of two numbers](02-08-when-c-makes-no-promise.md).
 
 ::: bug-story The year 2038
-Many computers count time in seconds since 1 January 1970. For a long time, this number was stored in a signed integer of 32 bits. When will it be full? 2,147,483,647 seconds are a little more than 68 years. So on 19 January 2038, at 3:14 in the morning (world time), the counter overflows, and devices that still count like this may believe that it is the year 1901.
+Many computers store the time as one number: the seconds since 1 January 1970. For a long time, this number was a signed integer of 32 bits. When will it be full? 2,147,483,647 seconds are a little more than 68 years, and 1970 + 68 is 2038. So on 19 January 2038, at 3:14 in the morning (world time), the largest value is reached.
+
+What happens one second later? On most computers, the number jumps from the largest value to the smallest one, -2,147,483,648. That means "68 years *before* 1970". So devices that still count like this may believe that it is the year 1901.
 
 Modern PCs have changed to 64 bits. But small devices are often built today and stay in walls, cars and machines for twenty years. Somebody who writes firmware now has to think of 2038 now.
 :::
@@ -285,9 +290,9 @@ distance: 149597870700 m
 When should you use which?
 
 ```flow alt="Does the exact number of bits matter, for hardware, files or messages? Then use stdint.h. If not, can the number exceed two billion? Then use long long. Otherwise int."
-Exact number of bits needed? -yes-> int32_t, uint8_t, ...
-Exact number of bits needed? -no-> Above 2 billion? -yes-> long long
-Above 2 billion? -no-> int
+Does the exact number of bits matter? -yes-> `int32_t`, `uint8_t` and so on
+Does the exact number of bits matter? -no-> Can it be larger than 2 billion? -yes-> `long long`
+Can it be larger than 2 billion? -no-> `int`
 ```
 
 ::: in-firmware The normal case
@@ -343,7 +348,15 @@ int main(void)
 
 **What you see:** 14 in place of 270, and no warning.
 
-**Why:** C turns small types such as `uint8_t` into an `int` before it calculates with them. ([04-08](04-08-integer-conversions.md) explains this rule.) So 270 is no problem at first. But when it is stored, only the lowest 8 bits fit: 270 - 256 is 14. For unsigned types, exactly this result is guaranteed.
+**Why:** C turns small types such as `uint8_t` into an `int` before it calculates with them. ([04-08](04-08-integer-conversions.md) explains this rule.) So 270 is no problem at first. But 270 needs nine bits, and `percent` has room for eight:
+
+```layers alt="270 in binary is 1 0000 1110. The first bit, worth 256, has no room and is lost. The eight bits on the right, 0000 1110, are stored. They mean 14."
+270 in binary | `1` | `0000 1110`
+What happens | no room: lost | stored in `percent`
+Worth | 256 | 14
+```
+
+So 270 - 256 = 14 is left. For unsigned types, exactly this result is guaranteed.
 
 **Fixed:** use an `int` for calculations, and small types only for storing.
 
