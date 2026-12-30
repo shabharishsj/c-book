@@ -1,6 +1,6 @@
 # Making libraries
 
-You have been using somebody else's `.o` files since your very first program. Do you want to see them?
+You have been using `printf` since your very first program. Where is it? On your computer, the C library is there twice: as `libc.so.6`, which the loader brings in, and as an archive for static linking, `libc.a`. One can look into the archive. (`ar t` lists its content.)
 
 ```console match="printf\.o[\s\S]*strlen\.o" varying-output
 $ ar t /usr/lib/x86_64-linux-gnu/libc.a | wc -l
@@ -107,7 +107,7 @@ Step by step:
 
 1. **`gcc -c`** makes the object files. You know this.
 2. **`ar rcs libshapes.a ...`** packs them into an **archive**. `r` means "put in or replace", `c` "create if necessary", and `s` "write a table of contents", so that the linker finds the names quickly.
-3. **`-L.`** says: "also look for libraries in this folder". **`-lshapes`** says: "use the library `shapes`". The linker puts `lib` in front and `.a` (or `.so`) behind it.
+3. **`-L.`** says: "also look for libraries in this folder". **`-lshapes`** says: "use the library `shapes`". The linker puts `lib` in front and `.so` or `.a` behind it.
 
 The name must therefore begin with `lib`. You could also write the file directly into the command: `gcc garden.c libshapes.a`. That is the same.
 
@@ -138,7 +138,7 @@ $ ldd garden | grep shapes | cut -d' ' -f1
 
 - **`-fPIC`** produces code that works at any address (*position-independent code*). The library lands somewhere different in each program.
 - **`-shared`** says: "not a program, but a library".
-- **`-rpath`** tells the loader where to look. You know this from [Loading a program](09-05-loading-a-program.md).
+- **`-Wl,-rpath,'$ORIGIN'`** tells the loader where to look: in the folder of the program. You know this from [Loading a program](09-05-loading-a-program.md).
 
 The machine code is now *not* in `garden`. To prove it, we exchange the library, without touching the program. (`sed` copies the file, and replaces one text with another.)
 
@@ -152,16 +152,16 @@ lawn without the pond: 83.4
 
 `garden` was not translated again, and yet it speaks of version 1.0.1. This is how security updates work: one file is replaced, and hundreds of programs are repaired.
 
-(If both `libshapes.a` and `libshapes.so` are in the folder, the linker takes the *shared* one, unless you write `-static`. That is why we deleted the archive here.)
+(If both `libshapes.a` and `libshapes.so` are in the folder, the linker takes the *shared* one, unless you write `-static`. We deleted the archive only to be sure that nothing comes from it.)
 
 ## Which one? [Core]
 
 | You want | Take |
 |---|---|
-| one single file that runs everywhere | static |
+| one single file that needs no other files | static, and link the C library statically as well, with `-static` |
 | to use your modules in your own programs | static, it is the simplest |
 | many programs with the same code, and to repair it once for all | shared |
-| something that can be loaded while running (plugins) | shared |
+| parts that a running program loads only when they are wanted, such as extensions of an editor (plugins) | shared |
 | firmware | static, there is no loader |
 
 ```flow alt="Do many programs share the code, or must it be exchangeable without building the programs again? If yes, and there is an operating system, a shared library. Otherwise a static one."
@@ -170,7 +170,7 @@ Do many programs share it, or must it be replaced without building them again? -
 Is there an operating system with a loader? -no-> A static library is the only way
 ```
 
-And there is a third possibility, which is popular in C: **no library at all.** You simply copy `shapes.h` and `shapes.c` into the project. For small things, that is often the most honest solution. SQLite is used by most people in exactly this way.
+And there is a third possibility, which is popular in C: **no library at all.** You simply copy the `.c` and `.h` files into your project. For small things, that is often the simplest solution. The database SQLite, with its one large file, is often used in this way.
 
 ## The order matters [Core]
 
@@ -182,7 +182,7 @@ $ gcc -std=c17 -L. garden.c -lshapes -o garden && echo "linked"
 linked
 ```
 
-The same files, only in a different order. The first attempt fails with three "undefined reference".
+The same files, only in a different order. The first attempt fails. (`grep -c` counts the lines with "undefined reference": three.)
 
 Why? The linker reads the command **from left to right, and only once**. When it comes to `-lshapes` in the first attempt, it asks: "Is anything missing at the moment?" No, nothing has been read yet. So it takes nothing out of the box, and puts it away. After that comes `garden.c`, and *it* needs something. Too late.
 
@@ -208,7 +208,7 @@ What does somebody need who wants to use your library?
 
 The usual places on a Linux system are `/usr/local/include` for header files, and `/usr/local/lib` for libraries. The compiler looks there by itself.
 
-For the third point, there is a small tool, **`pkg-config`**. Each library brings along a small text file with its options. Then nobody has to remember them:
+For the third point, there is a small tool, **`pkg-config`**. The author of a library writes a small text file with its options, and installs it together with the library. For `shapes`, it is called `shapes.pc`. Then nobody has to remember the options. Here, we write such a file ourselves, as an example for a library in the folder `/opt/shapes`. `Cflags` are the options for the compiler, and `Libs` those for the linker:
 
 ```console needs="pkg-config"
 $ printf 'Name: shapes\nDescription: areas\nVersion: 1.0.0\nLibs: -L/opt/shapes/lib -lshapes -lm\nCflags: -I/opt/shapes/include\n' > shapes.pc
@@ -216,10 +216,10 @@ $ PKG_CONFIG_PATH=. pkg-config --cflags --libs shapes
 -I/opt/shapes/include -L/opt/shapes/lib -lshapes -lm
 ```
 
-(`PKG_CONFIG_PATH=.` says: also look for these files here. Installed libraries bring theirs along in a folder of the system.) In a command, one writes `gcc main.c $(pkg-config --cflags --libs shapes)`, and the shell puts in the options.
+(`PKG_CONFIG_PATH=.` says: also look for these files here. Installed libraries bring theirs along in a folder of the system.) In a command, one writes `gcc main.c $(pkg-config --cflags --libs shapes)`. The shell first runs the command in `$( )`, and then puts its output in this place. (On Ubuntu, you may have to install the tool: `sudo apt install pkg-config`.)
 
 ::: in-firmware The library from the manufacturer
-In firmware, you often get libraries without the source text: for the radio, for motor control, for encryption. A folder contains an `.a` file and a few header files. Look carefully at the name: `libradio_cm4f_hard.a` means: for the processor Cortex-M4, using its floating-point unit. If this does not fit your own options, the linker refuses. And ask *before* buying: who repairs a mistake in it, five years from now?
+For small chips, you often get libraries without the source text: for the radio, for motor control, for encryption. A folder contains an `.a` file and a few header files. Such a library is made for one kind of processor and for certain options of the compiler. Often, its name says for which ones. If they do not fit your own options, the linker refuses. And ask *before* buying: who repairs a mistake in it, five years from now?
 :::
 
 ## Mistakes everyone makes [Core]
@@ -269,11 +269,11 @@ their list
 
 **What you see:** no error. But depending on the command, a different function is called.
 
-**Why:** out of an archive, the linker only takes what is still missing. Whoever comes first wins. The second one is not even looked at.
+**Why:** out of an archive, the linker only takes what is still missing. In the last command, it finds a `list_print` in `libtheir.a`, and takes it. When it comes to `libmy.a`, nothing is missing any more. So it does not take `my-list.o` at all, and there are not two definitions to complain about.
 
 **Fixed:** names with a prefix: `mylib_list_print`.
 
-**How to avoid it:** *every* public name of a library gets its prefix, without exception. And everything else gets `static`. Check with `nm -g libshapes.a | grep ' T '`.
+**How to avoid it:** *every* public name of a library gets its prefix, without exception. Everything that is needed in only one file gets `static`. And a helper function that several files of your library need gets the prefix as well, but is not in the header file. Check with `nm -g libshapes.a | grep ' T '`.
 :::
 
 ::: mistake Header file and library do not match
@@ -285,7 +285,7 @@ You change `struct config` in the header file, and translate your program. But t
 
 **Fixed:** build the library again.
 
-**How to avoid it:** let the build system do it. And give the library a function like `shapes_version`, and write the same number into the header file, `#define SHAPES_VERSION "1.0.0"`. Then a program can compare the two at the start: is the library that is running the one with whose header I was translated?
+**How to avoid it:** let a tool such as [`make`](11-05-make-basics.md) decide what must be built again. For a library that others use, there is one more help. Write the version into the header file as well, `#define SHAPES_VERSION_MAJOR 1`, and let a function return the number of the library that is really there. At the start, the program compares the first number of both. If it is different, the two do not fit together, and the program stops with a message. (A difference in the last number, as between 1.0.0 and 1.0.1, does no harm.)
 :::
 
 Some shorter ones:
@@ -296,7 +296,7 @@ Some shorter ones:
 - **`printf` or `exit` in a library.** A library should never end the program, and not write onto the screen without being asked. It reports errors to the caller.
 
 ::: wondering
-**Can I see how large a library is in my program?** `size garden`, once with it and once without. Or the map file from [Symbols and linking](09-04-symbols-and-linking.md).
+**Can I see how large a library is in my program?** `size libshapes.a` shows how many bytes each object file in it needs. And what really got into your program is shown by `size garden`, or by the map file from [Symbols and linking](09-04-symbols-and-linking.md).
 
 **Are libraries for Linux and Windows the same?** No. The machine code may be similar, but the format of the files, the names, and the rules for calling are different. You need to build one for each system.
 
@@ -310,11 +310,11 @@ Create an empty folder, copy only the header file, the library and your example 
 ::: bug-story Eleven lines
 On 22 March 2016, thousands of programmers all over the world suddenly could not build their programs any more. Large, well-known projects were affected. The error message was the same everywhere: a library with the name `left-pad` was missing.
 
-`left-pad` had eleven lines. It put spaces or zeros in front of a text, until it had a certain length. You have done the same thing in this book with `%5d`. But one small library had used it, and a larger one had used the small one, and so on. In the end, many thousands of JavaScript projects were standing on these eleven lines, and hardly anybody knew it.
+`left-pad` was a library for the language JavaScript, and it had eleven lines. It put spaces or zeros in front of a text, until it had a certain length. In C, `%10s` does this for you. But one small library had used it, and a larger one had used the small one, and so on. Each time such a project was built, all these small libraries were fetched from one central store on the internet. In the end, many thousands of projects needed these eleven lines, and hardly anybody knew it.
 
-Its author, Azer Koçulu, had had a dispute with a company about the name of another one of his packages. When the operator of the central store decided against him, he withdrew all of his packages, more than 250. That was his right at the time. Among them was `left-pad`.
+Its author, Azer Koçulu, had had a dispute with a company about the name of another one of his packages. The operator of the store gave the name to the company. So Koçulu withdrew all of his packages, more than 250. That was his right at the time. Among them was `left-pad`.
 
-After a short time, the operator took a step that had never been taken before, and put the old version back. The lesson is still being discussed today: a library saves you work. But each one is also a promise by somebody whom you do not know. For eleven lines, ask yourself whether you need this promise.
+The operator then took a step that it had never taken before, and put the old version of `left-pad` back against the will of its author. The lesson is still being discussed today: a library saves you work. But each one is also a promise by somebody whom you do not know. For eleven lines, ask yourself whether you need this promise.
 :::
 
 ## Versions of a shared library [Deeper]
@@ -323,19 +323,19 @@ On a system, there are often three names for the same library:
 
 (A *link* in the file system is a second name that points to another file. `ln -s target name` creates one. It has nothing to do with the linker.)
 
-- `libshapes.so.1.0.1`: the real file.
-- `libshapes.so.1`: a link to it. This is the **soname**, and the *loader* looks for it. The `1` stands for the interface.
+- `libshapes.so.1.0.0`: the real file.
+- `libshapes.so.1`: a link to it. This name is the **soname**, and the *loader* looks for it. The `1` stands for the interface. The option `-Wl,-soname,...` writes this name into the library when it is built.
 - `libshapes.so`: a link as well. The *linker* looks for it when building.
 
 ```console
-$ gcc -std=c17 -fPIC -shared -Wl,-soname,libshapes.so.1 rectangle.c circle.c -o libshapes.so.1.0.1
-$ ln -s libshapes.so.1.0.1 libshapes.so.1 && ln -s libshapes.so.1 libshapes.so
+$ gcc -std=c17 -fPIC -shared -Wl,-soname,libshapes.so.1 rectangle.c circle.c -o libshapes.so.1.0.0
+$ ln -s libshapes.so.1.0.0 libshapes.so.1 && ln -s libshapes.so.1 libshapes.so
 $ gcc -std=c17 garden.c -L. -lshapes -Wl,-rpath,'$ORIGIN' -o garden
 $ readelf -d garden | grep -o 'libshapes.*]'
 libshapes.so.1]
 ```
 
-The program has written down `libshapes.so.1`, and not the exact version. So 1.0.2 can replace the old file. If one day the interface changes in such a way that old programs would break, the soname becomes `libshapes.so.2`. Both can then be installed side by side, and every program finds its own one.
+(`readelf -d` shows what is noted for the loader, and `grep -o` prints only the part that fits.) When linking, the linker read the soname in the library and wrote it into the program: `libshapes.so.1`, and not the exact version. If there is a version 1.0.1, one puts the new file into the folder and lets the link `libshapes.so.1` point to it. The program then uses the new one. If one day the interface changes in such a way that old programs would break, the soname becomes `libshapes.so.2`. Both can then be installed side by side, and every program finds its own one.
 
 So the promise is: **as long as the number stays the same, nothing that worked breaks.** Whoever maintains a shared library must know exactly which changes break this promise. See the table in [Designing modules](09-13-designing-modules.md).
 
@@ -344,7 +344,7 @@ So the promise is: **as long as the number stays the same, nothing that worked b
 - The C standard mentions libraries only in passing: in translation phase 8, "library components are linked to satisfy external references".
 - An archive is searched only for symbols that are *undefined at this moment*. If an object file from it needs something from another archive further to the left, the search has failed. With `-Wl,--start-group ... --end-group`, archives are searched several times.
 - From a shared library, nothing is copied, so the order would not matter for it in principle. But the option `--as-needed`, which is the default on Ubuntu, leaves out those that nobody has needed up to this point. That is why the order matters there, too.
-- In a program, the first definition with the right name is used, also for calls *within* a shared library, unless its symbols are hidden (see [Loading a program](09-05-loading-a-program.md)).
+- When the loader connects the names, it looks first in the program and then in the libraries, in their order. The first definition with the right name is used, also for calls *within* a shared library, unless its symbols are hidden (see [Loading a program](09-05-loading-a-program.md)).
 - With `dlopen`, `dlsym` and `dlclose` (POSIX), a program can load a library while it is running. See Part 15.
 
 ## Exercises [Core]
@@ -431,7 +431,7 @@ shapes
 :::
 
 ::: exercise 2 Complete the library
-Write a small library `texts` with the header file below, and build a static library from it. Work in the folder `ex2`, with `main.c`, `texts.h`, `trim.c` and `count.c`. (This book puts `ex2-` in front of the names. `main.c` is the test program below, with `#include "texts.h"`.)
+Write a small library `texts` with the header file below, and build a static library from it. Make a folder `ex2` in `my-work/09-14`. Save the header file there as `texts.h`, and the test program as `main.c`, with the line `#include "texts.h"`. Then write `trim.c` and `count.c`. (The names with `ex2` are only needed in this book.)
 
 ```c file=ex2-texts.h
 #ifndef TEXTS_H
@@ -488,7 +488,7 @@ For `texts_trim`: find the first and the last character that is not a space. The
 :::
 
 ::: hint
-`isspace((unsigned char)c)` recognises all the kinds of white space.
+`isspace((unsigned char)c)` from `ctype.h` recognises all the kinds of white space.
 :::
 
 ::: solution
@@ -539,7 +539,7 @@ size_t texts_count(const char *text, char c)
 :::
 
 ::: exercise 3 Repair the library
-A library for counters. It works in this small program. But as a *library*, it has faults that would annoy every user: in the header file, in the names, in what is public, and in how it treats an error. Repair `counter.c` and `counter.h`, and adapt `main.c`. The output should be `3`, then `limit reached`. Work in the folder `ex3`.
+A library for counters. It works in this small program. But as a *library*, it has faults that would annoy every user: in the header file, in the names, in what is public, and in how it treats an error. Make a folder `ex3`, and save the three files there as `counter.h`, `counter.c` and `main.c`, with `#include "counter.h"`. Then repair the first two, and adapt `main.c`. You may choose new names for the functions. The output should be `3`, then `limit reached`. And a program should be able to use several counters at the same time.
 
 ```c file=ex3-counter-starter.h
 int value;
@@ -589,11 +589,11 @@ int main(void)
 ```
 
 ::: hint
-What does each header file need? What must not be in it? And what will happen to the names `init` and `add` in a large program?
+What must be at the beginning and the end of every header file? What must not be in it? And what will happen to the names `init` and `add` in a large program?
 :::
 
 ::: hint
-A library must not end the program. So how does `counter_add` report that it is not possible? And how could there be two counters?
+A library must not end the program. So how does `counter_add` report that it is not possible? And for several counters: put the value and the limit into a structure.
 :::
 
 ::: solution
@@ -670,7 +670,7 @@ The four faults: a variable defined in the header file (and no guard), names wit
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that works like the linker with archives, reading from left to right. The input consists of lines in the order of the command:
+Write a program `ex4.c` that works like the linker with archives, reading from left to right. The standard input consists of lines in the order of the command:
 
 ```
 file main needs draw
@@ -678,7 +678,7 @@ lib shapes offers draw needs sqrt
 lib m offers sqrt
 ```
 
-Each line has a kind (`file` or `lib`), a name, and then any number of `offers NAME` and `needs NAME`. A `file` is always taken. A `lib` is taken only if it offers something that is missing *at this moment*. Whatever is taken delivers all its offers and needs. At the end, print which ones were taken, and then either `linked` or the names that are still missing, separated by spaces, in the order in which they were needed:
+Each line has a kind (`file` or `lib`), a name, and then any number of `offers NAME` and `needs NAME`. A `file` is always taken. A `lib` is taken only if it offers something that is missing *at this moment*. If something is taken, all its offers and all its needs count. At the end, print which ones were taken, and then either `linked` or the names that are still missing, separated by spaces, in the order in which they were needed:
 
 ```
 taken: main shapes m
@@ -847,7 +847,7 @@ Write a library `convert` for units, to which its users can add new ones themsel
 
 #include <stdbool.h>
 
-/* Turns a value into the next unit. */
+/* Turns a value from one unit into another one. */
 typedef double Conversion(double value);
 
 /* Adds a conversion, for example from "km" to "mile". Both names are copied.

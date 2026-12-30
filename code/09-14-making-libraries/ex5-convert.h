@@ -3,7 +3,7 @@
 
 #include <stdbool.h>
 
-/* Turns a value into the next unit. */
+/* Turns a value from one unit into another one. */
 typedef double Conversion(double value);
 
 /* Adds a conversion, for example from "km" to "mile". Both names are copied.
