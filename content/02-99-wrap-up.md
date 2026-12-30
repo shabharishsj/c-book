@@ -22,7 +22,7 @@ At the beginning of this part, your programs could only repeat fixed texts. Now 
 | explain the difference between `=` and `==`? | [True, false and comparing](02-07-true-false-and-comparing.md) |
 | name three cases of undefined behaviour? | [When C makes no promise](02-08-when-c-makes-no-promise.md) |
 
-Which type for which value? These questions cover nearly everything so far:
+Which type for which value? Three questions are enough for the types that you know:
 
 ```flow alt="Is it a yes or no? Then bool. Is it a single character? Then char. Do you count it? Then int. Do you measure it? Then double."
 Yes or no? -yes-> bool
@@ -39,7 +39,7 @@ If you measure something, but only in whole units, such as full minutes or whole
 
 You will write a program that converts five values into other units. The values are fixed: they stand in variables at the top of the program. (From Part 3 on, the user will be able to type them.)
 
-This is the finished output. The kilometres have three digits after the point, the miles two, and the other results one:
+This is the finished output. Look at the digits after the point: the kilometres have three of them, the miles two, and the inches and the temperatures one. All other numbers are whole numbers:
 
 ```
 UNIT CONVERTER
@@ -58,14 +58,14 @@ These are the rules:
 | Conversion | Rule |
 |---|---|
 | centimetres to inches | an inch is 2.54 cm |
-| inches to feet and inches | a foot has 12 inches; the feet are a whole number, and the rest is shown in inches |
+| inches to feet (ft) and inches (in) | a foot has 12 inches; the feet are a whole number, and the rest is shown in inches |
 | Celsius to Fahrenheit | multiply by 9, divide by 5, add 32 |
 | minutes to hours and minutes | an hour has 60 minutes |
 | kilometres to miles | a mile is 1.609344 km |
 
 Before you write any code, take a calculator and work out all five results by hand. Write down the steps in between as well. For the height, for example, 175 / 2.54 is 68.8976 inches. How many whole feet are in that? What is left?
 
-Then decide on the type of each variable. The height is given as a whole number of centimetres, but what about the inches?
+Then decide on the type of each variable. The height is given as a whole number of centimetres, but what about the inches? And the byte is a whole number from 0 to 255, so an `int` is fine for it.
 
 ### Step 2: build it in pieces
 
@@ -92,7 +92,7 @@ For the height, make three variables: all the inches as a `double`, the feet as 
 :::
 
 ::: hint
-`(int)(inches / 12)` cuts off the part after the point and gives the feet. What is left is all the inches, minus 12 for each foot. (The `%` operator does not work with a `double`.)
+`(int)(inches / 12)` cuts off the part after the point and gives the feet. What is left is `all_inches - feet * 12`. (The `%` operator does not work with a `double`.)
 :::
 
 ::: solution
@@ -140,7 +140,7 @@ Byte         200 = 0xc8
 
 ### Step 3: test it
 
-The script checks only one set of values. A good test uses others, for which you know the answer:
+The script checks only one set of values. A good test uses others, for which you know the answer. (Your variables may have other names. When you have finished, put the old values back.)
 
 | Value | Set it to | You should see |
 |---|---|---|
@@ -167,8 +167,8 @@ In July 1983, a new Boeing 767 of Air Canada ran out of fuel in the middle of it
 
 1. The instrument that shows the amount of fuel was broken. So before the flight, people measured the fuel in the tanks by hand, in *litres*.
 2. But for a flight, you need to know its *weight*. So they multiplied the litres by the weight of one litre.
-3. For this weight, they used the number 1.77. One litre of the fuel weighs 1.77 *pounds*. All older planes of the company counted in pounds. But this new one counted in *kilograms*, and one litre
-   weighs only about 0.8 kilograms.
+3. For this weight, they used the number 1.77, as always. One litre of the fuel weighs 1.77 *pounds*. (A pound is a unit of weight, a little less than half a kilogram.) All older planes of the company counted in pounds.
+4. But this new plane counted in *kilograms*. So everybody took the result for kilograms. They had fuel added until their calculation gave 22,300, the number of kilograms that the flight needed.
 
 | | What they believed | What was true |
 |---|---|---|
@@ -177,13 +177,13 @@ In July 1983, a new Boeing 767 of Air Canada ran out of fuel in the middle of it
 
 So the plane had less than half of the fuel it needed, and both engines stopped. Without engines, the pilots let the heavy plane glide down, and landed it on an old airfield at Gimli. Nobody was seriously hurt.
 
-The number 22,300 was calculated correctly. Only its unit was wrong, and nobody had written the unit beside it.
+The calculation itself had no mistake: there really were 22,300 pounds in the tanks. But the result was read with the wrong unit.
 :::
 
 ## One more repair [Core]
 
 ::: exercise 2 The broken weather station
-This program should print the five lines below. It has six mistakes from the whole of Part 2. GCC reports only some of them. Save it as `ex2.c`.
+This program should print the five lines below. It has six mistakes from the whole of Part 2. GCC reports only some of them. Save it as `my-work/02-99/ex2.c`, and check it with `python3 ../../tools/try.py 02-99 2`.
 
 ```
 Station C
@@ -219,7 +219,7 @@ int main(void)
 ```
 
 ::: hint
-Fix the messages of GCC one at a time. They lead you to five of the mistakes.
+Fix the messages of GCC one at a time. They lead you to five of the mistakes. (The one with the words "makes integer from pointer" is about the quotes in the line that it names.)
 :::
 
 ::: hint
@@ -263,9 +263,9 @@ The six mistakes: double quotes for a character; the missing `stdbool.h`; `=>`; 
 :::
 
 ::: mistake Trusting a result because it looks good
-In the broken weather station, the wrong average is 18.0. That looks like a perfectly good temperature. Nothing about it tells you that half a degree is missing.
+In the weather station, one mistake gives no message at all. The program prints a number, and it looks like a perfectly good temperature. Nothing about it tells you that it is wrong.
 
-**How to avoid it:** work out one result by hand, with numbers that do *not* come out even. If you test with 14 and 22, you will never see this mistake.
+**How to avoid it:** work out one result by hand, and choose the numbers with care. The average of 14 and 22 is exactly 18, and with these numbers, the broken program is right by accident. Only with numbers such as 15 and 22, whose average is not a whole number, do you see the mistake.
 :::
 
 ## Mixed quiz [Core]
@@ -327,7 +327,7 @@ Q: You add 0.1 ten times to a `double` that starts at 0.0. Then `sum == 1.0` giv
 - [ ] Because the processor makes mistakes when it is fast :: It works exactly by its rules.
 why: Most decimal numbers are stored only approximately.
 
-Q: A box holds 12 bottles. You have 50 bottles. Which expression gives the number of bottles in the box that is *not* full?
+Q: A box holds 12 bottles. You have 50 bottles. You fill one box after the other. Which expression gives the number of bottles in the last box, which is *not* full?
 - [ ] `50 / 12` :: That is the number of full boxes, 4.
 - [ ] `12 % 50` :: That asks what is left when 12 is divided by 50: 12.
 - [x] `50 % 12` :: Yes. 50 - 48 = 2.

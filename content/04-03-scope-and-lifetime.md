@@ -276,7 +276,7 @@ With parameters and return values, you see at the call what goes in and what com
 So keep to this rule: **values travel through parameters and return values. A global variable is the exception, and it needs a reason.** Good reasons are rare: something that really exists only once and that nearly everything needs.
 
 ::: bug-story More than ten thousand global variables
-In 2007, a car made by Toyota sped up on a road in the USA, although the driver wanted to stop. In the accident, one person died. Was the driver at fault, or the car? In a modern car, a program decides how much power the engine gives. So in 2013, a court had to look at this program.
+In 2007, a car made by Toyota had an accident in the USA. The driver said later that the car had sped up by itself. One person died. Was the driver at fault, or the car? In a modern car, a program decides how much power the engine gives. So in 2013, a court had to look at this program.
 
 An expert had studied it for many months. He told the court that it contained more than 11,000 global variables. Any part of the program could change them, so nobody could say with certainty which part influenced which other part, and nobody could test the program completely. The court decided against Toyota.
 
