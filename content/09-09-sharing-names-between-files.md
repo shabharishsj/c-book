@@ -47,7 +47,7 @@ screen: 99
 main: 4
 ```
 
-Three times the same name, but only *two* variables. `knob.c` and `radio.c` mean the same one. `screen.c` has one of its own. The difference is made by two small words: `extern` and `static`.
+Three times the same name, but only *two* variables. `knob.c` and `radio.c` mean the same one. `screen.c` has one of its own. The difference is made by two small words: `extern` and `static`. (In a real program, the line with `extern` belongs into a header file. Here, it stands in `knob.c` only so that you see everything at once.)
 
 You have already met both several times, always with a short explanation. Now comes the complete one. Behind it is one single question: **if the same name appears twice, does it mean the same thing?** The answer to it is called *linkage*.
 
@@ -60,11 +60,11 @@ You have already met both several times, always with a short explanation. Now co
 
 ## The three kinds [Core]
 
-**External linkage.** The name means the same thing in the *whole program*. The linker takes care of it. Functions and variables outside of all functions have it, unless you say something else.
+**External linkage.** The name means the same thing in the *whole program*. The linker takes care of it. Functions, and variables that stand outside of all functions, have it, unless you say something else. One also says that they are *public*.
 
-**Internal linkage.** The name means the same thing in the *whole file*, and nobody else knows it. This is what `static` does outside of functions.
+**Internal linkage.** The name means the same thing in the *whole file*, and nobody else knows it. This is what `static` does outside of functions. One also says that they are *private*.
 
-**No linkage.** Each declaration creates something new. Local variables, parameters, types and enum constants have none.
+**No linkage.** The name is not connected with the same name anywhere else. This is so for local variables, parameters, types and enum constants.
 
 | Written | Where | Linkage | Who can use it |
 |---|---|---|---|
@@ -72,11 +72,11 @@ You have already met both several times, always with a short explanation. Now co
 | `static int volume;` | outside | internal | only this file |
 | `int area(int w);` | outside | external | all files |
 | `static int area(int w);` | outside | internal | only this file |
-| `extern int volume;` | anywhere | external (unless a `static` one of this name stands above it) | says: it is somewhere |
+| `extern int volume;` | outside | external (unless a `static` one of this name stands above it) | this file, too: the variable itself is defined somewhere else |
 | `int volume;` | in a function | none | only this block |
 | `static int volume;` | in a function | none | only this block, but it lives for ever |
 
-If you want to know what the compiler has understood, ask `nm`: a capital letter means external, and a small one that the name stays in this file. Normal local variables do not appear at all. (A `static` variable *in a function* does appear, with a small letter and a number behind its name, such as `calls.0`. It needs a fixed place in memory, after all. But nobody can use this name.)
+If you want to know what the compiler has understood, ask `nm`: a capital letter means external, and a small one that the name stays in this file. Normal local variables do not appear at all. (A `static` variable *in a function* does appear, with a small letter and a number behind its name. A `static int calls` becomes `calls.0`, for example. It needs a fixed place in memory, after all. But nobody can use this name.)
 
 ```console
 $ gcc -std=c17 -c radio.c knob.c screen.c
@@ -96,7 +96,7 @@ The registration number of a car, on the other hand, means exactly one car in th
 
 And if somebody says "that one there" and points at something, it holds only in this moment, in this place: **no** linkage.
 
-**Where this breaks down:** two families can agree to call somebody by the same name. Two files with `static` can never reach each other's variables, however equal the names are.
+**Where this breaks down:** a child can go to the neighbours and talk to the other "Dad". A file cannot do this. The `static` variable of another file cannot be reached by its name at all.
 :::
 
 ```quiz
@@ -144,11 +144,11 @@ int main(void)
 
 `extern` says: "There is a variable with this name and this type. It is defined somewhere. Do not create any memory for it here."
 
-`config.c` includes its own header here as well. So the compiler sees `extern int` and `int` side by side, and reports it if the types do not match. You know from [Symbols and linking](09-04-symbols-and-linking.md) what happens otherwise.
+`config.c` includes its own header here as well. So the compiler sees `extern int` and `int` side by side, and reports it if the types do not match. If the types did not match and nobody noticed, one file would read the bytes of the variable in the wrong way. You have seen this in [Symbols and linking](09-04-symbols-and-linking.md).
 
 For **functions**, you never need the word `extern`. A prototype without a body is a declaration in any case. `extern int area(int w);` and `int area(int w);` mean exactly the same.
 
-For **constant tables**, the same pattern is right: `extern const char *const month_names[12];` in the header, and the definition with the names in one `.c` file. If a table is needed only in one file, write `static const`: without `static`, a `const` variable is public in C as well, and can collide with others. (In C++, it is private by itself.)
+For **constant tables**, the same pattern is right: `extern const char *const month_names[12];` in the header, and the definition with the names in one `.c` file. (The first `const` protects the letters, and the second one the pointers in the table.) If a table is needed only in one file, write `static const`: without `static`, a `const` variable is public in C as well, and can collide with others. (In C++, it is private by itself.)
 
 ## But should one? [Core]
 
@@ -158,7 +158,7 @@ A shared variable is like a whiteboard in a corridor. Everybody can read it, eve
 - Must it be in a certain range?
 - Must something else happen when it changes, for example the screen be redrawn?
 
-If there is even one such rule, it does not belong into the head of the reader, but into a function:
+If there is even one such rule, do not rely on every programmer remembering it. Put the rule into a function, and let everybody use this function:
 
 ```c file=brightness.h
 #ifndef BRIGHTNESS_H
@@ -182,7 +182,12 @@ int brightness_get(void)
 
 void brightness_set(int percent)
 {
-    brightness = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+    if (percent < 0) {
+        percent = 0;
+    } else if (percent > 100) {
+        percent = 100;
+    }
+    brightness = percent;
 }
 ```
 
@@ -210,7 +215,9 @@ Do several files need this value? -yes-> Can you hand it over as a parameter? -y
 Can you hand it over as a parameter? -no-> A `static` variable, with functions that read and change it
 ```
 
-The very best solution is often to pass it on: a `struct thermostat *` that is handed from function to function. Then there can also be two of them.
+The very best solution is often to pass it on: a `struct thermostat *` that is handed from function to function. Then the program can also have two thermostats.
+
+So when is an `extern` variable all right? For constant tables, and for the rare value that really has no rules at all.
 
 ## The four meanings of static [Core]
 
@@ -225,10 +232,10 @@ No other word in C has so many different meanings. Here they are, side by side:
 
 The first two are about the **name**: who can see it? The third one is about the **lifetime**: how long does it exist? These are two completely different things. A variable outside of functions lives until the end of the program in any case, with or without `static`.
 
-The fourth one is rare: a promise by the caller, which GCC checks a little.
+The fourth one is rare, and you will hardly need it. It stands in the brackets of an array parameter, and says to the caller: "you must hand over at least 10 elements". If GCC can see that an array is too small, it can warn. If nobody notices, the behaviour is undefined.
 
 ::: in-firmware What the interrupt shares
-In firmware, there is one case in which one cannot do without shared variables: an interrupt function is called by the hardware, and one cannot hand anything over to it. So it writes into a variable, and the main program reads it. It is then `static` in the file of the driver, and *both* are in this file: the interrupt function and the functions with which the rest of the program fetches the data. And it needs the word `volatile` from [What the optimiser may do](09-02-what-the-optimiser-may-do.md), because it changes without the main program seeing it. You will see this pattern in [UART with interrupts](17-09-uart-with-interrupts.md).
+In firmware, there is one case in which one cannot do without shared variables: an interrupt function is called by the hardware, and one cannot hand anything over to it. So it writes into a variable, and the main program reads it. Such a variable is `static`, too. Two things are in the same file with it: the interrupt function, which stores for example a received character, and a normal function with which the rest of the program fetches this character. And the variable needs the word `volatile` from [What the optimiser may do](09-02-what-the-optimiser-may-do.md), because it changes without the main program seeing it. You will see this pattern in [UART with interrupts](17-09-uart-with-interrupts.md).
 :::
 
 ## Mistakes everyone makes [Core]
@@ -298,34 +305,34 @@ int main(void)
 
 **Fixed:** delete the line `int total = 0;` in `add`.
 
-**How to avoid it:** `-Wshadow` reports such places. And give variables of a whole file a longer name than local ones.
+**How to avoid it:** add `-Wshadow` to the command of `gcc`. It reports such places. (`-Wall` and `-Wextra` do not contain it.) And give variables of a whole file a longer name than local ones.
 :::
 
 Some shorter ones:
 
-- **`extern int volume = 3;`** This is a definition in spite of the `extern`. In a header file, it leads to "multiple definition".
+- **`extern int volume = 3;`** This is a definition in spite of the `extern`, because it has a value. If such a line is in a header file and two `.c` files include it, there is "multiple definition".
 - **Prototypes with `static` in the header file.** Then every file that includes it expects its own function, and GCC warns: "declared `static` but never defined".
 - **First without, then with `static`**: `int helper(void);` and later `static int helper(void) { ... }`. GCC reports: "static declaration follows non-static declaration".
-- **Short public names.** `extern int n;` in a library is a declaration of war against all its users.
+- **Short public names.** If a library has a public variable `n`, and a user of it also has one, there is "multiple definition". Or, worse, both use the same variable without knowing it. Public names need the name of the module in front: `tank_count`.
 
 ::: wondering
 **Is there something between "one file" and "everybody"?** Not in the language itself. But in shared libraries, one can hide names. You have seen it in [Loading a program](09-05-loading-a-program.md).
 
 **Do types have linkage?** No. `struct tank` in two files is described twice, once per translation unit. That is why it is in a header file: so that both descriptions are equal.
 
-**Why does `extern` in a function work?** `extern int volume;` in a block means the outer `volume`. It is allowed, but nobody expects it there. Declarations belong into header files.
+**Why does `extern` in a function work?** `extern int volume;` in a block creates nothing new. It means the `volume` outside of all functions, in this file or in another one. It is allowed, but nobody expects it there. Declarations belong into header files.
 :::
 
 ::: tip static first
-Write `static` in front of *everything* that stands outside of functions, until somebody needs it from outside. Then remove it, and put the declaration into the header file at the same moment. So the public list of a module contains exactly what it should, and nothing by accident.
+In your `.c` files, write `static` in front of every function except `main`, and in front of every variable that stands outside of functions, until another file needs it. Then remove it, and put the declaration into the header file at the same moment. So the public list of a module contains exactly what it should, and nothing by accident.
 :::
 
 ::: fun-fact A database in one single file
 SQLite is a small database, and probably the most widespread one in the world: it is in every telephone and in every browser. It is written in C, and its source text consists of more than a hundred files.
 
-But if you download it, you mainly get *one*: `sqlite3.c`, with far more than two hundred thousand lines. A small program has copied all the files one behind the other. It is called the "amalgamation". And while doing so, it writes one word in front of nearly every internal function: `static`.
+But if you download it, you mainly get *one*: `sqlite3.c`, with far more than two hundred thousand lines. A small program has copied all the files one behind the other. It is called the "amalgamation". In the hundred files, many functions must be public, because the files call each other. In one single file, this is no longer necessary. So the small program writes one word in front of nearly every function that is not meant for the users: `static`.
 
-This has two advantages. The users only have to add one file to their project, and nothing in it can collide with their own names. And the compiler now sees everything in *one* translation unit. It knows that nobody from outside calls these functions, and can insert them or leave them out as it likes. According to the developers, the same code becomes 5 to 10 percent faster in this way, only because the compiler is allowed to know more.
+This has two advantages. The users only have to add one file to their project, and nothing in it can collide with their own names. And the compiler now sees everything in *one* translation unit. It knows that nobody from outside calls these functions. So it can put their content directly at the place of the call, and leave the functions themselves out. According to the developers, the same code becomes 5 to 10 percent faster in this way, only because the compiler is allowed to know more.
 :::
 
 ## Scope, linkage and lifetime [Deeper]
@@ -334,7 +341,7 @@ Three properties are often mixed up. They are independent of each other:
 
 - **Scope**: in which part of the *source text* does the name hold? In a block, in the file from here on, in the prototype.
 - **Linkage**: do two declarations of the name mean the same thing?
-- **Storage duration**: how long does the object *live*? For the block, for the program, from `malloc` to `free`, for a thread (see Part 15).
+- **Lifetime** (in the standard: *storage duration*): how long does the object *live*? For the block, for the whole program, or from `malloc` to `free`?
 
 | | Scope | Linkage | Lifetime |
 |---|---|---|---|
@@ -344,15 +351,15 @@ Three properties are often mixed up. They are independent of each other:
 | `static int d;` in a function | block | none | program |
 | memory from `malloc` | has no name | none | until `free` |
 
-If you ask yourself for a variable "why can I not see it here?", it is about scope. "Why is it a different one there?", linkage. "Why is its value gone?", lifetime.
+So there is a question for each of them. "Why can I not use this name here?" is about scope. "Why does the other file have its own variable?" is about linkage. And "why has the value gone?" is about lifetime.
 
 ## The exact rules [Expert]
 
-- A declaration with `extern` takes over the linkage of an earlier visible declaration of the same name. So after `static int x;`, the line `extern int x;` means the *internal* one. If there is none, it is external.
+- If a declaration of the same name with internal or external linkage is visible, a declaration with `extern` takes over its linkage. So after `static int x;`, the line `extern int x;` means the *private* one. In all other cases, the linkage is external.
 - If the same identifier has both internal and external linkage in one translation unit, the behaviour is undefined.
 - `extern` with an initialiser outside of functions is a definition. Inside of a function, it is an error.
 - Function declarations inside of a block may only have `extern` (or nothing).
-- `_Thread_local` creates one object per thread. Outside of functions, it can be combined with `static` or `extern`.
+- A program can do several things at the same time, in so-called *threads* ([Threads](13-11-threads.md)). `_Thread_local` creates one variable for each of them. Outside of functions, it can be combined with `static` or `extern`.
 - An `inline` function without `static` has external linkage, with the special rules from [Inline functions](09-06-inline-functions.md).
 - In `a[static 10]`, the size is part of the contract: if the caller hands over fewer elements or `NULL`, the behaviour is undefined.
 
@@ -459,7 +466,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the number dispenser
-`main.c` and `id.h` are finished. Write `id.c`. Nobody from outside may reach its variables. Work in the folder `ex2`, with `main.c`, `id.h` and `id.c`. (This book puts `ex2-` in front of the names. You write `#include "id.h"`.)
+`main.c` and `id.h` are finished. Write `id.c`. Nobody from outside may reach its variables. Make a folder `ex2`, and save the two files there as `id.h` and `main.c` (this is `ex2.c`). In `main.c`, change the line to `#include "id.h"`. (The `ex2-` in the names is only needed in this book.)
 
 ```c file=ex2-id.h
 #ifndef ID_H
@@ -538,7 +545,7 @@ int id_total(void)
 :::
 
 ::: exercise 3 Repair the game
-Three files. The program should print `score 10, lives 2`. There are three mistakes, all about linkage. Work in the folder `ex3` with `main.c`, `game.c` and `game.h`. (Write `#include "game.h"`.)
+Three files. The program should print `score 10, lives 2`. There are three mistakes, all about linkage. Make a folder `ex3`, and save the files there as `game.h`, `main.c` and `game.c`, in this order. In both `.c` files, write `#include "game.h"`.
 
 ```c file=ex3-game-starter.h
 #ifndef GAME_H
@@ -773,7 +780,7 @@ A log is one of the few things for which private variables of a module are reall
 :::
 
 ::: challenge 5 Who is meant?
-Write a program that finds out for each use of a name which definition is meant. The input:
+Write a program that finds out for each use of a name which definition is meant, as the linker does it. In the input, `file radio` says that the next lines belong to the file `radio`. `public` and `private` define a name there, and `use` uses one:
 
 ```
 file radio
@@ -787,7 +794,7 @@ file knob
 use volume
 ```
 
-A private name of the *same* file has priority. After that comes the public one, no matter in which file it is, also in a later one. For each `use`, print one line:
+A private name of the *same* file has priority, even if it is defined only after the use. After that comes the public one, no matter in which file it is, also in a later one. For each `use`, print one line:
 
 ```
 radio: volume -> radio
@@ -968,7 +975,7 @@ why: Scope and lifetime are two different questions.
 
 ::: summary
 - Linkage answers the question whether the same name means the same thing: in the whole program (external), in the file (internal), or not at all (none).
-- Outside of functions, everything is external, unless `static` is in front of it.
+- Functions, and variables outside of functions, are external, unless `static` is in front of them.
 - Sharing a variable: `extern` in the header, one definition in a `.c` file, and everybody includes the header.
 - Mostly, a private variable with functions is better, or a structure that is passed on.
 - Scope, linkage and lifetime are three independent properties.
