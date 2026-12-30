@@ -1,9 +1,16 @@
 # How floating point works
 
-In January 1982, the stock exchange in Vancouver introduced a new index. It started at 1000 points. In the following months, the companies in it did not do badly at all, but the index fell and fell. In November 1983, it stood at about 524. Nobody could explain it.
+A stock exchange is a place where shares of companies are bought and sold. Many of them publish an *index*: one number that says how much all the companies together are worth. In January 1982, the stock exchange in Vancouver started a new index at 1000 points. In the following months, the companies in it did not do badly at all, but the index fell and fell. In November 1983, it stood at about 524.
+Nobody could explain it.
 
-Then the reason was found. After each trade, and there were thousands every day, the index was calculated anew, and the result was *cut off* after the third digit behind the point. It was not rounded. Each time, at most a thousandth was lost, half of one on average. But it was always lost in the same direction. Over a weekend, everything was calculated again properly, and on Monday the index stood
-at 1098, more than twice as high.
+Then the reason was found:
+
+1. After each sale, a computer calculated the new index from the old one. There were thousands of sales every day.
+2. The index was stored with three digits after the point. The digits behind them were not rounded, but *cut off*. For example, 568.9586 became 568.958.
+3. Each time, a little was lost: at most a thousandth of a point, and half of that on average. But it was always a loss, never a gain.
+4. With about 3,000 sales a day, that makes more than one point each day, and more than twenty in a month.
+
+Over a weekend, everything was calculated again properly, and on Monday the index stood at 1098, more than twice as high.
 
 A mistake of less than a thousandth, repeated often enough, had eaten up half of the value. To judge when such mistakes matter, you have to know how a floating-point number is made.
 
@@ -31,8 +38,13 @@ A `double` does the same, only in binary. 6.5 is `110.1` in binary: 4 + 2 + 1/2.
 | **exponent** | 2 | 11 | how large, roughly |
 | **mantissa** | `1.101` | 52 | the digits |
 
-```flow alt="6.5 is 110.1 in binary. Moving the point gives 1.101 times 2 to the power of 2. The sign, the exponent 2 and the digits after the point are stored."
-6.5 -> binary: 110.1 -> 1.101 x 2^2 -> store: sign, exponent, digits
+```layers alt="6.5 in binary is 110.1. With the point moved two places to the left, it is 1.101 times 2 to the power of 2. Stored are: the sign, plus. The exponent, 2. And the digits after the point, 101 and then only zeros."
+The number | 6.5
+in binary | 110.1
+with the point behind the first 1 | 1.101 x 2^2, because the point was moved by 2 places
+Stored: the sign | +
+Stored: the exponent | 2
+Stored: the digits after the point | 101, and then only zeros
 ```
 
 The point is moved until the first 1 stands in front of it. So the digit in front of the point is always a 1, and it need not be stored at all. One gets a bit for free. (Only the number 0 has no 1. For it, a special exponent is reserved.) A `double` therefore has 53 binary digits. That is nearly 16 decimal ones. Remember it like this: **15 digits are always reliable**, and the 16th mostly is.
