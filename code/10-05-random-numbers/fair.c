@@ -31,7 +31,7 @@ int main(void)
     for (int i = 0; i < 60000; i++) {
         count[random_between(1, 6)]++;
     }
-    for (int face = 1; face <= 6; face++) {
+    for (int face = 1; face <= 6; face++) {         /* one star for 500 throws */
         printf("%d: %5d ", face, count[face]);
         for (int i = 0; i < count[face]; i += 500) {
             printf("*");

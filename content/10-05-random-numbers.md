@@ -26,7 +26,7 @@ $ ./dice
 2 5 4 2 6 
 ```
 
-The numbers look random. But all three lines are the same, and they will be the same tomorrow, too. In a casino, this dice would not live long.
+The numbers look random. But all three lines are the same, and they will be the same tomorrow, too. In a casino, everybody who has watched once would know the next throw.
 
 It is not a mistake in the program. It shows what `rand` really is: a calculation. A computer does exactly what it is told, so it cannot throw a dice. But it can calculate numbers that *look* as if somebody had. In this chapter, you learn how to get different numbers each time, how to make them fair, and when you must not use `rand` at all, because somebody else could calculate them, too.
 
@@ -41,7 +41,7 @@ It is not a mistake in the program. It shows what `rand` really is: a calculatio
 
 `rand()` is in `stdlib.h`. Each call hands back a whole number from 0 to `RAND_MAX`. Such a function is called a **pseudo-random number generator**. *Pseudo* means "only seemingly".
 
-The idea is astonishingly simple. The generator remembers a number, its **state**. With each call, it stirs the state with a multiplication and an addition, and hands back a part of it. Here is a small one, with every step visible:
+The idea is astonishingly simple. The generator remembers a number, its **state**. With each call, it does two things. First, it calculates a *new* state out of the old one, with a multiplication and an addition. Then it hands back a part of the new state. Here is a small one, with every step visible:
 
 ```c file=inside.c
 #include <stdint.h>
@@ -52,30 +52,33 @@ static uint32_t state = 1;
 /* Hands back a number from 0 to 32767. */
 static int small_rand(void)
 {
-    state = state * 1103515245u + 12345u;
-    return (int)((state >> 16) & 0x7FFFu);
+    state = state * 1103515245u + 12345u;       /* the new state */
+    return (int)((state >> 16) & 0x7FFFu);      /* 15 bits from its upper half */
 }
 
 int main(void)
 {
+    printf("first state %10u\n", (unsigned)state);
     for (int i = 0; i < 4; i++) {
-        uint32_t before = state;
         int result = small_rand();
 
-        printf("state %10u -> result %5d\n", (unsigned)before, result);
+        printf("new state   %10u -> result %5d\n", (unsigned)state, result);
     }
     return 0;
 }
 ```
 
 ```output for=inside.c
-state          1 -> result 16838
-state 1103527590 -> result  5758
-state 2524885223 -> result 10113
-state  662824084 -> result 17515
+first state          1
+new state   1103527590 -> result 16838
+new state   2524885223 -> result  5758
+new state    662824084 -> result 10113
+new state   3295386429 -> result 17515
 ```
 
-A recipe like this one stands as an example in the C standard. The multiplication wraps round again and again, and this makes the bits jump about. But there is no chance in it anywhere. If you know the state, you know all the numbers that will ever follow.
+The product is nearly always much too large for 32 bits. So it wraps round, and only its lowest 32 bits are left. This makes the bits jump about from one state to the next. Why is only a part handed back? In such a generator, the lowest bits of the state are not random enough. The very last one simply alternates between 0 and 1. So `>> 16` throws the lower 16 bits away, and `& 0x7FFF` keeps 15 of the remaining ones. With 15 bits, the result is from 0 to 32767.
+
+The C standard itself contains such a small generator as an example, with exactly these numbers. But there is no chance in it anywhere. If you know the state, you know all the numbers that will ever follow.
 
 ```flow alt="The seed becomes the state. Each call stirs the state and hands back a part of it."
 seed -> state -> stir: multiply and add -> new state -> hand back a part
@@ -86,18 +89,18 @@ The first state is called the **seed**. The same seed always gives the same sequ
 ::: mental-model A thick book full of digits
 Imagine a book with nothing but random digits on a thousand pages. If you need a dice, you open it somewhere, and read one digit after the other. The seed is the *page number*. If you always begin on page 1, you always read the same digits. If you begin on a different page each time, nobody notices that it is a book.
 
-**Where this breaks down:** the book of `rand` is not printed. It is calculated while you read. And somebody who knows the book needs only a few digits to find the page. Then this person reads along with you. This is the danger that the end of this chapter is about.
+**Where this breaks down:** the book of `rand` is not printed. It is calculated while you read. And everybody can have the same book, because the calculation is public. Somebody who has seen a few of your digits can look for the page on which they stand. From then on, this person reads along with you, and knows the next digits before you do. This is the danger that the end of this chapter is about.
 :::
 
 ::: fun-fact The book really exists
-In 1955, the RAND Corporation in California published a book with the title *A Million Random Digits with 100,000 Normal Deviates*. About 400 pages of it are only digits. Scientists needed them for simulations, before computers could make them quickly.
+In 1955, the RAND Corporation in California published a book with the title *A Million Random Digits with 100,000 Normal Deviates*. (The company has nothing to do with the function `rand`, whose name is short for *random*. "Normal deviates" are random numbers of another kind, for statistics.) About 400 pages of the book are only digits. Scientists needed them when they wanted to imitate something random on paper or with an early computer, for example the paths of particles.
 
-The digits came from a kind of electronic roulette wheel, built in 1947. The first results were not good enough: tests showed that some digits came slightly too often, and the engineers had to improve the machine several times. True chance is hard to build. You can still download the book free of charge.
+The digits came from an electronic machine that worked like a roulette wheel: electrical noise pushed a counter forward very fast and unevenly, and at regular intervals, its position was recorded. The digits were made in 1947. The first results were not good enough: tests showed that some digits came slightly too often, and the engineers had to improve the machine several times. True chance is hard to build. You can still download the book free of charge.
 :::
 
 ## Choosing a seed [Core]
 
-`srand(seed)` sets the state. For different numbers in each run, you need a seed that is different in each run. The usual choice is the time: `time(NULL)`, from `time.h`, hands back the number of seconds since the beginning of 1970, so it increases by 1 every second. (At the end of 2026, it is about 1.8 billion. More about it in [10-07](10-07-time.md).)
+`srand(seed)` sets the state. For different numbers in each run, you need a seed that is different in each run. The usual choice is the time: `time(NULL)`, from `time.h`, hands back the number of seconds since the beginning of 1970, so it increases by 1 every second. (At the end of 2026, it is about 1.8 billion. Its type is `time_t`, so a cast makes an `unsigned` out of it. The `NULL` only says that you do not want the result stored anywhere else in addition. More about it in [10-07](10-07-time.md).)
 
 ```c file=seeded.c varying-output
 #include <stdio.h>
@@ -156,7 +159,7 @@ int main(int argc, char *argv[])
 seed 42: 66 40 81 41 12 58 21 40
 ```
 
-Without an argument, the program takes the time. With one, it repeats a run. (`strtoul` is good enough here, because every seed is allowed, even for nonsense.) The standard promises that the same seed gives the same sequence *with the same library*. On another system, `rand` contains a different recipe, and seed 42 gives other numbers. If you need the same numbers everywhere, write a small generator of your own, as in the challenge.
+Without an argument, the program takes the time. With one, it repeats a run. (There is no check of the text here. If somebody types nonsense, `strtoul` gives 0, and then the seed is simply 0. This does no harm.) The standard promises that the same seed gives the same sequence *with the same library*. On another system, `rand` contains a different recipe, and seed 42 gives other numbers. If you need the same numbers everywhere, write a small generator of your own, as in the challenge.
 
 ```quiz
 Q: A program begins with `srand(7);` and prints `rand()` three times. You start it twice. What do you see?
@@ -170,7 +173,7 @@ why: `rand` calculates. The seed decides everything that follows.
 
 `rand()` never hands back more than `RAND_MAX`. The standard demands only that this is at least 32767. With glibc on Linux, it is 2147483647. With Microsoft's library on Windows, it is indeed only 32767.
 
-This is a trap for programs that run in both places. `rand() % 100000` works on Linux. On Windows, no result above 32767 ever comes, and nothing tells you. You can see the effect with the small generator from above, which has the same limit:
+This is a trap for programs that run in both places. Imagine a lottery with 100,000 tickets, with the numbers 0 to 99999. The program draws the winner with `rand() % 100000`. On Linux, this works. On Windows, `rand()` is never larger than 32767, so no higher ticket ever wins, and nothing tells you. You can see the effect with the small generator from above, which has the same limit:
 
 ```c file=limit.c
 #include <stdint.h>
@@ -204,21 +207,21 @@ int main(void)
 largest of a million tickets: 32767
 ```
 
-Two thirds of the tickets can never win.
+The tickets from 32768 to 99999 can never win. That is two thirds of all tickets.
 
 ## Fair ranges [Core]
 
-Even if the range is small enough, `%` has a second problem. Suppose a generator hands back only the 8 numbers from 0 to 7, all equally often. You want a number from 0 to 2, so you calculate `r % 3`:
+Now suppose that you need only small numbers, far below `RAND_MAX`. Even then, `%` has a problem. Take a tiny generator as an example. It hands back only the 8 numbers from 0 to 7, all equally often. You want a number from 0 to 2, so you calculate `r % 3`:
 
 | r | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 |---|---|---|---|---|---|---|---|---|
 | r % 3 | 0 | 1 | 2 | 0 | 1 | 2 | 0 | 1 |
 
-Count the last row: 0 comes three times, 1 comes three times, and 2 only twice. 8 cannot be divided evenly into 3 groups. Two numbers are left over, and they always go to the *small* results. This unfairness is called **modulo bias**.
+Count the last row: 0 comes three times, 1 comes three times, and 2 only twice. So 2 comes less often than the others. The reason: the numbers 0 to 5 make two complete rounds, 0 1 2 and 0 1 2. Then 6 and 7 are left over. They begin a third round, but do not finish it, and give 0 and 1 once more. The left-over numbers always go to the *small* results. This unfairness is called **modulo bias** (*modulo* is another name for the operation `%`, and a *bias* is a preference).
 
-The solution: if a left-over number comes, throw it away and draw again. In the example, only 0 to 5 count. This is also what you would do with a real dice that has rolled under the sofa.
+The solution: only the numbers in complete rounds count, here 0 to 5. If a 6 or a 7 comes, throw it away and draw again.
 
-How many numbers count? The largest multiple of `n` that fits: `total / n * n`. With 8 numbers and n = 3, this is 8 / 3 * 3 = 6.
+How many numbers count, in general? Let `total` be how many different numbers the generator can give, here 8, and let `n` be how many results you want, here 3. `total / n` is the number of complete rounds. It is a division of whole numbers, so 8 / 3 is 2. Each round has `n` numbers. So `total / n * n` numbers count: 2 * 3 = 6.
 
 ```c file=fair.c
 #include <assert.h>
@@ -254,7 +257,7 @@ int main(void)
     for (int i = 0; i < 60000; i++) {
         count[random_between(1, 6)]++;
     }
-    for (int face = 1; face <= 6; face++) {
+    for (int face = 1; face <= 6; face++) {         /* one star for 500 throws */
         printf("%d: %5d ", face, count[face]);
         for (int i = 0; i < count[face]; i += 500) {
             printf("*");
@@ -277,28 +280,30 @@ int main(void)
 Look at three details:
 
 - **`+ 1u` in `unsigned`.** From 0 to `RAND_MAX` there are `RAND_MAX + 1` numbers. As an `int`, this sum would overflow on Linux.
-- **The loop.** It could go on forever, in theory. But more than half of all numbers are always usable, so on average it needs fewer than two attempts, and nearly always just one.
-- **`high - low + 1`.** From 1 to 6 there are six numbers, not five. This is the fence with its posts again.
+- **The loop.** In theory, it could draw unusable numbers forever. In practice, this does not happen. There is always at least one complete round, and what is left over is always shorter than one round. So more than half of all numbers are usable, even in the worst case. For a dice, all except for the last 2 of the 2147483648 numbers are.
+- **`high - low + 1`.** From 1 to 6 there are six numbers, not five, although 6 - 1 is 5.
 
-The counts are not exactly 10000. That would be suspicious, too! With real dice, they also vary by about a hundred.
+The counts are not exactly 10000. That would be suspicious, too! If you threw a real dice 60000 times, the counts would also differ from 10000 by about a hundred.
 
-Does the bias matter in practice? With `RAND_MAX` at two billion and a dice with six faces, it is far too small to notice. With `RAND_MAX` at 32767 and a range of 10000, some results come 33 % more often than others. Your two functions are right in both cases, so use them everywhere.
+Does the bias matter in practice? With `RAND_MAX` at two billion and a dice with six faces, it is far too small to notice. But take a `RAND_MAX` of 32767, and 10000 results. There are 32768 different numbers. That is 3 complete rounds of 10000, and 2768 are left over. So the results from 0 to 2767 come from 4 different numbers, and all others only from 3. The first ones come one third more often. Your two functions are right in both cases, so use them everywhere.
 
 ## Shuffling [Core]
 
-For a card game, you need all 52 cards, each one exactly once, in a random order. The right way is as old as it is short: go from the last place to the front, and swap each place with a random one from the start up to itself, so with an index from 0 to `i`.
+For a card game, you need all 52 cards, each one exactly once, in a random order. This is how you would do it by hand. All cards lie in front of you in a pile. You draw a random one, and put it aside. Then you draw a random one of the *remaining* cards, and put it on top of the first one, and so on, until no card is left.
+
+In a program, both piles are in the same array. The remaining cards are at the front, and the cards that have been drawn are at the back. In the beginning, all 52 are "remaining". In each turn, a random one of the remaining cards is swapped with the *last* of the remaining ones. After that, it belongs to the back part:
 
 ```c
-for (int i = n - 1; i > 0; i--) {
-    int j = random_below(i + 1);        /* 0 to i */
+for (int i = n - 1; i > 0; i--) {       /* i: the last remaining card */
+    int j = random_below(i + 1);        /* a remaining one: 0 to i */
 
     swap(&cards[i], &cards[j]);
 }
 ```
 
-Think of a pile from which you draw. In the first step, you draw one of all cards, and put it at the very end. It stays there. In the second step, you draw one of the remaining ones, and so on. `j` may be equal to `i`. Then the card stays where it is, and this must be possible.
+`n` is the number of cards, and `swap` exchanges two of them. (The whole program follows below.) `j` may be equal to `i`. Then the card is swapped with itself, and stays where it is. This must be possible: in a fair shuffle, the last card also stays in the last place now and then. When only one card is left, at index 0, there is nothing more to draw. That is why the loop ends at 1.
 
-A shorter idea seems just as good: "swap *each* place with *any* place". Let us measure. With three cards, there are six orders. In a fair shuffle, each one comes in 16.7 percent of all cases:
+Many people write it slightly differently: they swap each place with *any* place of the whole array, so with `random_below(n)` in place of `random_below(i + 1)`. This is called the *naive* shuffle, because it looks just as good, and is not. Let us measure. With three cards, there are six orders. In a fair shuffle, each one comes in 16.7 percent of all cases:
 
 ```c file=shuffle.c
 #include <stdio.h>
@@ -378,13 +383,23 @@ CAB    16.7%  14.8%
 CBA    16.6%  14.8%
 ```
 
-The naive way prefers some orders. You can even see why without a computer: it makes three draws with three possibilities each, so 3 × 3 × 3 = 27 equally likely ways. 27 ways cannot be spread evenly over 6 orders. The right way has 3 × 2 = 6 ways, one for each order.
+The naive way prefers some orders. You can even see why without a computer. The naive way draws three times, and each time there are three possibilities. That makes 3 × 3 × 3 = 27 different runs, all equally likely. Each run ends in one of the 6 orders. But 27 / 6 is 4.5, so it is impossible that each order gets the same number of runs. Some get 4, and some get 5.
+
+The right way draws only twice: first one of 3 cards, then one of 2. That makes 3 × 2 = 6 runs, and each of the 6 orders gets exactly one.
 
 ## When rand is dangerous [Core]
 
 So far, "looks random" was enough. Now somebody has an *interest* in guessing the next number: at a game for money, or with a password, a secret link, a key.
 
-A web shop sends vouchers with six digits. Its program calls `srand` with the time at the start, and then draws one code after the other. An attacker buys *one* voucher. What do they know? The code, and roughly when the program was started, say, within one hour. An hour has only 3600 seconds, so there are only 3600 possible seeds:
+An example. A web shop sells vouchers. Each one has a secret code with six digits, and whoever types in the code can shop for 50 euros. The program of the shop is started every morning. It calls `srand` with the time, and then makes the codes with `rand`, one after the other.
+
+An attacker wants to shop with vouchers that *other* people have paid for. For this, they need the codes of these people. They do the following:
+
+1. They buy one voucher themselves, as the first customer of the day. So they know the first code.
+2. They know that the shop opened between 8 and 9 o'clock. So the program was started in this hour. The seed is the second of the start, and an hour has only 3600 seconds. So there are only 3600 possible seeds.
+3. They have the same function `rand` as the shop, because it is in every Linux. So they try all 3600 seeds on their own computer. For each one, they calculate the first code, and compare it with their voucher.
+
+This program plays both roles, first the shop, and then the attacker:
 
 ```c file=guess.c
 #include <stdio.h>
@@ -424,23 +439,25 @@ the next voucher is  566000
 the shop really sent 566000
 ```
 
-From one code, the attacker has found the seed, and with it all other codes. This takes a fraction of a second. A better mixture in the generator would not help at all, because the *seed* is what is being guessed.
+From one code, the attacker has found the seed. With the right seed, `rand` gives them the same sequence as the shop: the codes of all the other customers. This takes a fraction of a second. A better mixture in the generator would not help at all, because the *seed* is what is being guessed.
 
 ::: bug-story Reading the cards of the others
-In 1999, people could already play poker for real money on the internet. A program on the server shuffled the cards. Several poker websites used the same program for this, from the company ASF Software. To show its customers that the shuffling was fair, the company published this part of its source code.
+In 1999, people could already play poker for real money on the internet. A program on the server shuffled the cards. Several poker websites used the same program for this, from the company ASF Software. To show the players that the shuffling was fair, the company published this part of its source code.
 
 A group of security experts at another company, Reliable Software Technologies, read the code. They found three mistakes:
 
-1. **The shuffle was unfair.** It used the "naive" way that you have just measured, so some orders came more often than others. In addition, an index was off by one.
-2. **The seed was too small.** It had 32 bits. So there were at most about 4 billion different seeds, and from each seed comes exactly one order of the cards. But 52 cards can lie in a gigantic number of orders, a number with 68 digits. Nearly all of them could never appear.
-3. **The seed came from the clock.** The program took the milliseconds since midnight. A day has 86,400,000 milliseconds, so there were only 86,400,000 possible orders per day.
+1. **The shuffle was unfair.** It used the "naive" way that you have just measured, so some orders came more often than others.
+2. **There were too few seeds.** A seed had 32 bits. So there were at most about 4 billion different ones, and from each seed comes exactly one order of the cards. But 52 cards can lie in a gigantic number of orders, a number with 68 digits. Nearly all of them could never appear.
+3. **The seed came from the clock.** The program took the milliseconds since midnight. A day has 86,400,000 milliseconds. So of the 4 billion seeds, only 86,400,000 were ever used, and every day the same ones.
 
-The third mistake was the worst. The experts knew roughly what time it was on the server. So only a small number of seeds came into question. Their own program tried them one after the other. For each seed, it shuffled a pack in the same way as the server, and compared: does this pack begin with the cards that I can see on the table and in my hand? Only one seed fitted. And with this seed, the program knew the whole pack: the cards of all other players, and the cards that were still to come.
+The third mistake was the worst. The experts wrote a program for a player who sits at such a table. The clock of the server cannot be very different from the clock of the player. So the program knew roughly at what time the cards had been shuffled. So only a small number of seeds came into question. Their own program tried them one after the other. For each seed, it shuffled a pack in the same way as the server, and compared: does this pack begin with the cards that I can see on the table and in my hand? Only one seed fitted. And with this seed, the program knew the whole pack: the cards of all other players, and the cards that were still to come.
 
 The experts did not use this to win money. They told the company, and it changed the program.
 :::
 
-For everything that must stay secret, ask the operating system. It collects real chance: the exact times of key presses, network packets and disk accesses, and noise from the processor's hardware. On Linux, the function is `getrandom`:
+For everything that must stay secret, ask the operating system. It has something that your program does not have: contact with the real world. It notices at which exact moment a key is pressed, or data arrives from the network, down to the billionth of a second. Nobody can predict these moments. Many processors also have a part that measures electrical noise. The operating system mixes all this together, uses it as the seed of a very good generator, and mixes in something new all the time.
+
+On Linux, the function that gives you such numbers is `getrandom`:
 
 ```c file=secure.c std=gnu17 varying-output
 #include <stdint.h>
@@ -467,19 +484,21 @@ int main(void)
 2f2cd9dc1515e07730fa0fd870a45d94
 ```
 
-It fills memory with random bytes, and hands back how many there are. The system takes care of the seed itself, so you cannot choose a bad one. The 0 at the end means "no special wishes". It is not part of standard C, so the program needs `-std=gnu17`. Up to 256 bytes, Linux hands over everything in one piece, once its collection has been filled after the start of the computer. (`ssize_t` is a POSIX type, a `size_t` that can also be -1.) macOS has `arc4random_buf` for this, and Windows `BCryptGenRandom`.
+`getrandom(key, sizeof key, 0)` writes random bytes into the array `key`, as many as the second argument says. It hands back how many it has written. The system takes care of the seed itself, so you cannot choose a bad one. The 0 at the end means "no special wishes". It is not part of standard C, so the program needs `-std=gnu17`. If you ask for at most 256 bytes, you normally get all of them at once. If you need more, call it in a loop. (`ssize_t` is a POSIX type, a `size_t` that can also be -1.) macOS has `arc4random_buf` for this, and Windows `BCryptGenRandom`.
 
 | You need numbers for | Take |
 |---|---|
 | a game, a demonstration, an animation | `rand` with the time as seed |
-| a test, a simulation that you want to repeat | `rand` or your own generator, with a fixed seed |
-| very exact simulations | a better generator from a library, not `rand` |
+| a test that you want to repeat | `rand` or your own generator, with a fixed seed |
+| scientific calculations with billions of random numbers | a better generator from a special library, not `rand` |
 | passwords, keys, vouchers, games for money | the operating system: `getrandom` |
 
 ::: in-firmware A chip has no idea what time it is
 Many devices do not have a clock that goes on when they are switched off. Then `time` cannot give a seed, and after each start, the device has exactly the same state as after the last one. So its "random" numbers are the same, too, in every device of the series.
 
-This is a real danger. In 2012, researchers examined the keys of many computers on the internet. They could calculate the secret keys of tens of thousands of devices, mostly routers, firewalls and similar boxes, because these had created their keys right after the first start, when there was not yet enough chance to collect.
+This is a real danger. Devices on the internet need a secret **key**: a very large random number, with which they encrypt their data. Whoever knows the key can read everything. Many devices, such as routers, make their key by themselves, when they are switched on for the first time. But at this moment, a router has no keyboard, no disk, and nothing has arrived from the network yet. So its operating system has not collected anything random. Two devices of the same kind then calculate nearly the same numbers.
+
+In 2012, researchers collected the public part of the keys of millions of computers on the internet, and compared them. Many had parts in common, because they came from such devices. And from two keys with a common part, one can calculate the secret. In this way, the researchers got the secret keys of tens of thousands of devices.
 
 That is why many microcontrollers have a special unit that turns electrical noise into random bits. If yours has none, use the lowest bit of a sensor that is never quite still, but only for harmless things such as the blinking of a light.
 :::
@@ -513,7 +532,7 @@ int main(void)
 
 **Fixed:** `srand` once, in front of the loop.
 
-**How to avoid it:** `srand` belongs to the first lines of `main`, and nowhere else. Never put it into a function that is called several times.
+**How to avoid it:** `srand` belongs to the first lines of `main`. Never put it into a function that is called several times. (The attacker's program above calls it in a loop. But there, starting again from the beginning is exactly what is wanted.)
 :::
 
 ::: mistake A range that is off by one
@@ -545,7 +564,7 @@ from 5 to 9
 
 **What you see:** 10 never comes, in a hundred thousand attempts.
 
-**Why:** `x % 5` gives 0 to 4. That is five numbers, but from 5 to 10 there are six.
+**Why:** `high - low` is 5 here, and `rand() % 5` gives 0 to 4. That is five numbers, but from 5 to 10 there are six.
 
 **Fixed:** `low + rand() % (high - low + 1)`, or better, `random_between(low, high)`.
 
@@ -555,15 +574,15 @@ from 5 to 9
 Some shorter ones:
 
 - **`rand() / RAND_MAX`** for a number between 0 and 1. This is an `int` division, and gives nearly always 0. Right: `rand() / (RAND_MAX + 1.0)`.
-- **`(rand() % 6 + 1) * 2`** for the sum of two dice. That is *one* dice, doubled: an 11 never comes. Call `rand` twice.
-- **Counting on "it will certainly be different".** Two random numbers can be the same. If you need different ones, shuffle, or check.
+- **`(rand() % 6 + 1) * 2`** for the sum of two dice. That is *one* dice, doubled. So only even numbers come: 2, 4, 6, 8, 10 and 12. For two dice, call `rand` twice, and add.
+- **Counting on "it will certainly be different".** Two random numbers can be the same. If you need different ones, put all possible numbers into an array, shuffle it, and take the first few. Or compare each new number with the earlier ones, and draw again if it was already there.
 - **Tests with the time as seed.** Then a test fails on Tuesday and passes on Wednesday. Fix the seed, or print it.
 - **`rand` for passwords.** See above.
 
 ::: wondering
 **Why does nobody repair `rand`?** The standard promises that the same seed gives the same sequence. Many programs rely on it: a new recipe would change their results. So better generators get new names.
 
-**Is a random number from the operating system "really" random?** For all practical purposes, yes. It also calculates, but its seed comes from physical noise, there is a lot of it, and nobody can work backwards from the results.
+**Is a random number from the operating system "really" random?** For all practical purposes, yes. It is also calculated. But the seed comes from the real world, and it is so long that nobody can try all possibilities. And the calculation is made in such a way that nobody can work back from the results to the seed.
 
 **After how many numbers does the sequence repeat?** The small generator above has 2 to the power of 32 states, so after about four billion calls at the latest. The one in glibc takes very much longer.
 :::
@@ -572,9 +591,9 @@ Some shorter ones:
 
 A `double` from 0 up to, but not including, 1 is the raw material for much else: `rand() / (RAND_MAX + 1.0)`. The `1.0` makes it a `double` calculation, and because of the `+ 1.0`, the result never reaches 1.
 
-With it, you can build an event that happens with a certain probability: `if (random_unit() < 0.3)` is true in 30 percent of all cases.
+Put this into a function `random_unit()`. With it, you can let something happen with a certain probability: `if (random_unit() < 0.3)` is true in about 30 percent of all cases, because 30 percent of the numbers from 0 to 1 are smaller than 0.3.
 
-And you can calculate things for which you have no formula. This is called a **Monte Carlo** method, after the casino. Take a square with sides of 1, and draw a quarter of a circle with the radius 1 around its lower left corner. The square has the area 1, and the quarter circle π / 4. Now throw darts at the square, at random. The share that hits the quarter circle is then about π / 4. A dart at (x, y) has hit it if its distance from the corner is less than 1, so if x² + y² < 1:
+And you can calculate things for which you have no formula. This is called a **Monte Carlo** method, after the town with the famous casino. Take a square with sides of 1, and draw a quarter of a circle with the radius 1 around its lower left corner. The square has the area 1. A whole circle with the radius 1 has the area π, so the quarter has π / 4. Now throw darts at the square, at random. The share that hits the quarter circle is then about π / 4. A dart at (x, y) has hit it if its distance from the corner is less than 1, so if x² + y² < 1. At the end, the program multiplies the share by 4, and gets π:
 
 ```c file=darts.c
 #include <stdio.h>
@@ -612,7 +631,7 @@ int main(void)
  1000000 darts: pi is about 3.1417
 ```
 
-With few darts, the result is partly luck: here, 100 darts even happened to come closer than 10000. But the *typical* error shrinks with the number, and for one more correct digit, you need about 100 times as many darts. This is slow, but it works for problems that are far too complicated for a formula: the weather, the traffic, the risk of a bank.
+With few darts, the result is partly luck: here, 100 darts even happened to come closer than 10000. But with more darts, the error usually becomes smaller. It shrinks slowly, though: with 100 times as many darts, it is only 10 times smaller. So for one more correct digit, you need about 100 times as many darts. This is slow, but it works for problems that are far too complicated for a formula: the weather, the traffic, the risk of a bank.
 
 ### A better generator in three lines
 
@@ -653,7 +672,7 @@ int main(void)
 307599695
 ```
 
-It goes through all values except for 0 before it repeats. (From 0, it would never get away. Try it on paper.) And it keeps its state in *your* variable. So each part of a program can have a generator of its own, and two threads do not get in each other's way.
+The state goes through all 4294967295 values except for 0, and only then does everything repeat. (If the state were 0, it would stay 0 forever: shifting and `^` make 0 out of 0.) And it keeps its state in *your* variable. So each part of a program can have a generator of its own, and two threads do not get in each other's way.
 
 It is no more secure than `rand`. The result *is* the state: whoever sees one number knows all the following ones.
 
@@ -661,9 +680,9 @@ It is no more secure than `rand`. The result *is* the state: whoever sees one nu
 
 - `RAND_MAX` is at least 32767. The numbers that `rand` hands back lie from 0 to `RAND_MAX`, both included. The standard says nothing about their quality. It even says expressly that there are no guarantees.
 - Without a call of `srand`, `rand` behaves as after `srand(1)`.
-- `rand` does not have to be safe for several threads. In glibc, it is protected by a lock, but then the order of the numbers depends on the threads.
-- POSIX has `random` and `srandom`, with a guaranteed better quality of the low bits, and `rand_r` with its own state, which is now considered obsolete.
-- In older libraries, the low bits of `rand` were much worse than the high ones. `rand() % 2` alternated between 0 and 1 in some of them. So old texts recommend `rand() / (RAND_MAX / n + 1)`. With glibc, this is not necessary.
+- If several threads call `rand` at the same time, the standard promises nothing. In glibc, this is safe, but which thread gets which number is then a matter of chance.
+- POSIX has `random` and `srandom`, with a guaranteed better quality of the low bits, and `rand_r`, which keeps its state in your variable. New programs should no longer use `rand_r`.
+- In older libraries, the low bits of `rand` were much worse than the high ones. `rand() % 2` alternated between 0 and 1 in some of them. So old texts recommend `rand() / (RAND_MAX / n + 1)` in place of `rand() % n`. A division uses the high bits. With today's usual libraries, this is not necessary.
 - `getrandom` can be interrupted by a signal (a message from the operating system, the topic of 13-09) when it is asked for more than 256 bytes, or before the system's collection has been filled. Then it hands back fewer bytes, or -1 with `EINTR`. A loop, as in [15-02](15-02-when-reads-come-up-short.md), handles this.
 
 ## Exercises [Core]
@@ -914,7 +933,7 @@ Two of the mistakes are in the section "Mistakes everyone makes". The third: not
 :::
 
 ::: hint
-For different numbers, there are two ways. Either put all 49 numbers into an array, and do the first six steps of a shuffle. Or draw again as long as the new number is already among the earlier ones.
+For different numbers, there are two ways. Either put all 49 numbers into an array, like balls in a drum. Draw a random one, and then remove it from the drum, so that only 48 are left, and so on. Or draw a number again as long as it is already among the earlier ones.
 :::
 
 ::: solution
@@ -984,7 +1003,7 @@ The program does what a real lottery machine does: a ball that has been drawn is
 ::: exercise 4 From an empty file
 How many people must be in a room so that two of them probably have their birthday on the same day? Most people guess a number above 100. Let the computer try it out.
 
-Write `ex4.c`. The argument is the number of people, from 2 to 365. The program simulates 20000 rooms, gives everybody a random birthday (0 to 364), and counts the rooms in which at least two share one. It prints the share, rounded to tenths:
+Write `ex4.c`. The argument is the number of people, from 2 to 365. The program simulates 20000 rooms, gives everybody a random birthday (0 to 364), and counts the rooms in which at least two people have the same birthday. It prints in how many of 10 rooms this is so, on average, rounded to a whole number:
 
 ```
 ./ex4 10
@@ -1085,7 +1104,7 @@ This has consequences for programs: if you give random numbers to things and hop
 :::
 
 ::: challenge 5 The same cards on every computer
-Write `ex5.c`. It shuffles a pack of 52 cards, and deals the first five. The seed is the argument, and the result must be the same on every computer. So use the generator *xorshift* from the [Deeper] section in place of `rand`:
+Write `ex5.c`. It shuffles a pack of 52 cards, and prints the first five. The seed is the argument, and the result must be the same on every computer. So use the generator *xorshift* from the [Deeper] section in place of `rand`:
 
 ```c
 x ^= x << 13;
@@ -1095,9 +1114,9 @@ x ^= x << 5;
 
 The state is a `uint32_t` that begins with the seed. Each call changes the state in these three steps, and the result is the new state.
 
-- The cards are numbered from 0 to 51. The number divided by 13 gives the suit, in the order `clubs`, `diamonds`, `hearts`, `spades`. The rest gives the rank, in the order `2 3 4 5 6 7 8 9 10 J Q K A`.
-- Shuffle as in the text: `i` from 51 down to 1, and `j` a fair number from 0 to `i`. The generator gives numbers from 1 to 4294967295. First subtract 1. Then there are 4294967295 equally likely values, starting at 0. Throw away the ones that are left over, and take `% (i + 1)`.
-- Deal the cards with the indices 0 to 4, each on one line, such as `10 of hearts`.
+- A pack has four *suits* (kinds of cards) with 13 cards each. The cards are numbered from 0 to 51. `card / 13` gives the suit, in the order `clubs`, `diamonds`, `hearts`, `spades`. `card % 13` gives the value, in the order `2 3 4 5 6 7 8 9 10 J Q K A`.
+- Shuffle as in the text: `i` from 51 down to 1, and `j` a fair number from 0 to `i`. The generator gives numbers from 1 to 4294967295. First subtract 1, so that they begin at 0. There are then 4294967295 different numbers, and this is `total` in the method from the text. Throw away the left-over ones, and take `% (i + 1)`.
+- Print the cards with the indices 0 to 4, each on one line, such as `10 of hearts`.
 - The seed is a number from 1 to 4294967295. For anything else, print `Usage: ex5 SEED (1 to 4294967295)` on `stderr`, and return 2.
 
 ::: hint
@@ -1265,7 +1284,7 @@ why: The count is `high - low + 1`.
 - Call `srand` once at the start: with the time for variety, with a fixed number for tests.
 - `RAND_MAX` can be as small as 32767.
 - `%` alone prefers small results. Throw the left-over numbers away and draw again.
-- Shuffle from the end to the front, and swap each place only with itself or one in front of it.
+- Shuffle from the last index down to 1, and swap each place `i` with a random index from 0 to `i`.
 - For secrets and for money, never use `rand`. Ask the operating system.
 
 | To do this | Write this |
