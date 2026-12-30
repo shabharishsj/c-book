@@ -235,7 +235,15 @@ Hello, Christopher!
 *** stack smashing detected ***: terminated
 ```
 
-`scanf` with `%s` reads a word. (There is no `&` here, because `name` is an array, and so it is already an address.) It gets only the address, so it cannot know that there are only 5 places. It writes 11 letters and an end mark, 7 bytes too many. That is a **buffer overflow**.
+`scanf` with `%s` reads a word. (There is no `&` here, because `name` is an array, and so it is already an address.) It gets only the address, so it cannot know that there are only 5 places. It writes 11 letters and an end mark, 7 bytes too many:
+
+```layers alt="The twelve bytes that scanf writes: C, h, r, i, s, t, o, p, h, e, r and the end mark. The first five places, 0 to 4, belong to name. The places 5 to 11 do not."
+Index | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11
+Written | C | h | r | i | s | t | o | p | h | e | r | \0
+In `name`? | yes | yes | yes | yes | yes | no | no | no | no | no | no | no
+```
+
+That is a **buffer overflow**.
 
 "stack smashing detected" comes from a protection that Ubuntu builds into programs. It places a secret number behind the arrays, and before the function ends, it checks whether the number is still there. But this happens only at the very end, and it does not notice everything. The sanitizer reports it at once, with the line.
 
@@ -251,14 +259,21 @@ scanf("%4s", name);    /* at most 4 letters, plus the end mark */
 The remaining letters are not lost. They wait for the next `scanf`. In [the next chapter](05-06-strings-by-hand.md), you will do this for real.
 
 ```flow alt="A text wants to go into a buffer. Is its length plus one at most the size of the buffer? If yes, copy. If no, cut it or refuse it."
-new text -> length + 1 fits into the buffer? -yes-> store it [good]
-length + 1 fits into the buffer? -no-> cut it off, or refuse it [bad]
+A text comes in, for example "Christopher" -> Its letters and the end mark: 11 + 1 = 12. Is the buffer large enough? -yes-> Store it [good]
+Its letters and the end mark: 11 + 1 = 12. Is the buffer large enough? -no-> Cut it off, or refuse it. Never store all of it [bad]
 ```
 
 ::: bug-story The worm of 1988
-On the evening of 2 November 1988, computers all over the USA became slower and slower. A student, Robert Morris, had released a small program that copied itself from one computer to the next. It was not supposed to do any damage, he said later. But it copied itself far too often. It is often said that a tenth of the internet of that time was hit, about 6000 computers. That number was only a rough guess, though.
+On the evening of 2 November 1988, computers all over the USA became slower and slower. A student, Robert Morris, had released a small program that copied itself from one computer to the next. Such a program is called a *worm*. It was not supposed to do any damage, he said later. But it copied itself far too often. It is often said that a tenth of the internet of that time was
+hit, about 6000 computers. That number was only a rough guess, though.
 
-One of its ways in was a small service that told you who was logged in. It read a line into a buffer of 512 bytes, with the library function `gets`, and this function *cannot be told* how large the buffer is. The worm sent a longer line, and what was too much contained its own instructions.
+How did it get into a computer that belonged to somebody else? One of its ways was this:
+
+1. On many computers, a small program ran that answered the question "who is using this computer at the moment?" It waited for a line of text from the network.
+2. It read this line into a buffer of 512 bytes, with the library function `gets`. This function *cannot be told* how large the buffer is.
+3. The worm sent a longer line. So the end of it was written behind the buffer.
+4. There lay the place to which the function had to return. The worm's line replaced it by another place: the one where the line itself lay. And the line contained machine code.
+5. So the computer went on with the instructions of the worm.
 
 `gets` was removed from the language in 2011. Hardly any other function was ever thrown out of it. If you find it in an old book, close the book.
 :::
