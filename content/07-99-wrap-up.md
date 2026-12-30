@@ -78,9 +78,9 @@ Three functions do the main work, each with a clear task. (Two small ones for th
 `dump` gets a `const void *`. So it can show *everything*: the content of a file, but also a variable of your own program.
 
 ```flow alt="Read a piece of the input into the buffer. Is the buffer full? Then double it with realloc. Is the input at its end? Then the caller gets the buffer and its size."
-read a piece with fread -> end of the input? -yes-> hand over buffer and size
-end of the input? -no-> buffer full? -yes-> double it with realloc -> read a piece with fread
-buffer full? -no-> read a piece with fread
+Read a piece with `fread` -> Is the input at its end? -no-> Is the buffer full? -yes-> Double it with `realloc` -> Read a piece with `fread`
+Is the buffer full? -no-> Read a piece with `fread`
+Is the input at its end? -yes-> Hand over the buffer and its size [good]
 ```
 
 ### Reading bytes, not lines
@@ -89,7 +89,13 @@ The input may contain zeros, so `fgets` is not suitable: with it, you could not 
 
 `size_t n = fread(buffer, 1, count, stdin);`
 
-The `1` is the size of one element: a byte. So this reads at most `count` bytes, stores them from the address `buffer` on, and hands back how many there really were. The next call continues in the input where the last one stopped. But where the new bytes go is up to you: behind the old ones, so to `buffer + used`, and there is room for only `capacity - used` of them.
+The `1` is the size of one element: a byte. So this reads at most `count` bytes, stores them from the address `buffer` on, and hands back how many there really were. The next call continues in the input where the last one stopped. But where the new bytes go is up to you: behind the old ones, so to `buffer + used`, and there is room for only `capacity - used` of them:
+
+```layers alt="The buffer with a capacity of 256 bytes. The first 100 are used. The next ones go to buffer plus used, and there is room for 156."
+Part of the buffer | place 0 to 99 | place 100 to 255
+Contains | the bytes so far | nothing yet
+In the program | `used` is 100 | the new ones go here: `buffer + used`, at most `capacity - used` = 156
+```
 
 If the number is smaller than `count`, the input is at its end, or there was an error. This tool treats both in the same way: it shows what it has got. (You will learn more about it in [Part 9](09-18-binary-files-and-positions.md).) On Linux, `stdin` delivers every byte unchanged.
 
