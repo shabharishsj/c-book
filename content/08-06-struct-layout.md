@@ -61,6 +61,14 @@ For `struct before`:
 | `humidity` | 1 | 1 | 16 | 16 |
 | end | | 8 | 17 | 24 (7 bytes of padding behind it) |
 
+Here are both structures side by side:
+
+```layers alt="struct before: station at 0, padding from 1 to 7, degrees from 8 to 15, humidity at 16, padding from 17 to 23. struct after: degrees from 0 to 7, station at 8, humidity at 9, padding from 10 to 15."
+Bytes | 0 to 7 | 8 to 15 | 16 to 23
+`struct before` | `station`, 7 empty | `degrees` | `humidity`, 7 empty
+`struct after` | `degrees` | `station`, `humidity`, 6 empty | not needed
+```
+
 Why the padding at the *end*? Because of arrays. In `struct before a[2]`, the second element comes directly after the first one. If the size were 17, its `degrees` would lie at 17 + 8 = 25, and this cannot be divided by 8. With 24, every element is right.
 
 ::: mental-model Suitcases in a train
@@ -111,9 +119,9 @@ Only one gap here: three bytes between `kind` and `id`. The array `name` begins 
 
 This is the picture of it, with one letter for each byte (`.` is padding):
 
-```
-0        4        8        12       16               24
-k . . .  i i i i  n n n n  n n p p  v v v v v v v v
+```layers alt="Bytes 0 to 3: kind and three bytes of padding. Bytes 4 to 7: id. Bytes 8 to 11: name. Bytes 12 to 15: the rest of name and points. Bytes 16 to 23: value."
+Bytes | 0 to 3 | 4 to 7 | 8 to 11 | 12 to 15 | 16 to 19 | 20 to 23
+Contents | k . . . | i i i i | n n n n | n n p p | v v v v | v v v v
 ```
 
 Do you want to be warned? GCC has `-Wpadded` for this. It reports every gap, and in a normal program, this is far too much. For a single structure, it is interesting.
@@ -174,8 +182,8 @@ But do not overdo it. **When does it pay off?**
 And when not? If a structure exists three times in the program, then the most important thing is that a person understands it. Then `min` stands beside `max`, and `name` at the top. 12 bytes saved are not worth a confusing order.
 
 ```flow alt="Are there thousands of them, or is the memory small? If no, order the members by meaning. If yes, order them by alignment, largest first, and check the result with sizeof."
-are there thousands of them or is memory scarce? -no-> order by meaning
-are there thousands of them or is memory scarce? -yes-> largest alignment first --> check with sizeof
+Are there thousands of them, or is there very little memory? -yes-> Put the members with the largest alignment first -> Check the result with `sizeof`
+Are there thousands of them, or is there very little memory? -no-> Order the members by their meaning
 ```
 
 ## A structure is not a file format [Core]
