@@ -285,7 +285,7 @@ Is it a number with a point, or a value that is known only when the program runs
 
 So in the examples above, `const int seats = 48;` and `#define SEATS 48` were only there to show you how it is written. An `enum` would be the better choice for them, and a `const double` for the ticket price: it has a type, and it follows the rules of scope. In many existing programs, everything is done with `#define`. If you work on such a program, do it in the same way.
 
-In C23, there is a fourth way that combines all advantages, `constexpr`. It is in [Part 13](13-18-c23-new-keywords.md).
+In C23, there is a fourth way that combines all advantages, `constexpr`. It is in [Part 13](13-19-c23-types.md).
 
 ## Magic numbers [Core]
 

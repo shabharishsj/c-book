@@ -607,12 +607,12 @@ Before finishing a chapter, check its text against its lines here and update the
 13-18 | reviewed | binary literals
 13-18 | reviewed | digit separators
 13-18 | reviewed | empty initialiser {}
-13-19 | todo | constexpr
-13-19 | todo | auto type inference
-13-19 | todo | typeof
-13-19 | todo | enums with a fixed type
-13-19 | todo | _BitInt
-13-19 | todo | decimal floating types
+13-19 | reviewed | constexpr
+13-19 | reviewed | auto type inference
+13-19 | reviewed | typeof
+13-19 | reviewed | enums with a fixed type
+13-19 | reviewed | _BitInt
+13-19 | reviewed | decimal floating types
 13-20 | todo | attributes
 13-20 | todo | #embed
 13-20 | todo | #warning
