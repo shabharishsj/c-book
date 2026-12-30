@@ -563,9 +563,9 @@ Before finishing a chapter, check its text against its lines here and update the
 13-03 | reviewed | object representation
 13-03 | reviewed | trap representations
 13-03 | reviewed | type punning with memcpy and unions
-13-04 | todo | effective type
-13-04 | todo | strict aliasing
-13-04 | todo | -fno-strict-aliasing
+13-04 | reviewed | effective type
+13-04 | reviewed | strict aliasing
+13-04 | reviewed | -fno-strict-aliasing
 13-05 | todo | compatible and composite types
 13-05 | todo | _Generic
 13-06 | todo | advanced bitwise work
