@@ -11,9 +11,9 @@ $ cat *
 
 Where is the note about Eva? And why does the line about the milk have a number?
 
-The second file is called `-n`. The shell replaced `*` with the two names, and `cat` received exactly the same texts as if you had typed `cat -n shopping.txt`. To `cat`, `-n` means "number the lines". It has no way of knowing that this `-n` came from a file name.
+The second file is called `-n`. The shell replaced `*` with the two names, and `cat` received exactly the same texts as if you had typed `cat -n shopping.txt`. To `cat`, `-n` means "number the lines". So it took this text as an instruction, and never opened the file with this name. It has no way of knowing that this `-n` came from a file name.
 
-A program does not see what you typed. It sees a list of texts, and has to decide for itself what each one means. In this chapter, you write that part properly. After that, you meet a second list that every program receives as well, although nobody typed it: the environment.
+A program does not see what you typed. It sees a list of texts, and has to decide for itself what each one means. In this chapter, you learn to write the part of a program that does this. After that, you meet a second list that every program receives as well, although nobody typed it: the environment.
 
 ::: goals
 - Say what the shell does to a line before your program sees it
@@ -67,7 +67,7 @@ $ cat out.txt
 Look at each pair. The shell works on the line first:
 
 - It splits the line at spaces. Several spaces count as one.
-- Quotes keep a text together, and are then removed. The program never sees them.
+- Quotes keep a text together, and are then removed. The program never sees them. Single quotes, `'one two'`, do the same as double ones, and are even stricter: between them, the shell changes nothing at all.
 - `*.txt` becomes the list of matching files. In quotes, it stays as it is.
 - `""` is an argument too: an empty one. Your program must be able to live with it.
 - `$((3 + 4))` is calculated by the shell. The program gets the result, 7.
@@ -172,7 +172,7 @@ static int read_options(int argc, char *argv[], struct options *o)
 static void print_text(const char *text, bool upper)
 {
     for (; *text != '\0'; text++) {
-        putchar(upper ? toupper((unsigned char)*text) : *text);
+        putchar(upper ? toupper((unsigned char)*text) : *text);     /* from ctype.h */
     }
     putchar('\n');
 }
@@ -213,7 +213,7 @@ Follow `read_options` for `-n 2 -u hello`:
 
 ```step-through for=say.c vars="i, argc, o->times, o->upper"
 35 | is argv[1], "-n", an option? Yes | i = 1 ; argc = 5 ; o->times = 1 ; o->upper = false
-42 | the value stands one place further on | i = 1 ; argc = 5 ; o->times = 1 ; o->upper = false
+42 | the value stands one place further on, and `parse_int` stores the 2 in `o->times` | i = 1 ; argc = 5 ; o->times = 1 ; o->upper = false
 51 | on to the next text | i = 2 ; argc = 5 ; o->times = 2 ; o->upper = false
 35 | is argv[3], "-u", an option? Yes | i = 3 ; argc = 5 ; o->times = 2 ; o->upper = false
 40 | a switch needs no value | i = 3 ; argc = 5 ; o->times = 2 ; o->upper = false
@@ -226,7 +226,7 @@ Four details are worth copying:
 
 - **`i >= argc` is checked after `i++`.** If somebody types only `./say -n`, there is no value.
 - **A single `-` is not an option.** The test for `argv[i][1] != '\0'` lets it through as a text. Many programs use `-` for "read from the keyboard, or from whatever is connected to `stdin`".
-- **Start values come first.** `struct options o = {.times = 1};` is the behaviour without any option.
+- **Start values come first.** `struct options o = {.times = 1};` is the behaviour without any option. (`upper` is not named, and so it is `false`.)
 - **An unknown option is an error.** If you ignored it, a typing mistake such as `-U` would go unnoticed.
 
 ### A message that helps
@@ -247,7 +247,7 @@ why: Quotes tell the shell what belongs together. The program never sees them.
 
 ## The environment [Core]
 
-Next to its arguments, every program gets a second list: the **environment**. It consists of texts in the form `NAME=value`, called **environment variables**. The shell hands the list to every program it starts. The command `env` prints it. Here, `grep` picks out four of the lines, and `sort` puts them in order:
+Next to its arguments, every program gets a second list: the **environment**. It consists of texts in the form `NAME=value`, called **environment variables**. The shell hands the list to every program it starts. The command `env` prints it. Here, `grep` picks out the four lines that begin (`^`) with one of these names (`|` means "or"), and `sort` puts them in order:
 
 ```console setup="export HOME=/home/ada LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin TERM=xterm"
 $ env | grep -E '^(HOME|LANG|PATH|TERM)=' | sort
@@ -308,7 +308,7 @@ Go through it from the top:
 
 1. `NAME=value` *in front of* a command holds for this one command only. The next call knows nothing of it.
 2. `GREET_NAME=Alan` as a line of its own creates a variable of the *shell*. Your program does not see it.
-3. `export` puts it into the environment. From now on, every program that this shell starts gets it, until you close the terminal or use `unset`.
+3. `export` puts it into the environment. From now on, every program that this shell starts gets it, until you close the terminal or use `unset`. You can also do both in one line: `export GREET_NAME=Alan`.
 
 ### Everybody gets a copy
 
@@ -340,11 +340,13 @@ $ echo "in the shell: $CITY"
 in the shell: Rome
 ```
 
+`setenv(name, value, replace)` sets a variable. If the last number is 0, a value that exists already stays as it is. It returns 0 if it worked.
+
 The program saw Paris, and so did the new shell that it started with `system`. (This function from `stdlib.h` hands a line to a shell and waits until it has finished.) But your shell still says Rome. Copies are passed down, and nothing comes back up.
 
-`setenv` and `unsetenv` belong to POSIX and not to standard C. That is why this file is translated with `-std=gnu17`.
+`setenv` and `unsetenv` belong to POSIX and not to standard C. That is why this file is compiled with `-std=gnu17`: C17 together with the usual additions of Linux. You know this from [Conditional compilation](09-12-conditional-compilation.md).
 
-This also explains why `cd` cannot be an ordinary program. The working directory is handed down as a copy too. A program that changed it would change only its own. So the shell has to do it itself.
+The same is true for the folder in which one is at the moment, the *working directory*. Each program has its own, and gets it as a copy from the one that starts it. This explains why `cd` cannot be an ordinary program. A program that changed it would change only its own. So the shell has to do it itself.
 
 ## Which setting wins? [Core]
 
@@ -357,7 +359,7 @@ Settings file | `times = 3` | for this user or this computer
 Start value, the weakest | `.times = 1` | if nobody has said anything
 ```
 
-In the program, you go through it from the bottom to the top. Each step may overwrite the one before:
+In the program, you go through it from the bottom to the top. Each step may overwrite the one before. Look at `times` in the next program. It begins with 1. If the variable has a good value, `parse_int` writes this value into `times`. After that, the argument does the same. If a value is wrong, `parse_int` changes nothing. (This small program has no settings file. It would come in between, before the variable.)
 
 ```c file=order.c env="SAY_TIMES=5" args="3"
 #include <errno.h>
@@ -420,9 +422,16 @@ Arguments and environment variables come from outside, like the files of the las
 ::: bug-story A variable that gave orders
 On 24 September 2014, a security hole in the shell `bash` became public. It was soon called **Shellshock**. Stéphane Chazelas had found it and reported it twelve days earlier.
 
-`bash` could hand its own functions down to other shells through the environment. The value of the variable was then the text of the function. When a new `bash` started, it looked for such values and read them in. But it did not stop at the end of the function. Whatever stood behind it was *carried out* as a command.
+In a shell, too, one can write functions. And `bash` could hand them down to other shells through the environment. The value of the variable was then the text of the function, and it began with `() {`. When a new `bash` started, it looked for values with this beginning and read them in. But it did not stop at the end of the function. Whatever stood behind it was *carried out* as a command.
 
-That sounds harmless: whoever can set variables on your computer can normally run commands anyway. But many web servers handed details of a request to other programs in environment variables, for example the name of the visitor's browser. That name was sent by the visitor. If a `bash` was started somewhere behind it, a stranger on the internet could run commands on the server. The first correction did not cover every case, and further ones followed.
+That sounds harmless: whoever can set variables on your computer can normally run commands anyway. But it was not harmless for web servers, the programs that send out internet pages:
+
+1. If somebody opens a page, their browser also sends its own name.
+2. Many web servers started another program to build the page, and gave it this name in an environment variable. Sometimes, this program was written for `bash`, or started one.
+3. An attacker did not send a name, but a text such as `() { :; }; command`: an empty function, and a command behind it.
+4. The new `bash` found the variable, read the function, and carried out the command, on the server.
+
+The first correction did not cover every case, and further ones followed.
 
 What to take from it: a text from outside is *data*. It becomes dangerous as soon as something reads it as instructions. And the environment is a way in, even if nobody typed anything.
 :::
@@ -430,7 +439,7 @@ What to take from it: a text from outside is *data*. It becomes dangerous as soo
 ::: in-firmware No shell, no arguments
 On a microcontroller, there is no shell that starts your program, and so there is nobody who could hand over arguments. `main` is declared as `int main(void)`, and is not meant to return. There is no environment either: in the usual small C libraries, `getenv` finds nothing.
 
-The same task still exists. Settings come from the flash memory, from switches on the board, or as a line over a serial cable. That line then arrives as *one* text. The firmware has to do itself what the shell does here: cut the line into words, and make a list of them. Many devices really use the names `argc` and `argv` for it. You will build such a command line in Part 18.
+The same task still exists. Settings come from the memory of the chip, from small switches, or as a line of text over a cable from a PC. That line then arrives as *one* text. The firmware has to do itself what the shell does here: cut the line into words, and make a list of them. Many devices really use the names `argc` and `argv` for it. You will build such a command line in Part 18.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -488,7 +497,7 @@ normal
 fast
 ```
 
-**How to avoid it:** store the result in a variable, and let the next line be the question about `NULL`. And start your program once with an empty environment: `env -i ./program`.
+**How to avoid it:** store the result in a variable, and check it for `NULL` in the next line. And start your program once with an empty environment: `env -i ./program`.
 :::
 
 ::: mistake Cutting up the text of getenv
@@ -523,17 +532,30 @@ COLOURS is now "red"
 
 **Why:** `getenv` does not hand back a copy, but the address of the original. `strtok` writes `'\0'` into it. The C standard forbids programs to change this text.
 
-**Fixed:** first copy, then cut: `snprintf(copy, sizeof copy, "%s", list)`, with a check whether it was too long.
+**Fixed:** first copy the text into an array of your own, and then cut the copy:
+
+```c part
+char copy[100] = "";
+int length = snprintf(copy, sizeof copy, "%s", list);
+
+if (length < 0 || (size_t)length >= sizeof copy) {
+    return 1;                               /* too long */
+}
+for (char *word = strtok(copy, ","); word != NULL; word = strtok(NULL, ",")) {
+    printf("%s\n", word);
+}
+```
+
 
 **How to avoid it:** always write `const char *value = getenv(...)`. Then the compiler complains as soon as you hand it to `strtok`.
 :::
 
 Some shorter ones:
 
-- **Passwords as arguments.** On many systems, every user can see the arguments of all running programs with `ps -ef`. The shell also stores them in its history. Read secrets from a file, or from `stdin`.
+- **Passwords as arguments.** On many systems, every user can see the arguments of all running programs. (The command `ps -ef` lists them.) The shell also remembers the lines that you have typed, and stores them in a file. Read secrets from a file, or from `stdin`.
 - **`argv[1]` without looking at `argc`.** Without an argument, `argv[1]` is `NULL`.
 - **`if (argv[1] == "-v")`** compares two addresses, and not two texts. Use `strcmp`.
-- **Keeping the result of `getenv` for later.** The text can move or be overwritten when the environment is changed, and the standard even allows each new call of `getenv` to reuse the same place. If you need the value for longer, copy it.
+- **Keeping the result of `getenv` for later.** `getenv` hands back an address. If somebody changes the environment, or even at the next call of `getenv`, there may be another text at this address. If you need the value for longer, copy it.
 - **Usage message on `stdout`.** With `./say > list.txt`, nobody sees it, and it stands in the file.
 
 ::: wondering
@@ -591,11 +613,11 @@ times 1, upper 1
 text hello
 ```
 
-The text `"n:u"` describes the options. A colon means that a value follows. `getopt` hands back one letter for each call, and -1 at the end. It uses global variables: `optarg` points to the value, and `optind` is the index of the first text that is not an option.
+The text `"n:u"` describes the options. A colon means that a value follows. `getopt` hands back one letter for each call, and -1 at the end. Two global variables from `unistd.h` belong to it: `optarg` points to the value, and `optind` is the index of the first text that is not an option.
 
-In the second run, the option comes *after* the text, and is still recognised. This is an addition of glibc: it changes the order of the pointers in `argv`. The POSIX rule is to stop at the first text that is not an option, and other systems do so. A script that is meant to work everywhere puts the options first.
+In the second run, the option comes *after* the text, and is still recognised. This is an addition of the C library of Linux: `getopt` moves the pointers in `argv`, so that the texts come last. The POSIX rule is to stop at the first text that is not an option, and other systems do so. A script that is meant to work everywhere puts the options first.
 
-For long options such as `--size=3`, there is `getopt_long` in `getopt.h`. It is an extension that is not part of POSIX, but Linux, macOS and the BSD systems have it.
+For long options such as `--size=3`, there is `getopt_long` in `getopt.h`. It is an extension that is not part of POSIX, but Linux and macOS have it.
 
 ## One program, many names [Deeper]
 
@@ -637,7 +659,7 @@ $ ls -l bye | cut -c1
 l
 ```
 
-`ln -s` creates a second name for the same file, a *symbolic link*. `cut -c1` shows only the first character of the line: `l` stands for link. BusyBox works like this. It is a single program that contains small versions of hundreds of commands, `ls`, `cp`, `cat` and many more. It is found in many routers and other small Linux devices, because one common program needs less space than hundreds of separate ones.
+(`strrchr` finds the *last* `/`, so `name` is only the part behind it.) `ln -s` creates a *symbolic link*: a small file that only says "look at `many`". If one starts it, the program `many` runs, but `argv[0]` is `./bye`. `cut -c1` shows only the first character of the line: `l` stands for link. The program BusyBox works like this. It is a single program that contains small versions of hundreds of commands, `ls`, `cp`, `cat` and many more. It is found in many routers and other small Linux devices, because one common program needs less space than hundreds of separate ones.
 
 Do not use `argv[0]` for anything that has to be secure. Whoever starts the program chooses this text freely.
 
@@ -645,9 +667,9 @@ Do not use `argv[0]` for anything that has to be secure. Whoever starts the prog
 
 - The standard says: if `argc` is greater than 0, `argv[0]` stands for the name of the program. It may be an empty text if the name is not available. How the other texts come about is implementation-defined.
 - Which names exist in the environment, and how one changes it, is also implementation-defined. Standard C has only `getenv`.
-- `getenv` is safe with several threads only as long as no thread changes the environment. `setenv` in a program with threads is a well-known source of crashes.
+- If a program does several things at the same time (with [threads](13-11-threads.md)), `getenv` is safe only as long as no thread changes the environment. `setenv` in a program with threads is a well-known source of crashes.
 - A third parameter, `int main(int argc, char *argv[], char *envp[])`, is a common extension. POSIX offers the global variable `extern char **environ;` in its place, a list with `NULL` at the end.
-- Arguments and environment lie together at the upper end of the stack when the program starts. Their total size is limited. `getconf ARG_MAX` shows a limit. If it is exceeded, the shell reports `Argument list too long`, for example for `rm *` in a folder with a huge number of files.
+- Arguments and environment lie together at the upper end of the stack when the program starts. Their total size is limited. `getconf ARG_MAX` shows a limit in bytes. If it is exceeded, the shell reports `Argument list too long`, for example for `rm *` in a folder with a huge number of files.
 - On Linux, you can read the arguments of a running process in `/proc/PID/cmdline`, separated by null characters. This is where `ps` gets them from:
 
 ```console
@@ -657,7 +679,7 @@ tr
 \n
 ```
 
-`tr` exchanges characters, here each null character for a new line. `/proc/self` always means the process that is just looking, so `tr` sees its own arguments. The shell removed the quotes, but `\0` was handed over as two characters: only `tr` turns it into the null character.
+`tr` exchanges characters, here each null character for a new line. `/proc/self` always means the process that opens it. Here, the shell first creates a new process. This one opens the file, and then becomes `tr`. So `tr` sees its own arguments. The shell removed the quotes, but `\0` was handed over as two characters: only `tr` turns it into the null character.
 
 ## Exercises [Core]
 
@@ -1001,7 +1023,7 @@ Write `ex4.c`, a program that joins texts: `./ex4 [-s SEPARATOR] [--] TEXT...`
 
 - It prints all texts in one line, with the separator between them.
 - The separator is one space. The variable `JOIN_SEPARATOR` can change it, and `-s` is stronger than the variable. The separator may be empty, and may be longer than one character.
-- `--` ends the options. Any other text at the beginning that starts with `-` is an unknown option.
+- `--` ends the options. Any other text at the beginning that starts with `-` is an unknown option, also a single `-`.
 - Without a text, or with a wrong option, it prints `Usage: join [-s SEPARATOR] [--] TEXT...` on `stderr` and returns 2.
 
 `./ex4 -s ", " red green blue` prints:

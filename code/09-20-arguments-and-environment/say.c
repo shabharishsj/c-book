@@ -56,7 +56,7 @@ static int read_options(int argc, char *argv[], struct options *o)
 static void print_text(const char *text, bool upper)
 {
     for (; *text != '\0'; text++) {
-        putchar(upper ? toupper((unsigned char)*text) : *text);
+        putchar(upper ? toupper((unsigned char)*text) : *text);     /* from ctype.h */
     }
     putchar('\n');
 }
