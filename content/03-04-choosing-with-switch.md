@@ -238,7 +238,7 @@ nearest loop). So the program jumped to the end of the whole `switch`:
 
 Because the important work was missing, some data in the computer was wrong. The computer noticed that and started again, to repair itself. Then it sent its message "I am back", and the same thing happened in the next one.
 
-The code had been checked and tested before. But the mistake showed up only when two messages arrived within a very short time. So remember what a `break` does, and draw the way of the program on paper when `switch` and `if` are mixed.
+The code had been checked and tested before. But the mistake showed up only when a second message arrived very soon after the first one. So remember what a `break` does, and draw the way of the program on paper when `switch` and `if` are mixed.
 :::
 
 ## Mistakes everyone makes [Core]

@@ -225,7 +225,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - 03-04, AT&T, 15 January 1990: users.csc.calpoly.edu/~jdalbey/SWE/Papers/att_collapse
 - 03-05, Zune, 31 December 2008: learn.microsoft.com/archive/blogs/asklar/hello-w0rld0
 - 02-99, Gimli Glider, July 1983: faa.gov/lessonslearned/transportairplane/accidents/CGAUN, en.wikipedia.org/wiki/Gimli_Glider
-- 02-05, Patriot battery, Dhahran 1991: gao.gov/assets/imtec-92-26.pdf
+- 02-05, Patriot battery, Dhahran 1991: gao.gov/assets/imtec-92-26.pdf;
+  why the errors did not cancel: Skeel, SIAM News 1992, www-users.cse.umn.edu/~arnold/disasters/Patriot-dharan-skeel-siam.pdf
 - 02-06, DEL and paper tape: en.wikipedia.org/wiki/Delete_character, history.computer.org/pioneers/bemer.html
 - 02-07, Linux backdoor attempt 2003 (`=` for `==`): blog.citp.princeton.edu/2013/10/09/the-linux-backdoor-attempt-of-2003
 - 02-08, Linux tun check removed by GCC, 2009: nvd.nist.gov/vuln/detail/CVE-2009-1897

@@ -51,14 +51,14 @@ int main(void)
 
 `+`, `-`, `*` and `/` work as you expect, and here `/` keeps the part after the point: `7.0 / 2.0` is 3.5. To print a `double`, you use `%f`, usually with a precision such as `%.2f`.
 
-Such numbers are called **floating-point numbers**. The name comes from the way they are stored: the point is not in a fixed place, but can "float". So the same type holds very small numbers, such as the thickness of a hair
+Such numbers are called **floating-point numbers**. The name comes from the way they are stored: as a row of digits, together with a note that says where the point belongs. So the point can "float" to any place. That is why the same type holds very small numbers, such as the thickness of a hair
 in metres, and very large ones, such as the distance to a star. (There is also a smaller type called `float`. [Part 4](04-13-how-floating-point-works.md) compares them. Until then, always use `double`.)
 
 ### Writing the numbers
 
-A number that you write directly into the code is called a **literal**. The decimal point decides its type:
+A number that you write directly into the code is called a **literal**. If it has a decimal point or an `e` in it, it is a `double`. Otherwise it is an `int`:
 
-| Literal | Type | |
+| Literal | Type | Remark |
 |---|---|---|
 | `7` | `int` | |
 | `7.0` | `double` | the same value, but another type |
@@ -66,7 +66,7 @@ A number that you write directly into the code is called a **literal**. The deci
 | `1.5e3` | `double` | 1.5 with the point moved 3 places to the right: 1500 |
 | `2e-3` | `double` | the point moved 3 places to the left: 0.002 |
 
-The form with `e` is useful for very large and very small numbers. Always write a point, never a comma: `3,5` means something else in C.
+The form with `e` is useful for very large and very small numbers. Always write a point, never a comma: in C, a comma separates two things, so `3,5` is not one number.
 
 `7` and `7.0` look nearly alike. The next section shows how much depends on the difference.
 
@@ -165,13 +165,13 @@ A type in round brackets in front of a value is called a **cast**. `(double)poin
 
 Look closely at what the cast applies to. It takes only the thing directly after it. In `(double)points / games`, that is `points`. So the division has a `double` on its left side, and the rule from above does the rest. With `(double)(points / games)`, you would convert the result, and that is too late: 7.0.
 
-The other direction works as well. `(int)7.8` cuts off everything after the point. To *round* a positive number, add 0.5 first: `(int)(7.8 + 0.5)` is 8, and `(int)(7.3 + 0.5)` is 7. For numbers that are only shown, you do not need this. `%.0f` rounds by itself.
+The other direction works as well. `(int)7.8` cuts off everything after the point. To *round* a positive number, add 0.5 first. If the part after the point is one half or more, the sum passes the next whole number, and that one is left after the cut: `(int)(7.8 + 0.5)` is `(int)8.3`, so 8. `(int)(7.3 + 0.5)` is `(int)7.8`, so 7. For numbers that are only shown, you do not need this. `%.0f` rounds by itself.
 
-A cast says to the compiler: "I know what I am doing." So use one only when you really do.
+A cast also silences the compiler. If a conversion loses something, some warning options report it, but not if there is a cast. So use a cast only when you have thought about what is lost.
 
 ## Why 0.1 is not 0.1 [Core]
 
-Now back to the surprise. Try to write one third as a decimal number: 0.3333... You never finish. With ten digits, the number is very close to one third, but it is not equal to it. The reason is that 3 does not fit into the powers of ten.
+Now back to the surprise. Try to write one third as a decimal number: 0.3333... You never finish. With ten digits, the number is very close to one third, but it is not equal to it. The reason is that you cannot divide 10, 100 or 1000 by 3 without a remainder.
 
 The computer has the same problem with other numbers, because it works in binary. After the point, the places in binary are worth 1/2, 1/4, 1/8, 1/16 and so on. With these, some numbers can be written exactly:
 
@@ -181,7 +181,7 @@ The computer has the same problem with other numbers, because it works in binary
 | three quarters, 0.75 | `0.11` | 1/2 + 1/4 |
 | one tenth, 0.1 | `0.000110011001100...` | it never ends |
 
-A `double` has 64 bits. When they are used up, the rest is cut away and rounded. So what is stored for 0.1 is not 0.1, but the nearest number that fits:
+A `double` has 64 bits, so the row has to stop somewhere. It is rounded at the last place. So what is stored for 0.1 is not 0.1, but the nearest number that fits:
 
 ```c file=tenth.c
 #include <stdio.h>
@@ -203,9 +203,18 @@ int main(void)
 
 The digits after the row of zeros are not random. They belong to the number that is really stored.
 
-This explains the program at the beginning. 0.1 and 0.2 are both stored a little too large. Their sum is rounded once more, to the nearest number that a `double` can hold, and that one begins with 0.30000000000000004.
+This explains the program at the beginning. These are the numbers that are really stored, with 20 digits after the point:
 
-The difference is tiny. The stored value agrees with the number you wrote in about the first 15 digits. That is enough to measure the distance from here to the Moon to less than the thickness of a hair. With `%.2f`, you do not see anything of it.
+| You write | Stored is | |
+|---|---|---|
+| `0.1` | 0.10000000000000000555 | a little too large |
+| `0.2` | 0.20000000000000001110 | a little too large |
+| `0.1 + 0.2` | 0.30000000000000004441 | two small errors together, and rounded once more |
+| `0.3` | 0.29999999999999998890 | a little too small |
+
+So the sum of 0.1 and 0.2 is not the same stored number as 0.3. With 17 digits, you can see the difference.
+
+The difference is tiny. The stored value agrees with the number you wrote in about the first 15 digits. That is very exact: if you stored the distance from here to the Moon like this, the error would be smaller than the thickness of a hair. With `%.2f`, you do not see anything of it.
 
 ::: mental-model A ruler
 Imagine a ruler with very fine marks. You can put a number only *on a mark*, never between two of them. 0.5 and 0.75 have a mark. 0.1 has none, so it is put on the nearest one. Every calculation ends on a mark again, and each time a tiny error may be added.
@@ -215,17 +224,17 @@ Imagine a ruler with very fine marks. You can put a number only *on a mark*, nev
 
 What does that mean for your programs? Three rules are enough for now:
 
-1. **Do not expect exact results.** Ten times 0.1, added up, is not exactly 1.
+1. **Do not expect exact results.** If you add 0.1 ten times, the sum is not exactly 1.
 2. **Print with a sensible precision.** Nobody needs to see 17 digits.
-3. **Count in whole numbers whenever you can.** Money in cents, time in seconds or milliseconds. An `int` is always exact.
+3. **Count in whole numbers whenever you can.** Money in cents, time in seconds or milliseconds. Whole numbers are stored exactly in an `int`, and adding them up gives no rounding errors.
 
 ::: bug-story A clock that was a third of a second wrong
-A Patriot is a system that shoots down attacking missiles. On 25 February 1991, during the Gulf War, a Patriot in Dhahran in Saudi Arabia did not stop a missile. It hit a building where soldiers were living, and 28 people died.
+A Patriot is a system that shoots down attacking missiles. On 25 February 1991, during the Gulf War, a Patriot in Dhahran in Saudi Arabia did not stop a missile. The missile hit a building where soldiers were living, and 28 people died.
 
 The reason was the number 0.1:
 
 1. The system had a clock that counted tenths of a second, as a whole number. When it needed the time in seconds, it multiplied this number by 0.1.
-2. The 0.1 was stored with only 24 bits. So it was a tiny bit too small, and the calculated time was a tiny bit too early.
+2. The 0.1 was stored with only 24 bits, and the rest was cut off. So it was a tiny bit too small, and the calculated time was a tiny bit too small as well.
 3. The longer the system ran, the larger the clock's number became, and the larger the error:
 
 | Running for | Tenths of a second | Error of the time |
@@ -233,10 +242,11 @@ The reason was the number 0.1:
 | 1 hour | 36,000 | about 0.003 seconds |
 | 100 hours | 3,600,000 | about 0.34 seconds |
 
-4. On that day, the system had been running for about 100 hours. To follow a missile, it had to calculate where the missile would be next. In a third of a second, a missile flies
-   more than 500 metres. So the system looked in the wrong place, and saw nothing there.
+4. To follow a missile, the system looks at it twice. From the time between the two looks, it calculates where the missile will be next. If both times are wrong by the same amount, that does no harm: the difference is still right.
+5. But the software had been improved some time before. In some places, it now calculated the time with a more exact 0.1, and in other places still with the old one. So one time was right, and the other one was 0.34 seconds too small.
+6. In 0.34 seconds, a missile flies more than 500 metres. So the system looked for it in the wrong place, saw nothing there, and did not shoot.
 
-A corrected version of the software arrived the day after. A small error does not stay small if it is multiplied by a few million.
+A corrected version of the software arrived the day after. The error in the number 0.1 was tiny, but it was multiplied by 3,600,000.
 :::
 
 ::: in-firmware Many chips cannot do this at all
@@ -266,7 +276,7 @@ int main(void)
 
 **What you see:** 52 degrees. 20 degrees Celsius are 68 degrees Fahrenheit. There is no warning.
 
-**Why:** `9 / 5` is worked out first, with two `int`s. It gives 1, not 1.8.
+**Why:** `9 / 5` is worked out first, with two `int`s. It gives 1, not 1.8. So the program calculates 1 * 20 + 32.
 
 **Fixed:** make one of the two numbers a `double`:
 
@@ -321,8 +331,8 @@ Some shorter ones:
 
 - **`%d` for a `double`, or `%f` for an `int`.** GCC warns you. Choose the letter that fits the value, or use a cast.
 - **`%` with a `double`.** `7.5 % 2` is an error: `invalid operands to binary %`. ("Binary" means here that the operator has two operands. It has nothing to do with zeros and ones.) The remainder exists only for whole numbers.
-- **A comma in place of the point.** `double x = 3,5;` gives a confusing message about `expected identifier`.
-- **Asking whether two `double`s are equal.** After a few calculations, they rarely are, not to the last bit. [Part 4](04-14-strange-floating-point-values.md) shows how to compare them.
+- **A comma in place of the point.** `double x = 3,5;` gives the message `expected identifier`. After the comma, GCC expects the name of a second variable, as in `double x = 3, y = 4;`.
+- **Expecting two `double`s to be equal.** After a few calculations, they rarely are, not to the last bit. [Two chapters later](02-07-true-false-and-comparing.md), you will learn how to compare numbers, and in [Part 4](04-14-strange-floating-point-values.md) how to do it with `double`s.
 
 ::: wondering
 **Why does C not simply store 0.1 exactly?** It would need another way to store numbers, in decimal digits. That exists, and banks use it, but it is slower. For measurements, the tiny error does not matter, because no thermometer is that good.
@@ -379,9 +389,9 @@ So the *order* and the *number* of steps can change the last digits. Both result
 An `int` on your computer ends at about 2.1 billion. What does `(int)3e10` give? The behaviour is undefined if the whole part of the number does not fit into the new type. You may get the largest or the smallest `int`, 0, or something else. If a number comes from
 outside, check its size before you convert it.
 
-The other direction can lose something, too, but only with larger types than `int`. A `double` holds every `int` of 32 bits exactly. A whole number with 64 bits may need more digits than a `double` has, and then it is rounded.
+The other direction is safe for an `int`: a `double` can hold each of its values exactly. In Part 4, you will meet types for much larger whole numbers. Those may need more digits than a `double` has, and then the number is rounded.
 
-The standard does not require the format that this chapter describes. Practically all computers use it. It is called IEEE 754.
+How the 64 bits of a `double` are used is described in a document called IEEE 754. The C standard does not demand that a compiler follows it. But practically all computers do.
 
 ## Exercises [Core]
 
@@ -389,7 +399,7 @@ Save your answers in `my-work/02-05/`, and check them from there with
 `python3 ../../tools/try.py 02-05 1`.
 
 ::: exercise 1 Predict, then change
-Which of these lines print a number with something other than zeros after the point? Decide first, then save the program as `ex1.c` and run it.
+What does each of the four lines print? In which of them is the part after the point lost? Decide first, then save the program as `ex1.c` and run it.
 
 ```c file=ex1-start.c
 #include <stdio.h>
