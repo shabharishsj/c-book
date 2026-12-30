@@ -32,13 +32,14 @@ What is wrong? The bytes are right. But the number lies at the wrong *address*. 
 
 ## What the processor wants [Core]
 
-Memory looks like a row of single bytes. In truth, the processor fetches it in groups, for example of 4 or 8 bytes. Such groups begin at 0, 4, 8, 12 and so on. If an `int` lies exactly on such a group, one access is enough. If it lies across the border, *two* are needed, and the pieces have to be put together:
+Memory looks like a row of single bytes. In truth, a processor fetches it in groups. How large they are differs. Let us take a simple processor with groups of 4 bytes. They begin at 0, 4, 8, 12 and so on. If an `int` lies exactly on such a group, one access is enough. If it lies across the border, *two* are needed, and the pieces have to be put together:
 
 ```layers alt="Memory in groups of four bytes. An int at address 4 fills one group. An int at address 9 lies in two groups, so two accesses are needed."
 Group | addresses | what lies there | to read it
-1 | 4 to 7 | A A A A | A at address 4: one access, group 1
-2 | 8 to 11 | . B B B | B at address 9: two accesses, group 2 ...
-3 | 12 to 15 | B . . . | ... and group 3
+1 | 0 to 3 | . . . . | 
+2 | 4 to 7 | A A A A | A at address 4: one access, group 2
+3 | 8 to 11 | . B B B | B at address 9: two accesses, group 3 ...
+4 | 12 to 15 | B . . . | ... and group 4
 ```
 
 This rule is called **alignment**: an object of a certain type may lie only at addresses that are divisible by a certain number. For the simple types, this number is mostly equal to their size:
@@ -57,9 +58,9 @@ What happens if the rule is broken? For C, the answer is short: **undefined beha
 - Some older ones silently ignore the last bits of the address, and deliver something else.
 - With `-O2`, the compiler can assume that the rule is kept, and choose instructions that fail otherwise, also on a PC.
 
-(There is even a second rule that the first program breaks: a row of bytes may not simply be read as if it were an `int`, not even at a suitable address. Both problems have the same solution.)
+(There is even a second rule that the first program breaks. You know it from [Void pointers](06-09-void-pointers.md): the compiler may assume that an `int *` leads only to real `int`s, and not to an array of `unsigned char`. So the program would be wrong even at a suitable address. Both problems have the same solution.)
 
-Normally, you do not have to do anything. The compiler places every variable correctly, `malloc` gives suitable addresses, and in an array, each element follows the rule by itself. You break it only if you *turn an address into another type yourself*. The sanitizer sees it:
+Normally, you do not have to do anything. The compiler places every variable correctly, `malloc` gives suitable addresses, and in an array, each element follows the rule by itself. You can break it only if you *turn an address into another type yourself*. The sanitizer sees it. (The address in its message ends with `1`, so it cannot be divisible by 4.)
 
 ```output for=packet.c tool=sanitizer match="misaligned address" lines=1-1
 packet.c:8:5: runtime error: load of misaligned address 0x6d9fbb8f0021 for type 'int', which requires 4 byte alignment
@@ -69,14 +70,14 @@ packet.c:8:5: runtime error: load of misaligned address 0x6d9fbb8f0021 for type 
 ::: mental-model Eggs in a box
 In the supermarket, eggs come in boxes of six, and the packing machine can grip only whole boxes. If your six eggs lie exactly in one box, one grip is enough. If they are spread over the end of one box and the beginning of the next one, the machine must grip twice, and sort them out. And some machines simply say: "I do not do that."
 
-**Where this breaks down:** a person takes six eggs from wherever they are. The machine is faster precisely because it does not deal with special cases.
+**Where this breaks down:** eggs from two boxes are still eggs, and the customer notices nothing. In C, such an access is not only slow. It is undefined behaviour, and the program can do anything.
 :::
 
 ## Reading numbers out of bytes [Core]
 
 So how do you do it right with the packet? There are two safe ways.
 
-**1. Copy the bytes with `memcpy` into a real variable.** This one lies at a suitable address, because the compiler has placed it:
+**1. Copy the bytes with `memcpy` into a real variable.** This variable lies at a suitable address, because the compiler has placed it:
 
 ```c file=copy-out.c
 #include <stdint.h>
@@ -164,13 +165,13 @@ largest normal one: 16
 buffer divisible by 64: 1
 ```
 
-`max_align_t` from `stddef.h` is a type with the largest alignment that normal types need. On a 64-bit PC, it is 16. Now you know where the 16 of the last chapter comes from: `malloc` does not know what you want to store. So it gives every address an alignment that is enough for *all* normal types.
+`max_align_t` from `stddef.h` is a type with the largest alignment that the basic types of C need. On a 64-bit PC, it is 16, because of `long double`. Now you know where the 16 of the last chapter comes from: `malloc` does not know what you want to store. So it gives every address an alignment that is enough for *all* normal types.
 
 What does one need more for?
 
 - **Special instructions** that process 16, 32 or 64 bytes at once often want to have their data aligned in this way.
-- **Hardware** that fetches data from memory by itself (*DMA*) often demands it in the manual of the chip.
-- **Speed**: the processor fetches memory in pieces of 64 bytes. Sometimes it is worth having a table begin exactly at such a border. ([The next chapter](07-08-virtual-memory-and-cache.md) explains these pieces.)
+- **Hardware** that reads and writes memory by itself, without the processor (*DMA*, "direct memory access"). The manual of the chip then says which alignment it needs.
+- **Speed**: the processor of a PC fetches memory in pieces of 64 bytes. Sometimes it is worth having a table begin exactly at such a border. ([The next chapter](07-08-virtual-memory-and-cache.md) explains these pieces.)
 
 ### On the heap
 
@@ -198,7 +199,7 @@ int main(void)
 divisible by 64: 1
 ```
 
-The alignment must be a power of two that the system supports. The size should be a multiple of it. C11 demanded this, and later the rule was relaxed. Whoever keeps to it is always right. You give the memory back with the normal `free`.
+The alignment must be a power of two that the system supports. Choose a size that is a multiple of the alignment, so here 64, 128, 192 and so on. (The first version of C11 demanded this. Later versions allow other sizes as well, but not every library does.) You give the memory back with the normal `free`. On Windows, this function does not exist. The last section names the replacement.
 
 ```flow alt="Do you have an address and want to read a number of a certain type there? Does it come from a variable, an array or malloc of this type? Then read directly. If it comes from a row of bytes, copy with memcpy or put it together with shifts."
 You want to read an `int` at the address `p` -> Has a real `int` been stored there, in a variable, an array of `int` or memory from `malloc`? -yes-> `*p` is fine [good]
@@ -206,7 +207,9 @@ Has a real `int` been stored there, in a variable, an array of `int` or memory f
 ```
 
 ::: in-firmware The hard fault after the update
-A device receives messages by radio. The program reads the length from the message with `*(uint16_t *)(message + 3)`. In the test, everything works, for years. Then somebody adds one byte to the beginning of the message. Now the number lies at an odd address, and the processor, a small Cortex-M0, stops with a *hard fault*. Its larger relatives, such as the Cortex-M4, do it without complaint for a single number. But they also have instructions that load two or more numbers at once, and these stop as well.
+A device receives messages by radio. The program reads the length from the message with `*(uint16_t *)(message + 2)`. `message` begins at an even address, so this one is even, too, and everything works for years. Then the message gets one more byte at the beginning. The programmer changes the line to `message + 3`. Now the number lies at an odd address, and the processor, a small Cortex-M0, stops with a *hard fault*.
+
+Larger processors of the same family, such as the Cortex-M4, can read a single number from an odd address. But they also have instructions that load two or more numbers at once, and these stop there as well. Which instruction is used, the compiler decides.
 
 That is why one often reads in coding rules for firmware: never turn a pointer to bytes into a pointer to something larger.
 :::
@@ -238,13 +241,15 @@ silence.c:10:20: runtime error: load of misaligned address 0x6f46e54f0021 for ty
 [...]
 ```
 
-**What you see:** it "works", and no warning. (Whether the sanitizer reports something depends on where `line` happens to lie.)
+GCC has a warning for a cast from bytes to `int *` at a wrong address, `-Wcast-align=strict`. Here, somebody has got rid of it with a detour.
+
+**What you see:** it "works", and there is no warning. (Whether the sanitizer reports something depends on where `line` happens to lie.)
 
 **Why:** through the `void *`, the compiler no longer sees that bytes are being turned into an `int`.
 
 **Fixed:** `int n; memcpy(&n, line + 1, sizeof n);`
 
-**How to avoid it:** compile with `-Wcast-align=strict`. Then GCC warns about direct casts of this kind, also on a PC. Against the detour through `void *`, only attention helps, and the sanitizer.
+**How to avoid it:** compile with `-Wcast-align=strict`, and do not work around the warning. Against the detour through `void *`, only attention helps, and the sanitizer.
 :::
 
 ::: mistake Aligning only the beginning
@@ -254,7 +259,7 @@ You request a buffer with `aligned_alloc(16, 160)` and divide it into parts your
 
 **Why:** the alignment of the buffer says something about its *beginning*, and nothing about the places in it.
 
-**Fixed:** round up each place: `(place + a - 1) / a * a` is the next one that is divisible by `a`.
+**Fixed:** round up each place. If `place` is the first free place and `a` the alignment, take `(place + a - 1) / a * a`. The division drops the remainder. For the place 10 and the alignment 4: 10 + 3 is 13, 13 / 4 is 3, and 3 * 4 is 12. So the `int` goes to place 12.
 
 **How to avoid it:** whoever divides memory by hand must take care of the alignment for each piece. The arena from [How a heap works](07-06-how-a-heap-works.md) did that by rounding everything up to 16.
 :::
@@ -264,7 +269,7 @@ Some shorter ones:
 - **`alignas(3)`.** Only powers of two are allowed.
 - **`alignas(1) int n;`.** One can only demand more, and never less than the type needs.
 - **`realloc` with memory from `aligned_alloc`.** It is allowed, but the new piece has only the normal alignment.
-- **"It works on my PC."** With alignment, this says less than with almost anything else.
+- **"It works on my PC."** A PC hides most mistakes with alignment. On another processor, the same program can stop.
 
 ::: wondering
 **How do I see whether an address fits?** Turn it into a `uintptr_t`, and look at the remainder: `(uintptr_t)p % 4 == 0`.
@@ -275,15 +280,15 @@ Some shorter ones:
 :::
 
 ::: tip One function per number format
-Write small functions such as `read_u16`, `read_u32` and `write_u32`, and use only these for data from outside. Then you have the alignment, the order of the bytes and the signs under control in *one* place. You will need them again and again, for files, networks and sensors.
+Write small functions such as `read_u16`, `read_u32` and `write_u32`, and use only these for data from outside. Then the alignment and the order of the bytes are taken care of in *one* place. You will need them again and again, for files, networks and sensors.
 :::
 
 ::: bug-story The PC that was no longer patient
-"On a PC, it works nevertheless, only a little slower." The developers of the database MariaDB thought so, too. In their program, there were loops that wrote 16-bit numbers to addresses that were not even. For years, that did no harm.
+"On a PC, it works nevertheless, only a little slower." The developers of the database MariaDB thought so, too. In their program, there were loops that wrote 16-bit numbers one after the other, beginning at an odd address. For years, that did no harm.
 
-In 2013, they compiled it with a newer GCC, and the program crashed. The compiler had learned to combine simple loops: in place of eight numbers one after the other, it wrote all eight at one stroke, with an instruction for 16 bytes. And *this* instruction does demand alignment, also on a PC. The compiler had relied on the rule being kept.
+In 2013, they compiled it with a newer GCC, and the program crashed. The compiler had learned to combine simple loops: in place of eight numbers one after the other, it wrote all eight at one stroke, with an instruction for 16 bytes. And *this* instruction demands an address that is divisible by 16, also on a PC. Normally, a compiler can prepare for that: it lets the loop write single numbers first, until it comes to such an address, and only then uses the large instruction. From an even address, one always gets there in steps of 2. From an odd one, *never*. The compiler had relied on the rule being kept, and the large instruction was used at a wrong address.
 
-They reported it as a bug in GCC. The answer was: not a bug. The rule had been broken all the time. It had only not been noticed.
+They reported it to the developers of GCC as a bug. The answer was: this is not a bug. The rule had been broken all the time. It had only not been noticed.
 :::
 
 ## Rounding with bit masks [Deeper]
@@ -317,7 +322,7 @@ int main(void)
 18 -> 32
 ```
 
-For `a` = 16, `a - 1` is `1111` in binary. `~(a - 1)` therefore has zeros in the last four places, and the `&` [clears](04-12-bitwise-basics.md) them. What remains is divisible by 16. By adding 15 first, one gets the next larger one, and not the smaller one. You will meet this line in almost every program that manages memory. In the same way, `(p & (a - 1)) == 0` asks whether an address is aligned.
+For `a` = 16, `a - 1` is `1111` in binary. `~(a - 1)` therefore has zeros in the last four places, and the `&` [clears](04-12-bitwise-basics.md) them. What remains is divisible by 16. Without the addition, the number would be rounded *down*. By adding 15 first, one gets the next multiple of 16 above it. (And 16 itself stays 16.) You will meet this line in almost every program that manages memory. In the same way, `((uintptr_t)p & (a - 1)) == 0` asks whether the address `p` is aligned.
 
 ## The exact rules [Expert]
 
@@ -326,7 +331,7 @@ For `a` = 16, `a - 1` is `1111` in binary. `~(a - 1)` therefore has zeros in the
 - `_Alignof` and `_Alignas` are in C since C11. In C23, `alignof` and `alignas` are keywords, and `stdalign.h` is empty.
 - An alignment above that of `max_align_t` is called *extended*. Whether it is supported is implementation-defined. GCC supports it for static variables, for local ones and for `aligned_alloc`.
 - `aligned_alloc` is not available on Windows. There, it is called `_aligned_malloc`, and needs `_aligned_free`. On older Unix systems, there is `posix_memalign`.
-- With `__attribute__((packed))`, GCC gives a structure or a variable the alignment 1, and then reads it carefully byte by byte if necessary. A normal pointer to a member of it is dangerous again.
+- GCC has an addition, `__attribute__((packed))`, with which one can give data the alignment 1. It comes in [Struct layout](08-06-struct-layout.md).
 - `long double` has the alignment 16 on 64-bit PCs. On 32-bit x86 Linux, `double` in a structure has only the alignment 4. So these numbers belong to the system, and not to the type.
 
 ## Exercises [Core]
@@ -359,7 +364,7 @@ int main(void)
 1008: int 1, double 1
 ```
 
-Save it as `ex1.c`, and change the four addresses, so that the pairs `1 0`, `0 0`, `1 1` and `1 0` come out, in this order. All four must lie between 2000 and 2012.
+Save it as `ex1.c`, and change the four addresses, so that the pairs `1 0`, `0 0`, `1 1` and `1 0` come out, in this order. All four must lie between 2000 and 2012, each one must be larger than the one before, and the second one must be odd and as small as possible.
 
 ::: hint
 Divisible by 8 always means divisible by 4 as well. Divisible by 4 but not by 8 are 2004 and 2012.
@@ -392,7 +397,6 @@ int main(void)
 2012: int 1, double 0
 ```
 
-`try.py` compares the exact output, so it accepts only these four addresses. Others, such as 2006 for the second one, are just as right.
 :::
 :::
 
@@ -463,7 +467,7 @@ type 3, length 258, serial 1000000
 :::
 
 ::: exercise 3 Repair the measurement
-Three measurements of the type `float` have been written into a row of bytes, directly behind a text of 5 letters. The program should print `temp: 20.1 21.0 19.5`. It has three mistakes. Compile it with the sanitizers. Save it as `ex3.c`.
+Three measurements of the type `float` have been written into a row of bytes, directly behind the 5 characters `temp:`. The program should print `temp: 20.1 21.0 19.5`. It has three mistakes. Save it as `ex3.c`, and compile it with the sanitizers.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -493,7 +497,7 @@ How many bytes are 3 `float`s? And does the text in the packet have an end mark?
 :::
 
 ::: hint
-For the text, `%.5s` helps. For the numbers, copy them *back* into a real array of `float`.
+For the text, use `%.5s`. It prints at most 5 characters, and then it needs no end mark. For the numbers, copy them *back* into a real array of `float`.
 :::
 
 ::: solution
@@ -528,7 +532,7 @@ temp: 20.1 21.0 19.5
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` with a function `size_t place_for(size_t *used, size_t size, size_t alignment)`. It hands back the next suitable place in a buffer, and makes `*used` larger accordingly. With it, place the following things one after the other: a `char`, a `double`, another `char`, an `int`, a `short`. Print each place, and at the end how many bytes are used, and how many of them are gaps:
+Write a program `ex4.c` with a function `size_t place_for(size_t *used, size_t size, size_t alignment)`. Imagine a buffer that begins at a suitable address. You do not need to create it, only to calculate. A *place* is a number of bytes, counted from its beginning, and `*used` says how many bytes are already in use. The function hands back the next suitable place for something with this size and alignment, and makes `*used` larger accordingly. With it, place the following things one after the other: a `char`, a `double`, another `char`, an `int`, a `short`. Print each place, and at the end how many bytes are used, and how many of them are gaps:
 
 ```
 char   at 0
@@ -546,7 +550,7 @@ First round `*used` up to a multiple of the alignment. This is the place. Then a
 :::
 
 ::: hint
-The gaps are the used bytes minus the sum of all sizes: 1 + 8 + 1 + 4 + 2 = 16.
+The gaps are the used bytes minus the sum of all sizes. The sum is 1 + 8 + 1 + 4 + 2 = 16, and 26 - 16 = 10.
 :::
 
 ::: solution
@@ -592,7 +596,7 @@ From the largest to the smallest (`double`, `int`, `short`, `char`, `char`), the
 :::
 
 ::: challenge 5 Your own aligned_alloc
-Write `void *my_aligned_alloc(size_t alignment, size_t size)` and `void my_aligned_free(void *p)`, only with `malloc` and `free`. `alignment` is a power of two and at least 8.
+Write `void *my_aligned_alloc(size_t alignment, size_t size)` and `void my_aligned_free(void *p)`, only with `malloc` and `free`. `alignment` is a power of two and at least 8, the alignment of a pointer. (You will store one there.) If `malloc` fails, the function hands back `NULL`, too.
 
 The idea: request more than necessary, and look for the next suitable address in it. But `free` needs the *original* address later. So store it directly in front of the address that you hand back.
 
@@ -603,7 +607,7 @@ You need `size + alignment - 1` bytes, so that there is always a suitable place,
 :::
 
 ::: hint
-Start at `(uintptr_t)raw + sizeof(void *)`, and round up. How far this is from the beginning, you get by subtraction. Then use this distance with an `unsigned char *`, because a pointer should always be formed from the piece to which it belongs. (See [Where an address comes from](06-09-void-pointers.md).) Store the address with `memcpy`.
+Let `unsigned char *raw` be the address from `malloc`. Three steps: calculate `(uintptr_t)raw + sizeof(void *)` and round it up. Subtract `(uintptr_t)raw` from it. This is the distance from the beginning. Your result is `raw + distance`, because a pointer should always be formed from the piece to which it belongs. (See [Where an address comes from](06-09-void-pointers.md).) Store the address with `memcpy`.
 :::
 
 ::: solution
@@ -724,4 +728,4 @@ why: Bytes may lie anywhere, and the shifts determine their order.
 | the same on the heap | `aligned_alloc(64, 512)` |
 :::
 
-"The processor fetches memory in groups": that was only half of the truth. Between it and the memory, there are several more stations, and the addresses that you see are not even the real ones. In the last chapter of this part, you look at the way of a single number, from the memory chip to the register.
+"The processor fetches memory in groups": that was only half of the truth. Between it and the memory, there are several more stations, and the addresses that you see are not even the real ones. In the last chapter of this part, you look at the way of a single number, from the memory chip into the processor.
