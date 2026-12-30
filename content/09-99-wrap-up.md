@@ -1,8 +1,15 @@
 # Part 9 wrap-up
 
-In January 2016, some owners of a well-known thermostat woke up in a cold house. The device on the wall was a Nest: connected to the internet, with software that updates itself. One of these updates had contained a mistake that emptied the battery. The company's co-founder said that the update had come in December, but that the mistake had not shown itself until January. The company spoke of a small part of its customers. It also disputed that the update had switched off the heating itself, and named the wiring in some houses as a reason. For the people concerned, the result was the same: the display was dark, and it was winter.
+In January 2016, some owners of a well-known thermostat woke up in a cold house. The device on the wall was a Nest. It is connected to the internet, and its software updates itself. This is what had happened:
 
-A thermostat is a small program. But as soon as it is in a real house, questions come up that no menu loop asks. What happens when it starts again? What does it do if its own memory contains nonsense? How do you change one part without breaking the others?
+1. In December, the devices received a new version of their program. There was a mistake in it.
+2. For about two weeks, nobody noticed anything.
+3. Then the mistake showed itself: in some devices, the battery inside ran empty.
+4. Without power, the device could no longer switch the heating. The display was dark, and it was winter.
+
+The company said that only a small part of its customers was affected, and sent out a correction.
+
+A thermostat is a small program. But in a real house, people rely on it, and its program is changed again and again. So new questions come up. How do you change one part without breaking the others? How do you test each part by itself? And what does the new program do with the settings that the old one has stored, or if they are damaged?
 
 Your thermostat gets its answers in this wrap-up. It is divided into modules, and it remembers what you have chosen. If its file is damaged, it still heats.
 
@@ -66,7 +73,7 @@ The settings are in a small text file. Anybody can read it, and repair it with a
 | Line | Meaning |
 |---|---|
 | starts with `#`, or is empty | is passed over |
-| `version = 1` | must be there. If it is missing, the file counts as damaged, but the other lines are still used. If the number is higher: do not read the file, and do not overwrite it |
+| `version = 1` | must be there. If it is missing or not a usable number, the file counts as damaged, but the other lines are still used. If the number is higher than 1: do not read the file, and do not overwrite it |
 | `target = 21.5` | 5.0 to 30.0 degrees |
 | `mode = frost` | `auto`, `frost` or `off` |
 | any other key | is passed over, it may come from a later version |
@@ -77,7 +84,7 @@ Which file it is, is decided by the rule from [Arguments and environment](09-20-
 
 Ask for each part of version 4: *why would I have to change this?* Whatever has the same reason belongs together.
 
-| Module | Changes if ... | Knows about |
+| Module | Changes if ... | Uses (with `#include`) |
 |---|---|---|
 | `history` | the ring is to work differently | nothing else |
 | `device` | the heating is to behave differently | `history` |
@@ -93,11 +100,11 @@ Ask for each part of version 4: *why would I have to change this?* Whatever has 
 `history` | ring of readings | uses nobody
 ```
 
-The arrows of `#include` point only downwards. `device.c` contains no `printf` and no `fopen`. It would run on a chip without a screen and without a disk, as it is. That is the test for whether the cut is right.
+Each module includes only what is below it. `device.c` contains no `printf` and no `fopen`. It would run on a chip without a screen and without a disk, as it is. That is the test for whether the cut is right.
 
 ### One new structure
 
-In version 4, target and mode stood among the other members of `struct thermostat`. Now they get a structure of their own:
+In version 4, target and mode stood among the other members of `struct thermostat`. Now they get a structure of their own. It stands in `device.h`, because the device works with it:
 
 ```c part
 /* What the user has chosen. This part survives a restart. */
@@ -111,7 +118,11 @@ This is the most important decision of the version. What must be stored, and wha
 
 ### Reading without trust
 
-The file comes from outside, even if your own program has written it. Somebody may have edited it, and a disk can be full. So each line is checked, and the result says what was found:
+The file comes from outside, even if your own program has written it. Somebody may have edited it, and a disk can be full. So each line is checked.
+
+What happens to a value that is missing or wrong? For this, there is a simple agreement. The caller first puts the start values into `struct settings`. `storage_read` changes only those for which it finds a good line. So whatever is missing keeps its start value. (`START_TARGET`, 200 tenths of a degree, and `MODE_AUTO` are the ones from version 4.)
+
+And the result says what was found:
 
 ```c part
 enum storage_result {
@@ -134,7 +145,7 @@ bool storage_save(const char *name, const struct settings *s);
 
 `storage_read` and `storage_write` work with a stream that is already open. `storage_load` and `storage_save` get the name of a file, open it, call one of the others, and close it.
 
-The results stand for five different situations, and `main` reacts differently to them. "Missing" is the normal case at the very first start, and not an error. With "damaged", a heating should *go on* with sensible values: a cold house is worse than a forgotten target. With "newer", the program stops, because the next `Saved.` would destroy settings that it does not understand.
+The results stand for five different situations, and `main` reacts differently to them. "Missing" is the normal case at the very first start, and not an error. (`fopen` gives `NULL`, and `errno` is `ENOENT`. With any other reason, it is "failed".) With "damaged", a heating should *go on* with sensible values: a cold house is worse than a forgotten target. With "newer", the program stops. It does not understand all the settings in the file, and would destroy them when it stores its own.
 
 ```flow alt="Is there a file? No: use the start values. Is its version newer? Yes: stop, do not touch it. Are all lines usable? Yes: use the settings. No: warn, and use the start value for each bad line."
 Is there a file? -yes-> Was it written by a newer version of the program? -no-> Can all lines be used? -yes-> Use the settings [good]
@@ -145,16 +156,17 @@ Can all lines be used? -no-> Print a warning, and use the start value for each b
 
 ### Step by step
 
-1. **Copy version 4** (yours, or the solution from [Part 8](08-99-wrap-up.md)) to `my-work/09-99/ex1/ex1.c`. This time, the program gets a folder of its own, because it has several files. Record its output for an input file, as in Part 8.
-2. **Move `history` out.** Type and prototypes to `history.h`, functions to `history.c`. Remove `static` from the functions that others call. Translate: `gcc -std=c17 -Wall -Wextra -Wpedantic *.c -o thermostat`. Compare the output with `diff`.
+1. **Copy version 4** (yours, or the solution from [Part 8](08-99-wrap-up.md)) to `my-work/09-99/ex1/ex1.c`. This time, the program gets a folder of its own, because it has several files. Record its output for an input file, as in Part 8: `./thermostat < input.txt > old.txt`.
+2. **Move `history` out.** Type and prototypes to `history.h`, functions to `history.c`. Remove `static` from the functions that others call. Translate: `gcc -std=c17 -Wall -Wextra -Wpedantic *.c -o thermostat`. (`*.c` means all files that end in `.c`.) Run it with the same input, `./thermostat < input.txt > new.txt`, and compare: `diff old.txt new.txt` prints the lines that are different, and nothing if the files are equal.
 3. **Move `device` out**, then **`commands`**. After each step: translate, compare, continue. In between, the program always works.
 4. **`struct settings`.** The compiler shows you every place where `t->target` must become `t->settings.target`.
 5. **`storage`**, first reading, then writing. Test it before the menu uses it.
 6. **Only now** call `storage` from the commands, and choose the file in `main`.
+7. **Move the tests out.** Up to version 4, they stand in the program itself. The next section shows where they go.
 
 ### A program only for the tests
 
-The tests move out of the thermostat. They get a `main` of their own, in the folder `ex1/tests/`. A first test for `storage` can look like this:
+The tests move out of the thermostat. They get a `main` of their own, in a file `tests.c` in the folder `ex1/tests/`. It can begin with a first test for `storage`, like this. (`tmpfile()` gives a nameless file for a short time, and `rewind` goes back to its beginning.)
 
 ```c file=first-test.c with="storage.c device.c history.c"
 #include <assert.h>
@@ -198,8 +210,8 @@ This is why `storage_read` does not open the file itself. A test can write any t
 ::: project 1 The thermostat that remembers
 Write version 5, with all files in the folder `my-work/09-99/ex1/`. Check it with `python3 ../../tools/try.py 09-99 1` from `my-work/09-99/`. How you divide it is up to you. The check only looks at the output:
 
-- Title `THERMOSTAT 5`. Then `Settings from FILE.` or `No settings yet.` on `stdout`, or a message on `stderr`: `thermostat: FILE is damaged, some start values are used` (go on), `thermostat: FILE belongs to a newer version` (end with 1), or `thermostat: FILE: ` and the reason (end with 1).
-- After a change of target or mode: `Saved.`, or `Not saved: ` and the reason.
+- Title `THERMOSTAT 5`. Then `Settings from FILE.` or `No settings yet.` on `stdout`, or, in place of these two, a message on `stderr`: `thermostat: FILE is damaged, some start values are used` (go on), `thermostat: FILE belongs to a newer version` (end with 1), or `thermostat: FILE: ` and the reason (end with 1).
+- After a change of target or mode: `Saved.`, or `Not saved: ` and the reason, both on `stdout`. The new value holds in both cases.
 - Wrong options: `Usage: thermostat [-f FILE]` on `stderr`, and nothing else. The program returns 2.
 
 Your tests must be in their own folder, `ex1/tests/`. Otherwise the check finds two `main` functions.
@@ -213,7 +225,7 @@ The commands now need two things: the thermostat and the name of the file. Put b
 :::
 
 ::: hint
-For a line: `sscanf(line, "%19[a-z] = %19s %c", key, value, &rest) == 2`. If the result is 3, there was something after the value. Spaces in the format fit any number of spaces, also none.
+For a line: `sscanf(line, "%19[a-z] = %19s %c", key, value, &rest) == 2`. If the result is 3, there was something after the value. `%19[a-z]` reads up to 19 small letters, and spaces in the format fit any number of spaces, also none. Then compare `key` with `strcmp`, and turn `value` into a number with `strtod`, or look for the name of the mode.
 :::
 
 ::: hint
@@ -1145,18 +1157,18 @@ The program has become longer: headers, includes and tests are new. What did you
 
 - **You can change one part and read only that part.** If the settings are to go into a different format tomorrow, `storage.c` is the only file you open.
 - **The tests no longer run at each start.** In version 4, they stood in the middle of the program. Now they are a program of their own, and may take as long as they like. The tests of the solution store and read every possible target once, from 5.0 to 30.0 in steps of a tenth: 251 of them.
-- **After a change, only one file has to be translated again.** With five small files, you do not notice it yet. In Part 11, a tool takes over this work: `make`.
+- **After a change in one `.c` file, only this one has to be compiled again.** For this, one keeps the `.o` files, as in [How the build works](09-03-how-the-build-works.md). With `*.c` in the command, you still compile everything, and with five small files, this does not matter. In Part 11, a tool takes over this work: `make`.
 
 One thing deserves a critical look. `storage.h` includes `device.h`, although it needs only `struct settings` from it. For a program of this size, that is fine. If other modules wanted to store something as well, `settings` would become a module of its own.
 
 ### Make it yours
 
-- **A log.** With `-l FILE`, each switching of the heating is appended to a file, with the minute. Which `fopen` mode do you need?
-- **Version 2.** Add `night = 17.0` to the settings, raise the version, and still read files of version 1. Test both.
-- **A binary format.** Write a second `storage-binary.c` with the same header and a checksum. Nothing else in the program may change. This proves that the border is tight.
+- **A log.** With `-l FILE`, each switching of the heating is appended to a file, with the minute. Which `fopen` mode do you need? (`device.c` stays without files. `commands.c` already learns from `EVENT_SWITCHED` that something was switched.)
+- **Version 2.** Add `night = 17.0` to the settings, the target for the night, with the same limits as `target`. Raise the version, and still read files of version 1. In them, the night value is missing, and so it keeps its start value. Test both.
+- **A binary format.** Write a second `storage-binary.c` with the same header and a checksum. In the command, name the files one by one, and take this one in place of `storage.c`. Nothing else in the program may change. This shows that the modules are really separate. (The tests that write lines of text do not fit any more, but `test_there_and_back` in the solution does.)
 
-::: in-firmware The same module, a different floor
-On a real device, `storage.c` is exchanged. In place of `fopen` and `rename`, it writes to two areas of the flash memory, one after the other. Its header stays the same, and `device.c` does not notice anything. One detail then becomes important: a cell of flash memory can only be erased a limited number of times, often around ten thousand times or somewhat more. `Saved.` after each change by a human is harmless. If somebody turns a knob and every step is stored, it is not. So one waits until nothing has changed for a few seconds.
+::: in-firmware The same header, a different storage
+A real device often has no files. There, one writes another `storage.c` with the same header. It writes to two places in the memory that keeps its content without power, first to one and next time to the other, as you know from [Binary files and positions](09-18-binary-files-and-positions.md). `device.c` does not notice anything. One detail then becomes important: such a memory wears out. Each place in it can be written only a limited number of times, often around ten thousand times or somewhat more. `Saved.` after each change by a human is harmless. If somebody turns a knob and every step is stored, it is not. So one waits until nothing has changed for a few seconds.
 :::
 
 ## One more repair [Core]
@@ -1170,7 +1182,7 @@ highest 21.5
 above 21 degrees: 1
 ```
 
-If the file cannot be opened, it prints the reason with `perror` and returns 1. There are seven mistakes from all over Part 9. Save the repaired files in the folder `my-work/09-99/ex2/`, and keep the names of the solution: `ex2.c`, `ex2-log.c` and `ex2-log.h`.
+If the file cannot be opened, it prints the reason with `perror` and returns 1. There are seven mistakes from all over Part 9. Make a folder `my-work/09-99/ex2/`. Save the files there without the word `starter`, as `ex2-log.h`, `ex2-log.c` and `ex2.c`, and change the two `#include` lines to `"ex2-log.h"`. Compile with `gcc -std=c17 -Wall -Wextra ex2.c ex2-log.c -o ex2`, and run `./ex2 readings.txt`.
 
 ```text file=readings.txt
 19.5
@@ -1367,7 +1379,7 @@ The seven: the include guard with two different names; a prototype with `int` wh
 ::: mistake Dividing everything at once
 You create five files, move four hundred lines, and get sixty error messages. Which of them matter? You cannot tell any more.
 
-**How to avoid it:** one module, then translate, then compare the output. If something is wrong, it can only be in the few lines that you have just moved. A version that works is never more than ten minutes away. (In Part 11, you learn about Git, with which you can keep each of these steps.)
+**How to avoid it:** one module, then translate, then compare the output. If something is wrong, it can only be in the few lines that you have just moved. And if you get lost, you only have to go back one small step. (In Part 11, you learn about Git, with which you can keep each of these steps.)
 :::
 
 ## Mixed quiz [Core]
@@ -1439,7 +1451,7 @@ why: First ask the result of the function, and only after a failure look at `err
 ## Summary [Core]
 
 ::: summary
-- Cut a program where the reasons for changing it are different. Includes point only downwards.
+- Cut a program where the reasons for changing it are different. A module includes only what is below it.
 - A module has a small header. Everything that nobody else needs is `static`.
 - Decide what has to survive a restart, and give exactly that a structure of its own.
 - Reading has more than two results: fine, missing, damaged, newer, failed. Decide for each one what is best for the *user*.
@@ -1451,7 +1463,7 @@ why: First ask the result of the function, and only after a failure look at `err
 | header with a guard | `history.h` |
 | shared type, one definition | `struct settings` in `device.h` |
 | functions only for this file | `static` in `commands.c` |
-| option before environment before start value | `choose_file` |
+| option before environment before start value | `choose_file` in the solution |
 | line by line, never trusting | `storage_read` |
 | safe replacing | `storage_save` |
 | test without a real file | `tmpfile()` in `tests.c` |
