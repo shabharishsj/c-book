@@ -170,9 +170,9 @@ What do you gain?
 What does it cost? The user cannot create a variable, because they do not know the size. So `counter_new` has to get the memory, mostly with `malloc`. And for every value, there must be a function.
 
 ```layers alt="The user knows only the names of the functions and a pointer. Behind them are the functions with their code, and only these know the members of the structure."
-The user | struct counter *visitors | calls functions, knows no members
-The functions | counter_new, counter_click, counter_value, counter_free | keep the rules
-The inside | value, limit | can be changed at any time
+The user | has `struct counter *visitors` | calls functions, and knows no members
+The functions | `counter_new`, `counter_click`, `counter_value`, `counter_free` | keep the rules
+The inside | `value`, `limit` | can be changed at any time
 ```
 
 ::: mental-model The cloakroom
@@ -276,9 +276,9 @@ Without the first line, the compiler would meet `struct room` in the middle of `
 Not everything. A `struct point` with `x` and `y` has no secret and no rules: every combination of values is allowed. To write `point_get_x(p)` for it would only be a nuisance.
 
 ```flow alt="Are there rules between the members, for example count is never larger than capacity? If no, an open structure. If yes: do other people use the type, or will the inside probably change? Then an opaque type. Otherwise an open structure with functions, and the agreement to use only these."
-are there rules between the members? -no-> open structure
-are there rules between the members? -yes-> do others use it, or will the inside change? -yes-> opaque type
-do others use it, or will the inside change? -no-> open structure, plus functions
+Are there rules between the members, such as "`count` is never above `capacity`"? -no-> An open structure
+Are there rules between the members, such as "`count` is never above `capacity`"? -yes-> Do other people use the type, or will its inside change? -yes-> An opaque type
+Do other people use the type, or will its inside change? -no-> An open structure, plus functions for changing it
 ```
 
 In between is the form that you know from `struct int_list` in [Structs in functions](08-02-structs-in-functions.md): everybody sees the members, but there are functions for changing them. This is an agreement, and not a door. In return, one can put the list onto the stack, without `malloc`.
@@ -409,9 +409,9 @@ For nearly every opaque type, there is `thing_new`, `thing_free`, one or two fun
 ::: bug-story The day the doors were locked
 OpenSSL is a library for encryption, and thousands of programs use it. For many years, its structures were open: everybody could see all their members in the header files. So everybody used them. Why call a function, if one can get at the member directly?
 
-For the developers of OpenSSL, that became a trap. They could hardly change anything any more, because each member was used somewhere in the world by a program that they did not even know. In 2016, with version 1.1.0, they drew a line under it and made most of the structures opaque.
+For the developers of OpenSSL, that became a trap. If they renamed or removed a member, some program somewhere in the world, which they did not even know, could not be compiled any more. So they could hardly change anything. In 2016, with version 1.1.0, they made most of the structures opaque: the header files now contained only the announcements, and the descriptions were hidden.
 
-On that day, a huge number of programs could no longer be translated. "Definitions for some structures are strangely missing", wrote a surprised user. The parts of curl, Hadoop and many others that used these structures had to be rewritten, one access after the other.
+With the new version, a huge number of programs could no longer be compiled. "Definitions for some structures are strangely missing", wrote a surprised user. The parts of curl, Hadoop and many others that used these structures had to be rewritten, one access after the other.
 
 It was painful, but it was only necessary *once*. Since then, the inside belongs to the developers again. The moral: it is much easier to begin with a locked door than to lock an open one later.
 :::
