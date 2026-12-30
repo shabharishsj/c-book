@@ -1,10 +1,10 @@
 # Progress
 
 ## Next step
-**Write 11-99 (Part 11 wrap-up)**: thermostat v7.
+**Write 12-01 (A debugging method)**, the first chapter of Part 12. From here on, projects are built with CMake.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
-The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10-99 (eight modules).
+The next thermostat (v8, 12-99: unit tests, logging, a planted-bug hunt) starts from the solution of 11-99 (libraries control and data, app, tests).
 
 ## Approvals and feedback
 - 2026-12-30: After Part 1 of the clear-up: "keep continuing until the usage limit is hit".
@@ -55,6 +55,8 @@ The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions
+- 2026-12-31: check.py records whatever a console block prints, also an error. So read all outputs after --fill, and compare the output of each solution with the text of its exercise. In Part 11, four mistakes were found only in this way.
+- 2026-12-31: Console blocks with CMake need `setup="export CLICOLOR=0"` (otherwise colour codes are recorded). For Ninja, `CMAKE_BUILD_PARALLEL_LEVEL=1` keeps the order of the lines. Examples with Git set GIT_CONFIG_GLOBAL and fixed dates.
 - 2026-12-30: Two wrong statements about C23 corrected. C23 fixed two's complement for *storing*, but (1) converting a value that
   does not fit into a signed type is still implementation-defined (02-08), and (2) `<<` of a negative number is still undefined
   (04-12). Source: open-std.org WG14 issues c23/issue1063 and issue1067. The rules differ from C++20.
@@ -115,6 +117,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 11-99, reproducible builds, Debian, 2013 to 2017 (read): en.wikipedia.org/wiki/Reproducible_builds
 - 11-11, BitKeeper and the beginning of Git, April 2005 (read): git-scm.com/book/en/v2/Getting-Started-A-Short-History-of-Git, linux.com/news/10-years-git-interview-git-creator-linus-torvalds
 - 11-11, secret keys in public repositories, 2019 (read): ndss-symposium.org/ndss-paper/how-bad-can-it-git-characterizing-secret-leakage-in-public-github-repositories
 - 11-10, tj-actions/changed-files and the moved tags, 14 March 2025 (read): stepsecurity.io/blog/harden-runner-detection-tj-actions-changed-files-action-is-compromised, cisa.gov (alert of 18 March 2025, CVE-2025-30066)
@@ -270,6 +273,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - Kit: only Edge was tried with pages opened from disk; Firefox, Safari and a screen reader
   were not. QEMU has not run a program yet (needed before Part 16).
 
+- Browser check of Part 11, 2026-12-31: links, a quiz, all kinds of its diagrams, dark mode and phone width were fine.
 - Browser checks of Parts 1 to 10, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
   mode and phone width were fine in the built-in browser.
 - 10-09: `localedef` needs the package `locales`. The book checks its own locales in de, en_IN and tr.
@@ -548,6 +552,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 11-09 | `option`, `set(... CACHE ...)`, `if()`, `-LH`, CTest, `add_test`, `BUILD_TESTING`, `#undef NDEBUG`, `PASS_REGULAR_EXPRESSION`, `--output-on-failure`, JSON, `CMakePresets.json`, workflow, `compile_commands.json`, clangd, continuous integration, [Deeper] `ctest -R`, `WILL_FAIL`, `TIMEOUT`, `configure_file` |
 | 11-10 | toolchain file, cross-compiling with CMake, `CMAKE_SYSTEM_NAME Generic`, `CMAKE_TRY_COMPILE_TARGET_TYPE`, prefix, `cmake --install`, `install(...)`, generator expression, `CMAKE_PREFIX_PATH`, `FetchContent`, tag, hash, `add_custom_command`, common CMake errors, [Deeper] CPack |
 | 11-11 | version control, Git, repository, commit, `git init`, `status`, `add`, `commit`, `log`, `diff`, staging area, `HEAD`, `restore`, `revert`, `show`, branch, `switch`, `merge`, conflict, `.gitignore`, remote, `clone`, `push`, `pull`, `git describe`, [Deeper] `blame`, `bisect`, `stash`, `add -p`, `--amend`, `tag`, [Expert] three-way merge |
+| 11-99 | reproducible build, `cmp`, `CMAKE_CROSSCOMPILING`, `message(STATUS)`, `return()` in CMake, `git mv`, `-ffile-prefix-map`, layers as libraries |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -674,6 +679,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 11-09 | make a setting known, and hand it over; see each test fail once | a CMake option is a macro; a changed start value reaches old folders | scenario |
 | 11-10 | project in `CMakeLists.txt`, processor in the toolchain file; pin what you fetch | a tag always means the same files; a toolchain can be added later | finished demo |
 | 11-11 | one idea in each commit; what humans have written goes in, what is built stays out | a deleted password is gone; a merge without conflict is right | scenario |
+| 11-99 | layers as libraries that CMake checks; a setting in a header is `PUBLIC` | a build on my computer will work everywhere | true story |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -860,7 +866,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 11-09-cmake-options-tests-presets | CMake options, tests and presets | reviewed
 - 11-10-cmake-beyond-your-computer | CMake beyond your computer | reviewed
 - 11-11-git-basics | Git basics | reviewed
-- 11-99 Part 11 wrap-up - todo
+- 11-99 Part 11 wrap-up - reviewed
   - Project: thermostat v7: built with CMake
 
 ### Part 12: Debugging, testing and analysis

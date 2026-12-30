@@ -338,7 +338,7 @@ For all others, use this order:
 ```flow alt="Read the first CMake Error. Does it name a line in your file? Yes: look at that line and the one above. No: is it about something that was not found? Yes: is it installed, is the path right? No: delete the build folder and configure again. Still there? Read CMakeFiles/CMakeConfigureLog.yaml."
 Go to the *first* `CMake Error` -> Does it name a line in your file? -no-> Was something not found? -no-> Delete `build`, and configure again
 Does it name a line in your file? -yes-> Look at this line, and at the one above
-Was something not found? -yes-> Is it installed? Is the path right?
+Was something not found? -yes-> Check whether it is installed, and whether the path is right
 ```
 
 If the test of the compiler fails, the complete output is stored in `build/CMakeFiles/CMakeConfigureLog.yaml`. It is long, but the real message of the compiler or the linker is in there.

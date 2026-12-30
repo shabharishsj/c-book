@@ -522,7 +522,7 @@ Before finishing a chapter, check its text against its lines here and update the
 11-11 | reviewed | commits and history
 11-11 | reviewed | branches
 11-11 | reviewed | what to ignore
-11-99 | todo | part project and mixed revision quiz
+11-99 | reviewed | part project and mixed revision quiz
 
 ## Part 12: Debugging, testing and analysis
 12-01 | todo | a debugging method
