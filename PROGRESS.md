@@ -183,15 +183,6 @@ Q: A function has the parameter `int n` and runs `n = 0;`. What happens to the v
 why: C passes arguments by value. A parameter is a new variable that starts with a copy.
 ```
 
-For 02-04:
-```
-Q: What does `17 % 5` give?
-- [ ] 3 :: That is `17 / 5`, the whole-number division.
-- [x] 2 :: Yes. 5 fits into 17 three times, and 2 is left over.
-- [ ] 3.4 :: Both numbers are `int`, so nothing after a decimal point is kept.
-why: `/` gives the quotient and `%` gives the remainder.
-```
-
 ## Outline
 Status: todo, writing (last finished section), written, tested, reviewed.
 "Note" lines are teaching-order rules copied from SPEC.md.
@@ -213,7 +204,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 02-01-variables-and-int | Variables and int | reviewed
   - Note: Parts 2-4 run in two passes. Pass 1 covers int, double, char, printf, arithmetic, comparison, if, loops and simple functions. Before `if`, use fixed values, not input.
 - 02-02-comments-names-and-layout | Comments, names and layout | reviewed
-- 02-03-printing-with-printf | Printing with printf | todo
+- 02-03-printing-with-printf | Printing with printf | reviewed
 - 02-04-arithmetic | Arithmetic | todo
 - 02-05-numbers-with-a-decimal-point | Numbers with a decimal point | todo
 - 02-06-characters | Characters | todo

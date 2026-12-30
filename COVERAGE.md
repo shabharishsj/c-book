@@ -46,10 +46,10 @@ Before finishing a chapter, check its text against its lines here and update the
 02-02 | reviewed | identifiers
 02-02 | reviewed | reserved names
 02-02 | reviewed | box: digraphs, trigraphs, iso646.h
-02-03 | todo | output with printf
-02-03 | todo | format specifiers
-02-03 | todo | width and precision in printf
-02-03 | todo | format mismatch
+02-03 | reviewed | output with printf
+02-03 | reviewed | format specifiers
+02-03 | reviewed | width and precision in printf
+02-03 | reviewed | format mismatch
 02-04 | todo | arithmetic operators
 02-04 | todo | integer division and remainder
 02-04 | todo | division by zero

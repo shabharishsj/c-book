@@ -5,7 +5,7 @@ int main(void)
     printf("[%5d]\n", 123);
     printf("[%-5d]\n", 123);
     printf("[%05d]\n", 123);
-    printf("[%.1f]\n", 2.25 + 0.5);
+    printf("[%.1f]\n", 2.71);
     printf("[%6.1f]\n", 2.5);
     return 0;
 }

@@ -130,7 +130,7 @@ why: Read the format string from left to right: `%d`, then `%%`, then `\n`.
 Between the `%` and the letter, you can write a number. It is the **width**: the smallest number of places that the value should take. If the value is shorter, `printf` adds
 spaces *in front of* it.
 
-In the next program, the `|` signs show where the field begins and ends:
+The places reserved in this way are called a *field*. In the next program, the `|` signs show where each field begins and ends:
 
 ```c file=width.c
 #include <stdio.h>
@@ -154,7 +154,7 @@ int main(void)
 |12345|
 ```
 
-Go through the lines one by one:
+Go through the lines one by one. The `-` and the `0` in front of the width are called **flags**. A flag switches on a special behaviour:
 
 | Specifier | Effect |
 |---|---|
@@ -192,7 +192,8 @@ Madrid        667
 La Paz       3640
 ```
 
-The first line uses the same widths as the others, so the headings stand above their columns. (The heights are approximate.)
+The first line uses the same widths as the others, so the headings stand above their columns. (The numbers say how high each city lies above the sea, roughly. Amsterdam lies a
+little below it.)
 
 A common use of the zero is the time of day. Compare `9:5` with `09:05`:
 
@@ -289,7 +290,8 @@ mismatch.c:5:22: warning: format ‘%d’ expects argument of type ‘int’, bu
 ```
 
 The type `double` in the message is C's name for a number with a decimal point. So the message says: `%d` expects an `int`, but the value is a `double`. It even suggests the
-correct letter.
+correct letter. An "argument" is a value that you give to a function, as you give arguments to a command. The format string is argument 1, so 4.2 is
+argument 2.
 
 This program compiles, because it is only a warning. What it prints is not 4, and it may be something else each time. **Never ignore a format warning.** It is always a real mistake.
 
@@ -298,7 +300,8 @@ The other direction is wrong as well: `printf("%f\n", 5);` does not print 5.0000
 ::: bug-story The network that switched off the Wi-Fi
 In June 2021, a security researcher gave his Wi-Fi network the name `%p%s%s%s%s%n`. When his iPhone connected to it, the phone's Wi-Fi stopped working, and it stayed off until he reset all network settings.
 
-You can guess the reason from the name. Somewhere in the phone, the name was used *as a format string*, when it should have been a value. So the software looked for gaps to fill, found six of them, and had no values. Apple repaired it in July 2021.
+You can guess the reason from the name. Somewhere in the phone, the name was used *as a format string*, when it should have been a value. So the software looked for gaps to fill, found six of them (`%p` and `%n` are
+specifiers, too), and had no values. Apple repaired it in July 2021.
 
 The lesson is a rule for all your programs: a text that comes from outside never belongs in the first place of `printf`. Write `printf("%s\n", name);`, never `printf(name);`.
 :::
@@ -362,7 +365,7 @@ percent.c:5:18: warning: format ‘%d’ expects a matching ‘int’ argument [
       |                  int
 ```
 
-**Why:** after a `%`, `printf` looks for a letter. It skips the space, because a space is a flag as well, and then finds the `d` of "done". So it wants a whole number, and there is none.
+**Why:** after a `%`, `printf` looks for a letter. A space may stand in between, because it is one of the rarer flags. The next thing that `printf` finds is the `d` of "done". So it wants a whole number, and there is none.
 
 **Fixed:**
 
@@ -416,7 +419,7 @@ Some shorter ones:
 
 - **`%2.f` in place of `%.2f`.** The first one means a width of 2 and no digits after the point.
 - **`%` at the wrong end**, as in `d%`. The `%` always comes first.
-- **A capital letter**, as in `%D`. The letters mean something only in the right size. (`%X` exists: it prints hex with capital letters.)
+- **A capital letter**, as in `%D`. The specifiers are small letters. (There are a few exceptions, such as `%X`, which prints hex with capital letters.)
 - **A comma inside the quotes**, as in `printf("%d\n, hour");`. Then the variable is a part of the text, and the gap has no value.
 
 ::: wondering
@@ -509,7 +512,7 @@ int main(void)
     printf("[%5d]\n", 123);
     printf("[%-5d]\n", 123);
     printf("[%05d]\n", 123);
-    printf("[%.1f]\n", 2.25 + 0.5);
+    printf("[%.1f]\n", 2.71);
     printf("[%6.1f]\n", 2.5);
     return 0;
 }
@@ -519,7 +522,7 @@ int main(void)
 [  123]
 [123  ]
 [00123]
-[2.8]
+[2.7]
 [   2.5]
 ```
 
@@ -542,7 +545,7 @@ int main(void)
     printf("[%5d]\n", 123);
     printf("[%-5d]\n", 123);
     printf("[%05d]\n", 123);
-    printf("[%8.2f]\n", 2.25 + 0.5);
+    printf("[%8.2f]\n", 2.71);
     printf("[%8.2f]\n", 2.5);
     return 0;
 }
@@ -552,7 +555,7 @@ int main(void)
 [  123]
 [123  ]
 [00123]
-[    2.75]
+[    2.71]
 [    2.50]
 ```
 :::
