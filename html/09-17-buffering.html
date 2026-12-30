@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buffering - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="09-17" data-slug="09-17-buffering">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 9: Larger programs and how they are built <i>/</i> <b>Buffering</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 09-17</p>
+<h1>Buffering</h1>
+<p>The program prints two lines, and then it crashes. The first line has long been printed at that moment. Here it is on the screen:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">lost.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">printf</span>(<span class="t-str">&quot;step 1 done\n&quot;</span>);
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;step 2 begins ...&quot;</span>);
+</span><span class="ln" data-n="8">    <span class="t-fn">abort</span>();
+</span><span class="ln" data-n="9">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic lost.c -o lost</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic lost.c -o lost">Copy</button></div><div class="cmd"><code>./lost</code><button type="button" class="copy" data-copy="./lost">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status SIGABRT)</span></figcaption><pre tabindex="0"><samp>step 1 done</samp></pre></figure></div></div></div>
+<p>And now the same program, only with its output going into a file:</p>
+
+<figure class="term"><figcaption>Terminal <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 lost.c -o lost</kbd>
+<kbd>$ ./lost &gt; output.txt</kbd>
+bash: line 3: 181112 Aborted                    ./lost &gt; output.txt
+<kbd>$ wc -c output.txt</kbd>
+0 output.txt</samp></pre></figure>
+<p>0 bytes. Not even &quot;step 1 done&quot; has arrived! And on the screen, too, &quot;step 2 begins ...&quot; was missing. Whoever looks for a crash with <code class="whole">printf</code> is led astray by this for hours: &quot;It crashes before step 1!&quot; No. It only <em>looks</em> like that.</p>
+<p>Both <code class="whole">printf</code> calls were executed. But they have not written anything to the disk. They have only put it into a waiting room.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Know where your output is before it arrives</li>
+<li>Predict when the waiting room is emptied</li>
+<li>Empty it on purpose, with <code class="whole">fflush</code>, and set it up differently, with <code class="whole">setvbuf</code></li>
+<li>Know how much a program can lose in a crash, and how to prevent it</li>
+</ul>
+</section>
+
+<h2 id="the-waiting-room">The waiting room</h2>
+<p>Every access to a file costs a call of the operating system, as you have seen in <a href="09-05-loading-a-program.html">Loading a program</a> with <code class="whole">strace</code>. Such a call takes perhaps a hundred times as long as putting a character into memory. If <code class="whole">fputc</code> did this for each single character, a program that writes a million of them would be terribly slow.</p>
+<p>So each stream has a <strong>buffer</strong>, a piece of memory in the C library. <code class="whole">printf</code> and its relatives only write <em>there</em>. When the buffer is full, everything is handed over at once, with a single call. This is called <strong>flushing</strong>.</p>
+<p>When reading, it is the same the other way round: the first <code class="whole">fgetc</code> fetches a few thousand characters at once, and the next ones come out of the buffer.</p>
+<p>How much this brings, you can count. The program writes 100,000 characters, one by one:</p>
+
+<figure class="code"><figcaption><span class="file">many.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    (<span class="t-key">void</span>)argv;
+</span><span class="ln" data-n="6">    <span class="t-key">if</span> (argc &gt; <span class="t-num">1</span>) {
+</span><span class="ln" data-n="7">        <span class="t-fn">setvbuf</span>(stdout, NULL, _IONBF, <span class="t-num">0</span>);       <span class="t-com">/* without a buffer */</span>
+</span><span class="ln" data-n="8">    }
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">100000</span>; i++) {
+</span><span class="ln" data-n="10">        <span class="t-fn">putchar</span>(<span class="t-str">&#x27;x&#x27;</span>);
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 many.c -o many</kbd>
+<kbd>$ strace -e trace=write ./many 2&gt;&amp;1 &gt;/dev/null | grep -c write</kbd>
+25
+<kbd>$ strace -e trace=write ./many slow 2&gt;&amp;1 &gt;/dev/null | grep -c write</kbd>
+100000</samp></pre></figure>
+<p>A few dozen calls against 100,000. That is what the waiting room is good for.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The letter box in the house</span></p><p>You have written a letter. You do not take it to the post office at once, but put it into the basket by the front door. When the basket is full, somebody takes everything there in one go. This saves a lot of walking.</p>
+<p>If you ask &quot;Have you sent the letter?&quot;, then the answer is &quot;Yes!&quot;, and it is still lying in the basket. Usually, that does not matter. But if the house burns down tonight, all the letters in the basket are gone, although you believed that they had long been on their way.</p>
+<p><code class="whole">fflush</code> means: &quot;Take the basket to the post office now, even if there is only one letter in it.&quot;</p>
+<p><strong>Where this breaks down:</strong> the post office is not the recipient either. Behind the buffer of the C library, there is another one in the operating system. More about it below.</p>
+</section>
+
+<h2 id="when-is-it-emptied">When is it emptied?</h2>
+<p>It depends on where the stream goes. There are three kinds:</p>
+<table>
+<thead>
+<tr>
+  <th>Kind</th>
+  <th>Is emptied</th>
+  <th>Normally for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><strong>fully buffered</strong></td>
+  <td>when the buffer is full (often 4096 bytes or more)</td>
+  <td>files, pipes</td>
+</tr>
+<tr>
+  <td><strong>line buffered</strong></td>
+  <td>also at every <code class="whole">\n</code></td>
+  <td><code class="whole">stdout</code> if it is a terminal</td>
+</tr>
+<tr>
+  <td><strong>unbuffered</strong></td>
+  <td>at once</td>
+  <td><code class="whole">stderr</code></td>
+</tr>
+</tbody>
+</table>
+<p>This explains the beginning. On the screen, &quot;step 1 done\n&quot; appeared because of the <code class="whole">\n</code>. In the file, the buffer was not full by a long way. So everything was lost.</p>
+<p>In addition, the buffer is emptied</p>
+<ul>
+<li>with <strong><code class="whole">fflush(stream)</code></strong>,</li>
+<li>with <strong><code class="whole">fclose(stream)</code></strong>,</li>
+<li>at the <strong>normal</strong> end of the program: <code class="whole">return</code> from <code class="whole">main</code>, or <code class="whole">exit</code>.</li>
+</ul>
+<p>But <strong>not</strong> with a crash, with <code class="whole">abort</code>, or if somebody kills the program. Then the memory of the program is gone, and with it everything that was still waiting in it.</p>
+<p>And this also explains why messages belong on <code class="whole">stderr</code>: it has no waiting room. What is written there has arrived.</p>
+
+<figure class="code"><figcaption><span class="file">order.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">printf</span>(<span class="t-str">&quot;first\n&quot;</span>);
+</span><span class="ln" data-n="6">    <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;second\n&quot;</span>);
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;third\n&quot;</span>);
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 order.c -o order</kbd>
+<kbd>$ ./order &gt; both.txt 2&gt;&amp;1; cat both.txt</kbd>
+second
+first
+third</samp></pre></figure>
+<p><code class="whole">second</code> comes first! Both streams go into the same file. But <code class="whole">stderr</code> writes at once, and <code class="whole">stdout</code> only at the end. If the order is important, put <code class="whole">fflush(stdout)</code> in front of the message.</p>
+
+<h2 id="fflush-at-the-right-places">fflush at the right places</h2>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">progress.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Working &quot;</span>);
+</span><span class="ln" data-n="6">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="7">        <span class="t-com">/* ... a long calculation would be here ... */</span>
+</span><span class="ln" data-n="8">        <span class="t-fn">printf</span>(<span class="t-str">&quot;.&quot;</span>);
+</span><span class="ln" data-n="9">        <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot; done\n&quot;</span>);
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic progress.c -o progress</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic progress.c -o progress">Copy</button></div><div class="cmd"><code>./progress</code><button type="button" class="copy" data-copy="./progress">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Working ..... done</samp></pre></figure></div></div></div>
+<p>Without <code class="whole">fflush</code>, all the dots would appear at once at the very end, because there is no <code class="whole">\n</code> in between. So, use <code class="whole">fflush</code></p>
+<ul>
+<li>after a text without a newline that the user should see <em>now</em>: a question, a progress bar;</li>
+<li>before something risky that could crash;</li>
+<li>after an entry in a log file that must not be lost.</li>
+</ul>
+<p>And <em>not</em> after every <code class="whole">printf</code>. Then the waiting room would be pointless, and the program slow.</p>
+<p>When you look for a crash with <code class="whole">printf</code>, there are three good ways: write to <code class="whole">stderr</code>; put a <code class="whole">\n</code> at the end and run it in a terminal; or switch off the buffer at the beginning of <code class="whole">main</code>: <code>setvbuf(stdout, NULL, _IONBF, 0);</code>.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program writes <code class="whole">printf(&quot;Password: &quot;);</code> and then waits for the input. On some systems, the question does not appear. What is missing?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q1"> <span><code class="whole">fflush(stdout)</code></span><span class="fb" hidden>Yes. There is no newline, so the text may still be waiting.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">fclose(stdout)</code></span><span class="fb" hidden>After this, one can no longer print anything at all.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>A longer text</span><span class="fb" hidden>Only with thousands of characters would the buffer be full.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The user has to see the question before they can answer.</p></details></fieldset>
+
+<h2 id="fflush-only-for-writing">fflush only for writing</h2>
+<p><code class="whole">fflush(stdin)</code> is often recommended on the internet for &quot;emptying the keyboard buffer&quot;. According to the standard, this is <strong>undefined behaviour</strong>. On some systems it works, on others it does nothing. The right way is to read the rest of the line:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">for</span> (<span class="t-key">int</span> c = <span class="t-fn">getchar</span>(); c != <span class="t-str">&#x27;\n&#x27;</span> &amp;&amp; c != EOF; c = <span class="t-fn">getchar</span>()) {
+</span><span class="ln" data-n="2">    <span class="t-com">/* throw it away */</span>
+</span><span class="ln" data-n="3">}
+</span></code></pre></figure>
+<p><code class="whole">fflush(NULL)</code>, on the other hand, is allowed and useful: it empties <em>all</em> output streams.</p>
+
+<h2 id="setting-the-buffer-yourself">Setting the buffer yourself</h2>
+<p><code class="whole">setvbuf</code> changes the kind and the size. It must be called directly after <code class="whole">fopen</code>, before the first reading or writing:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">setvbuf.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    FILE *log = <span class="t-fn">fopen</span>(<span class="t-str">&quot;run.log&quot;</span>, <span class="t-str">&quot;w&quot;</span>);
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">if</span> (log == NULL) {
+</span><span class="ln" data-n="8">        <span class="t-fn">perror</span>(<span class="t-str">&quot;run.log&quot;</span>);
+</span><span class="ln" data-n="9">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (<span class="t-fn">setvbuf</span>(log, NULL, _IOLBF, BUFSIZ) != <span class="t-num">0</span>) {      <span class="t-com">/* line by line */</span>
+</span><span class="ln" data-n="12">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;cannot set the buffer\n&quot;</span>);
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-fn">fprintf</span>(log, <span class="t-str">&quot;started\n&quot;</span>);                          <span class="t-com">/* is written now */</span>
+</span><span class="ln" data-n="15">    <span class="t-fn">fprintf</span>(log, <span class="t-str">&quot;no newline yet&quot;</span>);                     <span class="t-com">/* is waiting */</span>
+</span><span class="ln" data-n="16">    <span class="t-fn">fclose</span>(log);
+</span><span class="ln" data-n="17">    <span class="t-fn">remove</span>(<span class="t-str">&quot;run.log&quot;</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;ok\n&quot;</span>);
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic setvbuf.c -o setvbuf</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic setvbuf.c -o setvbuf">Copy</button></div><div class="cmd"><code>./setvbuf</code><button type="button" class="copy" data-copy="./setvbuf">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>ok</samp></pre></figure></div></div></div>
+<p><code class="whole">_IOFBF</code> means fully buffered, <code class="whole">_IOLBF</code> line buffered, and <code class="whole">_IONBF</code> not buffered at all. With <code class="whole">NULL</code>, the library gets the memory itself.</p>
+<p>For log files, &quot;line by line&quot; is a good compromise: each finished line is handed over at once, and yet it is not one call per character.</p>
+
+<h2 id="behind-the-buffer-comes-another-one">Behind the buffer comes another one</h2>
+<p><code class="whole">fflush</code> hands the data over to the <strong>operating system</strong>. But this does not write it to the disk at once either! It has a buffer of its own, for the same reason: disks are slow. It writes everything after some seconds, or when it has time.</p>
+
+<figure class="diagram layers" role="img" aria-label="The way of the data. Your program calls printf. The data goes into the buffer of the C library. With fflush it goes into the buffer of the operating system. With fsync it goes to the disk."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b>Your program</b><span>printf, fputs</span></div><div class="layer"><b>Buffer of the C library</b><span>emptied by fflush, fclose</span><span>lost in a crash of the program</span></div><div class="layer"><b>Buffer of the operating system</b><span>emptied by fsync, or after some time</span><span>lost in a power failure</span></div><div class="layer"><b>Disk</b><span>everything has arrived</span></div></div></div></figure>
+<p>So there are two different kinds of &quot;safe&quot;:</p>
+<ul>
+<li><strong>After <code class="whole">fflush</code></strong>, the data survives a crash of your <em>program</em>. The operating system has it.</li>
+<li><strong>After <code class="whole">fsync</code></strong> (POSIX), it also survives a crash of the <em>computer</em> or a power failure.</li>
+</ul>
+<p>For most programs, the first one is enough. Whoever writes a database, or stores money, needs the second one. It is expensive: it can take several thousandths of a second each time.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The log that must survive</span></p><p>A device restarts by itself, once a week, and nobody knows why. So one writes a log. But the interesting lines are always the <em>last</em> ones before the crash, and exactly those are in the waiting room. For this, there are two tricks. The first: a small area in the RAM that is <em>not</em> set to zero at the start. The last messages are put there, and after the restart, they are read out and stored. The second one: the message is sent character by character over the serial cable, without any buffer, and the program waits until it is out. That is slow. But what has been sent has been sent.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Looking for a crash in the wrong place</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">wrong-place.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">load</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">printf</span>(<span class="t-str">&quot;load ... &quot;</span>);
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">calculate</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;calculate ... &quot;</span>);
+</span><span class="ln" data-n="12">    <span class="t-fn">abort</span>();                    <span class="t-com">/* a crash, somewhere in here */</span>
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;start\n&quot;</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">load</span>();
+</span><span class="ln" data-n="19">    <span class="t-fn">calculate</span>();
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic wrong-place.c -o wrong-place</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic wrong-place.c -o wrong-place">Copy</button></div><div class="cmd"><code>./wrong-place</code><button type="button" class="copy" data-copy="./wrong-place">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status SIGABRT)</span></figcaption><pre tabindex="0"><samp>start</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> only <code class="whole">start</code>. So the crash seems to be in <code class="whole">load</code>, or even before it.</p>
+<p><strong>Why:</strong> both texts have no <code class="whole">\n</code>, and were waiting in the buffer when the program died.</p>
+<p><strong>Fixed:</strong> for messages while searching, <code class="whole">fprintf(stderr, ...)</code>.</p>
+<p><strong>How to avoid it:</strong> trust a missing output only if it was written to <code class="whole">stderr</code>, or if a <code class="whole">fflush</code> came after it. Better still: ask the debugger. It knows the line.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The same output twice after fork</span></p><p>If a program copies itself (with <code class="whole">fork</code>, see Part 15), its memory is copied as well, and with it the <em>full</em> waiting room. Later, both empty it.</p>
+<p><strong>What you see:</strong> lines appear twice, but only if the output goes into a file.</p>
+<p><strong>Why:</strong> on the terminal, the buffer was already empty because of the <code class="whole">\n</code>. In the file, not.</p>
+<p><strong>Fixed:</strong> <code class="whole">fflush(NULL);</code> directly before <code class="whole">fork()</code>.</p>
+<p><strong>How to avoid it:</strong> always empty everything before copying a process.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code class="whole">fflush(stdin)</code>.</strong> Undefined. Read the rest of the line.</li>
+<li><strong>Mixing <code class="whole">printf</code> and <code class="whole">write</code></strong> on the same output. <code class="whole">write</code> (POSIX) goes directly to the operating system, past the waiting room. Then the order is wrong.</li>
+<li><strong><code class="whole">setvbuf</code> after the first <code class="whole">printf</code>.</strong> Too late. The behaviour is undefined.</li>
+<li><strong>Handing over a local array as a buffer</strong> to <code class="whole">setvbuf</code>, and closing the stream only after the function has ended. The buffer is then gone earlier than the stream.</li>
+<li><strong><code class="whole">sleep</code> with a progress bar without <code class="whole">fflush</code>.</strong> Nothing appears, and then everything at once.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why does <code class="whole">scanf</code> make the question appear, although there is no <code class="whole">fflush</code>?</strong> Many libraries empty <code class="whole">stdout</code> when they read from the keyboard, if both are a terminal. The standard recommends this, but does not guarantee it. Write the <code class="whole">fflush</code>, and you are on the safe side.</p>
+<p><strong>How large is the buffer?</strong> <code class="whole">BUFSIZ</code> in <code class="whole">stdio.h</code> is the usual size, often 8192. For files, glibc takes the size of a block of the disk, mostly 4096.</p>
+<p><strong>Does the buffer cost memory for every open file?</strong> Yes, it is created at the first access. With a thousand open files, that is several megabytes.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Watch it live</span></p><p><code class="whole">tail -f run.log</code> shows a file, and waits for new lines. With it, you see immediately whether your program really writes line by line, or whether nothing comes for a long time, and then a whole block. The tool <code class="whole">stdbuf -oL ./program</code> changes the kind of buffering from outside, without the program being translated again.</p>
+</section>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">Twenty years of asking wrongly</span></p><p>PostgreSQL is one of the most careful databases in the world. When it says &quot;stored&quot;, it has called <code class="whole">fsync</code> before that, and waited until the operating system has confirmed: everything is on the disk.</p>
+<p>In 2018, Craig Ringer examined a case in which data had been lost all the same. What if the disk reports an error while writing? Then <code class="whole">fsync</code> says so. PostgreSQL reacted sensibly, as it seemed: it tried again. The second <code class="whole">fsync</code> reported success. So everything was all right?</p>
+<p>No. Linux had thrown away the data after the first error, and regarded the matter as settled. The second call truthfully answered: &quot;There is nothing left to write.&quot; The first message was the <em>only</em> one, and whoever did not take it seriously had lost the data for ever.</p>
+<p>The database had relied on something that nobody had ever promised. According to a later study, it had done so for about twenty years. The discussion went down in history as &quot;fsyncgate&quot;. Since then, PostgreSQL has not tried again. It stops at once, and restores everything from its log.</p>
+<p>So the last buffer of all can fail, too. And sometimes, a return value tells the truth only once.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="what-happens-at-the-end-of-the-program">What happens at the end of the program</h2><span class="tag">Deeper</span></summary><p>The order at a normal end is fixed: first the functions that were registered with <code class="whole">atexit</code>, the last one first. Then all streams are emptied and closed. Then the files from <code class="whole">tmpfile</code> are deleted. Only after that does the operating system take over.</p>
+<p>There are several ways to end a program, and they differ exactly in this:</p>
+<table>
+<thead>
+<tr>
+  <th>Way</th>
+  <th><code class="whole">atexit</code> functions</th>
+  <th>Buffers are emptied</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">return</code> from <code class="whole">main</code>, <code class="whole">exit(n)</code></td>
+  <td>yes</td>
+  <td>yes</td>
+</tr>
+<tr>
+  <td><code class="whole">quick_exit(n)</code></td>
+  <td>only those from <code class="whole">at_quick_exit</code></td>
+  <td>no</td>
+</tr>
+<tr>
+  <td><code class="whole">_Exit(n)</code></td>
+  <td>no</td>
+  <td>no</td>
+</tr>
+<tr>
+  <td><code class="whole">abort()</code>, crash</td>
+  <td>no</td>
+  <td>no</td>
+</tr>
+</tbody>
+</table>
+<p>That <code class="whole">abort</code> does not empty anything is guaranteed by nobody in either direction: it is implementation-defined. With glibc, it does not happen.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li><code class="whole">stderr</code> is not fully buffered at the start. <code class="whole">stdin</code> and <code class="whole">stdout</code> are fully buffered if and only if they can be determined <em>not</em> to refer to an interactive device.</li>
+<li>What &quot;line buffered&quot; means in detail is implementation-defined.</li>
+<li>A memory area handed over to <code class="whole">setvbuf</code> must live until the stream has been closed. Its content must not be touched by you.</li>
+<li><code class="whole">setbuf(stream, buffer)</code> is an older, simpler form: with <code class="whole">NULL</code>, it switches off the buffer.</li>
+<li>After an output, <code class="whole">fflush</code> or a positioning is needed before reading from the same stream.</li>
+<li>A stream has an <em>orientation</em>: it is either byte-oriented or wide-oriented (for <code class="whole">wchar_t</code>). The first operation decides, for example <code class="whole">printf</code> or <code class="whole">wprintf</code>. After that, functions of the other kind must not be used. <code class="whole">fwide(stream, 0)</code> asks for it. <code class="whole">freopen</code> sets it back.</li>
+<li><code class="whole">fsync(fileno(file))</code> needs a <code class="whole">fflush(file)</code> before it. Otherwise, the data is still in the first buffer.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/09-17/</code>, and check them from there with
+<code>python3 ../../tools/try.py 09-17 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>The program writes to a file, and looks at it from outside in between. What does it print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-com">/* How many bytes are in the file, as somebody else sees it? */</span>
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">bytes_in</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    FILE *file = <span class="t-fn">fopen</span>(name, <span class="t-str">&quot;r&quot;</span>);
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (file == NULL) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">while</span> (<span class="t-fn">fgetc</span>(file) != EOF) {
+</span><span class="ln" data-n="13">        count++;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-fn">fclose</span>(file);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> count;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    FILE *out = <span class="t-fn">fopen</span>(<span class="t-str">&quot;ex1.tmp&quot;</span>, <span class="t-str">&quot;w&quot;</span>);
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (out == NULL) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">bytes_in</span>(<span class="t-str">&quot;ex1.tmp&quot;</span>));
+</span><span class="ln" data-n="27">    <span class="t-fn">fputs</span>(<span class="t-str">&quot;12345\n&quot;</span>, out);
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">bytes_in</span>(<span class="t-str">&quot;ex1.tmp&quot;</span>));
+</span><span class="ln" data-n="29">    <span class="t-fn">fflush</span>(out);
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">bytes_in</span>(<span class="t-str">&quot;ex1.tmp&quot;</span>));
+</span><span class="ln" data-n="31">    <span class="t-fn">fputs</span>(<span class="t-str">&quot;67890\n&quot;</span>, out);
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">bytes_in</span>(<span class="t-str">&quot;ex1.tmp&quot;</span>));
+</span><span class="ln" data-n="33">    <span class="t-fn">fclose</span>(out);
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">bytes_in</span>(<span class="t-str">&quot;ex1.tmp&quot;</span>));
+</span><span class="ln" data-n="35">    <span class="t-fn">remove</span>(<span class="t-str">&quot;ex1.tmp&quot;</span>);
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0
+0
+6
+6
+12</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>. Add one line directly after the check for <code class="whole">NULL</code>, so that the output becomes 0, 6, 6, 12, 12.</p>
+
+<details class="hint"><summary>Hint</summary><p>For a file, the buffer is only emptied when it is full. A <code class="whole">\n</code> plays no role.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Unless you change this with <code class="whole">setvbuf</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-com">/* How many bytes are in the file, as somebody else sees it? */</span>
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">bytes_in</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    FILE *file = <span class="t-fn">fopen</span>(name, <span class="t-str">&quot;r&quot;</span>);
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (file == NULL) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">while</span> (<span class="t-fn">fgetc</span>(file) != EOF) {
+</span><span class="ln" data-n="13">        count++;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-fn">fclose</span>(file);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> count;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    FILE *out = <span class="t-fn">fopen</span>(<span class="t-str">&quot;ex1.tmp&quot;</span>, <span class="t-str">&quot;w&quot;</span>);
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (out == NULL) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-fn">setvbuf</span>(out, NULL, _IOLBF, BUFSIZ);
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">bytes_in</span>(<span class="t-str">&quot;ex1.tmp&quot;</span>));
+</span><span class="ln" data-n="28">    <span class="t-fn">fputs</span>(<span class="t-str">&quot;12345\n&quot;</span>, out);
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">bytes_in</span>(<span class="t-str">&quot;ex1.tmp&quot;</span>));
+</span><span class="ln" data-n="30">    <span class="t-fn">fflush</span>(out);
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">bytes_in</span>(<span class="t-str">&quot;ex1.tmp&quot;</span>));
+</span><span class="ln" data-n="32">    <span class="t-fn">fputs</span>(<span class="t-str">&quot;67890\n&quot;</span>, out);
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">bytes_in</span>(<span class="t-str">&quot;ex1.tmp&quot;</span>));
+</span><span class="ln" data-n="34">    <span class="t-fn">fclose</span>(out);
+</span><span class="ln" data-n="35">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">bytes_in</span>(<span class="t-str">&quot;ex1.tmp&quot;</span>));
+</span><span class="ln" data-n="36">    <span class="t-fn">remove</span>(<span class="t-str">&quot;ex1.tmp&quot;</span>);
+</span><span class="ln" data-n="37">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="38">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0
+6
+6
+12
+12</samp></pre></figure></div></div></div>
+<p>Line by line: at each <code class="whole">\n</code>, everything goes out.</p>
+</details><p>Save your program as <code>my-work/09-17/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-17 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-17 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-17#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete your own buffer</span></h3><p>Build the waiting room yourself. <code class="whole">struct out</code> collects characters, and hands them over to <code class="whole">deliver</code> only in packets. Complete <code class="whole">out_flush</code> and <code class="whole">out_char</code>. Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { ROOM = <span class="t-num">8</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> out {
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> buffer[ROOM];
+</span><span class="ln" data-n="8">    size_t used;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* This is the expensive call. It must happen as rarely as possible. */</span>
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">deliver</span>(<span class="t-key">const</span> <span class="t-key">char</span> *data, size_t size)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;[%.*s]&quot;</span>, (<span class="t-key">int</span>)size, data);
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-com">/* Hands over what is waiting. If nothing is waiting, it does nothing. */</span>
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">out_flush</span>(<span class="t-key">struct</span> out *o)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-com">/* Stores one character. If the buffer is full, everything is handed over. */</span>
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">out_char</span>(<span class="t-key">struct</span> out *o, <span class="t-key">char</span> c)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">struct</span> out o = {.used = <span class="t-num">0</span>};
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">char</span> *p = <span class="t-str">&quot;The quick brown fox&quot;</span>; *p != <span class="t-str">&#x27;\0&#x27;</span>; p++) {
+</span><span class="ln" data-n="34">        <span class="t-fn">out_char</span>(&amp;o, *p);
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-fn">out_flush</span>(&amp;o);
+</span><span class="ln" data-n="37">    <span class="t-fn">out_flush</span>(&amp;o);
+</span><span class="ln" data-n="38">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="40">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>The output should be <code>[The quic][k brown ][fox]</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>In <code class="whole">out_char</code>: store, count, and if it is full now, <code class="whole">out_flush</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>After handing over, <code class="whole">used</code> is 0 again.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { ROOM = <span class="t-num">8</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> out {
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> buffer[ROOM];
+</span><span class="ln" data-n="8">    size_t used;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* This is the expensive call. It must happen as rarely as possible. */</span>
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">deliver</span>(<span class="t-key">const</span> <span class="t-key">char</span> *data, size_t size)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;[%.*s]&quot;</span>, (<span class="t-key">int</span>)size, data);
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-com">/* Hands over what is waiting. If nothing is waiting, it does nothing. */</span>
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">out_flush</span>(<span class="t-key">struct</span> out *o)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (o-&gt;used &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="21">        <span class="t-fn">deliver</span>(o-&gt;buffer, o-&gt;used);
+</span><span class="ln" data-n="22">        o-&gt;used = <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-com">/* Stores one character. If the buffer is full, everything is handed over. */</span>
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">out_char</span>(<span class="t-key">struct</span> out *o, <span class="t-key">char</span> c)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    o-&gt;buffer[o-&gt;used] = c;
+</span><span class="ln" data-n="30">    o-&gt;used++;
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (o-&gt;used == ROOM) {
+</span><span class="ln" data-n="32">        <span class="t-fn">out_flush</span>(o);
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-key">struct</span> out o = {.used = <span class="t-num">0</span>};
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">char</span> *p = <span class="t-str">&quot;The quick brown fox&quot;</span>; *p != <span class="t-str">&#x27;\0&#x27;</span>; p++) {
+</span><span class="ln" data-n="41">        <span class="t-fn">out_char</span>(&amp;o, *p);
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-fn">out_flush</span>(&amp;o);
+</span><span class="ln" data-n="44">    <span class="t-fn">out_flush</span>(&amp;o);
+</span><span class="ln" data-n="45">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="46">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="47">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>[The quic][k brown ][fox]</samp></pre></figure></div></div></div>
+<p>This is the core of every <code class="whole">stdio</code> library, and exactly what one writes for the serial interface of a chip.</p>
+</details><p>Save your program as <code>my-work/09-17/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-17 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-17 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-17#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the log</span></h3><p>The program writes a log, and ends &quot;suddenly&quot; with <code class="whole">_Exit</code>, which does not empty any buffer (this stands for a crash). After that, the log should contain all three lines. The program should also show the question before the answer. There are three mistakes. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">log_line</span>(FILE *log, <span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">fprintf</span>(log, <span class="t-str">&quot;%s\n&quot;</span>, text);
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-com">/* Prints the content of the file. */</span>
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    FILE *file = <span class="t-fn">fopen</span>(name, <span class="t-str">&quot;r&quot;</span>);
+</span><span class="ln" data-n="13">    <span class="t-key">char</span> line[<span class="t-num">80</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">while</span> (file != NULL &amp;&amp; <span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, file) != NULL) {
+</span><span class="ln" data-n="16">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s&quot;</span>, line);
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (file != NULL) {
+</span><span class="ln" data-n="19">        <span class="t-fn">fclose</span>(file);
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    FILE *log = <span class="t-fn">fopen</span>(<span class="t-str">&quot;ex3.tmp&quot;</span>, <span class="t-str">&quot;w&quot;</span>);
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-key">if</span> (log == NULL) {
+</span><span class="ln" data-n="28">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-fn">log_line</span>(log, <span class="t-str">&quot;started&quot;</span>);
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Ready? &quot;</span>);
+</span><span class="ln" data-n="32">    <span class="t-fn">fflush</span>(stdin);
+</span><span class="ln" data-n="33">    <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;(yes)\n&quot;</span>);
+</span><span class="ln" data-n="34">    <span class="t-fn">log_line</span>(log, <span class="t-str">&quot;answered&quot;</span>);
+</span><span class="ln" data-n="35">    <span class="t-fn">log_line</span>(log, <span class="t-str">&quot;crash&quot;</span>);
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-fn">show</span>(<span class="t-str">&quot;ex3.tmp&quot;</span>);
+</span><span class="ln" data-n="38">    <span class="t-fn">remove</span>(<span class="t-str">&quot;ex3.tmp&quot;</span>);
+</span><span class="ln" data-n="39">    <span class="t-fn">_Exit</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="40">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<p>The output should be:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">Ready? (yes)
+</span><span class="ln" data-n="2">started
+</span><span class="ln" data-n="3">answered
+</span><span class="ln" data-n="4">crash
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>Which <code class="whole">fflush</code> is undefined, and which one was meant?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Where must a log line be handed over? And what else is still waiting when <code class="whole">_Exit</code> comes, if the output goes into a file?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">log_line</span>(FILE *log, <span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">fprintf</span>(log, <span class="t-str">&quot;%s\n&quot;</span>, text);
+</span><span class="ln" data-n="7">    <span class="t-fn">fflush</span>(log);
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* Prints the content of the file. */</span>
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    FILE *file = <span class="t-fn">fopen</span>(name, <span class="t-str">&quot;r&quot;</span>);
+</span><span class="ln" data-n="14">    <span class="t-key">char</span> line[<span class="t-num">80</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">while</span> (file != NULL &amp;&amp; <span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, file) != NULL) {
+</span><span class="ln" data-n="17">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s&quot;</span>, line);
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (file != NULL) {
+</span><span class="ln" data-n="20">        <span class="t-fn">fclose</span>(file);
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    FILE *log = <span class="t-fn">fopen</span>(<span class="t-str">&quot;ex3.tmp&quot;</span>, <span class="t-str">&quot;w&quot;</span>);
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">if</span> (log == NULL) {
+</span><span class="ln" data-n="29">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-fn">log_line</span>(log, <span class="t-str">&quot;started&quot;</span>);
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Ready? &quot;</span>);
+</span><span class="ln" data-n="33">    <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="34">    <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;(yes)\n&quot;</span>);
+</span><span class="ln" data-n="35">    <span class="t-fn">log_line</span>(log, <span class="t-str">&quot;answered&quot;</span>);
+</span><span class="ln" data-n="36">    <span class="t-fn">log_line</span>(log, <span class="t-str">&quot;crash&quot;</span>);
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-fn">show</span>(<span class="t-str">&quot;ex3.tmp&quot;</span>);
+</span><span class="ln" data-n="39">    <span class="t-fn">remove</span>(<span class="t-str">&quot;ex3.tmp&quot;</span>);
+</span><span class="ln" data-n="40">    <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="41">    <span class="t-fn">_Exit</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="42">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Ready? (yes)
+started
+answered
+crash</samp></pre></figure></div></div></div>
+<p>The three: no <code class="whole">fflush</code> in <code class="whole">log_line</code>, <code class="whole">stdin</code> in place of <code class="whole">stdout</code>, and no <code class="whole">fflush</code> before <code class="whole">_Exit</code>. On a terminal, the last one does not show. But try <code class="whole">./ex3 &gt; file.txt</code> without it.</p>
+</details><p>Save your program as <code>my-work/09-17/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-17 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-17 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-17#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a program <code class="whole">ex4.c</code> that compares the three kinds of buffering. It simulates a stream: the characters come from the standard input, up to its end. For each kind, it counts how many times data would be handed over:</p>
+<ul>
+<li><em>none</em>: for each character</li>
+<li><em>line</em>: at each <code class="whole">\n</code>, and when the buffer is full</li>
+<li><em>full</em>: only when the buffer is full</li>
+</ul>
+<p>At the end, whatever is left is handed over once more. The size of the buffer is given as an argument (1 to 1000).</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">$ printf &#x27;one\ntwo\nthree four five\n&#x27; | ./ex4 10
+</span><span class="ln" data-n="2">none 24
+</span><span class="ln" data-n="3">line 4
+</span><span class="ln" data-n="4">full 3
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>Three structures with <code class="whole">used</code> and <code class="whole">flushes</code>, and for each character, treat all three.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For <em>line</em>: &quot;full&quot; and &quot;newline&quot; can happen at the same character. Then it is only handed over once.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> counter {
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="7">    <span class="t-key">long</span> used;
+</span><span class="ln" data-n="8">    <span class="t-key">long</span> flushes;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">add</span>(<span class="t-key">struct</span> counter *c, <span class="t-key">bool</span> flush_now)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    c-&gt;used++;
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (flush_now) {
+</span><span class="ln" data-n="15">        c-&gt;flushes++;
+</span><span class="ln" data-n="16">        c-&gt;used = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">struct</span> counter none = {.name = <span class="t-str">&quot;none&quot;</span>};
+</span><span class="ln" data-n="23">    <span class="t-key">struct</span> counter line = {.name = <span class="t-str">&quot;line&quot;</span>};
+</span><span class="ln" data-n="24">    <span class="t-key">struct</span> counter full = {.name = <span class="t-str">&quot;full&quot;</span>};
+</span><span class="ln" data-n="25">    <span class="t-key">const</span> <span class="t-key">struct</span> counter *all[] = {&amp;none, &amp;line, &amp;full};
+</span><span class="ln" data-n="26">    <span class="t-key">long</span> size = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], NULL, <span class="t-num">10</span>) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">if</span> (size &lt; <span class="t-num">1</span> || size &gt; <span class="t-num">1000</span>) {
+</span><span class="ln" data-n="29">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 size (1 to 1000)\n&quot;</span>);
+</span><span class="ln" data-n="30">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-key">for</span> (<span class="t-key">int</span> c = <span class="t-fn">getchar</span>(); c != EOF; c = <span class="t-fn">getchar</span>()) {
+</span><span class="ln" data-n="33">        <span class="t-fn">add</span>(&amp;none, <span class="t-key">true</span>);
+</span><span class="ln" data-n="34">        <span class="t-fn">add</span>(&amp;line, c == <span class="t-str">&#x27;\n&#x27;</span> || line.used + <span class="t-num">1</span> == size);
+</span><span class="ln" data-n="35">        <span class="t-fn">add</span>(&amp;full, full.used + <span class="t-num">1</span> == size);
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="38">        <span class="t-key">long</span> rest = all[i]-&gt;used &gt; <span class="t-num">0</span> ? <span class="t-num">1</span> : <span class="t-num">0</span>;
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s %ld\n&quot;</span>, all[i]-&gt;name, all[i]-&gt;flushes + rest);
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 10</code><button type="button" class="copy" data-copy="./ex4 10">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 10)</span></figcaption><pre tabindex="0"><samp>one
+two
+three four five
+none 24
+line 4
+full 3</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 1000)</span></figcaption><pre tabindex="0"><samp>one
+two
+none 8
+line 2
+full 1</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 1)</span></figcaption><pre tabindex="0"><samp>ab
+none 3
+line 3
+full 3</samp></pre></figure></div></div></div>
+<p>With a real buffer of 4096 bytes, the difference is even much larger.</p>
+</details><p>Save your program as <code>my-work/09-17/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-17 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-17 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-17#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Your own stream for reading</span></h3><p>Write a small module for reading with your own buffer, all in one file. The &quot;expensive&quot; source is a function that hands back at most <code class="whole">size</code> bytes, sometimes fewer, and 0 at the end:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">typedef</span> size_t <span class="t-fn">Source</span>(<span class="t-key">void</span> *context, <span class="t-key">char</span> *buffer, size_t size);
+</span></code></pre></figure>
+<p>Write:</p>
+<ul>
+<li><code class="whole">struct reader</code> with the source, its context, a buffer of 16 bytes, a position and a fill level</li>
+<li><code>int reader_char(struct reader *r)</code>: the next character, or <code class="whole">EOF</code></li>
+<li><code>bool reader_line(struct reader *r, char *line, size_t size)</code>: like <code class="whole">fgets</code>, but without the newline. Lines that are too long are cut off, and the rest is thrown away. <code class="whole">false</code> at the end.</li>
+</ul>
+<p>As a source, take a text that is delivered in pieces of at most 7 bytes. Count its calls. For the text <code>&quot;first line\nsecond, a longer line\n\nlast&quot;</code> and lines of at most 15 characters:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">[first line]
+</span><span class="ln" data-n="2">[second, a longe]
+</span><span class="ln" data-n="3">[]
+</span><span class="ln" data-n="4">[last]
+</span><span class="ln" data-n="5">7 calls
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>In <code class="whole">reader_char</code>: if the position has reached the fill level, call the source again. If it delivers 0, it is the end. Remember the end, so that the source is not called again after it.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>In <code class="whole">reader_line</code>: <code class="whole">false</code> only if there was no character at all before the end. The last line has no newline here.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">typedef</span> size_t <span class="t-fn">Source</span>(<span class="t-key">void</span> *context, <span class="t-key">char</span> *buffer, size_t size);
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> reader {
+</span><span class="ln" data-n="9">    Source *source;
+</span><span class="ln" data-n="10">    <span class="t-key">void</span> *context;
+</span><span class="ln" data-n="11">    <span class="t-key">char</span> buffer[<span class="t-num">16</span>];
+</span><span class="ln" data-n="12">    size_t position;
+</span><span class="ln" data-n="13">    size_t filled;
+</span><span class="ln" data-n="14">    <span class="t-key">bool</span> ended;
+</span><span class="ln" data-n="15">};
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">reader_char</span>(<span class="t-key">struct</span> reader *r)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (r-&gt;position == r-&gt;filled) {
+</span><span class="ln" data-n="20">        <span class="t-key">if</span> (!r-&gt;ended) {
+</span><span class="ln" data-n="21">            r-&gt;filled = r-&gt;<span class="t-fn">source</span>(r-&gt;context, r-&gt;buffer, <span class="t-key">sizeof</span> r-&gt;buffer);
+</span><span class="ln" data-n="22">            r-&gt;position = <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">            r-&gt;ended = r-&gt;filled == <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">        }
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (r-&gt;ended) {
+</span><span class="ln" data-n="26">            <span class="t-key">return</span> EOF;
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    r-&gt;position++;
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> (<span class="t-key">unsigned</span> <span class="t-key">char</span>)r-&gt;buffer[r-&gt;position - <span class="t-num">1</span>];
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-com">/* Like fgets, but without the newline. Too long lines are cut off. */</span>
+</span><span class="ln" data-n="34"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">reader_line</span>(<span class="t-key">struct</span> reader *r, <span class="t-key">char</span> *line, size_t size)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    size_t used = <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">    <span class="t-key">int</span> c = <span class="t-fn">reader_char</span>(r);
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> (c == EOF) {
+</span><span class="ln" data-n="40">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-key">while</span> (c != EOF &amp;&amp; c != <span class="t-str">&#x27;\n&#x27;</span>) {
+</span><span class="ln" data-n="43">        <span class="t-key">if</span> (used + <span class="t-num">1</span> &lt; size) {
+</span><span class="ln" data-n="44">            line[used] = (<span class="t-key">char</span>)c;
+</span><span class="ln" data-n="45">            used++;
+</span><span class="ln" data-n="46">        }
+</span><span class="ln" data-n="47">        c = <span class="t-fn">reader_char</span>(r);
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    line[used] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="50">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="51">}
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53"><span class="t-com">/* A source for testing: a text, delivered in small pieces. */</span>
+</span><span class="ln" data-n="54"><span class="t-key">struct</span> text_source {
+</span><span class="ln" data-n="55">    <span class="t-key">const</span> <span class="t-key">char</span> *rest;
+</span><span class="ln" data-n="56">    <span class="t-key">int</span> calls;
+</span><span class="ln" data-n="57">};
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59"><span class="t-key">static</span> size_t <span class="t-fn">text_read</span>(<span class="t-key">void</span> *context, <span class="t-key">char</span> *buffer, size_t size)
+</span><span class="ln" data-n="60">{
+</span><span class="ln" data-n="61">    <span class="t-key">struct</span> text_source *t = context;
+</span><span class="ln" data-n="62">    size_t length = <span class="t-fn">strlen</span>(t-&gt;rest);
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64">    <span class="t-key">if</span> (length &gt; <span class="t-num">7</span>) {
+</span><span class="ln" data-n="65">        length = <span class="t-num">7</span>;
+</span><span class="ln" data-n="66">    }
+</span><span class="ln" data-n="67">    <span class="t-key">if</span> (length &gt; size) {
+</span><span class="ln" data-n="68">        length = size;
+</span><span class="ln" data-n="69">    }
+</span><span class="ln" data-n="70">    <span class="t-fn">memcpy</span>(buffer, t-&gt;rest, length);
+</span><span class="ln" data-n="71">    t-&gt;rest += length;
+</span><span class="ln" data-n="72">    t-&gt;calls++;
+</span><span class="ln" data-n="73">    <span class="t-key">return</span> length;
+</span><span class="ln" data-n="74">}
+</span><span class="ln" data-n="75"> 
+</span><span class="ln" data-n="76"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="77">{
+</span><span class="ln" data-n="78">    <span class="t-key">struct</span> text_source text = {.rest = <span class="t-str">&quot;first line\nsecond, a longer line\n\nlast&quot;</span>};
+</span><span class="ln" data-n="79">    <span class="t-key">struct</span> reader r = {.source = text_read, .context = &amp;text};
+</span><span class="ln" data-n="80">    <span class="t-key">char</span> line[<span class="t-num">16</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="81"> 
+</span><span class="ln" data-n="82">    <span class="t-key">while</span> (<span class="t-fn">reader_line</span>(&amp;r, line, <span class="t-key">sizeof</span> line)) {
+</span><span class="ln" data-n="83">        <span class="t-fn">printf</span>(<span class="t-str">&quot;[%s]\n&quot;</span>, line);
+</span><span class="ln" data-n="84">    }
+</span><span class="ln" data-n="85">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d calls\n&quot;</span>, text.calls);
+</span><span class="ln" data-n="86">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="87">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>[first line]
+[second, a longe]
+[]
+[last]
+7 calls</samp></pre></figure></div></div></div>
+<p>With another source, the same reader works for a file, a serial cable or a network connection. The buffer does not know where the data comes from. That is the whole secret of <code class="whole">FILE</code>.</p>
+</details><p>Save your program as <code>my-work/09-17/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-17 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-17 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-17#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does the C library buffer the output?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>So that it can be corrected before printing</span><span class="fb" hidden>Nobody corrects anything there.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>Because one large call of the operating system is much cheaper than many small ones</span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Because files can only be written line by line</span><span class="fb" hidden>They can be written byte by byte.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Collect first, and then go once.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">./program &gt; file.txt</code> crashes, and the file is empty, although there was a <code class="whole">printf</code> before the crash. Why?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">printf</code> does not work with files</span><span class="fb" hidden>It does not even know where its output goes.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The text was still in the buffer, and disappeared with the program</span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The operating system has deleted the file</span><span class="fb" hidden>It never got the data.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Into a file, the output is fully buffered, and a newline does not help.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which of these does <em>not</em> empty the buffer?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">return 0;</code> from <code class="whole">main</code></span><span class="fb" hidden>At the normal end, all streams are emptied.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span><code class="whole">abort()</code></span><span class="fb" hidden>Yes, not with glibc. The program ends without clearing up.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">fclose(file)</code></span><span class="fb" hidden>Closing empties it first.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Only a normal end clears up.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You have called <code class="whole">fflush</code>. Is the data safe on the disk?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Yes, in any case</span><span class="fb" hidden>There is one more buffer behind it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>It survives a crash of the program, but not necessarily a power failure</span><span class="fb" hidden>Yes. For this, <code class="whole">fsync</code> is needed.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>No, <code class="whole">fflush</code> does nothing with files</span><span class="fb" hidden>It hands the data over to the operating system.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Two waiting rooms, one behind the other.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li><code class="whole">printf</code> writes into a buffer. The data only goes on when this is emptied.</li>
+<li>On a terminal, <code class="whole">stdout</code> is emptied at each <code class="whole">\n</code>. In a file or a pipe, only when it is full. <code class="whole">stderr</code> has no buffer.</li>
+<li><code class="whole">fflush</code>, <code class="whole">fclose</code> and a normal end empty it. A crash does not.</li>
+<li><code class="whole">fflush</code> after questions, before risky things, and after log lines. Never <code class="whole">fflush(stdin)</code>.</li>
+<li><code class="whole">setvbuf</code> changes the kind of buffering, directly after opening.</li>
+<li>After <code class="whole">fflush</code>, the operating system has the data. Only after <code class="whole">fsync</code> does the disk have it.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>hand over now</td>
+  <td><code class="whole">fflush(stdout);</code></td>
+</tr>
+<tr>
+  <td>everything</td>
+  <td><code class="whole">fflush(NULL);</code></td>
+</tr>
+<tr>
+  <td>line by line</td>
+  <td><code>setvbuf(log, NULL, _IOLBF, BUFSIZ);</code></td>
+</tr>
+<tr>
+  <td>no buffer</td>
+  <td><code>setvbuf(stdout, NULL, _IONBF, 0);</code></td>
+</tr>
+<tr>
+  <td>messages when searching</td>
+  <td><code class="whole">fprintf(stderr, ...)</code></td>
+</tr>
+<tr>
+  <td>safely onto the disk</td>
+  <td><code>fflush(f); fsync(fileno(f));</code> (POSIX)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>All files until now have consisted of text: digits, letters, lines. But a picture, a piece of music or a program is something else: raw bytes, without lines. And up to now, you could only read from the front to the back. In the next chapter, you jump around in files.</p>
+
+<label class="tick read"><input type="checkbox" data-read="09-17-buffering"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="09-16-reading-and-writing-files.html"><small>Previous</small>Reading and writing files</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

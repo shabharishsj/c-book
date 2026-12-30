@@ -405,9 +405,9 @@ Before finishing a chapter, check its text against its lines here and update the
 09-14 | reviewed | static libraries
 09-14 | reviewed | shared libraries
 09-14 | reviewed | using your own library
-09-15 | todo | errno in full, before files
-09-15 | todo | perror
-09-15 | todo | strerror
+09-15 | reviewed | errno in full, before files
+09-15 | reviewed | perror
+09-15 | reviewed | strerror
 09-16 | todo | streams
 09-16 | todo | stdin/stdout/stderr
 09-16 | todo | text files

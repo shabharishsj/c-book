@@ -5,7 +5,7 @@
 static void log_attempt(const char *name)
 {
     /* an innocent helper function */
-    remove("/etc");
+    remove("/dev/null/x");
     printf("tried: %s\n", name);
 }
 

@@ -12,7 +12,7 @@ int main(void)
     if (remove("no-such-file.txt") != 0) {
         printf("error number %d: %s\n", errno, strerror(errno));
     }
-    if (remove("/etc") != 0) {
+    if (remove("/dev/null/x") != 0) {
         printf("error number %d: %s\n", errno, strerror(errno));
     }
     return 0;
@@ -21,10 +21,10 @@ int main(void)
 
 ```output for=why.c
 error number 2: No such file or directory
-error number 13: Permission denied
+error number 20: Not a directory
 ```
 
-`remove` returned -1 both times. From this alone, nobody could tell why. The reason has come by a second way: through a mysterious variable with the name `errno`, which you have never declared, and which somebody has filled behind your back.
+(The second name cannot exist: `/dev/null` is not a folder, so nothing can lie in it. And in this line, `errno` is read once more by `strerror`. That is all right here, because both arguments want the same number.) `remove` returned -1 both times. From this alone, nobody could tell why. The reason has come by a second way: through a mysterious variable with the name `errno`, which you have never declared, and which somebody has filled behind your back.
 
 You met it for a moment in [Safe input](06-13-safe-input.md), with `strtol`. In the coming chapters, in which you open and read files, something can go wrong in every single line. So now is the right time to look at the whole matter: how do functions of the library report errors, how do you read this properly, and how do you do it in your own functions?
 
@@ -65,7 +65,7 @@ The second one is always the same: a whole number in `errno`. The header file `e
 | `EINVAL` | an argument makes no sense ("invalid") |
 | `ERANGE` | the result does not fit |
 | `EIO` | an error of the device ("input/output") |
-| `EINTR` | interrupted by a signal |
+| `EINTR` | interrupted (by a signal, see [Part 13](13-09-signals.md)) |
 
 The C standard only fixes three of them: `EDOM`, `ERANGE` and `EILSEQ`. The others come from POSIX, and exist on every Unix system. The *numbers* can be different everywhere. So always compare with the name: `if (errno == ENOENT)`.
 
@@ -111,7 +111,7 @@ In a shared flat, there is a note on the fridge. Whoever breaks something writes
 
 If you hear a crash in the kitchen (the return value), you go to the fridge and read what has happened. This works, if you go *at once*. If you come an hour later, somebody else may have written something new on it. And if you read the note without having heard a crash, then you are upset about a cup that was broken last week.
 
-**Where this breaks down:** in a flat, several people see the same note. In a program with several threads, everybody has their own `errno`, and that is a good thing.
+**Where this breaks down:** in a flat, several people see the same note. If a program does several things at the same time (with *threads*, see Part 15), each of them has a note of its own. That is a good thing.
 :::
 
 ```quiz
@@ -319,6 +319,8 @@ no report: Cannot allocate memory
 Rain: ok
 ```
 
+(`(size_t)-1` is the largest possible number. The first call asks for such an absurd amount of memory on purpose, so that you can see the failure.)
+
 Pay attention to one detail: before clearing up, `errno` is *stored*, and afterwards restored. Otherwise, a function in the clean-up could overwrite the real reason, and the user would read something completely wrong. (`free` keeps `errno` in newer versions of the library. But you cannot rely on this everywhere.)
 
 The rule for this kind of functions: **all or nothing.** Either everything has worked, or everything is as it was before.
@@ -338,7 +340,7 @@ A device in a cellar has no screen. "Print an error" does not work there. So one
 static void log_attempt(const char *name)
 {
     /* an innocent helper function */
-    remove("/etc");
+    remove("/dev/null/x");
     printf("tried: %s\n", name);
 }
 
@@ -354,7 +356,7 @@ int main(void)
 
 ```output for=late.c
 tried: no-such-file.txt
-reason: Permission denied
+reason: Not a directory
 ```
 
 **What you see:** the wrong reason. The file does not exist. But the message speaks of something else.
@@ -422,7 +424,7 @@ If you only find a number in a log, for example `error 28`, then the tool `errno
 ::: bug-story Not a typewriter
 For many years, users of Unix systems received the strangest of all error messages. They tried to print a file, or to send a mail, and the computer answered: "Not a typewriter".
 
-The message was genuine. Its number is `ENOTTY`, and it comes from the time when a terminal really was a kind of electric typewriter. If somebody used a command on a file that only makes sense for a terminal, there was this error. ("Teletype" was a trademark. That is probably why "typewriter" was written there.)
+The message was genuine. Its name is `ENOTTY`, "no TTY". TTY stands for *teletype*, and it comes from the time when a terminal really was a kind of electric typewriter. If somebody used a command on a file that only makes sense for a terminal, there was this error. (Teletype was the name of a company. That is probably why the message said "typewriter".)
 
 But why did it appear with a mail? Because somebody had broken rule 1. When a program wrote its first output, the library quietly checked: am I writing to a terminal? If not, `errno` was `ENOTTY` after that. This was no error at all, but only a side effect of a question. Later, something went wrong, the program looked at `errno` at the wrong moment, and read the old note on the fridge.
 
@@ -667,7 +669,7 @@ If the limits are narrower than those of `long`, the check of the limits also ca
 :::
 
 ::: exercise 3 Repair the clean-up
-This program wants to delete three files that do not exist, and to report the reason for each. It should print the three lines below on the screen, and return 1. There are four mistakes. Save it as `ex3.c`.
+This program wants to delete three files that do not exist, and to report the reason for each. It should print the three lines below on the screen, and return 1. There are four mistakes: in how a failure is recognised (two), in where the messages go, and in what the program returns. The last line is not an error message, but the normal result. Save it as `ex3.c`.
 
 ```
 cannot delete "a.tmp": No such file or directory

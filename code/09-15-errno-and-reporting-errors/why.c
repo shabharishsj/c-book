@@ -7,7 +7,7 @@ int main(void)
     if (remove("no-such-file.txt") != 0) {
         printf("error number %d: %s\n", errno, strerror(errno));
     }
-    if (remove("/etc") != 0) {
+    if (remove("/dev/null/x") != 0) {
         printf("error number %d: %s\n", errno, strerror(errno));
     }
     return 0;
