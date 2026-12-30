@@ -73,6 +73,12 @@ The first digit is the row, and the second one is the column. Read the output li
 - Then comes the `printf("\n")`. It belongs to the outer loop, so it runs once for each row.
 - Only then does the outer loop take its next step, and the inner loop begins again at 1.
 
+```flow alt="row starts with 1. Is row at most 3? No: finished. Yes: column starts with 1. Is column at most 4? Yes: print one pair, column goes up by 1, and back to the question about column. No: new line, row goes up by 1, and back to the question about row."
+`row = 1` -> `row <= 3`? -no-> Finished
+`row <= 3`? -yes-> `column = 1` -> `column <= 4`? -yes-> Print the pair, `column++` -> `column <= 4`?
+`column <= 4`? -no-> Print a new line, `row++` -> `row <= 3`?
+```
+
 ::: mental-model The hands of a clock
 The minute hand has to go all the way round before the hour hand moves on by one. The hour is the outer loop, and the minute is the inner one. In a whole day, the hour changes 24 times, and the minute 24 x 60 = 1440 times.
 
@@ -167,9 +173,9 @@ A *prime number* is a number above 1 that can be divided only by 1 and by itself
 After such a loop, the program must know *why* it ended: did it find something, or did it get to the end? Here `divisor` answers that. It begins with 0, and it is changed only if something was found.
 
 ```flow alt="Take the next number. Does it divide? If yes, note it and break: the loop ends. If no, is there another one? If yes, go on. If no, nothing was found."
-next i -> does it divide? -yes-> note it, break -> after the loop
-does it divide? -no-> is there another i? -yes-> back to next i
-is there another i? -no-> after the loop
+Take the next `i` -> Does `i` divide the number? -yes-> Note it, `break`: a divisor was found
+Does `i` divide the number? -no-> Is there another `i`? -no-> The loop ends: nothing was found
+Is there another `i`? -yes-> Take the next `i`
 ```
 
 Two things about `break` are easy to forget:
@@ -417,18 +423,18 @@ For everything with rows and columns, draw the result on squared paper, and numb
 :::
 
 ::: fun-fact A very long search
-People have looked for large prime numbers for centuries. The largest one known at the end of 2024 is 2 multiplied by itself 136,279,841 times, minus 1. It has more than 41 million digits. If you printed it with 5,000 digits on a page, you would need over 8,000 pages.
+People have looked for large prime numbers for centuries. The largest one known at the end of 2024 is built like this: write down the number 2 exactly 136,279,841 times, multiply them all, and subtract 1. The result has more than 41 million digits. If you printed it with 5,000 digits on a page, you would need over 8,000 pages.
 
 It was found in October 2024 by an amateur, Luke Durant, with a project in which thousands of people let their computers search together. The test for such numbers is much cleverer than the one in `divisor.c`. But the basic idea is the same: a loop, a remainder, and a decision.
 :::
 
 ::: in-firmware Reading a keyboard
-A small keypad with four rows and four columns has only eight wires, not sixteen. The chip puts a voltage on one row and looks at all four columns. Then it takes the next row. This is a nested loop: for each row, for each column, is this key pressed? A computer keyboard works in the same way, only with more wires, and it goes through all keys many times in a second.
+A small keypad, as on a door lock, has 16 keys in four rows and four columns. But it has only eight wires: one for each row and one for each column. The chip switches on the wire of one row, and looks at the wires of all four columns. If a key in this row is pressed, the wire of its column is on, too. Then the chip takes the next row. This is a nested loop: for each row, for each column, is this key pressed? A computer keyboard works in the same way, only with more wires, and it goes through all keys many times in a second.
 :::
 
 ## Fewer steps [Deeper]
 
-The search for a divisor tries every number up to 90. That is more than necessary. Divisors always come in pairs: 91 is 7 x 13. And both of them cannot be larger than the square root of the number, because then their product would be too large. So the smaller one of each pair is at most the square root. So you can stop as soon as `i * i` is larger than the number:
+The search for a divisor tries every number up to 90. That is more than necessary. Divisors always come in pairs: 91 is 7 x 13. In each pair, one number is the smaller one. Multiplied by itself, it cannot give more than 91, as you see with 7 x 7 = 49. So if you have tried all numbers up to 9, you have found the smaller one of each pair, if there is one: 10 x 10 is already 100. You can stop as soon as `i * i` is larger than the number:
 
 ```c file=faster.c
 #include <stdio.h>

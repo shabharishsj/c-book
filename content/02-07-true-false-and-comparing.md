@@ -2,18 +2,19 @@
 
 On a Linux computer, every user has a number. Number 0 is the administrator, who may do everything. In November 2003, somebody tried to build a secret way to this power into Linux itself. (Nobody ever found out who it was.)
 
-1. The attacker broke into a computer that held a copy of the source code of Linux.
-2. There, they added two lines to the code. At first sight, the lines only checked something: *is the number of this user equal to 0?*
-3. But the attacker had left out one sign. This is what the difference looks like, with `user` as the number of the user:
+1. The attacker broke into a computer that held a copy of the source code of Linux. Programmers took the code from there, so a change could have spread to many machines.
+2. There, the attacker added two lines to the code. At first sight, the lines only checked something: *is the number of this user equal to 0?*
+3. But in the comparison, there was only one `=` in place of two, and this was on purpose. This is what the difference looks like, with `user` as the number of the user:
 
 | Code | What it does |
 |---|---|
 | `user == 0` | it asks a question: is `user` equal to 0? Nothing changes. |
 | `user = 0` | it gives an order: make `user` 0. Now this user is the administrator. |
 
-The new lines contained the second form. A person who reads quickly takes it for the first one. Anybody who knew the trick could have become the administrator.
+The new lines contained the second form. A person who reads quickly takes it for the first one. The lines did nothing as long as programs used Linux in the usual way. But if a program asked Linux for something with a certain strange combination of values, the order was carried out, and the user of this program was the administrator. Only
+the attacker knew this combination.
 
-It was noticed after a short time, because every change to Linux had to be recorded, and for this one there was no record. So the lines never got into a finished version of Linux. But look at how small the difference is: one `=`.
+It was noticed after a short time. For every change to the source code, the Linux developers write down who made it and who agreed to it. For these two lines, there was no such note. So they never got into a finished version of Linux. But look at how small the difference is: one `=`.
 In this chapter you will learn to ask questions in C, and never to mix up a question with an order.
 
 ::: goals
@@ -69,7 +70,7 @@ should happen exactly at the limit.**
 
 A comparison is an expression, just like `a + b`. So you can print its value, as above, or store it. In [Part 3](03-01-making-decisions-with-if.md), your programs will act on it.
 
-Calculations are done first, and comparisons afterwards. So `a + 1 > b * 2` means what you think, without brackets.
+Calculations are done first, and comparisons afterwards. So `a + 1 > b * 2` means `(a + 1) > (b * 2)`, and you can leave out the brackets.
 
 ## A type for yes and no: bool [Core]
 
@@ -134,7 +135,7 @@ int main(void)
 1 0 1
 ```
 
-This follows a rule that you will meet everywhere in C: **0 counts as false, and every other number counts as true.** Also negative ones.
+This follows a rule that you will meet everywhere in C: when C wants a yes or a no and gets a number, **0 counts as false, and every other number counts as true.** Also negative ones.
 
 ```quiz
 Q: `int age = 18; bool adult = age > 18;` What is in `adult`?
@@ -158,10 +159,10 @@ This is one of the most famous traps in C:
 
 `==` is a question: "Is there a 7 in the locker?" Somebody looks and says yes or no. The locker stays as it is.
 
-**Where this breaks down:** with people, you hear the difference in the voice. In C, both have a value and can stand in the same places. So the compiler often cannot tell that you mixed them up.
+**Where this breaks down:** with people, you hear the difference in the voice. In C, both are correct in nearly every place where you can write an expression. So the compiler often cannot tell that you mixed them up.
 :::
 
-Look at what happens if one `=` is missing:
+Look at what happens if one `=` is missing. This program belongs to a door with a lock. The right code is 9999. Somebody has typed 1234, and the program should ask whether that is equal to 9999:
 
 ```c file=one-equals.c broken
 #include <stdbool.h>
@@ -184,10 +185,12 @@ door opens: 1
 code: 9999
 ```
 
-The door opens, although 1234 is the wrong code. And that is not all: the variable `code` has been changed. Here is why:
+The door opens, although 1234 is the wrong code. And that is not all: the variable `code` has been changed.
+
+To understand this, you need one new fact: **an assignment also has a value**, the one that was stored. After `x = 5`, the whole expression `x = 5` has the value 5, and you can use it further. Usually, nobody does. But here, it happens by accident:
 
 ```flow alt="One equals sign: code = 9999 stores 9999 in code. The 1234 is lost. An assignment has a value, too, the stored one, 9999. This value goes into door_opens. It is not 0, so it becomes 1: the door opens."
-`(code = 9999)`, with one `=` -> 9999 is stored in `code`. The 1234 is lost -> An assignment has a value, too: the 9999 -> It goes into `door_opens` -> It is not 0, so it becomes 1: the door opens [bad]
+`(code = 9999)`, with one `=` -> 9999 is stored in `code`. The 1234 is lost -> The value of the assignment is 9999 -> It goes into `door_opens` -> It is not 0, so it becomes 1: the door opens [bad]
 ```
 
 With `==`, C would have asked "is 1234 equal to 9999?", and the answer 0 would have gone into `door_opens`.
@@ -249,7 +252,7 @@ int main(void)
 0
 ```
 
-So do not use `==` with the results of `double` calculations. `<` and `>` are fine for most purposes: whether a temperature is above 30 does not depend on a tiny error in the 17th digit.
+So do not use `==` with the results of `double` calculations. `<` and `>` are fine for most purposes: whether a temperature is above 30 does not depend on a tiny error in the 17th digit. If you really want to know whether two `double`s are equal, ask whether they are *very close* to each other. [Part 4](04-14-strange-floating-point-values.md) shows how.
 
 **3. Two texts.** `"yes" == "yes"` does not compare the letters. What it does compare, and how to do it properly, is explained in [the chapter on string functions](06-10-string-functions.md). Single characters are no problem, because they are numbers:
 
@@ -262,9 +265,9 @@ int main(void)
     char answer = 'y';
 
     bool said_yes = answer == 'y';
-    bool is_digit_or_later = answer >= '0';
+    bool after_a = answer > 'a';
 
-    printf("%d %d\n", said_yes, is_digit_or_later);
+    printf("%d %d\n", said_yes, after_a);
     return 0;
 }
 ```
@@ -273,7 +276,9 @@ int main(void)
 1 1
 ```
 
-Line 8 has both signs in it, and it is right: *`said_yes` becomes the answer to: is `answer` equal to 'y'?* If you find that hard to read, put brackets around the question: `bool said_yes = (answer == 'y');`.
+The second comparison is true, because in ASCII, `'y'` has a larger number than `'a'`: small letters stand in the order of the alphabet.
+
+Line 8 has both signs in it, and it is right. First C asks: is `answer` equal to `'y'`? Then it stores the answer in `said_yes`. If you find that hard to read, put brackets around the question: `bool said_yes = (answer == 'y');`.
 
 ::: in-firmware Yes and no are everywhere
 Is the button pressed? Has a byte arrived? Is the motor too hot? A large part of all firmware consists of such questions. A `bool` takes up a whole byte, although one bit would be enough. On a chip with little memory, eight answers are therefore often packed into
@@ -281,10 +286,10 @@ one byte. That is one of the reasons why you learned binary, and [Part 4](04-12-
 :::
 
 ::: fun-fact Why bool needs a header
-C had no type for yes and no for almost thirty years. Programmers used an `int`, and many of them defined a name of their own for it. Some called it `BOOL`, some `boolean`, and some `bool`.
+C had no type for yes and no for almost thirty years. Programmers used an `int`, and many of them gave it a name of their own. (C lets you invent a second name for a type. You will learn it in Part 8.) Some called it `BOOL`, some `boolean`, and some `bool`.
 
-In 1999, the committee that writes the standard wanted to add a real type. But if `bool` had become a keyword, all the old programs with their own `bool` would not have compiled any more. So the committee chose an ugly name that nobody had used, `_Bool`. Who wants the pretty name
-writes `#include <stdbool.h>`. Only in C23, 24 years later, did `bool` itself become a keyword.
+In 1999, the committee that writes the standard wanted to add a real type. But if `bool` had become a keyword, all the old programs with their own `bool` would not have compiled any more. So the committee chose an ugly name that nobody had used, `_Bool`. If you want the pretty name, you
+write `#include <stdbool.h>`: this file tells the compiler that `bool` is another name for `_Bool`. Only in C23, 24 years later, did `bool` itself become a keyword.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -358,8 +363,8 @@ lift may go: 0
 Some shorter ones:
 
 - **`=>` or `=<`.** GCC reports `expected expression`. The `=` comes last: `>=` and `<=`.
-- **`! =` with a space.** The two signs belong together.
-- **`x == true` for an `int`.** `true` is 1, so this is false for 5, although 5 counts as true. Compare with 0: `x != 0`.
+- **`! =` with a space.** The two signs belong together. GCC reports an error.
+- **`x == true` for an `int`.** Somebody wants to ask "does `x` count as true?" But `true` is the number 1, so this asks "is `x` equal to 1?" For 5, the answer is no, although 5 counts as true. Compare with 0: `x != 0`.
 - **Turning a question into the wrong opposite.** The opposite of `a > b` is not `a < b`, but `a <= b`.
 
 ::: wondering
@@ -380,7 +385,7 @@ This is the order of all operators that you know so far. What stands higher is d
 
 | Level | Operators |
 |---|---|
-| 1 | `++`, `--` behind a variable |
+| 1 | `++`, `--` (add 1, take away 1) behind a variable |
 | 2 | casts such as `(int)`, a minus sign in front of a number |
 | 3 | `*`, `/`, `%` |
 | 4 | `+`, `-` |
@@ -396,8 +401,10 @@ Because `=` comes last, `bool same = a + 1 == b;` works without brackets: first 
 
 A comparison gives an `int` with the value 0 or 1, not a `bool`. In C++, it is a `bool`. You notice the difference almost never.
 
-Storing in a `bool` works differently from storing in any other type. `int n = 0.5;` cuts off the part after the point and gives 0. `bool b = 0.5;` asks "is it not 0?" and gives 1. A `char` in place of a `bool` has a trap of its own: it has only 8 bits. The number 256 needs nine, `1 0000 0000`. In a `char`, only the eight zeros on the right are usually kept, so
-"true" becomes 0. With `bool`, this cannot happen.
+Storing in a `bool` works differently from storing in any other type. `int n = 0.5;` cuts off the part after the point and gives 0. `bool b = 0.5;` asks "is it not 0?" and gives 1.
+
+Some old programs use a `char` for yes and no, to save memory. That has a trap. Suppose that a calculation gives 256. It is not 0, so it counts as true. In binary, 256 is `1 0000 0000`, with nine bits. A `char` has room for eight. If you store 256 in it, GCC keeps only the eight bits on the right, and they are all 0. So a true value has become
+false. With `bool`, this cannot happen.
 
 Before C99, many programs defined `true` and `false` themselves. You will still see that in old code for small chips.
 
@@ -436,7 +443,9 @@ int main(void)
 0
 ```
 
-Now change only the value of `b`, so that the last line prints 1. Which of the other answers change?
+(In ASCII, the small letters stand in the order of the alphabet.)
+
+Now change only the value of `b`, so that the last `printf` prints 1. Which of the other answers change?
 
 ::: hint
 When is `a == b` true?
@@ -640,8 +649,7 @@ two digits or fewer: 1
 :::
 
 ::: challenge 5 Count the answers
-Three students have 48, 50 and 77 points. 50 points are enough to pass. Write a program that prints how many of them passed and what percentage that is, rounded to a whole number. Use comparisons, and what you learned about [mixing `int` and `double`](02-05-numbers-with-a-decimal-point.md) or
-about multiplying first.
+Three students have 48, 50 and 77 points. 50 points are enough to pass. Write a program that prints how many of them passed and what percentage that is, rounded to a whole number. Use comparisons to count, and [a `double`](02-05-numbers-with-a-decimal-point.md) for the percentage.
 
 ```
 passed: 2 of 3
@@ -653,7 +661,7 @@ Each comparison is 0 or 1. What do you get if you add three of them?
 :::
 
 ::: hint
-2 of 3 is 66.67%. `%.0f` rounds for you, but it needs a `double`.
+2 of 3 is 66.67%. Calculate `100.0 * passed / 3`, which is a `double`. The specifier `%.0f` prints it without digits after the point, and rounds it. For the sign `%` itself, write `%%`.
 :::
 
 ::: solution
@@ -717,7 +725,7 @@ why: C works out `0 <= mark` first and gets 0 or 1. You need two comparisons, jo
 - 0 counts as false, and every other number counts as true.
 - `bool`, `true` and `false` come from `stdbool.h` in C17.
 - `=` changes a variable, and `==` compares. GCC does not always notice if you mix them up.
-- Do not compare calculated `double`s with `==`, and do not chain comparisons.
+- Do not compare calculated `double`s with `==`, and never write two limits in one comparison, as in `1 < x < 10`.
 
 | To ask this | Write this |
 |---|---|

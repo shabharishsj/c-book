@@ -1,6 +1,6 @@
 # Loops you can trust
 
-Here is a puzzle. This program claims to multiply two numbers, but there is no multiplication of the two in it. It only doubles, halves and adds:
+Here is a puzzle. This program multiplies 13 by 24, but nowhere in it stands `13 * 24` or `a * b`. It only doubles, halves and adds:
 
 ```c file=egypt.c
 #include <stdio.h>
@@ -196,14 +196,22 @@ You cannot test everything, but you can choose well. For nearly every loop, thes
 
 For `egypt.c`: `a` equal to 0 gives 0, and that is right. `a` equal to 1 gives `b`. Then two or three normal cases, an even and an odd one. And the limit? `b` is doubled in each iteration, so for large numbers, it can overflow.
 
-```flow alt="Say the invariant. Is it true at the start? Is it kept? Does it give the result at the end? Does something get smaller? Then test zero, one, many and the limit."
-Say the invariant -> Start, keep, end -> What gets smaller? -> Test: zero, one, many, limit
+So this is the whole way to a loop that you can trust:
+
+```flow alt="Say the invariant in one sentence. Is it true at the start, is it kept, and does it give the result at the end? No: repair the loop, and begin again. Yes: does something get smaller each time? No: repair the loop. Yes: test it with zero, one, many and the limit."
+Say the invariant in one sentence -> Start, keep and end: all right? -no-> Repair the loop -> Say the invariant in one sentence
+Start, keep and end: all right? -yes-> Does something get smaller each time? -no-> It may never end [bad]
+Does something get smaller each time? -yes-> Test it with zero, one, many and the limit [good]
 ```
 
 ::: bug-story Nine years in a library
-Binary search is a loop of about ten lines that finds a value in a sorted list by always looking in the middle of what is left. In 2006, Joshua Bloch, who had written the version in the Java library, reported that it contained a mistake, and that it had been there for about nine years. The same mistake was in a well-known book, where the program had even been *proved* correct.
+How do you find a name in a long sorted list? Look in the middle. If the name you want comes earlier, throw away the second half, otherwise the first half. Then look in the middle of what is left, and so on. This is called *binary search*, and it is a loop of about ten lines.
 
-You already know it from [the exercise about the middle](02-08-when-c-makes-no-promise.md): `(low + high) / 2` overflows if the list is long enough. The proof was fine for the numbers of mathematics, which have no limit. An `int` has one. So check the invariant, *and* think about the limits of the types.
+Such a loop is part of the library of the language Java, so countless programs use it. In 2006, its author, Joshua Bloch, reported a mistake in it. It had been there for about nine years. The same mistake was in a well-known book about programming, and the author of that book had even *proved* with an invariant that the loop is correct.
+
+The mistake is in the calculation of the middle, `(low + high) / 2`. `low` and `high` are the places where the rest of the list begins and ends. If the list has more than a billion entries, both can be larger than a billion, and their sum does not fit into an `int`. You know this from [the exercise about the middle](02-08-when-c-makes-no-promise.md).
+
+How can a proof be wrong? The proof used the numbers of mathematics, which have no limit. An `int` has one. So check the invariant, *and* think about the limits of the types.
 :::
 
 ::: in-firmware Loops with a time limit

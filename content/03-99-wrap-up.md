@@ -63,9 +63,9 @@ Goodbye.
 - After each command, the rest of the line is thrown away.
 
 ```flow alt="In each minute: is it too cold? Heating on. Too warm? Heating off. Then the room gets warmer or colder, and the next minute begins."
-too cold? -yes-> heating on -> the room changes -> next minute
-too cold? -no-> too warm? -yes-> heating off -> the room changes
-too warm? -no-> the room changes
+A new minute begins -> More than 0.5 below the target? -yes-> Heating on -> The room gets warmer or colder -> A new minute begins
+More than 0.5 below the target? -no-> More than 0.5 above the target? -yes-> Heating off -> The room gets warmer or colder
+More than 0.5 above the target? -no-> Change nothing -> The room gets warmer or colder
 ```
 
 ::: tip Count in tenths
