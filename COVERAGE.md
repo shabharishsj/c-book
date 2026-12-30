@@ -271,9 +271,9 @@ Before finishing a chapter, check its text against its lines here and update the
 07-02 | reviewed | free
 07-02 | reviewed | checking for failure
 07-02 | reviewed | memory states
-07-03 | todo | realloc through a temporary pointer
-07-03 | todo | size overflow
-07-03 | todo | reallocarray
+07-03 | reviewed | realloc through a temporary pointer
+07-03 | reviewed | size overflow
+07-03 | reviewed | reallocarray
 07-04 | todo | ownership
 07-04 | todo | leaks
 07-04 | todo | dangling pointers

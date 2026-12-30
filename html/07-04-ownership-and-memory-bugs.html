@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ownership and memory bugs - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="07-04" data-slug="07-04-ownership-and-memory-bugs">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 7: Memory <i>/</i> <b>Ownership and memory bugs</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 07-04</p>
+<h1>Ownership and memory bugs</h1>
+<p>Is there a mistake in this program? It prints exactly what it should:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">leak.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">char</span> *<span class="t-fn">copy_of</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> *copy = <span class="t-fn">malloc</span>(<span class="t-fn">strlen</span>(text) + <span class="t-num">1</span>);
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (copy != NULL) {
+</span><span class="ln" data-n="10">        <span class="t-fn">strcpy</span>(copy, text);
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> copy;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">char</span> *name = <span class="t-fn">copy_of</span>(<span class="t-str">&quot;Ada&quot;</span>);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    name = <span class="t-fn">copy_of</span>(<span class="t-str">&quot;Grace&quot;</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, name == NULL ? <span class="t-str">&quot;?&quot;</span> : name);
+</span><span class="ln" data-n="21">    <span class="t-fn">free</span>(name);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic leak.c -o leak</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic leak.c -o leak">Copy</button></div><div class="cmd"><code>./leak</code><button type="button" class="copy" data-copy="./leak">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Grace</samp></pre></figure></div></div></div>
+<p>The compiler is silent, and the result is right. There is even a <code class="whole">free</code>. And yet, four bytes have been lost. When <code class="whole">name</code> got its second value, the address of &quot;Ada&quot; disappeared. Nobody can give this memory back any more.</p>
+<p>Four bytes do not matter. But if this line stands in a server and runs a thousand times per second, it is 350 megabytes a day.</p>
+<p>Mistakes with memory have one thing in common: they do not show in the place where they happen. That is why, in this chapter, there are two things that belong together: a simple question that prevents most of them, and tools that find the rest.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say for each piece of memory who owns it</li>
+<li>Recognise the four classic mistakes with the heap</li>
+<li>Read a report from Valgrind</li>
+<li>Give everything back in a function with many ways out</li>
+</ul>
+</section>
+
+<h2 id="who-is-the-owner">Who is the owner?</h2>
+<p>For each piece from the heap, somebody has to call <code class="whole">free</code>, exactly once. This somebody is called the <strong>owner</strong>. C has no word for it and does not check it. It is an agreement between people. But if you decide it for every pointer, most of the mistakes do not arise in the first place.</p>
+<p>There are three possibilities for what a function does with a pointer:</p>
+<table>
+<thead>
+<tr>
+  <th>The function ...</th>
+  <th>Name</th>
+  <th>Who frees afterwards?</th>
+  <th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>only looks at it, or fills it</td>
+  <td><strong>borrows</strong></td>
+  <td>the caller, as before</td>
+  <td><code class="whole">strlen(s)</code>, <code class="whole">print_list(list, n)</code></td>
+</tr>
+<tr>
+  <td>creates something and hands it back</td>
+  <td><strong>gives away</strong></td>
+  <td>now the caller</td>
+  <td><code class="whole">copy_of(text)</code></td>
+</tr>
+<tr>
+  <td>takes it over for good</td>
+  <td><strong>takes</strong></td>
+  <td>no longer the caller</td>
+  <td><code class="whole">free(p)</code>, a list that stores the address</td>
+</tr>
+</tbody>
+</table>
+<p>Nearly all functions borrow. That is the normal case, and you do not have to mention it. The other two belong into the comment:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* Hands back a new text. The caller must free it. */</span>
+</span><span class="ln" data-n="2"><span class="t-key">char</span> *<span class="t-fn">copy_of</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text);
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* Takes over word. The caller must not use or free it afterwards. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">void</span> <span class="t-fn">queue_put</span>(<span class="t-key">char</span> *word);
+</span></code></pre></figure>
+<p>A <code class="whole">const</code> helps as well: a function with <code class="whole">const char *text</code> can hardly want to free the text. So <code class="whole">const</code> nearly always means &quot;only borrowed&quot;.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The library book</span></p><p>Whoever borrows a book gives it back undamaged, and does not throw it away. Whoever owns it may throw it away, but only once. If you give a book away, you have to say that it is a present. Otherwise, the other person thinks that it is borrowed, and nobody feels responsible for it.</p>
+<p><strong>Where this breaks down:</strong> a book can be in only one place. A pointer can be copied as often as you like, and all the copies look the same. From the outside, you do not see which one is the owner.</p>
+</section>
+
+<h2 id="the-four-classic-mistakes">The four classic mistakes</h2>
+<p><strong>1. The leak.</strong> Nobody frees, and the last address is lost. The program needs more and more memory. You have seen it at the beginning.</p>
+<p><strong>2. Use after free.</strong> Somebody still uses the memory although it has been given back:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">after-free.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> *message = <span class="t-fn">malloc</span>(<span class="t-num">20</span>);
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (message == NULL) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-fn">strcpy</span>(message, <span class="t-str">&quot;important&quot;</span>);
+</span><span class="ln" data-n="13">    <span class="t-fn">free</span>(message);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">char</span> *other = <span class="t-fn">malloc</span>(<span class="t-num">20</span>);
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (other != NULL) {
+</span><span class="ln" data-n="18">        <span class="t-fn">strcpy</span>(other, <span class="t-str">&quot;nonsense&quot;</span>);
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, message);
+</span><span class="ln" data-n="21">    <span class="t-fn">free</span>(other);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic after-free.c -o after-free</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic after-free.c -o after-free">Copy</button></div><div class="cmd"><code>./after-free</code><button type="button" class="copy" data-copy="./after-free">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>after-free.c: In function ‘main’:
+after-free.c:20:5: warning: pointer ‘message’ used after ‘free’ [-Wuse-after-free]
+   20 |     printf(&quot;%s\n&quot;, message);
+      |     ^~~~~~~~~~~~~~~~~~~~~~~
+after-free.c:13:5: note: call to ‘free’ here
+   13 |     free(message);
+      |     ^~~~~~~~~~~~~</samp></pre></figure><figure class="term"><figcaption>Sanitizer report</figcaption><pre tabindex="0"><samp>[...]
+==150788==ERROR: AddressSanitizer: heap-use-after-free on address 0x703682be0040 at pc 0x740684878b32 bp 0x7fff66ef9ea0 sp 0x7fff66ef9658
+READ of size 2 at 0x703682be0040 thread T0
+[...]</samp></pre></figure></div></div></div>
+<p>GCC sees it in this short program. If the <code class="whole">free</code> stands in another function, it says nothing. And what would happen without any tool? The heap gives the second request the same place that has just become free. So <code class="whole">message</code> suddenly says &quot;nonsense&quot;. The message has changed, without anybody writing to it. Such effects can keep you busy for days.</p>
+<p><strong>3. Double free.</strong> The same piece is given back twice:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">double-free.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> *a = <span class="t-fn">malloc</span>(<span class="t-num">4</span> * <span class="t-key">sizeof</span> *a);
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> *b = a;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;start\n&quot;</span>);
+</span><span class="ln" data-n="10">    <span class="t-fn">free</span>(a);
+</span><span class="ln" data-n="11">    <span class="t-fn">free</span>(b);
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic double-free.c -o double-free</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic double-free.c -o double-free">Copy</button></div><div class="cmd"><code>./double-free</code><button type="button" class="copy" data-copy="./double-free">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Compiler message <span class="note">(exit status SIGABRT)</span></figcaption><pre tabindex="0"><samp>double-free.c: In function ‘main’:
+double-free.c:11:5: warning: pointer ‘b’ used after ‘free’ [-Wuse-after-free]
+   11 |     free(b);
+      |     ^~~~~~~
+double-free.c:10:5: note: call to ‘free’ here
+   10 |     free(a);
+      |     ^~~~~~~</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status SIGABRT)</span></figcaption><pre tabindex="0"><samp>start
+free(): double free detected in tcache 2</samp></pre></figure></div></div></div>
+<p>Between the two calls, somebody else could have got the memory. Then the second <code class="whole">free</code> would give away <em>their</em> piece. glibc notices simple cases and stops the program. You cannot rely on it.</p>
+<p><strong>4. Beyond the edge.</strong> Somebody writes in front of or behind the piece. The notes of the heap lie there. The crash comes later, mostly in a <code class="whole">malloc</code> or <code class="whole">free</code> that has nothing to do with it.</p>
+<p>This is a rule worth remembering: <strong>if a program crashes inside <code class="whole">malloc</code> or <code class="whole">free</code>, the mistake is somewhere else.</strong> The heap was damaged before.</p>
+
+<figure class="diagram flow" role="img" aria-label="A piece of memory in four questions. Has it been freed? Then using it is a use after free, and freeing it is a double free. Is the access inside its size? If not, it is beyond the edge. Does anybody still have its address? If not, it is a leak."><div aria-hidden="true"><div class="flow-row"><span class="node ask">already freed?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">using it: use after free. Freeing it: double free</span></div><div class="flow-row"><span class="node ask">already freed?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node ask">inside its size?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">beyond the edge</span></div><div class="flow-row"><span class="node ask">inside its size?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node ask">does somebody still know its address?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">a leak</span></div><div class="flow-row"><span class="node ask">does somebody still know its address?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">everything is fine</span></div></div></figure>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program crashes in the line <code class="whole">free(list);</code>, and <code class="whole">list</code> has a correct address. What is most likely?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">free</code> has a bug</span><span class="fb" hidden>This function is used billions of times every day.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>The program wrote beyond the edge of some piece before, or has already freed it once</span><span class="fb" hidden>Yes. The notes of the heap were damaged, and <code class="whole">free</code> is the first one to stumble over it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>There is not enough memory for <code class="whole">free</code></span><span class="fb" hidden><code class="whole">free</code> needs none.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The place of the crash and the place of the mistake lie far apart here. So take a tool.</p></details></fieldset>
+
+<h2 id="reading-a-valgrind-report">Reading a Valgrind report</h2>
+<p>Valgrind runs your program in a simulated processor and keeps a record of every single byte. It needs no special compiling, but with <code class="whole">-g</code>, it can name lines. It makes the program 10 to 50 times slower.</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g leak.c -o leak</kbd>
+<kbd>$ valgrind --leak-check=full ./leak</kbd>
+==150923== Memcheck, a memory error detector
+==150923== Copyright (C) 2002-2024, and GNU GPL&#x27;d, by Julian Seward et al.
+==150923== Using Valgrind-3.26.0 and LibVEX; rerun with -h for copyright info
+==150923== Command: ./leak
+==150923== 
+Grace
+==150923== 
+==150923== HEAP SUMMARY:
+==150923==     in use at exit: 4 bytes in 1 blocks
+==150923==   total heap usage: 3 allocs, 2 frees, 1,034 bytes allocated
+==150923== 
+==150923== 4 bytes in 1 blocks are definitely lost in loss record 1 of 1
+==150923==    at 0x4850858: malloc (vg_replace_malloc.c:447)
+==150923==    by 0x40011F0: copy_of (leak.c:7)
+==150923==    by 0x400122F: main (leak.c:17)
+==150923== 
+==150923== LEAK SUMMARY:
+==150923==    definitely lost: 4 bytes in 1 blocks
+==150923==    indirectly lost: 0 bytes in 0 blocks
+==150923==      possibly lost: 0 bytes in 0 blocks
+==150923==    still reachable: 0 bytes in 0 blocks
+==150923==         suppressed: 0 bytes in 0 blocks
+==150923== 
+==150923== For lists of detected and suppressed errors, rerun with: -s
+==150923== ERROR SUMMARY: 1 errors from 1 contexts (suppressed: 0 from 0)</samp></pre></figure>
+<p>Read it from the bottom upwards:</p>
+<ol>
+<li><strong><code class="whole">ERROR SUMMARY: 1 errors</code></strong>: is there anything at all? 0 is the goal. (Leaks are counted here only with <code class="whole">--leak-check=full</code>. So do not forget this option.)</li>
+<li><strong><code>definitely lost: 4 bytes in 1 blocks</code></strong>: a real leak. This is what you have to repair.</li>
+<li><strong><code class="whole">at ... malloc</code>, <code>by ... copy_of (leak.c:7)</code>, <code class="whole">by ... main (leak.c:17)</code></strong>: <em>where was the lost piece created?</em> Read this from the top down, up to the first line that tells you something. Here, it is <code class="whole">main</code>, line 17: the memory for &quot;Ada&quot;.</li>
+</ol>
+<p>Valgrind says where the piece was <em>created</em>, and not where the <code class="whole">free</code> is missing. It cannot know that. You have to think about it yourself: who should have been the owner?</p>
+<p>The numbers in &quot;total heap usage&quot; are often larger than you expect: <code class="whole">printf</code> asks for a buffer of its own.</p>
+<table>
+<thead>
+<tr>
+  <th>Line in the report</th>
+  <th>Means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">definitely lost</code></td>
+  <td>nobody has the address any more: a leak</td>
+</tr>
+<tr>
+  <td><code class="whole">indirectly lost</code></td>
+  <td>was only reachable through something that is lost itself</td>
+</tr>
+<tr>
+  <td><code class="whole">still reachable</code></td>
+  <td>at the end, there was still a pointer to it. Mostly harmless.</td>
+</tr>
+<tr>
+  <td><code>Invalid read / write of size 4</code></td>
+  <td>access outside, or after <code class="whole">free</code></td>
+</tr>
+<tr>
+  <td><code>Conditional jump ... uninitialised value(s)</code></td>
+  <td>a decision with a value that was never written</td>
+</tr>
+</tbody>
+</table>
+<p>The <strong>AddressSanitizer</strong> finds the same leaks when the program ends, and it is much faster. Valgrind can also find uninitialised values. Use both. (On other systems, there are further tools of this kind, such as <code class="whole">dmalloc</code>, a library that replaces the functions of the heap by checking versions.)</p>
+
+<h2 id="one-way-out-for-everything">One way out for everything</h2>
+<p>The hardest functions are those that need several things, one after the other, and each can fail. If the third one fails, the first two have to be given back. If you write that at every <code class="whole">return</code>, you will forget something. There is a fixed form for it, and in it, even <a href="03-08-loops-you-can-trust.html"><code class="whole">goto</code></a> is accepted:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">cleanup.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Prints text turned round, three times. Hands back false if there is no memory. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">bool</span> <span class="t-fn">print_three_times</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">bool</span> ok = <span class="t-key">false</span>;
+</span><span class="ln" data-n="10">    size_t length = <span class="t-fn">strlen</span>(text);
+</span><span class="ln" data-n="11">    <span class="t-key">char</span> *reversed = NULL;
+</span><span class="ln" data-n="12">    <span class="t-key">char</span> *line = NULL;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    reversed = <span class="t-fn">malloc</span>(length + <span class="t-num">1</span>);
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (reversed == NULL) {
+</span><span class="ln" data-n="16">        <span class="t-key">goto</span> cleanup;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; length; i++) {
+</span><span class="ln" data-n="19">        reversed[i] = text[length - <span class="t-num">1</span> - i];
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    reversed[length] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    line = <span class="t-fn">malloc</span>(<span class="t-num">3</span> * length + <span class="t-num">1</span>);
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (line == NULL) {
+</span><span class="ln" data-n="25">        <span class="t-key">goto</span> cleanup;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-fn">snprintf</span>(line, <span class="t-num">3</span> * length + <span class="t-num">1</span>, <span class="t-str">&quot;%s%s%s&quot;</span>, reversed, reversed, reversed);
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, line);
+</span><span class="ln" data-n="29">    ok = <span class="t-key">true</span>;
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">cleanup:
+</span><span class="ln" data-n="32">    <span class="t-fn">free</span>(line);
+</span><span class="ln" data-n="33">    <span class="t-fn">free</span>(reversed);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> ok;
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> <span class="t-fn">print_three_times</span>(<span class="t-str">&quot;ton&quot;</span>) ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="40">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic cleanup.c -o cleanup</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic cleanup.c -o cleanup">Copy</button></div><div class="cmd"><code>./cleanup</code><button type="button" class="copy" data-copy="./cleanup">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>notnotnot</samp></pre></figure></div></div></div>
+<p>It has four parts:</p>
+<ol>
+<li>At the top, <strong>all pointers get <code class="whole">NULL</code></strong>.</li>
+<li>If something fails, <code class="whole">goto cleanup;</code>.</li>
+<li>At the end, <strong>everything</strong> is freed, in the opposite order. What was never requested is <code class="whole">NULL</code>, and <code class="whole">free(NULL)</code> does nothing.</li>
+<li>A variable <code class="whole">ok</code> says whether it worked. It becomes <code class="whole">true</code> only in the last line.</li>
+</ol>
+<p>So there is only one place at which things are given back, and it is right for <em>every</em> case. You find this form in the Linux kernel thousands of times.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The leak that waits for months</span></p><p>A device in a cellar runs for ten years without being switched off. A leak of 20 bytes per hour does not show in any test. After four months, 60 KB are used up, and the device stops. Nobody can explain it, and after switching it off and on again, everything works. For another four months.</p>
+<p>That is why, in long tests, one measures how much of the heap is free, and looks at whether this number goes down. And it is the reason why many devices ask for memory only once, at the start.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Freeing only the outer part</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">outer.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> **words = <span class="t-fn">calloc</span>(<span class="t-num">2</span>, <span class="t-key">sizeof</span> *words);
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (words == NULL) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="13">        words[i] = <span class="t-fn">malloc</span>(<span class="t-num">8</span>);
+</span><span class="ln" data-n="14">        <span class="t-key">if</span> (words[i] != NULL) {
+</span><span class="ln" data-n="15">            <span class="t-fn">strcpy</span>(words[i], <span class="t-str">&quot;word&quot;</span>);
+</span><span class="ln" data-n="16">        }
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;filled\n&quot;</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">free</span>(words);
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic outer.c -o outer</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic outer.c -o outer">Copy</button></div><div class="cmd"><code>./outer</code><button type="button" class="copy" data-copy="./outer">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Valgrind report</figcaption><pre tabindex="0"><samp>[...]
+==151275== LEAK SUMMARY:
+==151275==    definitely lost: 16 bytes in 2 blocks
+[...]</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> the list was freed, but the words were not.</p>
+<p><strong>Why:</strong> <code class="whole">free</code> knows only the one piece whose address it gets. It does not look inside.</p>
+<p><strong>Fixed:</strong> first a loop with <code class="whole">free(words[i])</code>, and then <code class="whole">free(words)</code>.</p>
+<p><strong>How to avoid it:</strong> for each kind of data that consists of several pieces, write a function <code class="whole">..._free</code> of its own. For every <code class="whole">malloc</code> in the function that creates it, there is a <code class="whole">free</code> in the one that destroys it.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Freeing what is only borrowed</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">borrowed.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">size_t <span class="t-fn">length_of</span>(<span class="t-key">char</span> *text)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    size_t n = <span class="t-fn">strlen</span>(text);
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">free</span>(text);    <span class="t-com">/* &quot;tidying up&quot; */</span>
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> n;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">char</span> *name = <span class="t-fn">malloc</span>(<span class="t-num">8</span>);
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (name == NULL) {
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">strcpy</span>(name, <span class="t-str">&quot;Ada&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu\n&quot;</span>, <span class="t-fn">length_of</span>(name));
+</span><span class="ln" data-n="22">    <span class="t-fn">free</span>(name);
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic borrowed.c -o borrowed</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic borrowed.c -o borrowed">Copy</button></div><div class="cmd"><code>./borrowed</code><button type="button" class="copy" data-copy="./borrowed">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Sanitizer report</figcaption><pre tabindex="0"><samp>[...]
+=================================================================
+==150805==ERROR: AddressSanitizer: attempting double-free on 0x7311e71e0010 in thread T0:
+[...]</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> a double free, although each function on its own looks reasonable.</p>
+<p><strong>Why:</strong> both think that they are the owner.</p>
+<p><strong>Fixed:</strong> remove the <code class="whole">free</code> in <code class="whole">length_of</code>. It has only borrowed the text.</p>
+<p><strong>How to avoid it:</strong> a parameter <code class="whole">const char *text</code> would have made it clear. And: whoever creates it, frees it. Exceptions are written in the comment.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code class="whole">free</code> in a loop, and then going on in the loop.</strong> <code>for (p = list; p != NULL; p = p-&gt;next) free(p);</code> reads <code class="whole">p</code> after it was freed. (You will meet the arrow <code class="whole">-&gt;</code> in Part 8.)</li>
+<li><strong>Setting only one of several pointers to <code class="whole">NULL</code>.</strong> The copies still point to the old place.</li>
+<li><strong><code class="whole">return</code> in the middle.</strong> Between <code class="whole">malloc</code> and the <code class="whole">return</code>, there is no <code class="whole">free</code>.</li>
+<li><strong>Trusting a program because it &quot;runs&quot;.</strong> Run it once with Valgrind before you hand it on. It costs a minute.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Must I free everything before the program ends?</strong> The system takes back everything anyway. But if you do it, Valgrind shows you only real leaks, and your code can also be used in a program that does not end. In this book, we do it.</p>
+<p><strong>Why does C not do it by itself?</strong> Other languages do. Some have a <em>garbage collector</em>, which looks from time to time for what is no longer reachable. Rust checks the ownership when compiling, with the rules of this chapter. C leaves it to you. You get full control over it, and the full responsibility.</p>
+<p><strong>What is a &quot;smart pointer&quot;?</strong> In C++, a pointer that frees its target by itself when its own life ends. C has nothing like it.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Write the owner into the name</span></p><p>In many projects, the names say it: functions with <code class="whole">_new</code>, <code class="whole">_create</code> or <code class="whole">_dup</code> give something away that you have to free. <code class="whole">_free</code> or <code class="whole">_destroy</code> take it. <code class="whole">_get</code> only lends. If you keep to this, everybody can read from the call alone who is responsible.</p>
+</section>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">A little memory for each ambulance</span></p><p>In autumn 1992, the ambulance service of London, one of the largest in the world, got a new computer system for sending out its vehicles. It had trouble from the first day. After some time, the staff had more or less got used to it. Then, in the night to 4 November, it became slower and slower, and finally stood still completely. The people in the control room went back to paper and telephone. The standby computer did not take over either.</p>
+<p>The official inquiry found the cause of this last failure. Three weeks before, a programmer had worked on the system and left a piece of code in it by mistake. Each time an ambulance was sent out, it used up <em>a small amount of memory</em> and did not give it back. For three weeks, nobody noticed anything. Then there was none left.</p>
+<p>The report adds that such a mistake would probably not have been found by the usual tests. That is right: with ten test runs, a leak looks like nothing. For this, you need a tool that counts, or a test that runs for weeks.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="looking-for-leaks-in-the-running-program">Looking for leaks in the running program</h2><span class="tag">Deeper</span></summary><p>Valgrind reports at the end. But what about a program that never ends? You can count it yourself. For testing, replace <code class="whole">malloc</code> and <code class="whole">free</code> by functions that keep a tally:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">tally.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">long</span> in_use = <span class="t-num">0</span>;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">count_malloc</span>(size_t size)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">void</span> *p = <span class="t-fn">malloc</span>(size);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    in_use += p != NULL ? <span class="t-num">1</span> : <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> p;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">count_free</span>(<span class="t-key">void</span> *p)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    in_use -= p != NULL ? <span class="t-num">1</span> : <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">    <span class="t-fn">free</span>(p);
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> *kept[<span class="t-num">3</span>] = {NULL};
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="25">        kept[i] = <span class="t-fn">count_malloc</span>(<span class="t-key">sizeof</span> *kept[i]);
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;in use: %ld\n&quot;</span>, in_use);
+</span><span class="ln" data-n="28">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="29">        <span class="t-fn">count_free</span>(kept[i]);
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;in use: %ld\n&quot;</span>, in_use);
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic tally.c -o tally</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic tally.c -o tally">Copy</button></div><div class="cmd"><code>./tally</code><button type="button" class="copy" data-copy="./tally">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>in use: 3
+in use: 0</samp></pre></figure></div></div></div>
+<p>If this number is the same before and after an action, for example before and after a customer has been served, the action has no leak. This works on a chip as well, where no Valgrind runs.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="details">Details</h2><span class="tag">Expert</span></summary><ul>
+<li>&quot;Still reachable&quot; can also be a leak in the broader sense: a list that grows and grows, and in which nobody ever deletes anything. All of it is reachable, and still the memory fills up. No tool can recognise this for certain.</li>
+<li>AddressSanitizer puts freed pieces into a <em>quarantine</em> for a while and does not give them out again at once. That is why it finds uses after <code class="whole">free</code> so well. If very much is freed in between, a mistake can escape it.</li>
+<li>GCC knows the attribute <code>__attribute__((malloc(free_function, 1)))</code>. With it, you can say that the result of a function has to be given to a certain function. Then <code class="whole">-fanalyzer</code> finds some leaks already when compiling.</li>
+<li><code>valgrind --track-origins=yes</code> also shows where an uninitialised value came from. <code class="whole">--error-exitcode=1</code> makes it usable in automatic tests.</li>
+<li>On Linux, the environment variable <code class="whole">MALLOC_PERTURB_=165</code> makes glibc fill new and freed memory with a pattern. Then mistakes show earlier, without any tool.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/07-04/</code>, and check them from there with
+<code>python3 ../../tools/try.py 07-04 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>How many pieces are lost in this program? It counts them itself. What is printed?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> alive = <span class="t-num">0</span>;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> *<span class="t-fn">make</span>(<span class="t-key">int</span> value)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> *p = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *p);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (p == NULL) {
+</span><span class="ln" data-n="11">        <span class="t-fn">exit</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    alive++;
+</span><span class="ln" data-n="14">    *p = value;
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> p;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">destroy</span>(<span class="t-key">int</span> *p)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    alive--;
+</span><span class="ln" data-n="21">    <span class="t-fn">free</span>(p);
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">int</span> *a = <span class="t-fn">make</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="27">    <span class="t-key">int</span> *b = <span class="t-fn">make</span>(<span class="t-num">2</span>);
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    a = b;
+</span><span class="ln" data-n="30">    b = <span class="t-fn">make</span>(<span class="t-num">3</span>);
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, *a, *b);
+</span><span class="ln" data-n="32">    <span class="t-fn">destroy</span>(a);
+</span><span class="ln" data-n="33">    <span class="t-fn">destroy</span>(b);
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;lost: %d\n&quot;</span>, alive);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2 3
+lost: 1</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>, and add <em>one</em> line, so that nothing is lost, and the first line of the output stays the same.</p>
+
+<details class="hint"><summary>Hint</summary><p>Which number can no longer be reached after <code class="whole">a = b;</code>?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Directly before a pointer loses its value, its target must have been given back, if nobody else owns it.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> alive = <span class="t-num">0</span>;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> *<span class="t-fn">make</span>(<span class="t-key">int</span> value)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> *p = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *p);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (p == NULL) {
+</span><span class="ln" data-n="11">        <span class="t-fn">exit</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    alive++;
+</span><span class="ln" data-n="14">    *p = value;
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> p;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">destroy</span>(<span class="t-key">int</span> *p)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    alive--;
+</span><span class="ln" data-n="21">    <span class="t-fn">free</span>(p);
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">int</span> *a = <span class="t-fn">make</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="27">    <span class="t-key">int</span> *b = <span class="t-fn">make</span>(<span class="t-num">2</span>);
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-fn">destroy</span>(a);
+</span><span class="ln" data-n="30">    a = b;
+</span><span class="ln" data-n="31">    b = <span class="t-fn">make</span>(<span class="t-num">3</span>);
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, *a, *b);
+</span><span class="ln" data-n="33">    <span class="t-fn">destroy</span>(a);
+</span><span class="ln" data-n="34">    <span class="t-fn">destroy</span>(b);
+</span><span class="ln" data-n="35">    <span class="t-fn">printf</span>(<span class="t-str">&quot;lost: %d\n&quot;</span>, alive);
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2 3
+lost: 0</samp></pre></figure></div></div></div>
+<p>(<code class="whole">exit(1)</code> ends the program at once, from any function.)</p>
+</details><p>Save your program as <code>my-work/07-04/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-04 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-04 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-04#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the replacement</span></h3><p><code class="whole">set_text</code> should replace a text on the heap by a copy of a new one, and free the old one. <code class="whole">*text</code> may be <code class="whole">NULL</code>. If there is no memory, the old text stays, and the function hands back <code class="whole">false</code>. It must also work if <code class="whole">new_text</code> <em>is</em> the old text. Save the program as <code class="whole">ex2.c</code>, and complete the function.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">bool</span> <span class="t-fn">set_text</span>(<span class="t-key">char</span> **text, <span class="t-key">const</span> <span class="t-key">char</span> *new_text)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">char</span> *title = NULL;
+</span><span class="ln" data-n="14">    <span class="t-key">bool</span> ok = <span class="t-fn">set_text</span>(&amp;title, <span class="t-str">&quot;draft&quot;</span>)
+</span><span class="ln" data-n="15">              &amp;&amp; <span class="t-fn">set_text</span>(&amp;title, <span class="t-str">&quot;final version&quot;</span>)
+</span><span class="ln" data-n="16">              &amp;&amp; <span class="t-fn">set_text</span>(&amp;title, title);
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (ok) {
+</span><span class="ln" data-n="19">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, title);
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-fn">free</span>(title);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> ok ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>In which order do the three steps come: copy the new one, free the old one, store the new address?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>If you free first, <code class="whole">new_text</code> is dead in the third call. So first copy, then free.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">bool</span> <span class="t-fn">set_text</span>(<span class="t-key">char</span> **text, <span class="t-key">const</span> <span class="t-key">char</span> *new_text)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    size_t size = <span class="t-fn">strlen</span>(new_text) + <span class="t-num">1</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> *copy = <span class="t-fn">malloc</span>(size);
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (copy == NULL) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-fn">memcpy</span>(copy, new_text, size);
+</span><span class="ln" data-n="15">    <span class="t-fn">free</span>(*text);
+</span><span class="ln" data-n="16">    *text = copy;
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">char</span> *title = NULL;
+</span><span class="ln" data-n="23">    <span class="t-key">bool</span> ok = <span class="t-fn">set_text</span>(&amp;title, <span class="t-str">&quot;draft&quot;</span>)
+</span><span class="ln" data-n="24">              &amp;&amp; <span class="t-fn">set_text</span>(&amp;title, <span class="t-str">&quot;final version&quot;</span>)
+</span><span class="ln" data-n="25">              &amp;&amp; <span class="t-fn">set_text</span>(&amp;title, title);
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-key">if</span> (ok) {
+</span><span class="ln" data-n="28">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, title);
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-fn">free</span>(title);
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> ok ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="32">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>final version</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/07-04/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-04 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-04 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-04#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the greeting</span></h3><p>This program should print <code class="whole">Good morning, Ada!</code> and leave no memory behind. It has four mistakes. Use the sanitizers <em>and</em> Valgrind. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">char</span> *<span class="t-fn">greet</span>(<span class="t-key">char</span> *name)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> *text = <span class="t-fn">malloc</span>(<span class="t-fn">strlen</span>(<span class="t-str">&quot;Good morning, !&quot;</span>) + <span class="t-fn">strlen</span>(name));
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (text == NULL) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-fn">strcpy</span>(text, <span class="t-str">&quot;Good morning, &quot;</span>);
+</span><span class="ln" data-n="13">    <span class="t-fn">strcat</span>(text, name);
+</span><span class="ln" data-n="14">    <span class="t-fn">strcat</span>(text, <span class="t-str">&quot;!&quot;</span>);
+</span><span class="ln" data-n="15">    <span class="t-fn">free</span>(name);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> text;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">char</span> *name = <span class="t-fn">malloc</span>(<span class="t-num">20</span>);
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (name == NULL) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-fn">strcpy</span>(name, <span class="t-str">&quot;Ada&quot;</span>);
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">char</span> *greeting = <span class="t-fn">greet</span>(name);
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (greeting == NULL) {
+</span><span class="ln" data-n="31">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, greeting);
+</span><span class="ln" data-n="34">    <span class="t-fn">free</span>(name);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Who is the owner of <code class="whole">name</code>, and who is the owner of the greeting?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>One mistake is a missing byte. One lies in the way out that is taken only if <code class="whole">greet</code> fails.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* The caller must free the result. */</span>
+</span><span class="ln" data-n="6"><span class="t-key">char</span> *<span class="t-fn">greet</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> *text = <span class="t-fn">malloc</span>(<span class="t-fn">strlen</span>(<span class="t-str">&quot;Good morning, !&quot;</span>) + <span class="t-fn">strlen</span>(name) + <span class="t-num">1</span>);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (text == NULL) {
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-fn">strcpy</span>(text, <span class="t-str">&quot;Good morning, &quot;</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">strcat</span>(text, name);
+</span><span class="ln" data-n="15">    <span class="t-fn">strcat</span>(text, <span class="t-str">&quot;!&quot;</span>);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> text;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">char</span> *name = <span class="t-fn">malloc</span>(<span class="t-num">20</span>);
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (name == NULL) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-fn">strcpy</span>(name, <span class="t-str">&quot;Ada&quot;</span>);
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">char</span> *greeting = <span class="t-fn">greet</span>(name);
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-fn">free</span>(name);
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (greeting == NULL) {
+</span><span class="ln" data-n="32">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, greeting);
+</span><span class="ln" data-n="35">    <span class="t-fn">free</span>(greeting);
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Good morning, Ada!</samp></pre></figure></div></div></div>
+<p>The four: the place for the end mark, <code class="whole">free(name)</code> in the function that has only borrowed it, the greeting that is never freed, and <code class="whole">name</code> in the case of an error. <code class="whole">name</code> can be freed directly after the call, because it is not needed any more.</p>
+</details><p>Save your program as <code>my-work/07-04/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-04 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-04 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-04#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a function <code>char **split(const char *line, char separator, size_t *count)</code>. It splits a line into fields and hands back a new list of new texts. And write its counterpart, <code>void split_free(char **fields, size_t count)</code>.</p>
+<p>For <code class="whole">&quot;red;green;;blue&quot;</code>, there are 4 fields, and one of them is empty. An empty line has <em>one</em> empty field. If there is no memory, everything requested so far is given back, and the result is <code class="whole">NULL</code>.</p>
+<p>The program prints for both lines the number and the fields:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">4: [red] [green] [] [blue]
+</span><span class="ln" data-n="2">1: []
+</span></code></pre></figure>
+<p>Save it as <code class="whole">ex4.c</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>How many fields are there? One more than separators. If you count first, you need no growing list.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>With <code class="whole">calloc</code> for the list, all entries that are not yet filled are <code class="whole">NULL</code>. Then <code class="whole">split_free</code> is also right in the case of an error.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">void</span> <span class="t-fn">split_free</span>(<span class="t-key">char</span> **fields, size_t count)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">if</span> (fields == NULL) {
+</span><span class="ln" data-n="8">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="11">        <span class="t-fn">free</span>(fields[i]);
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-fn">free</span>(fields);
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-com">/* The caller must give the result to split_free. */</span>
+</span><span class="ln" data-n="17"><span class="t-key">char</span> **<span class="t-fn">split</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line, <span class="t-key">char</span> separator, size_t *count)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    size_t n = <span class="t-num">1</span>;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">char</span> *p = line; *p != <span class="t-str">&#x27;\0&#x27;</span>; p++) {
+</span><span class="ln" data-n="22">        n += *p == separator ? <span class="t-num">1</span> : <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">char</span> **fields = <span class="t-fn">calloc</span>(n, <span class="t-key">sizeof</span> *fields);
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-key">if</span> (fields == NULL) {
+</span><span class="ln" data-n="28">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; n; i++) {
+</span><span class="ln" data-n="31">        <span class="t-key">const</span> <span class="t-key">char</span> *end = <span class="t-fn">strchr</span>(line, separator);
+</span><span class="ln" data-n="32">        size_t length = end != NULL ? (size_t)(end - line) : <span class="t-fn">strlen</span>(line);
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">        fields[i] = <span class="t-fn">malloc</span>(length + <span class="t-num">1</span>);
+</span><span class="ln" data-n="35">        <span class="t-key">if</span> (fields[i] == NULL) {
+</span><span class="ln" data-n="36">            <span class="t-fn">split_free</span>(fields, n);
+</span><span class="ln" data-n="37">            <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="38">        }
+</span><span class="ln" data-n="39">        <span class="t-fn">memcpy</span>(fields[i], line, length);
+</span><span class="ln" data-n="40">        fields[i][length] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="41">        line = end != NULL ? end + <span class="t-num">1</span> : line + length;
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    *count = n;
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> fields;
+</span><span class="ln" data-n="45">}
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="48">{
+</span><span class="ln" data-n="49">    <span class="t-key">const</span> <span class="t-key">char</span> *lines[] = {<span class="t-str">&quot;red;green;;blue&quot;</span>, <span class="t-str">&quot;&quot;</span>};
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51">    <span class="t-key">for</span> (<span class="t-key">int</span> k = <span class="t-num">0</span>; k &lt; <span class="t-num">2</span>; k++) {
+</span><span class="ln" data-n="52">        size_t count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="53">        <span class="t-key">char</span> **fields = <span class="t-fn">split</span>(lines[k], <span class="t-str">&#x27;;&#x27;</span>, &amp;count);
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55">        <span class="t-key">if</span> (fields == NULL) {
+</span><span class="ln" data-n="56">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="57">        }
+</span><span class="ln" data-n="58">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu:&quot;</span>, count);
+</span><span class="ln" data-n="59">        <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="60">            <span class="t-fn">printf</span>(<span class="t-str">&quot; [%s]&quot;</span>, fields[i]);
+</span><span class="ln" data-n="61">        }
+</span><span class="ln" data-n="62">        <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="63">        <span class="t-fn">split_free</span>(fields, count);
+</span><span class="ln" data-n="64">    }
+</span><span class="ln" data-n="65">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="66">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>4: [red] [green] [] [blue]
+1: []</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/07-04/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-04 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-04 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-04#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The accountant</span></h3><p>Write a small checker that finds leaks and double frees <em>without</em> Valgrind. It keeps a list of all addresses that are in use at the moment:</p>
+<ul>
+<li><code>void *my_malloc(size_t size, int line)</code> asks for memory and notes down the address, the size, and the line.</li>
+<li><code>void my_free(void *p, int line)</code> looks for the address. If it is there, it is freed and crossed out. If not, it prints <code class="whole">line 12: not in use</code> and does <em>not</em> free.</li>
+<li><code class="whole">void report(void)</code> prints for each piece that is still there: <code class="whole">line 7: 20 bytes lost</code>.</li>
+</ul>
+<p>A fixed list with 100 places is enough. The line number comes from the caller. The compiler puts it in if you write <code class="whole">__LINE__</code>.</p>
+<p>Test it with this <code class="whole">main</code>. The line numbers must fit to <em>your</em> file, so put <code class="whole">main</code> at the very top, behind the prototypes, exactly as it is here. Then the output is the one below.</p>
+
+<figure class="code"><figcaption><span class="file">ex5-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">void</span> *<span class="t-fn">my_malloc</span>(size_t size, <span class="t-key">int</span> line);
+</span><span class="ln" data-n="5"><span class="t-key">void</span> <span class="t-fn">my_free</span>(<span class="t-key">void</span> *p, <span class="t-key">int</span> line);
+</span><span class="ln" data-n="6"><span class="t-key">void</span> <span class="t-fn">report</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> *a = <span class="t-fn">my_malloc</span>(<span class="t-num">4</span>, __LINE__);
+</span><span class="ln" data-n="11">    <span class="t-key">char</span> *b = <span class="t-fn">my_malloc</span>(<span class="t-num">20</span>, __LINE__);
+</span><span class="ln" data-n="12">    <span class="t-key">double</span> *c = <span class="t-fn">my_malloc</span>(<span class="t-num">8</span>, __LINE__);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">my_free</span>(a, __LINE__);
+</span><span class="ln" data-n="15">    <span class="t-fn">my_free</span>(a, __LINE__);
+</span><span class="ln" data-n="16">    <span class="t-fn">my_free</span>(c, __LINE__);
+</span><span class="ln" data-n="17">    (<span class="t-key">void</span>)b;
+</span><span class="ln" data-n="18">    <span class="t-fn">report</span>();
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5-starter.c -o ex5-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5-starter.c -o ex5-starter">Copy</button></div><div class="cmd"><code>./ex5-starter</code><button type="button" class="copy" data-copy="./ex5-starter">Copy</button></div></details></figure>
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">line 15: not in use
+</span><span class="ln" data-n="2">line 11: 20 bytes lost
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>Three <code class="whole">static</code> arrays with the same index: addresses, sizes and lines. An address <code class="whole">NULL</code> means: this place is free.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>With <code class="whole">my_malloc</code>, look for the first free place. If there is none, print a warning. And think of <code class="whole">my_free(NULL, ...)</code>: like <code class="whole">free(NULL)</code>, it does nothing.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">void</span> *<span class="t-fn">my_malloc</span>(size_t size, <span class="t-key">int</span> line);
+</span><span class="ln" data-n="5"><span class="t-key">void</span> <span class="t-fn">my_free</span>(<span class="t-key">void</span> *p, <span class="t-key">int</span> line);
+</span><span class="ln" data-n="6"><span class="t-key">void</span> <span class="t-fn">report</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> *a = <span class="t-fn">my_malloc</span>(<span class="t-num">4</span>, __LINE__);
+</span><span class="ln" data-n="11">    <span class="t-key">char</span> *b = <span class="t-fn">my_malloc</span>(<span class="t-num">20</span>, __LINE__);
+</span><span class="ln" data-n="12">    <span class="t-key">double</span> *c = <span class="t-fn">my_malloc</span>(<span class="t-num">8</span>, __LINE__);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">my_free</span>(a, __LINE__);
+</span><span class="ln" data-n="15">    <span class="t-fn">my_free</span>(a, __LINE__);
+</span><span class="ln" data-n="16">    <span class="t-fn">my_free</span>(c, __LINE__);
+</span><span class="ln" data-n="17">    (<span class="t-key">void</span>)b;
+</span><span class="ln" data-n="18">    <span class="t-fn">report</span>();
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">enum</span> { PLACES = <span class="t-num">100</span> };
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">void</span> *addresses[PLACES];
+</span><span class="ln" data-n="25"><span class="t-key">static</span> size_t sizes[PLACES];
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">int</span> lines[PLACES];
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-com">/* The place with this address, or PLACES if there is none. */</span>
+</span><span class="ln" data-n="29"><span class="t-key">static</span> size_t <span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">void</span> *p)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    size_t i = <span class="t-num">0</span>;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-key">while</span> (i &lt; PLACES &amp;&amp; addresses[i] != p) {
+</span><span class="ln" data-n="34">        i++;
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> i;
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-key">void</span> *<span class="t-fn">my_malloc</span>(size_t size, <span class="t-key">int</span> line)
+</span><span class="ln" data-n="40">{
+</span><span class="ln" data-n="41">    <span class="t-key">void</span> *p = <span class="t-fn">malloc</span>(size);
+</span><span class="ln" data-n="42">    size_t i = <span class="t-fn">find</span>(NULL);
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">    <span class="t-key">if</span> (p == NULL) {
+</span><span class="ln" data-n="45">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-key">if</span> (i == PLACES) {
+</span><span class="ln" data-n="48">        <span class="t-fn">printf</span>(<span class="t-str">&quot;line %d: the list is full\n&quot;</span>, line);
+</span><span class="ln" data-n="49">        <span class="t-key">return</span> p;
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    addresses[i] = p;
+</span><span class="ln" data-n="52">    sizes[i] = size;
+</span><span class="ln" data-n="53">    lines[i] = line;
+</span><span class="ln" data-n="54">    <span class="t-key">return</span> p;
+</span><span class="ln" data-n="55">}
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57"><span class="t-key">void</span> <span class="t-fn">my_free</span>(<span class="t-key">void</span> *p, <span class="t-key">int</span> line)
+</span><span class="ln" data-n="58">{
+</span><span class="ln" data-n="59">    <span class="t-key">if</span> (p == NULL) {
+</span><span class="ln" data-n="60">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="61">    }
+</span><span class="ln" data-n="62"> 
+</span><span class="ln" data-n="63">    size_t i = <span class="t-fn">find</span>(p);
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65">    <span class="t-key">if</span> (i == PLACES) {
+</span><span class="ln" data-n="66">        <span class="t-fn">printf</span>(<span class="t-str">&quot;line %d: not in use\n&quot;</span>, line);
+</span><span class="ln" data-n="67">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="68">    }
+</span><span class="ln" data-n="69">    addresses[i] = NULL;
+</span><span class="ln" data-n="70">    <span class="t-fn">free</span>(p);
+</span><span class="ln" data-n="71">}
+</span><span class="ln" data-n="72"> 
+</span><span class="ln" data-n="73"><span class="t-key">void</span> <span class="t-fn">report</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="74">{
+</span><span class="ln" data-n="75">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; PLACES; i++) {
+</span><span class="ln" data-n="76">        <span class="t-key">if</span> (addresses[i] != NULL) {
+</span><span class="ln" data-n="77">            <span class="t-fn">printf</span>(<span class="t-str">&quot;line %d: %zu bytes lost\n&quot;</span>, lines[i], sizes[i]);
+</span><span class="ln" data-n="78">        }
+</span><span class="ln" data-n="79">    }
+</span><span class="ln" data-n="80">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>line 15: not in use
+line 11: 20 bytes lost</samp></pre></figure></div></div></div>
+<p>Tools such as <code class="whole">dmalloc</code> work in this way. With macros, which come in <span class="soon" title="This chapter is not written yet">Part 9</span>, one can even replace every <code class="whole">malloc</code> in a program by such a version without changing a single line of it.</p>
+</details><p>Save your program as <code>my-work/07-04/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-04 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-04 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-04#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does &quot;ownership&quot; of a piece of memory mean?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>That the variable was declared with a special word</span><span class="fb" hidden>C has no such word.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The right to write to it</span><span class="fb" hidden>You can also write to something that you have only borrowed.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>The responsibility for giving it back exactly once</span><span class="fb" hidden>Yes. It is an agreement that you have to write down.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The question is always: who calls <code class="whole">free</code>?</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Valgrind reports &quot;definitely lost&quot;, and names a line. What does this line show?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The place where the lost memory was requested</span><span class="fb" hidden>Yes. From there, you follow the path of the address yourself.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The place where <code class="whole">free</code> is missing</span><span class="fb" hidden>No tool can know that.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The place where the address was lost</span><span class="fb" hidden>That would be nice, but it shows something else.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Creating leaves a trace. Forgetting does not.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does the form with <code class="whole">goto cleanup</code> set all pointers to <code class="whole">NULL</code> at the beginning?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q5"> <span>So that <code class="whole">free</code> at the end is right for each one, whether it was requested or not</span><span class="fb" hidden>Yes, because <code class="whole">free(NULL)</code> does nothing.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Because <code class="whole">malloc</code> demands it</span><span class="fb" hidden><code class="whole">malloc</code> does not know the pointers.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>So that the compiler does not warn</span><span class="fb" hidden>It would warn, too, but that is not the main reason.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>One place for tidying up, and it fits for every case.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A list contains 10 words, each from its own <code class="whole">malloc</code>. The list itself is from <code class="whole">calloc</code>. How many calls of <code class="whole">free</code> are needed?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q6"> <span>11, first the words and then the list</span><span class="fb" hidden>Yes. The other way round, you would read the addresses from memory that has already been freed.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>1</span><span class="fb" hidden>Then the 10 words are lost.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>10</span><span class="fb" hidden>Then the list is still there.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>For each request, one <code class="whole">free</code>, from the inside to the outside.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Every piece from the heap has exactly one owner, who must free it. Functions borrow, give away or take.</li>
+<li>The four classics: leak, use after free, double free, beyond the edge.</li>
+<li>If a program crashes in <code class="whole">malloc</code> or <code class="whole">free</code>, the damage was done before.</li>
+<li><code>valgrind --leak-check=full</code> shows where lost memory was created. The goal: 0 errors, 0 lost.</li>
+<li>In functions with many ways out: pointers to <code class="whole">NULL</code>, one label <code class="whole">cleanup</code>, and everything freed there.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>look for leaks</td>
+  <td><code>valgrind --leak-check=full ./program</code></td>
+</tr>
+<tr>
+  <td>write down the owner</td>
+  <td><code>/* The caller must free the result. */</code></td>
+</tr>
+<tr>
+  <td>replace safely</td>
+  <td>copy first, then <code class="whole">free(*text);</code>, then store</td>
+</tr>
+<tr>
+  <td>free a list of texts</td>
+  <td>first each <code class="whole">list[i]</code>, and then <code class="whole">list</code></td>
+</tr>
+<tr>
+  <td>one way out</td>
+  <td><code class="whole">goto cleanup;</code> with all the <code class="whole">free</code>s there</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>You now know both areas from the outside: the stack, which takes care of itself, and the heap, which you take care of. In the next two chapters, you look inside. First the stack: what exactly happens when a function is called?</p>
+
+<label class="tick read"><input type="checkbox" data-read="07-04-ownership-and-memory-bugs"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="07-03-growing-memory-safely.html"><small>Previous</small>Growing memory safely</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

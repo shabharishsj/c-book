@@ -176,7 +176,7 @@ It would also be possible to ask for exactly one more place each time. Let us co
 | 1,000 | 499,500 | 1,020 |
 | 1,000,000 | 499,999,500,000 | 1,048,572 |
 
-With doubling, about one copy per element remains, no matter how long the list becomes. With "one more", it is the painter who goes back to the paint pot after each stroke, and the pot is further and further away. The price of doubling: up to half of the memory is unused.
+With doubling, about one copy per element remains, no matter how long the list becomes. "One more" is like carrying all your belongings to a new flat every time you buy a book. The price of doubling: up to half of the memory is unused.
 
 ```quiz
 Q: Why does `append` get `int **list`, and not `int *list`?
@@ -188,7 +188,7 @@ why: Without the second star, the caller would go on using the old address, whic
 
 ## When the size overflows [Core]
 
-In `append`, there is an `if` that looks superfluous: `new_capacity > SIZE_MAX / sizeof **list`. What is it good for?
+In `append`, there is an `if` that looks superfluous: `new_capacity > SIZE_MAX / sizeof **list`. What is it good for? (The doubling itself, `*capacity * 2`, cannot overflow here. The list really exists in memory, so its capacity is far below half of the largest number.)
 
 `malloc` and `realloc` get a number of *bytes*. It is the result of a multiplication, and for `size_t`, as for all [unsigned types](04-07-how-integers-are-stored.md), this can wrap around. Then a small number comes out:
 
@@ -252,7 +252,7 @@ int main(void)
 refused
 ```
 
-(`volatile` only prevents the compiler from seeing through the example.)
+(Here, the number is written directly into the program, so the compiler would warn already when compiling. The word `volatile` prevents that: it tells the compiler to treat the variable as if it could change from outside. In a real program, the number *does* come from outside, and you do not need the word.)
 
 Better still is a *sensible upper limit*. A list of names for a club never has ten billion entries. If a file claims that, it is broken, and you can refuse it before you ask for anything at all.
 
@@ -373,7 +373,7 @@ Some shorter ones:
 :::
 
 ::: tip Test the failure
-The path "no memory" is hardly ever run, and so it is nearly always wrong. Write a function `void *try_realloc(void *old, size_t size)` that normally calls `realloc`, but hands back `NULL` at the n-th call. Then let your program fail at each single place, one after the other, and look with Valgrind whether everything is given back. In challenge 5, you do this.
+The path "no memory" is hardly ever run, and so it is nearly always wrong. Write a function `void *test_realloc(void *old, size_t size)` that normally calls `realloc`, but hands back `NULL` at the n-th call. Then let your program fail at each single place, one after the other, and look with Valgrind whether everything is given back. In challenge 5, you do this.
 :::
 
 ::: bug-story A billion answers
@@ -449,7 +449,7 @@ short
 5 characters
 ```
 
-Look at the limit of 100 million. Without it, a stranger could send a line that never ends, until your computer has no more memory. "Any length" always needs a "but at most".
+Look at the limit: above 100 million, the memory is not made larger any more. Without it, a stranger could send a line that never ends, until your computer has no more memory. "Any length" always needs a "but at most".
 
 ## Details [Expert]
 
@@ -491,7 +491,7 @@ int main(void)
 capacity 32, 4 calls of realloc
 ```
 
-Save it as `ex1.c`, and change the calculation of the capacity, so that it grows by 5 each time in place of doubling. How many calls are there now? And how many would there be for 1000 elements?
+Save it as `ex1.c`, and change the calculation of the capacity, so that it grows by 5 each time in place of doubling. How many calls are there now? (Do not be surprised by the answer. 20 elements are too few to see a difference.) And how many would there be for 1000 elements?
 
 ::: hint
 Write down for which values of `count` the condition is true.
@@ -719,7 +719,7 @@ Write a program `ex4.c` that reads any number of words (at most 30 letters each)
 
 `one two three` becomes `three two one`.
 
-Write a function `bool append_word(char ***words, size_t *count, size_t *capacity, const char *word)`. It stores a copy of the word. If something fails, nothing has changed, and nothing is lost.
+Write a function `bool append_word(char ***words, size_t *count, size_t *capacity, const char *word)`. It stores a copy of the word. If something fails, the function hands back `false`. The words stored so far must then still be there, and nothing must be lost.
 
 ::: hint
 Three stars! `words` is a list of texts, so a `char **`. To change it in the function, you need its address.
