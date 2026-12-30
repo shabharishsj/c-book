@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Growing memory safely - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="07-03" data-slug="07-03-growing-memory-safely">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 7: Memory <i>/</i> <b>Growing memory safely</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 07-03</p>
+<h1>Growing memory safely</h1>
+<p>This function makes a list larger if there is no more room. It is short, it compiles without a warning, and you will find it in this or a similar form in countless programs:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">list = <span class="t-fn">realloc</span>(list, new_size);
+</span><span class="ln" data-n="2"><span class="t-key">if</span> (list == NULL) {
+</span><span class="ln" data-n="3">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="4">}
+</span></code></pre></figure>
+<p><code class="whole">realloc</code> changes the size of a piece of memory. The result is checked. So everything has been done right?</p>
+<p>No. There is a mistake in the first line, and it shows only on the day on which the memory runs out: then the program loses <em>all the data that it already had</em>. In this chapter, you see why. And you build a list that grows by itself, without this mistake and without a second one, which is even better hidden.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Make memory larger with <code class="whole">realloc</code>, and keep the old data if it fails</li>
+<li>Write a list that grows when it is needed</li>
+<li>Recognise when the calculation of a size overflows, and prevent it</li>
+<li>Explain why one doubles, and does not add one</li>
+</ul>
+</section>
+
+<h2 id="realloc-a-new-size">realloc: a new size</h2>
+<p><code class="whole">realloc(old, new_size)</code> gets an address from <code class="whole">malloc</code> and a new size in bytes. It hands back the address of a piece with this size. The content up to the smaller of the two sizes is kept.</p>
+<p>What happens inside? There are three cases:</p>
+<ol>
+<li><strong>There is room behind it.</strong> The piece simply becomes longer. The address stays the same.</li>
+<li><strong>There is no room behind it.</strong> A new piece is found somewhere else, everything is copied there, and the old one is given back. The address is a <em>different</em> one.</li>
+<li><strong>There is not enough memory.</strong> The result is <code class="whole">NULL</code>. And now comes the important part: <strong>the old piece stays as it is.</strong> It is still yours, with all its data.</li>
+</ol>
+<p>Now look at the line from the beginning again: <code>list = realloc(list, new_size);</code>. In case 3, <code class="whole">NULL</code> is written into <code class="whole">list</code>. The old piece still exists, but its address was <em>only</em> in <code class="whole">list</code>. It has been overwritten. The data are lost, and nobody can ever give the memory back.</p>
+<p>So the right way uses a second variable:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">grow-once.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> *list = <span class="t-fn">malloc</span>(<span class="t-num">2</span> * <span class="t-key">sizeof</span> *list);
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (list == NULL) {
+</span><span class="ln" data-n="9">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    list[<span class="t-num">0</span>] = <span class="t-num">10</span>;
+</span><span class="ln" data-n="12">    list[<span class="t-num">1</span>] = <span class="t-num">20</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">int</span> *larger = <span class="t-fn">realloc</span>(list, <span class="t-num">4</span> * <span class="t-key">sizeof</span> *larger);
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (larger == NULL) {
+</span><span class="ln" data-n="17">        <span class="t-fn">printf</span>(<span class="t-str">&quot;No room for more, but %d and %d are safe.\n&quot;</span>, list[<span class="t-num">0</span>], list[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="18">        <span class="t-fn">free</span>(list);
+</span><span class="ln" data-n="19">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    list = larger;
+</span><span class="ln" data-n="22">    list[<span class="t-num">2</span>] = <span class="t-num">30</span>;
+</span><span class="ln" data-n="23">    list[<span class="t-num">3</span>] = <span class="t-num">40</span>;
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="26">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, list[i]);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="29">    <span class="t-fn">free</span>(list);
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic grow-once.c -o grow-once</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic grow-once.c -o grow-once">Copy</button></div><div class="cmd"><code>./grow-once</code><button type="button" class="copy" data-copy="./grow-once">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>10 20 30 40</samp></pre></figure></div></div></div>
+<p>Learn these three steps like a sentence: <strong>into a new variable, check, only then take it over.</strong></p>
+
+<figure class="diagram flow" role="img" aria-label="Call realloc and store the result in a new variable. Is it NULL? Then the old piece is still valid: report the error, and go on with the old one or free it. If not, take over the new address. The old one must not be used any more."><div aria-hidden="true"><div class="flow-row"><span class="node">larger = realloc(list, size)</span><span class="arrow"><b>→</b></span><span class="node ask">is larger NULL?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">list is still valid: report it</span></div><div class="flow-row"><span class="node ask">is larger NULL?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">list = larger; the old address is dead</span></div></div></figure>
+<p>After success, the <em>old</em> address is dead, even if it happens to be the same number. Other pointers into the old piece are dangling as well. Remember this for later: whoever stores an address <em>in</em> a growing list stores something with an expiry date. Store the index instead.</p>
+<p>Two special cases: <code class="whole">realloc(NULL, size)</code> is the same as <code class="whole">malloc(size)</code>. This is practical, because one can begin with an empty list. And <code class="whole">realloc(p, 0)</code> is a trap. What it does is not clearly defined, and since C23, it is undefined. If you want to give memory back, use <code class="whole">free</code>.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Moving to a larger flat</span></p><p>You need one more room. If you are lucky, the flat next door is free, and somebody breaks through the wall: the address stays the same. If not, you get a flat somewhere else, and a removal firm carries everything there: the address is new, and whoever still has the old one stands in front of a stranger's door. And if there is no larger flat in the whole town, you stay where you are.</p>
+<p><strong>Where this breaks down:</strong> nobody would give up the old flat before the new one has been found. The line <code>list = realloc(list, ...)</code> does exactly this.</p>
+</section>
+
+<h2 id="a-list-that-grows">A list that grows</h2>
+<p>Three numbers belong together:</p>
+<ul>
+<li><code class="whole">list</code>: where the elements are</li>
+<li><code class="whole">count</code>: how many are in it</li>
+<li><code class="whole">capacity</code>: how many would have room</li>
+</ul>
+<p>If <code class="whole">count == capacity</code>, there must be more room <em>before</em> the next one goes in. A function for this has to change all three variables of its caller. So it gets three addresses. For <code class="whole">list</code>, which is a pointer itself, these are <a href="06-06-pointers-to-pointers.html">two stars</a>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">append.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Puts value at the end of the list. Hands back false if there is no memory.</span>
+</span><span class="ln" data-n="7"><span class="t-com">   In that case, nothing has changed. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">bool</span> <span class="t-fn">append</span>(<span class="t-key">int</span> **list, size_t *count, size_t *capacity, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (*count == *capacity) {
+</span><span class="ln" data-n="11">        size_t new_capacity = *capacity == <span class="t-num">0</span> ? <span class="t-num">4</span> : *capacity * <span class="t-num">2</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">        <span class="t-key">if</span> (new_capacity &gt; SIZE_MAX / <span class="t-key">sizeof</span> **list) {
+</span><span class="ln" data-n="14">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="15">        }
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">        <span class="t-key">int</span> *larger = <span class="t-fn">realloc</span>(*list, new_capacity * <span class="t-key">sizeof</span> *larger);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">        <span class="t-key">if</span> (larger == NULL) {
+</span><span class="ln" data-n="20">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="21">        }
+</span><span class="ln" data-n="22">        *list = larger;
+</span><span class="ln" data-n="23">        *capacity = new_capacity;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    (*list)[*count] = value;
+</span><span class="ln" data-n="26">    *count += <span class="t-num">1</span>;
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">int</span> *list = NULL;
+</span><span class="ln" data-n="33">    size_t count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">    size_t capacity = <span class="t-num">0</span>;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt;= <span class="t-num">10</span>; i++) {
+</span><span class="ln" data-n="37">        <span class="t-key">if</span> (!<span class="t-fn">append</span>(&amp;list, &amp;count, &amp;capacity, i * i)) {
+</span><span class="ln" data-n="38">            <span class="t-fn">free</span>(list);
+</span><span class="ln" data-n="39">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="40">        }
+</span><span class="ln" data-n="41">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu of %zu\n&quot;</span>, count, capacity);
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-fn">printf</span>(<span class="t-str">&quot;the last one is %d\n&quot;</span>, list[count - <span class="t-num">1</span>]);
+</span><span class="ln" data-n="44">    <span class="t-fn">free</span>(list);
+</span><span class="ln" data-n="45">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="46">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic append.c -o append</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic append.c -o append">Copy</button></div><div class="cmd"><code>./append</code><button type="button" class="copy" data-copy="./append">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 of 4
+2 of 4
+3 of 4
+4 of 4
+5 of 8
+6 of 8
+7 of 8
+8 of 8
+9 of 16
+10 of 16
+the last one is 100</samp></pre></figure></div></div></div>
+<p>The list begins empty, with <code class="whole">NULL</code>. The first call creates it. The caller does not have to think about anything except the check and the <code class="whole">free</code> at the end.</p>
+<p>(Three variables that always travel together are a nuisance. In <span class="soon" title="This chapter is not written yet">Part 8</span>, you put them into a structure, and the call becomes <code class="whole">append(&amp;numbers, 5)</code>.)</p>
+
+<h3 id="why-double">Why double?</h3>
+<p>It would also be possible to ask for exactly one more place each time. Let us count how many elements have to be <em>copied</em>, if the piece has to move each time:</p>
+<table>
+<thead>
+<tr>
+  <th>Elements</th>
+  <th>one more each time</th>
+  <th>doubled each time (4, 8, 16, ...)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>10</td>
+  <td>45</td>
+  <td>12</td>
+</tr>
+<tr>
+  <td>1,000</td>
+  <td>499,500</td>
+  <td>1,020</td>
+</tr>
+<tr>
+  <td>1,000,000</td>
+  <td>499,999,500,000</td>
+  <td>1,048,572</td>
+</tr>
+</tbody>
+</table>
+<p>With doubling, about one copy per element remains, no matter how long the list becomes. With &quot;one more&quot;, it is the painter who goes back to the paint pot after each stroke, and the pot is further and further away. The price of doubling: up to half of the memory is unused.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does <code class="whole">append</code> get <code class="whole">int **list</code>, and not <code class="whole">int *list</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>Because it is a list with two dimensions</span><span class="fb" hidden>There is only one dimension.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>Because <code class="whole">realloc</code> demands two stars</span><span class="fb" hidden><code class="whole">realloc</code> gets a simple address.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>Because <code class="whole">realloc</code> can give a new address, and the caller's pointer must then be changed</span><span class="fb" hidden>Yes. To change a pointer of the caller, the function needs its address.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Without the second star, the caller would go on using the old address, which is dead.</p></details></fieldset>
+
+<h2 id="when-the-size-overflows">When the size overflows</h2>
+<p>In <code class="whole">append</code>, there is an <code class="whole">if</code> that looks superfluous: <code>new_capacity &gt; SIZE_MAX / sizeof **list</code>. What is it good for?</p>
+<p><code class="whole">malloc</code> and <code class="whole">realloc</code> get a number of <em>bytes</em>. It is the result of a multiplication, and for <code class="whole">size_t</code>, as for all <a href="04-07-how-integers-are-stored.html">unsigned types</a>, this can wrap around. Then a small number comes out:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">overflow.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    size_t count = SIZE_MAX / <span class="t-num">4</span> + <span class="t-num">2</span>;
+</span><span class="ln" data-n="7">    size_t bytes = count * <span class="t-key">sizeof</span>(<span class="t-key">int</span>);
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu elements\n&quot;</span>, count);
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu bytes\n&quot;</span>, bytes);
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic overflow.c -o overflow</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic overflow.c -o overflow">Copy</button></div><div class="cmd"><code>./overflow</code><button type="button" class="copy" data-copy="./overflow">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>4611686018427387905 elements
+4 bytes</samp></pre></figure></div></div></div>
+<p>More than four and a half <em>quintillion</em> elements are to go into 4 bytes. <code class="whole">malloc(4)</code> succeeds, of course. The check for <code class="whole">NULL</code> says that all is well. And then the program writes far beyond the end.</p>
+<p>With numbers from your own program, this hardly ever happens. But if the number comes <em>from outside</em>, from a file or a network, somebody can choose it on purpose. So:</p>
+<p><strong>If a size is calculated from a number that comes from outside, check before the multiplication: <code>if (count &gt; SIZE_MAX / size) { ... }</code>.</strong></p>
+<p>There are two ways to leave this to others:</p>
+<table>
+<thead>
+<tr>
+  <th>Call</th>
+  <th>Checks the overflow</th>
+  <th>In standard C</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">malloc(count * size)</code></td>
+  <td>no</td>
+  <td>yes</td>
+</tr>
+<tr>
+  <td><code class="whole">calloc(count, size)</code></td>
+  <td>yes</td>
+  <td>yes</td>
+</tr>
+<tr>
+  <td><code>reallocarray(p, count, size)</code></td>
+  <td>yes</td>
+  <td>no: POSIX since 2024, glibc, BSD</td>
+</tr>
+</tbody>
+</table>
+<p>That is why <code class="whole">calloc</code> has two parameters. <code class="whole">reallocarray</code> is <code class="whole">realloc</code> with the same protection. With <code class="whole">-std=gnu17</code>, you can use it on Linux:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">reallocarray.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">volatile</span> size_t from_outside = SIZE_MAX / <span class="t-num">4</span> + <span class="t-num">2</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> *list = <span class="t-fn">reallocarray</span>(NULL, from_outside, <span class="t-key">sizeof</span> *list);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (list == NULL) {
+</span><span class="ln" data-n="11">        <span class="t-fn">printf</span>(<span class="t-str">&quot;refused\n&quot;</span>);
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;accepted?! %p\n&quot;</span>, (<span class="t-key">void</span> *)list);
+</span><span class="ln" data-n="15">    <span class="t-fn">free</span>(list);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic reallocarray.c -o reallocarray</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic reallocarray.c -o reallocarray">Copy</button></div><div class="cmd"><code>./reallocarray</code><button type="button" class="copy" data-copy="./reallocarray">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>refused</samp></pre></figure></div></div></div>
+<p>(<code class="whole">volatile</code> only prevents the compiler from seeing through the example.)</p>
+<p>Better still is a <em>sensible upper limit</em>. A list of names for a club never has ten billion entries. If a file claims that, it is broken, and you can refuse it before you ask for anything at all.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Growing? Better plan</span></p><p>In a device with little memory, growing by doubling is dangerous: for a moment, the old <em>and</em> the new piece exist at the same time. For a list of 8 KB, you need 24 KB during the move. And the many pieces of different sizes leave holes in the heap. So one asks: what is the largest number that can ever occur? Then one takes a fixed array of this size, and decides what happens if it is full. The answer &quot;it grows&quot; is replaced by the answer &quot;it was planned&quot;.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Using the old address</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">old-address.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> *list = <span class="t-fn">malloc</span>(<span class="t-num">4</span> * <span class="t-key">sizeof</span> *list);
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (list == NULL) {
+</span><span class="ln" data-n="9">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    list[<span class="t-num">0</span>] = <span class="t-num">42</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> *first = &amp;list[<span class="t-num">0</span>];
+</span><span class="ln" data-n="14">    <span class="t-key">int</span> *larger = <span class="t-fn">realloc</span>(list, <span class="t-num">100000</span> * <span class="t-key">sizeof</span> *larger);
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (larger == NULL) {
+</span><span class="ln" data-n="17">        <span class="t-fn">free</span>(list);
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, *first == <span class="t-num">42</span> ? <span class="t-str">&quot;still 42&quot;</span> : <span class="t-str">&quot;something else&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">free</span>(larger);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic old-address.c -o old-address</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic old-address.c -o old-address">Copy</button></div><div class="cmd"><code>./old-address</code><button type="button" class="copy" data-copy="./old-address">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>old-address.c: In function ‘main’:
+old-address.c:20:20: warning: pointer ‘first’ may be used after ‘realloc’ [-Wuse-after-free]
+   20 |     printf(&quot;%s\n&quot;, *first == 42 ? &quot;still 42&quot; : &quot;something else&quot;);
+      |                    ^~~~~~
+old-address.c:14:19: note: call to ‘realloc’ here
+   14 |     int *larger = realloc(list, 100000 * sizeof *larger);
+      |                   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~</samp></pre></figure><figure class="term"><figcaption>Sanitizer report</figcaption><pre tabindex="0"><samp>[...]
+==149579==ERROR: AddressSanitizer: heap-use-after-free on address 0x7241393e0010 at pc 0x5fffd0ffa3f6 bp 0x7ffce67fb900 sp 0x7ffce67fb8f0
+READ of size 4 at 0x7241393e0010 thread T0
+[...]</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> without the tools, perhaps &quot;still 42&quot;, and perhaps not.</p>
+<p><strong>Why:</strong> the list has moved. <code class="whole">first</code> points to the old place.</p>
+<p><strong>Fixed:</strong> remember the <em>index</em>: <code class="whole">size_t first = 0;</code>, and then <code class="whole">larger[first]</code>.</p>
+<p><strong>How to avoid it:</strong> after each call that can make a list grow, all addresses into the list are invalid. This also applies to <code class="whole">append</code>.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Forgetting the new part</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">new-part.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> *counters = <span class="t-fn">calloc</span>(<span class="t-num">2</span>, <span class="t-key">sizeof</span> *counters);
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (counters == NULL) {
+</span><span class="ln" data-n="9">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> *larger = <span class="t-fn">realloc</span>(counters, <span class="t-num">4</span> * <span class="t-key">sizeof</span> *larger);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (larger == NULL) {
+</span><span class="ln" data-n="15">        <span class="t-fn">free</span>(counters);
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    larger[<span class="t-num">3</span>]++;
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, larger[<span class="t-num">3</span>] == <span class="t-num">1</span> ? <span class="t-str">&quot;one&quot;</span> : <span class="t-str">&quot;not one&quot;</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">free</span>(larger);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic new-part.c -o new-part</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic new-part.c -o new-part">Copy</button></div><div class="cmd"><code>./new-part</code><button type="button" class="copy" data-copy="./new-part">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Valgrind report</figcaption><pre tabindex="0"><samp>[...]
+==149558== Conditional jump or move depends on uninitialised value(s)
+==149558==    at 0x4001221: main (new-part.c:19)
+[...]</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> mostly &quot;one&quot;. But Valgrind complains.</p>
+<p><strong>Why:</strong> <code class="whole">realloc</code> keeps the old content. The <em>new</em> part contains anything at all, also if the old piece came from <code class="whole">calloc</code>.</p>
+<p><strong>Fixed:</strong> set the new part to zero yourself: <code>memset(larger + 2, 0, 2 * sizeof *larger);</code></p>
+<p><strong>How to avoid it:</strong> think of <code class="whole">realloc</code> as &quot;<code class="whole">malloc</code> and copy&quot;. What comes from <code class="whole">malloc</code> has no value.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code>list = realloc(list, ...)</code>.</strong> The famous one. Always use a second variable.</li>
+<li><strong>Making the capacity larger before the call.</strong> If <code class="whole">realloc</code> fails, <code class="whole">capacity</code> promises places that do not exist.</li>
+<li><strong><code class="whole">realloc</code> with an address in the middle.</strong> As with <code class="whole">free</code>, only the beginning is allowed.</li>
+<li><strong>Never making it smaller.</strong> After a peak, a list may keep a gigantic piece. Usually, that does no harm. If it does, <code class="whole">realloc</code> can also shrink.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Can shrinking fail?</strong> In theory, yes. So the rule with the second variable holds here, too. If it fails, simply keep the old piece.</p>
+<p><strong>Why begin with 4 and not with 1?</strong> Because the first steps 1, 2, 4 would need three calls for nearly nothing. Some take 8 or 16.</p>
+<p><strong>Must it be exactly twice as much?</strong> No. Factors between 1.5 and 2 are common. It is only important that one <em>multiplies</em> and does not add.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Test the failure</span></p><p>The path &quot;no memory&quot; is hardly ever run, and so it is nearly always wrong. Write a function <code>void *try_realloc(void *old, size_t size)</code> that normally calls <code class="whole">realloc</code>, but hands back <code class="whole">NULL</code> at the n-th call. Then let your program fail at each single place, one after the other, and look with Valgrind whether everything is given back. In challenge 5, you do this.</p>
+</section>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">A billion answers</span></p><p>OpenSSH is the program with which administrators all over the world log in to their servers. It was written by people who take security very seriously. In June 2002, a hole was found in it.</p>
+<p>During the login, the server asked a question, and the other side sent the <em>number</em> of its answers first, and then the answers. The server asked for memory: number times size of an address. On the computers of that time, a size had 32 bits, and an address 4 bytes. If somebody sent the number 1,073,741,824, the product was exactly 2^32. And in 32 bits, that is 0.</p>
+<p>So the server got a tiny piece of memory, and then wrote one address after the other into it, far beyond the end. In this way, a stranger could take over the computer <em>before</em> having logged in.</p>
+<p>One line with a sensible upper limit prevented it. &quot;Nobody has more than 100 answers&quot; is a perfectly good rule.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="reading-a-line-of-any-length">Reading a line of any length</h2><span class="tag">Deeper</span></summary><p>With this, you can write what was missing in <a href="06-13-safe-input.html">Safe input</a>: a function that reads a line, however long it is.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">any-line.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* Reads a line of any length, without its new line. The caller must free it.</span>
+</span><span class="ln" data-n="6"><span class="t-com">   NULL at the end of the input, or if there is no memory. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">char</span> *<span class="t-fn">read_long_line</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    size_t capacity = <span class="t-num">16</span>;
+</span><span class="ln" data-n="10">    size_t used = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">char</span> *line = <span class="t-fn">malloc</span>(capacity);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (line == NULL) {
+</span><span class="ln" data-n="14">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line + used, (<span class="t-key">int</span>)(capacity - used), stdin) != NULL) {
+</span><span class="ln" data-n="17">        used += <span class="t-fn">strlen</span>(line + used);
+</span><span class="ln" data-n="18">        <span class="t-key">if</span> (used &gt; <span class="t-num">0</span> &amp;&amp; line[used - <span class="t-num">1</span>] == <span class="t-str">&#x27;\n&#x27;</span>) {
+</span><span class="ln" data-n="19">            line[used - <span class="t-num">1</span>] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="20">            <span class="t-key">return</span> line;
+</span><span class="ln" data-n="21">        }
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">        <span class="t-key">char</span> *larger = capacity &gt; <span class="t-num">100000000</span> ? NULL : <span class="t-fn">realloc</span>(line, capacity * <span class="t-num">2</span>);
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (larger == NULL) {
+</span><span class="ln" data-n="26">            <span class="t-fn">free</span>(line);
+</span><span class="ln" data-n="27">            <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29">        line = larger;
+</span><span class="ln" data-n="30">        capacity *= <span class="t-num">2</span>;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-key">if</span> (used &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="33">        <span class="t-key">return</span> line;    <span class="t-com">/* the last line had no new line */</span>
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-fn">free</span>(line);
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="40">{
+</span><span class="ln" data-n="41">    <span class="t-key">char</span> *line = <span class="t-fn">read_long_line</span>();
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">    <span class="t-key">while</span> (line != NULL) {
+</span><span class="ln" data-n="44">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu characters\n&quot;</span>, <span class="t-fn">strlen</span>(line));
+</span><span class="ln" data-n="45">        <span class="t-fn">free</span>(line);
+</span><span class="ln" data-n="46">        line = <span class="t-fn">read_long_line</span>();
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="49">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic any-line.c -o any-line</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic any-line.c -o any-line">Copy</button></div><div class="cmd"><code>./any-line</code><button type="button" class="copy" data-copy="./any-line">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>A line that is certainly longer than sixteen characters
+55 characters
+short
+5 characters</samp></pre></figure></div></div></div>
+<p>Look at the limit of 100 million. Without it, a stranger could send a line that never ends, until your computer has no more memory. &quot;Any length&quot; always needs a &quot;but at most&quot;.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="details">Details</h2><span class="tag">Expert</span></summary><ul>
+<li>With <code class="whole">realloc(p, 0)</code>, there were three different behaviours in the C libraries: free and hand back <code class="whole">NULL</code>, free and hand back a small piece, or do nothing. In C17, it is therefore marked as obsolescent, and in C23 as undefined behaviour.</li>
+<li><code class="whole">reallocarray</code> comes from OpenBSD, where people replaced hundreds of multiplications in <code class="whole">malloc</code> calls with it. It is in glibc since version 2.26.</li>
+<li>C23 has the header <code class="whole">stdckdint.h</code> with <code class="whole">ckd_mul(&amp;result, a, b)</code>. It multiplies and says whether it overflowed. GCC has had <code class="whole">__builtin_mul_overflow</code> for a long time.</li>
+<li>For very large pieces, glibc uses <code class="whole">mremap</code> on Linux. Then nothing is copied. The system only changes the map of the memory, and moving a gigabyte takes hardly any time.</li>
+<li>The factor 1.5 has an advantage: after some steps, the pieces that were given back are together large enough for the next one. With factor 2, the new piece is always larger than all the previous ones together.</li>
+<li>With &quot;doubling&quot;, <em>one</em> call can be slow, although the average is fast. This is called <em>amortised</em> constant time. For programs that have to react within a fixed time, it is the slowest call that counts.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/07-03/</code>, and check them from there with
+<code>python3 ../../tools/try.py 07-03 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>How does the capacity develop? What is printed?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    size_t capacity = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> moves = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (size_t count = <span class="t-num">0</span>; count &lt; <span class="t-num">20</span>; count++) {
+</span><span class="ln" data-n="9">        <span class="t-key">if</span> (count == capacity) {
+</span><span class="ln" data-n="10">            capacity = capacity == <span class="t-num">0</span> ? <span class="t-num">4</span> : capacity * <span class="t-num">2</span>;
+</span><span class="ln" data-n="11">            moves++;
+</span><span class="ln" data-n="12">        }
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;capacity %zu, %d calls of realloc\n&quot;</span>, capacity, moves);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>capacity 32, 4 calls of realloc</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>, and change the calculation of the capacity, so that it grows by 5 each time in place of doubling. How many calls are there now? And how many would there be for 1000 elements?</p>
+
+<details class="hint"><summary>Hint</summary><p>Write down for which values of <code class="whole">count</code> the condition is true.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">capacity += 5;</code> is enough, also for the start.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    size_t capacity = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> moves = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (size_t count = <span class="t-num">0</span>; count &lt; <span class="t-num">20</span>; count++) {
+</span><span class="ln" data-n="9">        <span class="t-key">if</span> (count == capacity) {
+</span><span class="ln" data-n="10">            capacity += <span class="t-num">5</span>;
+</span><span class="ln" data-n="11">            moves++;
+</span><span class="ln" data-n="12">        }
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;capacity %zu, %d calls of realloc\n&quot;</span>, capacity, moves);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>capacity 20, 4 calls of realloc</samp></pre></figure></div></div></div>
+<p>For 20 elements, there is hardly any difference. For 1000, it would be 200 calls in place of 9.</p>
+</details><p>Save your program as <code>my-work/07-03/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-03 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-03 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-03#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the growing text</span></h3><p><code class="whole">add_text</code> should append a text to another one, which lies on the heap and becomes larger when necessary. <code class="whole">*text</code> may be <code class="whole">NULL</code> at the beginning. If there is no memory, the function hands back <code class="whole">false</code>, and the old text stays valid. Save the program as <code class="whole">ex2.c</code>, and complete the function.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">bool</span> <span class="t-fn">add_text</span>(<span class="t-key">char</span> **text, <span class="t-key">const</span> <span class="t-key">char</span> *more)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">char</span> *line = NULL;
+</span><span class="ln" data-n="14">    <span class="t-key">const</span> <span class="t-key">char</span> *parts[] = {<span class="t-str">&quot;grow&quot;</span>, <span class="t-str">&quot;&quot;</span>, <span class="t-str">&quot;ing &quot;</span>, <span class="t-str">&quot;memory&quot;</span>};
+</span><span class="ln" data-n="15">    <span class="t-key">bool</span> ok = <span class="t-key">true</span>;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span> &amp;&amp; ok; i++) {
+</span><span class="ln" data-n="18">        ok = <span class="t-fn">add_text</span>(&amp;line, parts[i]);
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (ok) {
+</span><span class="ln" data-n="21">        <span class="t-fn">printf</span>(<span class="t-str">&quot;[%s]\n&quot;</span>, line);
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-fn">free</span>(line);
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>How long is the old text? Watch out for <code class="whole">NULL</code>: <code class="whole">strlen(NULL)</code> is not allowed.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">realloc</code> with the old length, the new length and 1. Then copy the new text, including its end mark, to the place of the old end.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">bool</span> <span class="t-fn">add_text</span>(<span class="t-key">char</span> **text, <span class="t-key">const</span> <span class="t-key">char</span> *more)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    size_t old_length = *text == NULL ? <span class="t-num">0</span> : <span class="t-fn">strlen</span>(*text);
+</span><span class="ln" data-n="9">    size_t more_length = <span class="t-fn">strlen</span>(more);
+</span><span class="ln" data-n="10">    <span class="t-key">char</span> *larger = <span class="t-fn">realloc</span>(*text, old_length + more_length + <span class="t-num">1</span>);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (larger == NULL) {
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-fn">memcpy</span>(larger + old_length, more, more_length + <span class="t-num">1</span>);
+</span><span class="ln" data-n="16">    *text = larger;
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">char</span> *line = NULL;
+</span><span class="ln" data-n="23">    <span class="t-key">const</span> <span class="t-key">char</span> *parts[] = {<span class="t-str">&quot;grow&quot;</span>, <span class="t-str">&quot;&quot;</span>, <span class="t-str">&quot;ing &quot;</span>, <span class="t-str">&quot;memory&quot;</span>};
+</span><span class="ln" data-n="24">    <span class="t-key">bool</span> ok = <span class="t-key">true</span>;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span> &amp;&amp; ok; i++) {
+</span><span class="ln" data-n="27">        ok = <span class="t-fn">add_text</span>(&amp;line, parts[i]);
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">if</span> (ok) {
+</span><span class="ln" data-n="30">        <span class="t-fn">printf</span>(<span class="t-str">&quot;[%s]\n&quot;</span>, line);
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-fn">free</span>(line);
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>[growing memory]</samp></pre></figure></div></div></div>
+<p>For many small parts, one would remember a capacity here as well, and the length, too. Otherwise, one counts the whole text again and again.</p>
+</details><p>Save your program as <code>my-work/07-03/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-03 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-03 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-03#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the reading</span></h3><p>The program reads any number of whole numbers until the end of the input, and prints how many there were and the largest one. It has four mistakes. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    size_t count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">    size_t capacity = <span class="t-num">2</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> *numbers = <span class="t-fn">malloc</span>(capacity);
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> *largest = numbers;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (numbers == NULL) {
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">while</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%d&quot;</span>, &amp;value) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="16">        <span class="t-key">if</span> (count &gt; capacity) {
+</span><span class="ln" data-n="17">            capacity *= <span class="t-num">2</span>;
+</span><span class="ln" data-n="18">            numbers = <span class="t-fn">realloc</span>(numbers, capacity * <span class="t-key">sizeof</span> *numbers);
+</span><span class="ln" data-n="19">        }
+</span><span class="ln" data-n="20">        numbers[count] = value;
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (value &gt; *largest) {
+</span><span class="ln" data-n="22">            largest = &amp;numbers[count];
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">        count++;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (count &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="27">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu numbers, the largest is %d\n&quot;</span>, count, *largest);
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-fn">free</span>(numbers);
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Look at the first <code class="whole">malloc</code>: how many bytes? And for which value of <code class="whole">count</code> is the array full?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">largest</code> is an address into a list that moves. What could you remember in its place? And what happens to <code class="whole">numbers</code> if <code class="whole">realloc</code> fails?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    size_t count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">    size_t capacity = <span class="t-num">2</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> *numbers = <span class="t-fn">malloc</span>(capacity * <span class="t-key">sizeof</span> *numbers);
+</span><span class="ln" data-n="9">    size_t largest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (numbers == NULL) {
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">while</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%d&quot;</span>, &amp;value) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="16">        <span class="t-key">if</span> (count == capacity) {
+</span><span class="ln" data-n="17">            <span class="t-key">int</span> *larger = <span class="t-fn">realloc</span>(numbers, <span class="t-num">2</span> * capacity * <span class="t-key">sizeof</span> *larger);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">            <span class="t-key">if</span> (larger == NULL) {
+</span><span class="ln" data-n="20">                <span class="t-fn">free</span>(numbers);
+</span><span class="ln" data-n="21">                <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="22">            }
+</span><span class="ln" data-n="23">            numbers = larger;
+</span><span class="ln" data-n="24">            capacity *= <span class="t-num">2</span>;
+</span><span class="ln" data-n="25">        }
+</span><span class="ln" data-n="26">        numbers[count] = value;
+</span><span class="ln" data-n="27">        <span class="t-key">if</span> (value &gt; numbers[largest]) {
+</span><span class="ln" data-n="28">            largest = count;
+</span><span class="ln" data-n="29">        }
+</span><span class="ln" data-n="30">        count++;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-key">if</span> (count &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="33">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu numbers, the largest is %d\n&quot;</span>, count, numbers[largest]);
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-fn">free</span>(numbers);
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3 1 4 1 5 9 2 6
+8 numbers, the largest is 9</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>-5 -2 -9
+3 numbers, the largest is -2</samp></pre></figure></div></div></div>
+<p>The four: bytes in place of elements, <code class="whole">&gt;</code> in place of <code class="whole">==</code>, the address into the moving list, and the unchecked <code class="whole">realloc</code>.</p>
+</details><p>Save your program as <code>my-work/07-03/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-03 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-03 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-03#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a program <code class="whole">ex4.c</code> that reads any number of words (at most 30 letters each) and prints them in <em>reverse</em> order in one line, separated by spaces. The number of words is not known, and there is no limit.</p>
+<p><code class="whole">one two three</code> becomes <code class="whole">three two one</code>.</p>
+<p>Write a function <code>bool append_word(char ***words, size_t *count, size_t *capacity, const char *word)</code>. It stores a copy of the word. If something fails, nothing has changed, and nothing is lost.</p>
+
+<details class="hint"><summary>Hint</summary><p>Three stars! <code class="whole">words</code> is a list of texts, so a <code class="whole">char **</code>. To change it in the function, you need its address.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Two things can fail: making the list larger, and copying the word. Do both <em>before</em> you count.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">bool</span> <span class="t-fn">append_word</span>(<span class="t-key">char</span> ***words, size_t *count, size_t *capacity, <span class="t-key">const</span> <span class="t-key">char</span> *word)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (*count == *capacity) {
+</span><span class="ln" data-n="10">        size_t new_capacity = *capacity == <span class="t-num">0</span> ? <span class="t-num">4</span> : *capacity * <span class="t-num">2</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">        <span class="t-key">if</span> (new_capacity &gt; SIZE_MAX / <span class="t-key">sizeof</span> **words) {
+</span><span class="ln" data-n="13">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="14">        }
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">        <span class="t-key">char</span> **larger = <span class="t-fn">realloc</span>(*words, new_capacity * <span class="t-key">sizeof</span> *larger);
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">        <span class="t-key">if</span> (larger == NULL) {
+</span><span class="ln" data-n="19">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="20">        }
+</span><span class="ln" data-n="21">        *words = larger;
+</span><span class="ln" data-n="22">        *capacity = new_capacity;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    size_t size = <span class="t-fn">strlen</span>(word) + <span class="t-num">1</span>;
+</span><span class="ln" data-n="26">    <span class="t-key">char</span> *copy = <span class="t-fn">malloc</span>(size);
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">if</span> (copy == NULL) {
+</span><span class="ln" data-n="29">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-fn">memcpy</span>(copy, word, size);
+</span><span class="ln" data-n="32">    (*words)[*count] = copy;
+</span><span class="ln" data-n="33">    *count += <span class="t-num">1</span>;
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    <span class="t-key">char</span> **words = NULL;
+</span><span class="ln" data-n="40">    size_t count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="41">    size_t capacity = <span class="t-num">0</span>;
+</span><span class="ln" data-n="42">    <span class="t-key">char</span> buffer[<span class="t-num">31</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="43">    <span class="t-key">bool</span> ok = <span class="t-key">true</span>;
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45">    <span class="t-key">while</span> (ok &amp;&amp; <span class="t-fn">scanf</span>(<span class="t-str">&quot;%30s&quot;</span>, buffer) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="46">        ok = <span class="t-fn">append_word</span>(&amp;words, &amp;count, &amp;capacity, buffer);
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48">    <span class="t-key">for</span> (size_t i = count; i &gt; <span class="t-num">0</span>; i--) {
+</span><span class="ln" data-n="49">        <span class="t-key">if</span> (ok) {
+</span><span class="ln" data-n="50">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s%s&quot;</span>, words[i - <span class="t-num">1</span>], i &gt; <span class="t-num">1</span> ? <span class="t-str">&quot; &quot;</span> : <span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="51">        }
+</span><span class="ln" data-n="52">        <span class="t-fn">free</span>(words[i - <span class="t-num">1</span>]);
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54">    <span class="t-fn">free</span>(words);
+</span><span class="ln" data-n="55">    <span class="t-key">return</span> ok ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="56">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>one two three
+three two one</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a b c d e f g h i j
+j i h g f e d c b a</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/07-03/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-03 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-03 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-03#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Failing on purpose</span></h3><p>How do you test what happens if there is no memory? You write a <code class="whole">realloc</code> that fails when you want it to.</p>
+<ol>
+<li>Write <code>void *test_realloc(void *old, size_t size)</code>. It counts its calls in a <code class="whole">static</code> variable at the top of the file. If the number of the call is equal to <code class="whole">fail_at</code>, it hands back <code class="whole">NULL</code>. Otherwise, it calls <code class="whole">realloc</code>.</li>
+<li>Use the function <code class="whole">append</code> from this chapter, but let it call <code class="whole">test_realloc</code>.</li>
+<li>Write a function <code class="whole">bool scenario(void)</code>, which tries to append the numbers 0 to 19. If <code class="whole">append</code> fails, it checks with <code class="whole">assert</code> that all the numbers <em>stored so far</em> are still there, gives everything back, and hands back <code class="whole">false</code>.</li>
+<li><code class="whole">main</code> first runs the scenario with <code class="whole">fail_at = 0</code> (never fail) and remembers how many calls there were. Then it runs it again for each <code class="whole">fail_at</code> from 1 to this number.</li>
+</ol>
+<p>At the end, the program prints how many failures were survived. Run it with Valgrind as well, and check that nothing is left over.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">4 failures survived
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>For 20 elements, the capacities are 4, 8, 16 and 32. So there are four calls that can fail.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Before each run, set the counter back to 0. After a failure, <code class="whole">count</code> elements must still be right: <code class="whole">list[i] == i</code> for all <code class="whole">i &lt; count</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> calls = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> fail_at = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">test_realloc</span>(<span class="t-key">void</span> *old, size_t size)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    calls++;
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> calls == fail_at ? NULL : <span class="t-fn">realloc</span>(old, size);
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">append</span>(<span class="t-key">int</span> **list, size_t *count, size_t *capacity, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (*count == *capacity) {
+</span><span class="ln" data-n="19">        size_t new_capacity = *capacity == <span class="t-num">0</span> ? <span class="t-num">4</span> : *capacity * <span class="t-num">2</span>;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (new_capacity &gt; SIZE_MAX / <span class="t-key">sizeof</span> **list) {
+</span><span class="ln" data-n="22">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">        <span class="t-key">int</span> *larger = <span class="t-fn">test_realloc</span>(*list, new_capacity * <span class="t-key">sizeof</span> *larger);
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">        <span class="t-key">if</span> (larger == NULL) {
+</span><span class="ln" data-n="28">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="29">        }
+</span><span class="ln" data-n="30">        *list = larger;
+</span><span class="ln" data-n="31">        *capacity = new_capacity;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    (*list)[*count] = value;
+</span><span class="ln" data-n="34">    *count += <span class="t-num">1</span>;
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="36">}
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">scenario</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    <span class="t-key">int</span> *list = NULL;
+</span><span class="ln" data-n="41">    size_t count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="42">    size_t capacity = <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">    <span class="t-key">bool</span> ok = <span class="t-key">true</span>;
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45">    calls = <span class="t-num">0</span>;
+</span><span class="ln" data-n="46">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">20</span> &amp;&amp; ok; i++) {
+</span><span class="ln" data-n="47">        ok = <span class="t-fn">append</span>(&amp;list, &amp;count, &amp;capacity, i);
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-fn">assert</span>(count &lt;= capacity);
+</span><span class="ln" data-n="50">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="51">        <span class="t-fn">assert</span>(list[i] == (<span class="t-key">int</span>)i);
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-fn">free</span>(list);
+</span><span class="ln" data-n="54">    <span class="t-key">return</span> ok;
+</span><span class="ln" data-n="55">}
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="58">{
+</span><span class="ln" data-n="59">    <span class="t-key">int</span> survived = <span class="t-num">0</span>;
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61">    fail_at = <span class="t-num">0</span>;
+</span><span class="ln" data-n="62">    <span class="t-key">bool</span> ok = <span class="t-fn">scenario</span>();
+</span><span class="ln" data-n="63">    <span class="t-key">int</span> all_calls = calls;
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65">    <span class="t-fn">assert</span>(ok);
+</span><span class="ln" data-n="66">    <span class="t-key">for</span> (<span class="t-key">int</span> n = <span class="t-num">1</span>; n &lt;= all_calls; n++) {
+</span><span class="ln" data-n="67">        fail_at = n;
+</span><span class="ln" data-n="68">        ok = <span class="t-fn">scenario</span>();
+</span><span class="ln" data-n="69">        <span class="t-fn">assert</span>(!ok);
+</span><span class="ln" data-n="70">        survived++;
+</span><span class="ln" data-n="71">    }
+</span><span class="ln" data-n="72">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d failures survived\n&quot;</span>, survived);
+</span><span class="ln" data-n="73">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="74">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>4 failures survived</samp></pre></figure></div></div></div>
+<p>SQLite, one of the most widely used databases in the world, is tested in this way: its tests let every single request for memory fail once.</p>
+</details><p>Save your program as <code>my-work/07-03/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-03 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-03 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-03#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is wrong with <code class="whole">p = realloc(p, 200);</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The size must be larger than before</span><span class="fb" hidden><code class="whole">realloc</code> can also make something smaller.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">realloc</code> hands back no address</span><span class="fb" hidden>It does, and it is often a new one.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>If it fails, the only address of the old piece is overwritten with <code class="whole">NULL</code></span><span class="fb" hidden>Yes. The data are lost, and the memory can no longer be given back.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Into a new variable, check, only then take it over.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">realloc</code> was successful. What about a pointer that pointed into the middle of the old piece?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>It must not be used any more</span><span class="fb" hidden>Yes, not even if the piece has not moved by accident.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It is adjusted by itself</span><span class="fb" hidden>Nobody knows about it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It stays valid, as long as the piece has become larger</span><span class="fb" hidden>The piece may have moved.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Remember indexes, not addresses.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does a list double its capacity in place of adding 1?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Because <code class="whole">realloc</code> accepts only powers of two</span><span class="fb" hidden>It accepts every size.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>Because then, on average, each element is copied only about once</span><span class="fb" hidden>Yes. With &quot;plus 1&quot;, the work grows with the square of the length.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Because it saves memory</span><span class="fb" hidden>It even needs more, up to twice as much.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A little more memory for much less copying.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A file says: &quot;4,611,686,018,427,387,905 elements of 4 bytes follow&quot;. What does <code class="whole">malloc(count * 4)</code> do on a 64-bit system?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>It fails, because it is too much</span><span class="fb" hidden>It never learns the real number.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>It hands back 4 bytes, because the product wraps around</span><span class="fb" hidden>Yes. That is the dangerous thing about it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The compiler reports an error</span><span class="fb" hidden>The number is known only while the program is running.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Check before the multiplication, or use <code class="whole">calloc</code>.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li><code class="whole">realloc</code> makes a piece larger or smaller and keeps the content. The address can change.</li>
+<li>If it fails, the old piece stays valid. So store the result in a second variable first.</li>
+<li>A growing list has a pointer, a count and a capacity. If it is full, it is doubled.</li>
+<li>After growing, all addresses into the list are invalid. Remember indexes.</li>
+<li>For numbers from outside, check <code class="whole">count &gt; SIZE_MAX / size</code> before the multiplication, and set a sensible upper limit.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>make it larger</td>
+  <td><code>int *larger = realloc(p, n * sizeof *p);</code></td>
+</tr>
+<tr>
+  <td>check, then take over</td>
+  <td><code>if (larger == NULL) { ... } p = larger;</code></td>
+</tr>
+<tr>
+  <td>start empty</td>
+  <td><code class="whole">int *list = NULL;</code>, since <code class="whole">realloc(NULL, n)</code> is <code class="whole">malloc(n)</code></td>
+</tr>
+<tr>
+  <td>next capacity</td>
+  <td><code>capacity == 0 ? 4 : capacity * 2</code></td>
+</tr>
+<tr>
+  <td>avoid the overflow</td>
+  <td><code>if (count &gt; SIZE_MAX / sizeof *p) { ... }</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>You can now ask for memory, make it larger and give it back. In small programs, it is easy to keep track of it. In large ones, a piece wanders through ten functions, and at the end, nobody knows who has to call <code class="whole">free</code>. The next chapter is about this question, and about the tools that find out what you have forgotten.</p>
+
+<label class="tick read"><input type="checkbox" data-read="07-03-growing-memory-safely"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="07-02-dynamic-memory.html"><small>Previous</small>Dynamic memory</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

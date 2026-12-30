@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 07-03** (Growing memory safely), after the newbie review of 07-02 (drafted, passes the check).
+**Write 07-04** (Ownership and memory bugs), after the newbie review of 07-03 (drafted, passes the check).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 07-03, OpenSSH integer overflow, June 2002: nvd.nist.gov/vuln/detail/CVE-2002-0639, kb.cert.org/vuls/id/369347
 - 07-02, Spirit rover, January 2004: en.wikipedia.org/wiki/Timeline_of_Spirit, cs.princeton.edu/courses/archive/spr08/cos333/mars.rover.pdf, spaceflightnow.com/mars/mera/040126spirit.html
 - 07-05 (idea), Toyota, stack 94 percent used, Barr's testimony 2013 (one side's expert): homepage.divms.uiowa.edu/~tinelli/classes/181/Fall20/Papers/Barr13.pdf
 - 07-01, Apollo core rope memory: righto.com/2019/07/software-woven-into-wire-core-rope-and.html, spectrum.ieee.org/software-as-hardware-apollos-rope-memory
@@ -490,7 +491,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 
 ### Part 7: Memory
 - 07-01-how-memory-behaves | How memory behaves | reviewed
-- 07-02-dynamic-memory | Dynamic memory | todo
+- 07-02-dynamic-memory | Dynamic memory | reviewed
 - 07-03-growing-memory-safely | Growing memory safely | todo
 - 07-04-ownership-and-memory-bugs | Ownership and memory bugs | todo
 - 07-05-the-stack-up-close | The stack up close | todo

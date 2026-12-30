@@ -68,7 +68,7 @@ From then on, you use `numbers` like an array: `numbers[i]`. There is no differe
 
 ## It can fail [Core]
 
-If there is not enough memory, `malloc` hands back `NULL`. So behind *every* `malloc` stands a check:
+If there is not enough memory, `malloc` hands back `NULL`. So behind *every* `malloc` stands a check. (`SIZE_MAX` from `stdint.h` is the largest possible `size_t`.)
 
 ```c file=fail.c sanitize-off="the sanitizer stops at such a large request"
 #include <stdint.h>
@@ -153,7 +153,7 @@ free(p);
 p = NULL;
 ```
 
-Then a second `free(p)` does no harm, and following it crashes at once, in place of doing damage secretly.
+Then a second `free(p)` does no harm. And if somebody uses `*p` by mistake, the program crashes at once, in place of doing damage secretly.
 
 ::: mental-model The store room
 `malloc` is the request at the counter: "I need a shelf, 40 centimetres wide." You get a slip with the number of a shelf. What is on it from the last customer, nobody has cleared away. `free` means: "I do not need number 17 any more."
@@ -185,7 +185,7 @@ belongs to the heap -> malloc -> yours, without a value -> write -> yours, with 
 | yours, without a value (after `malloc`) | **no** | yes | yes |
 | yours, with a value (after `calloc`, or after writing) | yes | yes | yes |
 
-The tools know these states, too. AddressSanitizer reports an access in the first one, and Valgrind also reports reading in the second one:
+The tools know these states, too. AddressSanitizer reports an access in the first one. Valgrind also reports reading in the second one. Its words for it are a little difficult: "Conditional jump depends on uninitialised value" means that the program makes a decision with a value that nobody has ever written:
 
 ```c file=no-value.c broken
 #include <stdio.h>
@@ -205,25 +205,10 @@ int main(void)
 ```
 
 ```output for=no-value.c tool=valgrind match="Conditional jump or move depends on uninitialised value" lines=6-7
-==148669== Memcheck, a memory error detector
-==148669== Copyright (C) 2002-2024, and GNU GPL'd, by Julian Seward et al.
-==148669== Using Valgrind-3.26.0 and LibVEX; rerun with -h for copyright info
-==148669== Command: ./prog
-==148669==
-==148669== Conditional jump or move depends on uninitialised value(s)
-==148669==    at 0x40011BC: main (no-value.c:11)
-==148669==
-something else
-==148669==
-==148669== HEAP SUMMARY:
-==148669==     in use at exit: 0 bytes in 0 blocks
-==148669==   total heap usage: 2 allocs, 2 frees, 1,028 bytes allocated
-==148669==
-==148669== All heap blocks were freed -- no leaks are possible
-==148669==
-==148669== Use --track-origins=yes to see where uninitialised values come from
-==148669== For lists of detected and suppressed errors, rerun with: -s
-==148669== ERROR SUMMARY: 1 errors from 1 contexts (suppressed: 0 from 0)
+[...]
+==149274== Conditional jump or move depends on uninitialised value(s)
+==149274==    at 0x40011BC: main (no-value.c:11)
+[...]
 ```
 
 ```output for=no-value.c tool=compiler
@@ -351,7 +336,7 @@ int main(void)
 
 **What you see:** without the sanitizer, "free(): invalid pointer" or something similar, and the program is stopped.
 
-**Why:** `list` was moved, and nobody remembers the beginning any more. (`list - 3` would have been right by calculation. But whoever has to calculate here has already lost.)
+**Why:** `list` was moved three times, and nobody remembers the beginning any more. The author wanted to calculate it, and was wrong by one. (`free(list - 3)` would have worked. But whoever has to calculate here has already lost.)
 
 **Fixed:** walk with a second pointer or with an index, and leave the original alone.
 
@@ -419,19 +404,18 @@ int main(void)
 12 23
 ```
 
-One `calloc`, one `free`, and everything lies next to each other. With a [pointer to a row](06-07-reading-declarations.md) of variable size, you can even keep the usual notation: `int (*grid)[cols] = calloc(rows, sizeof *grid);`, and then `grid[r][c]`.
+One `calloc`, one `free`, and everything lies next to each other. (If you have read the Expert section about sizes that are variables in [Reading declarations](06-07-reading-declarations.md): with `int (*grid)[cols] = calloc(rows, sizeof *grid);`, you can even write `grid[r][c]`.)
 
 You often see another way: an array of pointers, and for each row a `malloc` of its own. It needs many calls, each of which can fail, and as many `free`s, in the right order. It is worth it only if the rows have different lengths.
 
 ## The exact rules [Expert]
 
 - The address from `malloc` is suitable for every normal type, so it is sufficiently [aligned](07-07-alignment.md).
-- Memory from `malloc` has no type of its own. It gets one by what you write into it (*effective type*). More in [Strict aliasing](13-04-strict-aliasing.md).
-- Reading memory that has never been written gives indeterminate values. For types without invalid bit patterns, this is not undefined behaviour in every case, but no reasonable program does it.
+- Memory from `malloc` has no type of its own. If you write an `int` into it, it counts as an `int` from then on. More in [Strict aliasing](13-04-strict-aliasing.md).
 - `calloc` sets all *bits* to 0. For whole numbers, that is guaranteed to be the number 0. For `double` and for pointers, it is 0.0 and `NULL` on all common systems, but the standard does not promise it.
 - Linux often promises more memory than it has (*overcommit*). Then `malloc` succeeds, and only when you really use the memory, the system may end a process to make room. So on such a system, the check for `NULL` does not catch everything. But for large requests, for limits, and for all other systems, it remains necessary.
 - The compiler knows `malloc` and `free`. If a program asks for memory, does nothing important with it and gives it back, GCC may leave out both calls with `-O2`. Then even an impossible request "succeeds". So a test of your error handling must really use the memory.
-- After `free(p)`, the *value* of `p` is indeterminate by the standard. Strictly speaking, not even `if (p == q)` is allowed.
+- In practice, `p` still contains the old number after `free(p)`. By the text of the standard, though, even looking at this number is no longer allowed. So strictly speaking, not even `if (p == q)` is.
 - C23 has added `free_sized(p, size)`, with which one tells the heap the size as an additional check. It is not yet available everywhere.
 
 ## Exercises [Core]
@@ -597,7 +581,7 @@ Because `free(NULL)` is allowed, the end of `main` is right in all cases, also i
 :::
 
 ::: exercise 3 Repair the squares
-The program should create an array with the first `n` square numbers, print it, and give it back: `0 1 4 9 16`. It has four mistakes. The sanitizers and Valgrind help. Save it as `ex3.c`.
+The program should create an array with the first `n` square numbers, print it, and give it back: `0 1 4 9 16`. It has four mistakes. (`free` in the wrong function counts as one.) The sanitizers and Valgrind help. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>

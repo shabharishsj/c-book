@@ -266,11 +266,11 @@ Before finishing a chapter, check its text against its lines here and update the
 07-01 | reviewed | lifetime and memory
 07-01 | reviewed | stack vs heap
 07-01 | reviewed | growth of stack and heap
-07-02 | todo | malloc
-07-02 | todo | calloc
-07-02 | todo | free
-07-02 | todo | checking for failure
-07-02 | todo | memory states
+07-02 | reviewed | malloc
+07-02 | reviewed | calloc
+07-02 | reviewed | free
+07-02 | reviewed | checking for failure
+07-02 | reviewed | memory states
 07-03 | todo | realloc through a temporary pointer
 07-03 | todo | size overflow
 07-03 | todo | reallocarray
