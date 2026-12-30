@@ -13,7 +13,7 @@ $ stat -c '%A %a' report.txt
 
 Nine answers, *one* small number. 750 is not seven hundred and fifty here, but octal: `111 101 000` in binary. Each bit is one answer.
 
-In this chapter, it is about giving *names* to numbers. First to numbers that mean one of several possibilities, such as "red, yellow or green". And then to single bits that can be combined as you like.
+This chapter gives *names* to numbers. First to numbers that stand for one of several possibilities, such as "red, yellow or green". And then to single bits that can be combined as you like.
 
 ::: goals
 - Give names to a fixed set of possibilities with `enum`
@@ -185,9 +185,11 @@ int main(void)
 red yellow green ?
 ```
 
+`light_name` protects itself against two things. A number that is not in the table: the cast to `unsigned int` turns a negative number into a very large one, so one comparison is enough. And a possibility that somebody has forgotten in the table: then the entry is `NULL`. (In the loop, an `int` is handed over where an `enum light` is expected. C allows this, because both are numbers.)
+
 `LIGHT_COUNT` at the end is a common trick: since counting begins at 0, the last constant is automatically the number of the others. If you insert something in front of it, it grows by itself.
 
-It has a price, though: `LIGHT_COUNT` is itself one of the possibilities now, and `-Wall` wants to see it in every `switch`. So decide for each enum: a table with a count, or a `switch` without one.
+It has a price, though: `LIGHT_COUNT` is itself one of the possibilities now. So in every `switch` over this enum, GCC warns until you also write a `case LIGHT_COUNT:`. If you mostly use tables, take the count. If you mostly use `switch`, leave it out.
 
 ## Several answers in one number [Core]
 
@@ -219,7 +221,7 @@ int main(void)
     show("start", style);
     style |= STYLE_ITALIC;
     show("set", style);
-    style &= ~(unsigned int)STYLE_BOLD;
+    style &= ~STYLE_BOLD;
     show("clear", style);
     style ^= STYLE_STRIKE;
     show("toggle", style);
@@ -260,10 +262,10 @@ Flags are a row of light switches in the hall. Each one is on or off, independen
 
 This is how you decide:
 
-```flow alt="Can several be true at the same time? If no, an enum that counts 0, 1, 2. If yes: is it only two or three and memory does not matter? Then single bool members. Otherwise flags, one bit each."
+```flow alt="Can several be true at the same time? If no, an enum that counts 0, 1, 2. If yes: does one often pass them to functions or store them all together? Then flags, one bit each. Otherwise separate bool variables."
 can several be true at the same time? -no-> an enum: 0, 1, 2, 3
-can several be true at the same time? -yes-> are they handed over or stored together? -yes-> flags: one bit each
-are they handed over or stored together? -no-> single bool members
+can several be true at the same time? -yes-> often passed to functions or stored all together? -yes-> flags: one bit each
+often passed to functions or stored all together? -no-> separate bool variables
 ```
 
 Flags are practical as parameters. Which call do you understand without looking it up?
@@ -362,7 +364,7 @@ Some shorter ones:
 
 **Can I go through all possibilities with a loop?** Yes, with an `int` as counter, if they count up without gaps.
 
-**Why `1u` and not `1`?** With a signed `1`, `1 << 31` would be undefined. With `1u`, you never have to think about it.
+**Why `1u` and not `1`?** With a signed `1`, `1 << 31` would be undefined. With `1u`, all 32 bits are allowed. (Only for the very last one, bit 31, an enum constant is not suitable in C17. See the exact rules.)
 :::
 
 ::: tip Let 0 mean "nothing"
@@ -429,8 +431,8 @@ All the rules of the door are in the table. "What happens if one pulls at a lock
 ## The exact rules [Expert]
 
 - The constants of an enum have the type `int` in C17, and their values must fit into an `int`. (So `1u << 31` as an enum constant is not allowed there. GCC accepts it as an extension.) C23 allows larger ones.
-- Which integer type the *variable* has is implementation-defined. It must be able to hold all constants. With GCC on the PC, it is `unsigned int` if none is negative. That is why `light >= 0` can always be true, and why the check above has a cast.
-- GCC's option `-fshort-enums` chooses the smallest type. It is switched on by default for many ARM targets. Two parts of a program must agree in this.
+- Which integer type the *variable* has is implementation-defined. It must be able to hold all constants. With GCC on the PC, it is `unsigned int` if none is negative. That is why a check such as `light >= 0` can always be true, even after a negative number was assigned.
+- GCC's option `-fshort-enums` chooses the smallest type. It is switched on by default for many ARM targets. If one file of a program is compiled with it and another one without, both have a different idea of the size of the same variable, and read the wrong bytes.
 - C23 lets you fix the type: `enum light : unsigned char { ... };`.
 - Two constants may have the same value: `LIGHT_FIRST = LIGHT_RED`. In a `switch`, only one of them may appear.
 - Unlike in C++, a number can be assigned to an enum variable without a cast. Between two *different* enums, GCC warns with `-Wextra` (`-Wenum-conversion`).
@@ -669,7 +671,7 @@ int main(void)
 
     pizza |= OLIVES;
     show(pizza);
-    pizza &= ~(unsigned int)HAM;
+    pizza &= ~HAM;
     show(pizza);
     return 0;
 }
@@ -706,7 +708,7 @@ Read with `char pair[3]` and `scanf("%2s", pair) == 1`. If only one letter comes
 :::
 
 ::: hint
-With the order rock 0, paper 1, scissors 2: each move beats the one before it. `(ada - bob + 3) % 3` is 0 for a draw, 1 if Ada wins, and 2 if Bob wins. Those are exactly the numbers of `enum result`.
+With the order rock 0, paper 1, scissors 2: each move beats the one before it. `(ada - bob + 3) % 3` is 0 for a draw, 1 if Ada wins, and 2 if Bob wins. Those are exactly the numbers of `enum result`. You may calculate with enum values as with an `int`. For safety, convert them first: `(int)ada - (int)bob`.
 :::
 
 ::: solution

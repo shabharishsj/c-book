@@ -307,9 +307,9 @@ Before finishing a chapter, check its text against its lines here and update the
 08-03 | reviewed | compound literals
 08-03 | reviewed | typedef
 08-03 | reviewed | tags and their namespace
-08-04 | todo | enum
-08-04 | todo | enum flags
-08-04 | todo | enums with switch
+08-04 | reviewed | enum
+08-04 | reviewed | enum flags
+08-04 | reviewed | enums with switch
 08-05 | todo | union
 08-05 | todo | tagged unions
 08-05 | todo | anonymous members

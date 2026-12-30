@@ -318,7 +318,13 @@ Hello
 7
 ```
 
-```output for=lost-pointer.c tool=valgrind match="definitely lost: * bytes in * blocks"
+```output for=lost-pointer.c tool=valgrind match="definitely lost: 6 bytes in 1 blocks" lines=11-14
+[...]
+==159957==   total heap usage: 2 allocs, 1 frees, 1,030 bytes allocated
+==159957==
+==159957== LEAK SUMMARY:
+==159957==    definitely lost: 6 bytes in 1 blocks
+[...]
 ```
 
 **What you see:** nothing, until Valgrind reports a leak.

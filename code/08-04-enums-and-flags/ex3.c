@@ -30,7 +30,7 @@ int main(void)
 
     pizza |= OLIVES;
     show(pizza);
-    pizza &= ~(unsigned int)HAM;
+    pizza &= ~HAM;
     show(pizza);
     return 0;
 }

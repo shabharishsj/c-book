@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Struct layout - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="08-06" data-slug="08-06-struct-layout">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 8: Custom types <i>/</i> <b>Struct layout</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 08-06</p>
+<h1>Struct layout</h1>
+<p>A weather station has collected a million measurements, and they need 24 MB of memory. Somebody moves <em>one line</em> in the source code. The program does the same as before, and now needs 16 MB.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">two-orders.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> before {
+</span><span class="ln" data-n="5">    uint8_t station;
+</span><span class="ln" data-n="6">    <span class="t-key">double</span> degrees;
+</span><span class="ln" data-n="7">    uint8_t humidity;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">struct</span> after {
+</span><span class="ln" data-n="11">    <span class="t-key">double</span> degrees;
+</span><span class="ln" data-n="12">    uint8_t station;
+</span><span class="ln" data-n="13">    uint8_t humidity;
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;before: %zu bytes, a million: %zu MB\n&quot;</span>,
+</span><span class="ln" data-n="19">           <span class="t-key">sizeof</span>(<span class="t-key">struct</span> before), <span class="t-key">sizeof</span>(<span class="t-key">struct</span> before) * <span class="t-num">1000000</span> / <span class="t-num">1000000</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;after:  %zu bytes, a million: %zu MB\n&quot;</span>,
+</span><span class="ln" data-n="21">           <span class="t-key">sizeof</span>(<span class="t-key">struct</span> after), <span class="t-key">sizeof</span>(<span class="t-key">struct</span> after) * <span class="t-num">1000000</span> / <span class="t-num">1000000</span>);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic two-orders.c -o two-orders</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic two-orders.c -o two-orders">Copy</button></div><div class="cmd"><code>./two-orders</code><button type="button" class="copy" data-copy="./two-orders">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>before: 24 bytes, a million: 24 MB
+after:  16 bytes, a million: 16 MB</samp></pre></figure></div></div></div>
+<p>The members are the same: 1 + 8 + 1 = 10 bytes. So neither 24 nor 16 is what one expects. The rest is air. In this chapter, you learn where the air comes from, how to see it, and when it is worthwhile to let it out.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Work out the size of a structure on paper</li>
+<li>Find the place of a member with <code class="whole">offsetof</code></li>
+<li>Put the members into an order that saves memory</li>
+<li>Know why one should not simply write structures into files or send them</li>
+</ul>
+</section>
+
+<h2 id="where-the-gaps-come-from">Where the gaps come from</h2>
+<p>You know the reason from <a href="07-07-alignment.html">Alignment</a>: an <code class="whole">int</code> wants to lie at an address that can be divided by 4, a <code class="whole">double</code> at one that can be divided by 8, and a <code class="whole">char</code> anywhere. The members lie in the order in which you wrote them. If a member does not fit at the next free place, the compiler leaves some bytes empty. These are called <strong>padding</strong>.</p>
+<p>There are three rules, and with them, you can calculate every structure on the PC by hand:</p>
+<ol>
+<li>The first member begins at 0.</li>
+<li>Each further one begins at the next place that can be divided by <em>its</em> alignment.</li>
+<li>In the end, the whole size is rounded up to a multiple of the <em>largest</em> alignment among all members.</li>
+</ol>
+<p>For <code class="whole">struct before</code>:</p>
+<table>
+<thead>
+<tr>
+  <th>Member</th>
+  <th>Size</th>
+  <th>Alignment</th>
+  <th>Next free place</th>
+  <th>Begins at</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">station</code></td>
+  <td>1</td>
+  <td>1</td>
+  <td>0</td>
+  <td>0</td>
+</tr>
+<tr>
+  <td><code class="whole">degrees</code></td>
+  <td>8</td>
+  <td>8</td>
+  <td>1</td>
+  <td>8 (7 bytes of padding before it)</td>
+</tr>
+<tr>
+  <td><code class="whole">humidity</code></td>
+  <td>1</td>
+  <td>1</td>
+  <td>16</td>
+  <td>16</td>
+</tr>
+<tr>
+  <td>end</td>
+  <td></td>
+  <td>8</td>
+  <td>17</td>
+  <td>24 (7 bytes of padding behind it)</td>
+</tr>
+</tbody>
+</table>
+<p>Why the padding at the <em>end</em>? Because of arrays. In <code class="whole">struct before a[2]</code>, the second element comes directly after the first one. If the size were 17, its <code class="whole">degrees</code> would lie at 17 + 8 = 25, and this cannot be divided by 8. With 24, every element is right.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Suitcases in a train</span></p><p>The members are suitcases that you put on a long shelf. A large suitcase may stand only at certain marks, every 80 centimetres. A small bag may stand anywhere. If you put bag, suitcase, bag, suitcase onto the shelf, there is a gap after each bag. If you put the large ones first and the small ones after them, everything stands close together.</p>
+<p><strong>Where this breaks down:</strong> a traveller would simply move the bags closer. The C compiler never does this. It leaves the members in <em>your</em> order, even if it is a bad one.</p>
+</section>
+
+<h2 id="look-at-it-offsetof">Look at it: offsetof</h2>
+<p>You need not calculate everything in your head. <code class="whole">offsetof</code> from <code class="whole">stddef.h</code> says at which place a member begins:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">offsets.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> record {
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> kind;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> id;
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> name[<span class="t-num">6</span>];
+</span><span class="ln" data-n="9">    <span class="t-key">short</span> points;
+</span><span class="ln" data-n="10">    <span class="t-key">double</span> value;
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;kind   at %2zu, size %zu\n&quot;</span>, <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> record, kind), <span class="t-key">sizeof</span>(<span class="t-key">char</span>));
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;id     at %2zu, size %zu\n&quot;</span>, <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> record, id), <span class="t-key">sizeof</span>(<span class="t-key">int</span>));
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;name   at %2zu, size %zu\n&quot;</span>, <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> record, name), <span class="t-key">sizeof</span>(<span class="t-key">char</span>[<span class="t-num">6</span>]));
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;points at %2zu, size %zu\n&quot;</span>, <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> record, points), <span class="t-key">sizeof</span>(<span class="t-key">short</span>));
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;value  at %2zu, size %zu\n&quot;</span>, <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> record, value), <span class="t-key">sizeof</span>(<span class="t-key">double</span>));
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;all       %zu\n&quot;</span>, <span class="t-key">sizeof</span>(<span class="t-key">struct</span> record));
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic offsets.c -o offsets</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic offsets.c -o offsets">Copy</button></div><div class="cmd"><code>./offsets</code><button type="button" class="copy" data-copy="./offsets">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>kind   at  0, size 1
+id     at  4, size 4
+name   at  8, size 6
+points at 14, size 2
+value  at 16, size 8
+all       24</samp></pre></figure></div></div></div>
+<p>Only one gap here: three bytes between <code class="whole">kind</code> and <code class="whole">id</code>. The array <code class="whole">name</code> begins at 8, because an array has the alignment of its <em>elements</em>, and for <code class="whole">char</code>, this is 1. <code class="whole">points</code> at 14 is divisible by 2, and <code class="whole">value</code> at 16 by 8.</p>
+<p>This is the picture of it, with one letter for each byte (<code class="whole">.</code> is padding):</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">0        4        8        12       16               24
+</span><span class="ln" data-n="2">k . . .  i i i i  n n n n  n n p p  v v v v v v v v
+</span></code></pre></figure>
+<p>Do you want to be warned? GCC has <code class="whole">-Wpadded</code> for this. It reports every gap, and in a normal program, this is far too much. For a single structure, it is interesting.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>How large is <code>struct { char a; short b; char c; }</code> on a PC? (<code class="whole">short</code> has 2 bytes and the alignment 2.)</p>
+<label class="opt" data-ok="1"><input type="radio" name="q1"> <span>6</span><span class="fb" hidden>Yes: <code class="whole">a</code> at 0, <code class="whole">b</code> at 2, <code class="whole">c</code> at 4, and at the end one byte of padding.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>4</span><span class="fb" hidden>This is the sum of the sizes, without gaps.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>5</span><span class="fb" hidden><code class="whole">b</code> begins at 2, <code class="whole">c</code> at 4, so 5 bytes are used. But the size is rounded up in the end.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Rule 2 for the gap before <code class="whole">b</code>, and rule 3 for the one at the end.</p></details></fieldset>
+
+<h2 id="the-right-order">The right order</h2>
+<p>The rule of thumb is simple: <strong>put the members in the order of their alignment, the largest first.</strong> So pointers, <code class="whole">double</code> and <code class="whole">int64_t</code> first, then <code class="whole">int</code> and <code class="whole">float</code>, then <code class="whole">short</code>, and the single bytes last. Then there are no gaps in the middle, and at most a few bytes at the end.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ordered.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> wild {
+</span><span class="ln" data-n="6">    <span class="t-key">bool</span> active;
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="8">    uint8_t level;
+</span><span class="ln" data-n="9">    uint32_t id;
+</span><span class="ln" data-n="10">    <span class="t-key">bool</span> locked;
+</span><span class="ln" data-n="11">    uint64_t created;
+</span><span class="ln" data-n="12">    uint16_t port;
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">struct</span> tidy {
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="17">    uint64_t created;
+</span><span class="ln" data-n="18">    uint32_t id;
+</span><span class="ln" data-n="19">    uint16_t port;
+</span><span class="ln" data-n="20">    uint8_t level;
+</span><span class="ln" data-n="21">    <span class="t-key">bool</span> active;
+</span><span class="ln" data-n="22">    <span class="t-key">bool</span> locked;
+</span><span class="ln" data-n="23">};
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu %zu\n&quot;</span>, <span class="t-key">sizeof</span>(<span class="t-key">struct</span> wild), <span class="t-key">sizeof</span>(<span class="t-key">struct</span> tidy));
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ordered.c -o ordered</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ordered.c -o ordered">Copy</button></div><div class="cmd"><code>./ordered</code><button type="button" class="copy" data-copy="./ordered">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>48 32</samp></pre></figure></div></div></div>
+<p>But do not overdo it. <strong>When does it pay off?</strong></p>
+<ul>
+<li>With <em>many</em> pieces: arrays with thousands of elements, nodes of a tree, entries of a cache. Smaller elements also mean that more of them fit into one <a href="07-08-virtual-memory-and-cache.html">cache line</a>.</li>
+<li>With little memory, so in firmware.</li>
+</ul>
+<p>And when not? If a structure exists three times in the program, then the most important thing is that a person understands it. Then <code class="whole">min</code> stands beside <code class="whole">max</code>, and <code class="whole">name</code> at the top. 12 bytes saved are not worth a confusing order.</p>
+
+<figure class="diagram flow" role="img" aria-label="Are there thousands of them, or is the memory small? If no, order the members by meaning. If yes, order them by alignment, largest first, and check the result with sizeof."><div aria-hidden="true"><div class="flow-row"><span class="node ask">are there thousands of them or is memory scarce?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">order by meaning</span></div><div class="flow-row"><span class="node ask">are there thousands of them or is memory scarce?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">largest alignment first --&gt; check with sizeof</span></div></div></figure>
+
+<h2 id="a-structure-is-not-a-file-format">A structure is not a file format</h2>
+<p>It is tempting: one single <code>fwrite(&amp;record, sizeof record, 1, file)</code>, or one call to send the bytes through a cable, and everything is stored. If the same program on the same computer reads them again, it even works. But the layout depends on</p>
+<ul>
+<li>the compiler and its options,</li>
+<li>the processor: on some chips, a <code class="whole">double</code> has the alignment 4, and pointers have 4 bytes in place of 8,</li>
+<li>the byte order.</li>
+</ul>
+<p>If the other side is a different computer, the members are suddenly in other places. And the content of the gaps goes with it, whatever was there.</p>
+<p>The safe way: write each member <em>by itself</em>, into fixed places, with a fixed byte order. You have already written the functions for it in <a href="07-07-alignment.html">Alignment</a>: <code class="whole">read_u16</code> and <code class="whole">read_u32</code>, and their counterparts for writing.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">serialise.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> sample {
+</span><span class="ln" data-n="5">    uint8_t channel;
+</span><span class="ln" data-n="6">    uint32_t time;
+</span><span class="ln" data-n="7">    uint16_t value;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">enum</span> { SAMPLE_BYTES = <span class="t-num">7</span> };
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">sample_write</span>(<span class="t-key">const</span> <span class="t-key">struct</span> sample *s, uint8_t out[SAMPLE_BYTES])
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    out[<span class="t-num">0</span>] = s-&gt;channel;
+</span><span class="ln" data-n="15">    out[<span class="t-num">1</span>] = (uint8_t)(s-&gt;time &amp; <span class="t-num">0xff</span>);
+</span><span class="ln" data-n="16">    out[<span class="t-num">2</span>] = (uint8_t)(s-&gt;time &gt;&gt; <span class="t-num">8</span> &amp; <span class="t-num">0xff</span>);
+</span><span class="ln" data-n="17">    out[<span class="t-num">3</span>] = (uint8_t)(s-&gt;time &gt;&gt; <span class="t-num">16</span> &amp; <span class="t-num">0xff</span>);
+</span><span class="ln" data-n="18">    out[<span class="t-num">4</span>] = (uint8_t)(s-&gt;time &gt;&gt; <span class="t-num">24</span> &amp; <span class="t-num">0xff</span>);
+</span><span class="ln" data-n="19">    out[<span class="t-num">5</span>] = (uint8_t)(s-&gt;value &amp; <span class="t-num">0xff</span>);
+</span><span class="ln" data-n="20">    out[<span class="t-num">6</span>] = (uint8_t)(s-&gt;value &gt;&gt; <span class="t-num">8</span> &amp; <span class="t-num">0xff</span>);
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">const</span> <span class="t-key">struct</span> sample s = {.channel = <span class="t-num">3</span>, .time = <span class="t-num">1000</span>, .value = <span class="t-num">0x1234</span>};
+</span><span class="ln" data-n="26">    uint8_t bytes[SAMPLE_BYTES] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-fn">sample_write</span>(&amp;s, bytes);
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;in memory: %zu bytes, sent: %d bytes\n&quot;</span>, <span class="t-key">sizeof</span> s, SAMPLE_BYTES);
+</span><span class="ln" data-n="30">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; SAMPLE_BYTES; i++) {
+</span><span class="ln" data-n="31">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%02x &quot;</span>, bytes[i]);
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic serialise.c -o serialise</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic serialise.c -o serialise">Copy</button></div><div class="cmd"><code>./serialise</code><button type="button" class="copy" data-copy="./serialise">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>in memory: 12 bytes, sent: 7 bytes
+03 e8 03 00 00 34 12</samp></pre></figure></div></div></div>
+<p>It is more to write, but it gives the same seven bytes on every computer in the world.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Where the layout must be right</span></p><p>There is one place at which a structure must have <em>exactly</em> a certain layout: when it describes the hardware. The documentation of a chip says: &quot;The control register is at 0, the status register at 4, the data register at 8.&quot; A structure of three <code class="whole">uint32_t</code> has exactly this layout, without gaps, because all members have the same size. In addition, good projects secure it with a line that already fails when translating if somebody inserts something: <code>_Static_assert(offsetof(struct uart_regs, data) == 8, &quot;layout&quot;);</code>.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Comparing structures with memcmp</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">compare-gaps.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> pair {
+</span><span class="ln" data-n="5">    <span class="t-key">char</span> letter;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> number;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> pair a;
+</span><span class="ln" data-n="12">    <span class="t-key">struct</span> pair b;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">memset</span>(&amp;a, <span class="t-num">0xff</span>, <span class="t-key">sizeof</span> a);
+</span><span class="ln" data-n="15">    <span class="t-fn">memset</span>(&amp;b, <span class="t-num">0x00</span>, <span class="t-key">sizeof</span> b);
+</span><span class="ln" data-n="16">    a.letter = <span class="t-str">&#x27;x&#x27;</span>;
+</span><span class="ln" data-n="17">    a.number = <span class="t-num">5</span>;
+</span><span class="ln" data-n="18">    b.letter = <span class="t-str">&#x27;x&#x27;</span>;
+</span><span class="ln" data-n="19">    b.number = <span class="t-num">5</span>;
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">memcmp</span>(&amp;a, &amp;b, <span class="t-key">sizeof</span> a) == <span class="t-num">0</span> ? <span class="t-str">&quot;equal&quot;</span> : <span class="t-str">&quot;different&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic compare-gaps.c -o compare-gaps</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic compare-gaps.c -o compare-gaps">Copy</button></div><div class="cmd"><code>./compare-gaps</code><button type="button" class="copy" data-copy="./compare-gaps">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp>different</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> all members are equal, and yet the two are &quot;different&quot;.</p>
+<p><strong>Why:</strong> <code class="whole">memcmp</code> also compares the three bytes of padding, and there, some old rubbish is lying around. (Here, <code class="whole">memset</code> makes this visible. In real programs, it is whatever was in the memory before.)</p>
+<p><strong>Fixed:</strong> <code>a.letter == b.letter &amp;&amp; a.number == b.number</code></p>
+<p><strong>How to avoid it:</strong> never use <code class="whole">memcmp</code> for structures. The mean thing about it is that it often works in the test, because fresh memory is frequently 0.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Counting offsets by hand</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">by-hand.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> packet {
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> kind;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> length;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">unsigned</span> <span class="t-key">char</span> buffer[<span class="t-key">sizeof</span>(<span class="t-key">struct</span> packet)];
+</span><span class="ln" data-n="13">    <span class="t-key">struct</span> packet p = {<span class="t-str">&#x27;A&#x27;</span>, <span class="t-num">1000</span>};
+</span><span class="ln" data-n="14">    <span class="t-key">int</span> length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-fn">memset</span>(buffer, <span class="t-num">0</span>, <span class="t-key">sizeof</span> buffer);
+</span><span class="ln" data-n="17">    <span class="t-fn">memcpy</span>(buffer, &amp;p.kind, <span class="t-key">sizeof</span> p.kind);
+</span><span class="ln" data-n="18">    <span class="t-fn">memcpy</span>(buffer + <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> packet, length), &amp;p.length, <span class="t-key">sizeof</span> p.length);
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-fn">memcpy</span>(&amp;length, buffer + <span class="t-num">1</span>, <span class="t-key">sizeof</span> length);
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, length);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic by-hand.c -o by-hand</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic by-hand.c -o by-hand">Copy</button></div><div class="cmd"><code>./by-hand</code><button type="button" class="copy" data-copy="./by-hand">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>-402653184</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> a length that nobody has written there.</p>
+<p><strong>Why:</strong> &quot;<code class="whole">kind</code> has one byte, so <code class="whole">length</code> begins at 1.&quot; But it begins at 4.</p>
+<p><strong>Fixed:</strong> use <code>offsetof(struct packet, length)</code> for reading, too.</p>
+<p><strong>How to avoid it:</strong> as soon as you add up sizes of members in order to get a place, stop and take <code class="whole">offsetof</code>, or simply the member itself.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code>malloc(sizeof(int) + sizeof(char))</code></strong> for a structure with these two. It is too small. Always <code class="whole">sizeof *p</code>.</li>
+<li><strong>Testing whether the size is &quot;right&quot; with a number</strong> that holds only on your computer. If you need a certain size, write a <code class="whole">_Static_assert</code>. Then you notice it when translating.</li>
+<li><strong>Reordering a structure whose bytes are already stored in files or used by other programs.</strong> Then all old files are unreadable.</li>
+<li><strong>Sending padding out.</strong> Old memory content can contain passwords. Set the structure to 0 with <code class="whole">memset</code> first, or better, write the members one by one.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why does the compiler not sort the members itself?</strong> The standard says that later members have higher addresses. Many programs rely on it, for example for hardware or for formats. Other languages, such as Rust, do sort them.</p>
+<p><strong>Is it slow if a structure has gaps?</strong> No, on the contrary: the gaps are there so that every access is fast. Only the memory that is not used costs something.</p>
+<p><strong>How large is a structure without members?</strong> That is not allowed in standard C. In GCC, it has 0 bytes, and in C++ 1.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Let a tool do it</span></p><p>The program <code class="whole">pahole</code> (package <code class="whole">dwarves</code> in Ubuntu) reads a program that was translated with <code class="whole">-g</code>, and prints every structure with the places, the sizes and the <em>holes</em> in it. With the option <code class="whole">--reorganize</code>, it also suggests a better order.</p>
+</section>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">Poking for holes</span></p><p>In 2006, Arnaldo Carvalho de Melo, a developer of the Linux kernel, wrote a small tool that looked for unused bytes in structures. He called it <code class="whole">pahole</code>, from &quot;poke a hole&quot;. Then he let it loose on the kernel itself, which many of the best C programmers in the world had been working on for fifteen years.</p>
+<p>It was full of holes. The structure that describes a network card, for example, had 1664 bytes. With the same members in a different order, 1448 were enough. 216 bytes of air! Nobody had done anything wrong. The structure had simply grown over the years, and everybody had added their new member where it seemed to fit.</p>
+<p>Since then, the tool has been part of the everyday life of the kernel developers. When somebody proposes a change to an important structure today, it is quite common that they show the output of <code class="whole">pahole</code> along with it.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="packed-structures">Packed structures</h2><span class="tag">Deeper</span></summary><p>GCC and Clang can leave out all padding, with an extension:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">packed.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> normal {
+</span><span class="ln" data-n="5">    uint8_t kind;
+</span><span class="ln" data-n="6">    uint32_t length;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">struct</span> <span class="t-fn">__attribute__</span>((packed)) packed {
+</span><span class="ln" data-n="10">    uint8_t kind;
+</span><span class="ln" data-n="11">    uint32_t length;
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">struct</span> packed p = {.kind = <span class="t-num">1</span>, .length = <span class="t-num">1000</span>};
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu %zu\n&quot;</span>, <span class="t-key">sizeof</span>(<span class="t-key">struct</span> normal), <span class="t-key">sizeof</span>(<span class="t-key">struct</span> packed));
+</span><span class="ln" data-n="19">    p.length++;
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)p.length);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic packed.c -o packed</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic packed.c -o packed">Copy</button></div><div class="cmd"><code>./packed</code><button type="button" class="copy" data-copy="./packed">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>8 5
+1001</samp></pre></figure></div></div></div>
+<p>That looks like the solution for network packets, and you will see it in much code. But there is a trap in it: <code class="whole">length</code> now lies at place 1, so it is <em>not aligned</em>. As long as you write <code class="whole">p.length</code>, the compiler knows this and uses suitable instructions. But as soon as you take the <em>address</em>, <code class="whole">uint32_t *q = &amp;p.length;</code>, this knowledge is lost, and reading <code class="whole">*q</code> is undefined. GCC warns about it (<code>-Waddress-of-packed-member</code>).</p>
+<p>So the rule is: if packed at all, then only for copying the raw bytes in and out, and never take the address of a member. The byte order remains your job in any case. The way with single bytes from above needs no extension, and has none of these problems.</p>
+</details>
+<details class="tier tier-deeper"><summary><h2 id="structures-and-the-cache">Structures and the cache</h2><span class="tag">Deeper</span></summary><p>If a loop needs only <em>one</em> member of a large structure, the cache still loads complete lines with all the others. An array of a thousand <code class="whole">struct player</code> with 200 bytes each, of which you only need the <code class="whole">x</code> coordinate, wastes nearly the whole cache.</p>
+<p>Two remedies are known. The first: put the members that are used together next to each other, and at the beginning. The second: in place of an <em>array of structures</em>, take a <em>structure of arrays</em>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">struct</span> players {
+</span><span class="ln" data-n="2">    <span class="t-key">float</span> x[<span class="t-num">1000</span>];
+</span><span class="ln" data-n="3">    <span class="t-key">float</span> y[<span class="t-num">1000</span>];
+</span><span class="ln" data-n="4">    <span class="t-key">char</span> name[<span class="t-num">1000</span>][<span class="t-num">32</span>];
+</span><span class="ln" data-n="5">};
+</span></code></pre></figure>
+<p>This is called AoS and SoA. The second form contradicts everything that I said in <a href="08-01-structs.html">the first chapter</a> of this part: what belongs together falls apart again. So take it only if you have <em>measured</em> that it is worthwhile. In games and in calculations with large amounts of data, it often is.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li>The standard only fixes this: the first member lies at 0, the addresses increase, and there may be unnamed padding between the members and at the end, but not at the beginning. <em>How much</em> is implementation-defined. The three rules above come from the agreements for each platform (the ABI), and practically all of them use them.</li>
+<li>If a structure is assigned or a member is written, the padding bytes take on unspecified values. So even <code class="whole">memset</code> in advance is no guarantee that they stay 0.</li>
+<li><code class="whole">offsetof(type, member)</code> is a constant expression of the type <code class="whole">size_t</code>. It is not allowed for bit-fields.</li>
+<li><code class="whole">_Alignas</code> can raise the alignment of a member: <code>_Alignas(64) int counter;</code> puts it at the beginning of a cache line. The whole structure then also gets the alignment 64.</li>
+<li><code class="whole">__attribute__((packed))</code> and <code class="whole">#pragma pack</code> are extensions. Neither is part of any C standard.</li>
+<li>The alignment of a structure is that of its strictest member. A nested structure therefore begins at a place that suits its own largest member.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/08-06/</code>, and check them from there with
+<code>python3 ../../tools/try.py 08-06 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>Calculate with pencil and paper. What does this program print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> a {
+</span><span class="ln" data-n="6">    uint8_t x;
+</span><span class="ln" data-n="7">    uint16_t y;
+</span><span class="ln" data-n="8">    uint32_t z;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">struct</span> b {
+</span><span class="ln" data-n="12">    uint8_t x;
+</span><span class="ln" data-n="13">    uint32_t z;
+</span><span class="ln" data-n="14">    uint16_t y;
+</span><span class="ln" data-n="15">};
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu %zu\n&quot;</span>, <span class="t-key">sizeof</span>(<span class="t-key">struct</span> a), <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> a, z));
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu %zu\n&quot;</span>, <span class="t-key">sizeof</span>(<span class="t-key">struct</span> b), <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> b, y));
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>8 4
+12 8</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>. Add one member of the type <code class="whole">uint8_t</code> to <code class="whole">struct a</code>, but without the output changing.</p>
+
+<details class="hint"><summary>Hint</summary><p>Draw a row of boxes, one for each byte, and enter the members one after the other.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Where is there a byte in <code class="whole">struct a</code> that belongs to nobody?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> a {
+</span><span class="ln" data-n="6">    uint8_t x;
+</span><span class="ln" data-n="7">    uint8_t extra;
+</span><span class="ln" data-n="8">    uint16_t y;
+</span><span class="ln" data-n="9">    uint32_t z;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">struct</span> b {
+</span><span class="ln" data-n="13">    uint8_t x;
+</span><span class="ln" data-n="14">    uint32_t z;
+</span><span class="ln" data-n="15">    uint16_t y;
+</span><span class="ln" data-n="16">};
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu %zu\n&quot;</span>, <span class="t-key">sizeof</span>(<span class="t-key">struct</span> a), <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> a, z));
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu %zu\n&quot;</span>, <span class="t-key">sizeof</span>(<span class="t-key">struct</span> b), <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> b, y));
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>8 4
+12 8</samp></pre></figure></div></div></div>
+<p>The new member lies in the old gap. It costs nothing.</p>
+</details><p>Save your program as <code>my-work/08-06/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 08-06 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 08-06 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="08-06#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the calculator</span></h3><p>Complete the function. It calculates the size of a structure from the sizes of its members. For simplicity, the alignment of each member is equal to its size (1, 2, 4 or 8). Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> size_t <span class="t-fn">struct_size</span>(<span class="t-key">const</span> size_t *members, size_t count)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">struct</span> test { uint8_t a; <span class="t-key">double</span> b; uint8_t c; uint16_t d; uint32_t e; };
+</span><span class="ln" data-n="14">    <span class="t-key">const</span> size_t first[] = {<span class="t-num">1</span>, <span class="t-num">8</span>, <span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">4</span>};
+</span><span class="ln" data-n="15">    <span class="t-key">const</span> size_t second[] = {<span class="t-num">1</span>, <span class="t-num">1</span>, <span class="t-num">1</span>};
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-fn">assert</span>(<span class="t-fn">struct_size</span>(first, <span class="t-num">5</span>) == <span class="t-key">sizeof</span>(<span class="t-key">struct</span> test));
+</span><span class="ln" data-n="18">    <span class="t-fn">assert</span>(<span class="t-fn">struct_size</span>(second, <span class="t-num">3</span>) == <span class="t-num">3</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">assert</span>(<span class="t-fn">struct_size</span>(second, <span class="t-num">0</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Rounding up <code class="whole">place</code> to a multiple of <code class="whole">n</code>: <code class="whole">(place + n - 1) / n * n</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Remember the largest member. In the end, the whole size is rounded up to it as well. With 0 members, begin with 1 as the largest, so that you do not divide by 0.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> size_t <span class="t-fn">round_up</span>(size_t place, size_t n)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> (place + n - <span class="t-num">1</span>) / n * n;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> size_t <span class="t-fn">struct_size</span>(<span class="t-key">const</span> size_t *members, size_t count)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    size_t place = <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">    size_t largest = <span class="t-num">1</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="17">        place = <span class="t-fn">round_up</span>(place, members[i]) + members[i];
+</span><span class="ln" data-n="18">        <span class="t-key">if</span> (members[i] &gt; largest) {
+</span><span class="ln" data-n="19">            largest = members[i];
+</span><span class="ln" data-n="20">        }
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-fn">round_up</span>(place, largest);
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">struct</span> test { uint8_t a; <span class="t-key">double</span> b; uint8_t c; uint16_t d; uint32_t e; };
+</span><span class="ln" data-n="28">    <span class="t-key">const</span> size_t first[] = {<span class="t-num">1</span>, <span class="t-num">8</span>, <span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">4</span>};
+</span><span class="ln" data-n="29">    <span class="t-key">const</span> size_t second[] = {<span class="t-num">1</span>, <span class="t-num">1</span>, <span class="t-num">1</span>};
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-fn">assert</span>(<span class="t-fn">struct_size</span>(first, <span class="t-num">5</span>) == <span class="t-key">sizeof</span>(<span class="t-key">struct</span> test));
+</span><span class="ln" data-n="32">    <span class="t-fn">assert</span>(<span class="t-fn">struct_size</span>(second, <span class="t-num">3</span>) == <span class="t-num">3</span>);
+</span><span class="ln" data-n="33">    <span class="t-fn">assert</span>(<span class="t-fn">struct_size</span>(second, <span class="t-num">0</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>All tests passed.</samp></pre></figure></div></div></div>
+<p>The compiler does the same thing each time it reads a structure. (The first test holds for platforms on which <code class="whole">double</code> has the alignment 8, such as 64-bit Linux.)</p>
+</details><p>Save your program as <code>my-work/08-06/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 08-06 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 08-06 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="08-06#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the search</span></h3><p>The program looks for a book in a list. It should print <code class="whole">found at 1</code>. It has two mistakes in thinking, and it wastes memory as well: the structure should have at most 24 bytes. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> book {
+</span><span class="ln" data-n="8">    <span class="t-key">bool</span> lent;
+</span><span class="ln" data-n="9">    <span class="t-key">const</span> <span class="t-key">char</span> *title;
+</span><span class="ln" data-n="10">    <span class="t-key">short</span> year;
+</span><span class="ln" data-n="11">    <span class="t-key">double</span> price;
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    size_t bytes = <span class="t-key">sizeof</span>(<span class="t-key">bool</span>) + <span class="t-key">sizeof</span>(<span class="t-key">char</span> *) + <span class="t-key">sizeof</span>(<span class="t-key">short</span>) + <span class="t-key">sizeof</span>(<span class="t-key">double</span>);
+</span><span class="ln" data-n="17">    <span class="t-key">struct</span> book *books = <span class="t-fn">malloc</span>(<span class="t-num">2</span> * bytes);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (books == NULL) {
+</span><span class="ln" data-n="20">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    books[<span class="t-num">0</span>] = (<span class="t-key">struct</span> book){<span class="t-key">false</span>, <span class="t-str">&quot;Emma&quot;</span>, <span class="t-num">1815</span>, <span class="t-num">9.5</span>};
+</span><span class="ln" data-n="23">    books[<span class="t-num">1</span>] = (<span class="t-key">struct</span> book){<span class="t-key">true</span>, <span class="t-str">&quot;Dracula&quot;</span>, <span class="t-num">1897</span>, <span class="t-num">12.0</span>};
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">struct</span> book wanted = {<span class="t-key">true</span>, <span class="t-str">&quot;Dracula&quot;</span>, <span class="t-num">1897</span>, <span class="t-num">12.0</span>};
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="28">        <span class="t-key">if</span> (<span class="t-fn">memcmp</span>(&amp;books[i], &amp;wanted, <span class="t-key">sizeof</span> wanted) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="29">            <span class="t-fn">printf</span>(<span class="t-str">&quot;found at %d\n&quot;</span>, i);
+</span><span class="ln" data-n="30">        }
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-fn">free</span>(books);
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>How large is a structure really? And what is in the gaps?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Write a function <code class="whole">same_book</code> that compares the members, and the titles with <code class="whole">strcmp</code>. Use designated initialisers, so that the order of the members can be changed without trouble.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> book {
+</span><span class="ln" data-n="8">    <span class="t-key">const</span> <span class="t-key">char</span> *title;
+</span><span class="ln" data-n="9">    <span class="t-key">double</span> price;
+</span><span class="ln" data-n="10">    <span class="t-key">short</span> year;
+</span><span class="ln" data-n="11">    <span class="t-key">bool</span> lent;
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">_Static_assert</span>(<span class="t-key">sizeof</span>(<span class="t-key">struct</span> book) &lt;= <span class="t-num">24</span>, <span class="t-str">&quot;a book has become too large&quot;</span>);
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">same_book</span>(<span class="t-key">const</span> <span class="t-key">struct</span> book *a, <span class="t-key">const</span> <span class="t-key">struct</span> book *b)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-fn">strcmp</span>(a-&gt;title, b-&gt;title) == <span class="t-num">0</span> &amp;&amp; a-&gt;year == b-&gt;year
+</span><span class="ln" data-n="19">           &amp;&amp; a-&gt;lent == b-&gt;lent &amp;&amp; !(a-&gt;price &lt; b-&gt;price) &amp;&amp; !(a-&gt;price &gt; b-&gt;price);
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">struct</span> book *books = <span class="t-fn">malloc</span>(<span class="t-num">2</span> * <span class="t-key">sizeof</span> *books);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (books == NULL) {
+</span><span class="ln" data-n="27">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    books[<span class="t-num">0</span>] = (<span class="t-key">struct</span> book){.title = <span class="t-str">&quot;Emma&quot;</span>, .year = <span class="t-num">1815</span>, .price = <span class="t-num">9.5</span>};
+</span><span class="ln" data-n="30">    books[<span class="t-num">1</span>] = (<span class="t-key">struct</span> book){
+</span><span class="ln" data-n="31">        .title = <span class="t-str">&quot;Dracula&quot;</span>, .year = <span class="t-num">1897</span>, .price = <span class="t-num">12.0</span>, .lent = <span class="t-key">true</span>
+</span><span class="ln" data-n="32">    };
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">    <span class="t-key">struct</span> book wanted = {.title = <span class="t-str">&quot;Dracula&quot;</span>, .year = <span class="t-num">1897</span>, .price = <span class="t-num">12.0</span>, .lent = <span class="t-key">true</span>};
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="37">        <span class="t-key">if</span> (<span class="t-fn">same_book</span>(&amp;books[i], &amp;wanted)) {
+</span><span class="ln" data-n="38">            <span class="t-fn">printf</span>(<span class="t-str">&quot;found at %d\n&quot;</span>, i);
+</span><span class="ln" data-n="39">        }
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-fn">free</span>(books);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>found at 1</samp></pre></figure></div></div></div>
+<p><code class="whole">a-&gt;price == b-&gt;price</code> is fine as well: here, both really were given the same number. In a real program, prices should be whole cents.</p>
+</details><p>Save your program as <code>my-work/08-06/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 08-06 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 08-06 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="08-06#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a program <code class="whole">ex4.c</code> that draws the layout of a structure, one character per byte. Take this structure:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">struct</span> message {
+</span><span class="ln" data-n="2">    <span class="t-key">char</span> kind;
+</span><span class="ln" data-n="3">    <span class="t-key">int</span> length;
+</span><span class="ln" data-n="4">    <span class="t-key">short</span> port;
+</span><span class="ln" data-n="5">    <span class="t-key">char</span> flag;
+</span><span class="ln" data-n="6">    <span class="t-key">double</span> time;
+</span><span class="ln" data-n="7">};
+</span></code></pre></figure>
+<p>Create a table with an entry for each member: a letter, the place (with <code class="whole">offsetof</code>) and the size. A function <code>void draw(const struct member *members, size_t count, size_t size)</code> fills an array of characters with <code class="whole">.</code>, enters the letters, and prints it, with a space after every 8 bytes.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">k...llll ppf..... tttttttt
+</span><span class="ln" data-n="2">24 bytes, 8 unused
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>The size of a member without a variable: <code>sizeof(((struct message *)0)-&gt;length)</code> is a common trick, and it is allowed, because <code class="whole">sizeof</code> does not evaluate its operand. Simpler: create a variable <code class="whole">m</code>, and take <code class="whole">sizeof m.length</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Use a buffer of 64 characters, and check that <code class="whole">size</code> is not larger. Count the <code class="whole">.</code> that are left in the end.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> message {
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> kind;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> length;
+</span><span class="ln" data-n="8">    <span class="t-key">short</span> port;
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> flag;
+</span><span class="ln" data-n="10">    <span class="t-key">double</span> time;
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">struct</span> member {
+</span><span class="ln" data-n="14">    <span class="t-key">char</span> letter;
+</span><span class="ln" data-n="15">    size_t place;
+</span><span class="ln" data-n="16">    size_t size;
+</span><span class="ln" data-n="17">};
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">enum</span> { LARGEST = <span class="t-num">64</span> };
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">draw</span>(<span class="t-key">const</span> <span class="t-key">struct</span> member *members, size_t count, size_t size)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">char</span> picture[LARGEST];
+</span><span class="ln" data-n="24">    size_t unused = <span class="t-num">0</span>;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (size &gt; LARGEST) {
+</span><span class="ln" data-n="27">        <span class="t-fn">printf</span>(<span class="t-str">&quot;too large\n&quot;</span>);
+</span><span class="ln" data-n="28">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-fn">memset</span>(picture, <span class="t-str">&#x27;.&#x27;</span>, <span class="t-key">sizeof</span> picture);
+</span><span class="ln" data-n="31">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="32">        <span class="t-fn">memset</span>(picture + members[i].place, members[i].letter, members[i].size);
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; size; i++) {
+</span><span class="ln" data-n="35">        <span class="t-key">if</span> (i &gt; <span class="t-num">0</span> &amp;&amp; i % <span class="t-num">8</span> == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="36">            <span class="t-fn">putchar</span>(<span class="t-str">&#x27; &#x27;</span>);
+</span><span class="ln" data-n="37">        }
+</span><span class="ln" data-n="38">        <span class="t-fn">putchar</span>(picture[i]);
+</span><span class="ln" data-n="39">        <span class="t-key">if</span> (picture[i] == <span class="t-str">&#x27;.&#x27;</span>) {
+</span><span class="ln" data-n="40">            unused++;
+</span><span class="ln" data-n="41">        }
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n%zu bytes, %zu unused\n&quot;</span>, size, unused);
+</span><span class="ln" data-n="44">}
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="47">{
+</span><span class="ln" data-n="48">    <span class="t-key">struct</span> message m = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="49">    <span class="t-key">const</span> <span class="t-key">struct</span> member members[] = {
+</span><span class="ln" data-n="50">        {<span class="t-str">&#x27;k&#x27;</span>, <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> message, kind), <span class="t-key">sizeof</span> m.kind},
+</span><span class="ln" data-n="51">        {<span class="t-str">&#x27;l&#x27;</span>, <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> message, length), <span class="t-key">sizeof</span> m.length},
+</span><span class="ln" data-n="52">        {<span class="t-str">&#x27;p&#x27;</span>, <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> message, port), <span class="t-key">sizeof</span> m.port},
+</span><span class="ln" data-n="53">        {<span class="t-str">&#x27;f&#x27;</span>, <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> message, flag), <span class="t-key">sizeof</span> m.flag},
+</span><span class="ln" data-n="54">        {<span class="t-str">&#x27;t&#x27;</span>, <span class="t-fn">offsetof</span>(<span class="t-key">struct</span> message, time), <span class="t-key">sizeof</span> m.time}
+</span><span class="ln" data-n="55">    };
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57">    <span class="t-fn">draw</span>(members, <span class="t-key">sizeof</span> members / <span class="t-key">sizeof</span> members[<span class="t-num">0</span>], <span class="t-key">sizeof</span> m);
+</span><span class="ln" data-n="58">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="59">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>k...llll ppf..... tttttttt
+24 bytes, 8 unused</samp></pre></figure></div></div></div>
+<p>Now move <code class="whole">flag</code> behind <code class="whole">kind</code> in the structure, and look at the picture again.</p>
+</details><p>Save your program as <code>my-work/08-06/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 08-06 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 08-06 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="08-06#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Pack and unpack</span></h3><p>Extend <code class="whole">serialise.c</code> to a pair of functions. A <code class="whole">struct sample</code> has the channel (0 to 255), the time (32 bits), the value (<em>signed</em>, 16 bits) and a flag <code class="whole">valid</code>.</p>
+<ul>
+<li><code>size_t sample_pack(const struct sample *s, uint8_t *out, size_t size)</code> writes 8 bytes: channel, time, value (both with the <em>highest</em> byte first), and <code class="whole">valid</code> as 0 or 1. It returns 8, or 0 if there is not enough room.</li>
+<li><code>bool sample_unpack(struct sample *s, const uint8_t *in, size_t size)</code> reads them again. It returns <code class="whole">false</code> if there are fewer than 8 bytes, or if the last byte is neither 0 nor 1.</li>
+</ul>
+<p>Test with <code class="whole">assert</code>: the value -2 must survive the way there and back, and the bytes for channel 1, time 0x01020304, value -2 and valid must be exactly <code class="whole">01 01 02 03 04 ff fe 01</code>. Then the program prints these bytes.</p>
+
+<details class="hint"><summary>Hint</summary><p>Convert the signed value into a <code class="whole">uint16_t</code> first. For negative numbers, this is well-defined.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>On the way back, converting a <code class="whole">uint16_t</code> above 32767 into an <code class="whole">int16_t</code> is implementation-defined in C17. With GCC, it does what you want. If you want to avoid it: from 0x8000 on, subtract 65536 in an <code class="whole">int32_t</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { SAMPLE_BYTES = <span class="t-num">8</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">struct</span> sample {
+</span><span class="ln" data-n="10">    uint32_t time;
+</span><span class="ln" data-n="11">    int16_t value;
+</span><span class="ln" data-n="12">    uint8_t channel;
+</span><span class="ln" data-n="13">    <span class="t-key">bool</span> valid;
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> size_t <span class="t-fn">sample_pack</span>(<span class="t-key">const</span> <span class="t-key">struct</span> sample *s, uint8_t *out, size_t size)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (size &lt; SAMPLE_BYTES) {
+</span><span class="ln" data-n="19">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    uint16_t value = (uint16_t)s-&gt;value;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    out[<span class="t-num">0</span>] = s-&gt;channel;
+</span><span class="ln" data-n="25">    out[<span class="t-num">1</span>] = (uint8_t)(s-&gt;time &gt;&gt; <span class="t-num">24</span> &amp; <span class="t-num">0xff</span>);
+</span><span class="ln" data-n="26">    out[<span class="t-num">2</span>] = (uint8_t)(s-&gt;time &gt;&gt; <span class="t-num">16</span> &amp; <span class="t-num">0xff</span>);
+</span><span class="ln" data-n="27">    out[<span class="t-num">3</span>] = (uint8_t)(s-&gt;time &gt;&gt; <span class="t-num">8</span> &amp; <span class="t-num">0xff</span>);
+</span><span class="ln" data-n="28">    out[<span class="t-num">4</span>] = (uint8_t)(s-&gt;time &amp; <span class="t-num">0xff</span>);
+</span><span class="ln" data-n="29">    out[<span class="t-num">5</span>] = (uint8_t)(value &gt;&gt; <span class="t-num">8</span>);
+</span><span class="ln" data-n="30">    out[<span class="t-num">6</span>] = (uint8_t)(value &amp; <span class="t-num">0xff</span>);
+</span><span class="ln" data-n="31">    out[<span class="t-num">7</span>] = s-&gt;valid ? <span class="t-num">1</span> : <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> SAMPLE_BYTES;
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">sample_unpack</span>(<span class="t-key">struct</span> sample *s, <span class="t-key">const</span> uint8_t *in, size_t size)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">if</span> (size &lt; SAMPLE_BYTES || in[<span class="t-num">7</span>] &gt; <span class="t-num">1</span>) {
+</span><span class="ln" data-n="38">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">    int32_t value = in[<span class="t-num">5</span>] * <span class="t-num">256</span> + in[<span class="t-num">6</span>];
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">    <span class="t-key">if</span> (value &gt;= <span class="t-num">0x8000</span>) {
+</span><span class="ln" data-n="44">        value -= <span class="t-num">0x10000</span>;
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    *s = (<span class="t-key">struct</span> sample){
+</span><span class="ln" data-n="47">        .channel = in[<span class="t-num">0</span>],
+</span><span class="ln" data-n="48">        .time = (uint32_t)in[<span class="t-num">1</span>] &lt;&lt; <span class="t-num">24</span> | (uint32_t)in[<span class="t-num">2</span>] &lt;&lt; <span class="t-num">16</span>
+</span><span class="ln" data-n="49">                | (uint32_t)in[<span class="t-num">3</span>] &lt;&lt; <span class="t-num">8</span> | in[<span class="t-num">4</span>],
+</span><span class="ln" data-n="50">        .value = (int16_t)value,
+</span><span class="ln" data-n="51">        .valid = in[<span class="t-num">7</span>] == <span class="t-num">1</span>
+</span><span class="ln" data-n="52">    };
+</span><span class="ln" data-n="53">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="54">}
+</span><span class="ln" data-n="55"> 
+</span><span class="ln" data-n="56"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="57">{
+</span><span class="ln" data-n="58">    <span class="t-key">static</span> <span class="t-key">const</span> uint8_t expected[SAMPLE_BYTES] = {
+</span><span class="ln" data-n="59">        <span class="t-num">0x01</span>, <span class="t-num">0x01</span>, <span class="t-num">0x02</span>, <span class="t-num">0x03</span>, <span class="t-num">0x04</span>, <span class="t-num">0xff</span>, <span class="t-num">0xfe</span>, <span class="t-num">0x01</span>
+</span><span class="ln" data-n="60">    };
+</span><span class="ln" data-n="61">    <span class="t-key">const</span> <span class="t-key">struct</span> sample s = {
+</span><span class="ln" data-n="62">        .channel = <span class="t-num">1</span>, .time = <span class="t-num">0x01020304</span>, .value = -<span class="t-num">2</span>, .valid = <span class="t-key">true</span>
+</span><span class="ln" data-n="63">    };
+</span><span class="ln" data-n="64">    <span class="t-key">struct</span> sample back = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="65">    uint8_t bytes[SAMPLE_BYTES] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="66"> 
+</span><span class="ln" data-n="67">    <span class="t-fn">assert</span>(<span class="t-fn">sample_pack</span>(&amp;s, bytes, <span class="t-num">7</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="68">    <span class="t-fn">assert</span>(<span class="t-fn">sample_pack</span>(&amp;s, bytes, <span class="t-key">sizeof</span> bytes) == SAMPLE_BYTES);
+</span><span class="ln" data-n="69">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; SAMPLE_BYTES; i++) {
+</span><span class="ln" data-n="70">        <span class="t-fn">assert</span>(bytes[i] == expected[i]);
+</span><span class="ln" data-n="71">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%02x &quot;</span>, bytes[i]);
+</span><span class="ln" data-n="72">    }
+</span><span class="ln" data-n="73">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75">    <span class="t-fn">assert</span>(<span class="t-fn">sample_unpack</span>(&amp;back, bytes, <span class="t-key">sizeof</span> bytes));
+</span><span class="ln" data-n="76">    <span class="t-fn">assert</span>(back.channel == s.channel &amp;&amp; back.time == s.time);
+</span><span class="ln" data-n="77">    <span class="t-fn">assert</span>(back.value == s.value &amp;&amp; back.valid == s.valid);
+</span><span class="ln" data-n="78">    <span class="t-fn">assert</span>(!<span class="t-fn">sample_unpack</span>(&amp;back, bytes, <span class="t-num">7</span>));
+</span><span class="ln" data-n="79">    bytes[<span class="t-num">7</span>] = <span class="t-num">2</span>;
+</span><span class="ln" data-n="80">    <span class="t-fn">assert</span>(!<span class="t-fn">sample_unpack</span>(&amp;back, bytes, <span class="t-key">sizeof</span> bytes));
+</span><span class="ln" data-n="81">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="82">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>01 01 02 03 04 ff fe 01</samp></pre></figure></div></div></div>
+<p>By the way, the structure in memory also has exactly 8 bytes in this order of the members. But the bytes lie in a different order, and nobody promises that it will stay like that.</p>
+</details><p>Save your program as <code>my-work/08-06/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 08-06 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 08-06 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="08-06#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does a structure often have padding at the end?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>So that in an array, the next element is also aligned properly</span><span class="fb" hidden>Yes. The size must be a multiple of the largest alignment.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>So that new members can be added later</span><span class="fb" hidden>This is not planned by the compiler.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>As protection against writing beyond the end</span><span class="fb" hidden>The padding does not protect anything.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">sizeof</code> is the distance from one element to the next.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which order wastes the least memory?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Alphabetical</span><span class="fb" hidden>The compiler does not care about names.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The smallest members first</span><span class="fb" hidden>Then gaps appear in front of the larger ones.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The largest alignment first</span><span class="fb" hidden>Yes. After it, everything smaller fits without gaps.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>After an 8-byte member, you are at a place that suits all others as well.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">offsetof(struct s, m)</code> give you?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The address of <code class="whole">m</code> in memory</span><span class="fb" hidden>For that, you would need a variable and <code class="whole">&amp;</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The size of <code class="whole">m</code></span><span class="fb" hidden>This is the job of <code class="whole">sizeof</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>The distance in bytes from the beginning of the structure to the member <code class="whole">m</code></span><span class="fb" hidden>Yes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>It is a property of the type, and it is fixed when translating.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why should you not send a structure with one single copy through a network?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Because it takes too long</span><span class="fb" hidden>On the contrary, it is the fastest way.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Because structures cannot be copied</span><span class="fb" hidden>They can.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>Because the other side may have different gaps, sizes and a different byte order</span><span class="fb" hidden>Yes. So write each member by itself.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The layout in memory is a private matter of your compiler.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Members lie in your order. Each one begins at a multiple of its alignment, and the whole size is a multiple of the largest one.</li>
+<li>The gaps are called padding, and they contain anything at all. So no <code class="whole">memcmp</code>, and do not send them out.</li>
+<li>Largest alignment first saves memory. It is worthwhile with many elements or little memory.</li>
+<li><code class="whole">offsetof</code> gives the place of a member. <code class="whole">_Static_assert</code> secures a layout.</li>
+<li>For files and networks: write each member by itself, with a fixed byte order.</li>
+<li><code class="whole">packed</code> is an extension with a trap: never take the address of a member.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>place of a member</td>
+  <td><code class="whole">offsetof(struct s, m)</code> from <code class="whole">stddef.h</code></td>
+</tr>
+<tr>
+  <td>secure the size</td>
+  <td><code>_Static_assert(sizeof(struct s) == 8, &quot;size&quot;);</code></td>
+</tr>
+<tr>
+  <td>save memory</td>
+  <td>sort by alignment, largest first</td>
+</tr>
+<tr>
+  <td>find gaps</td>
+  <td><code class="whole">-Wpadded</code> or <code class="whole">pahole</code></td>
+</tr>
+<tr>
+  <td>compare</td>
+  <td>a function, member by member</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Up to now, the smallest unit was a byte. But a <code class="whole">bool</code> needs only one bit, a day of the week three, and a month four. In a structure, one can also ask for members that are only a few <em>bits</em> wide. It looks elegant, and it has more small print than nearly everything else in C. More in the next chapter.</p>
+
+<label class="tick read"><input type="checkbox" data-read="08-06-struct-layout"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="08-05-unions.html"><small>Previous</small>Unions</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

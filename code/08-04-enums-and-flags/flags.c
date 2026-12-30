@@ -23,7 +23,7 @@ int main(void)
     show("start", style);
     style |= STYLE_ITALIC;
     show("set", style);
-    style &= ~(unsigned int)STYLE_BOLD;
+    style &= ~STYLE_BOLD;
     show("clear", style);
     style ^= STYLE_STRIKE;
     show("toggle", style);
