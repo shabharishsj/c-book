@@ -51,9 +51,31 @@ teacher-v1.h:8:17: error: field ‘home’ has incomplete type
       |                 ^~~~
 ```
 
-"field `home` has incomplete type", in a file that you have not even named in the program. Every file by itself looks fine. Who is to blame?
+"field `home` has incomplete type", in a file that you have not even named in the program. Every file by itself looks fine. What has gone wrong?
 
-Do it like the preprocessor, line by line. `room-v1.h` begins, and sets its guard. Its first `#include` fetches `teacher-v1.h`. That one wants `room-v1.h` in turn. But the guard is already set, so *nothing* comes. Now `struct teacher` is described, with a `struct room` in it that nobody has described yet.
+Do it like the preprocessor, line by line:
+
+1. `room-v1.h` begins, and sets its guard.
+2. Next comes its `#include` line. It stands *above* `struct room`. So first, the text of `teacher-v1.h` is fetched.
+3. `teacher-v1.h` wants `room-v1.h` in turn. But the guard is already set, so *nothing* comes.
+4. So `struct teacher` is described, with a whole `struct room` in it.
+5. Only after that would `struct room` be described.
+
+Without the guards, this is the text that the compiler gets:
+
+```c part should-fail
+struct teacher {
+    const char *name;
+    struct room home;           /* what is a struct room? */
+};
+
+struct room {
+    int number;
+    struct teacher *in_charge;
+};
+```
+
+The compiler reads from top to bottom. In the third line, it does not know yet how large a `struct room` is.
 
 The two files go round in a circle. In this chapter, you learn how to break such circles, and how to keep the header files of a larger program so that they do not turn into a tangle.
 
@@ -130,7 +152,7 @@ room 12: Ada, from room 3
 
 The circle is broken: `teacher.h` needs `room.h`, but `room.h` no longer needs `teacher.h`. And now one can include them in any order.
 
-So for each foreign type in a header file, ask: what do I need of it?
+So for each type that comes from another header file, ask: what do I need of it?
 
 | In the header file is | You need |
 |---|---|
@@ -140,13 +162,14 @@ So for each foreign type in a header file, ask: what do I need of it?
 | `t->name` in a `static inline` function | the `#include` |
 | `enum colour c` | the `#include` (an enum cannot be announced in C17) |
 
-The second row is surprising. But for a *prototype*, the compiler does not need the size yet. It is needed only by whoever calls the function, or writes it.
+The second row is surprising. But for a *prototype*, the compiler does not need the size yet. The size is needed only where the function is called or written.
 
-The full description is then included by the `.c` files that really look inside.
+The full description is then included by the `.c` files that need the size or the members.
 
-```flow alt="A header file uses a type from another module. Is there only a pointer to it, or does it only appear in prototypes? Then a forward declaration. Otherwise include the header file of the other module."
-Does your header use only pointers to `struct teacher`, or prototypes with it? -yes-> An announcement is enough: `struct teacher;`
-Does your header use only pointers to `struct teacher`, or prototypes with it? -no, its size or members-> `#include "teacher.h"`
+```flow alt="A header file uses struct teacher from another module. Does it use members of it? If yes, include teacher.h. If no: does it contain a whole struct teacher as a member? If yes, include teacher.h. If no, a forward declaration is enough."
+Does your header use its members, such as `t->name`? -yes-> `#include "teacher.h"`
+Does your header use its members, such as `t->name`? -no-> Does it contain a whole `struct teacher`, not only a pointer? -no-> An announcement is enough: `struct teacher;`
+Does it contain a whole `struct teacher`, not only a pointer? -yes-> Here, too: `#include "teacher.h"`
 ```
 
 And what if both really need each other *completely*? A teacher contains a room, and the room contains the teacher, both without a pointer? This is not possible at all: they would have to be infinitely large. So for structures, a real circle can always be broken with a pointer.
@@ -206,7 +229,7 @@ sensor-bad.h:1:1: note: ‘bool’ is defined in header ‘<stdbool.h>’; this 
 [...]
 ```
 
-The same three `#include` lines, only in a different order. The first file can be translated, and the second one cannot. The header file uses `bool` and `uint16_t`, but does not say where they come from. It relies on somebody having included them before.
+The same three `#include` lines, only in a different order. `lucky.c` can be compiled, and `unlucky.c` cannot. The header file uses `bool` and `uint16_t`, but does not say where they come from. It relies on somebody having included them before.
 
 A good header file is **self-contained**: it includes everything that it needs itself. Then the order does not matter, and nobody has to know any secret. There are two ways to make sure of it:
 
@@ -226,7 +249,7 @@ room.h is fine
 And the opposite: do not include *too much* either. If `tank.h` includes `stdio.h` only because `tank.c` needs `printf`, then the line belongs into `tank.c`. The question for each `#include` in a header file is: "Does this *header* need it, or only the implementation?"
 
 ```quiz
-Q: `display.h` contains only `void display_tank(const struct tank *t);`. What belongs in front of it?
+Q: Apart from its guard, `display.h` contains only `void display_tank(const struct tank *t);`. What belongs in front of this line?
 - [x] `struct tank;` :: Yes. For a pointer, the name is enough.
 - [ ] `#include "tank.h"` :: It works, but makes every user of `display.h` dependent on `tank.h`.
 - [ ] Nothing :: Then GCC warns that `struct tank` is declared only inside of the parameter list.
@@ -244,9 +267,13 @@ static inline int tank_free(const struct tank *t)
 }
 ```
 
-So `struct tank` must be completely described in the header file, and everybody can see it. If you want to hide the inside, it is not possible with `inline`. This is always a trade: *hidden* or *inserted*. For most things, hidden is worth more. Because whoever does not see the inside does not have to be translated anew when it changes.
+So `struct tank` must be completely described in the header file, and everybody can see it. If you want to hide the inside, it is not possible with `inline`. So you must choose: a hidden structure, or fast inline functions. For most things, hiding is worth more. If the inside of the structure changes, the files that do not see it need not be compiled again.
 
-And a normal `static` function (without `inline`) does not belong into a header file. Neither do variables, also not with `static`: each file would get its own copy, and nobody would notice.
+And what does not belong into a header file?
+
+- **A `static` function without `inline`.** It works, but each file that does not use it gets the warning "defined but not used".
+- **A normal variable.** If two files include it, there is "multiple definition".
+- **A `static` variable.** Each file gets its own one, without any message. If one file changes it, the others do not notice.
 
 ## Why does math.h need -lm? [Core]
 
@@ -265,7 +292,7 @@ result 4
 ```
 
 - **`math.h`** is the header file. It contains the prototype `double sqrt(double);`. The compiler needs it. It is only text.
-- **`libm.so`** is the library. It contains the machine code. The linker needs it.
+- **`libm.so`** is the library. It contains the machine code. The linker needs it. (`-lm` means: "use the library `libm`".)
 
 `#include` never brings along a library. For `stdio.h`, you simply do not notice it, because GCC always links the C library `libc` by itself. `printf`, `malloc` and `strlen` are in there. For historical reasons, the mathematical functions have a library of their own on Unix, `libm`, so that programs without calculations stayed small. (On Windows and macOS, they are included. There, `-lm` is not necessary.)
 
@@ -276,9 +303,9 @@ Remember it as a pair:
 | `printf`, `malloc`, `strlen` | `stdio.h`, `stdlib.h`, `string.h` | none |
 | `sqrt`, `sin`, `pow` | `math.h` | `-lm` |
 | your own module | `tank.h` | `tank.c` or `tank.o` in the command |
-| a foreign library, for example zlib | `zlib.h` | `-lz` |
+| a library by others, for example zlib, which compresses data | `zlib.h` | `-lz` |
 
-With each foreign library, there are always these two questions: which header file, and which `-l`?
+With each library, there are always these two questions: which header file, and which `-l`?
 
 ## Keeping the tangle small [Core]
 
@@ -293,16 +320,18 @@ Services | `history.h`, `tank.h` | may use basics
 Basics | `fixed.h`, `ring_buffer.h` | use nothing of the program
 ```
 
-The rule: **include only downwards.** If something in the lowest floor needs something from the top one, it is in the wrong place, or it needs a function pointer that is handed down to it.
+The rule: **include only downwards.** Files on the same floor may include each other if they must, but never in a circle.
+
+And if something at the bottom needs something from the top? Suppose that `tank.c` is to give an alarm when the tank is empty, and the alarm is in `main.c`. Then `tank.h` does not include anything from above. It offers a function `tank_on_empty(void (*alarm)(void))`, and `main` hands its own function down to it, as a [function pointer](06-08-function-pointers.md). `tank.c` calls it without knowing what is behind it.
 
 Three habits that help:
 
-- **Everybody includes what they use.** Not more, and not by detour. If `main.c` uses `struct room`, it includes `room.h`, even if `teacher.h` already brings it along. Otherwise, `main.c` breaks as soon as `teacher.h` no longer needs it.
+- **Everybody includes what they use.** Not more, and without relying on other header files. If `main.c` uses `struct room`, it includes `room.h`, even if `teacher.h` already brings it along. Otherwise, `main.c` breaks as soon as `teacher.h` no longer needs it.
 - **Forward declarations in header files**, wherever they are enough.
 - **Split large header files.** `utils.h` with a hundred functions about everything is included by everybody. Then everybody depends on everything.
 
 ::: in-firmware The board in one place
-In firmware, there is one more floor at the very bottom: the header file of the manufacturer with all the registers. It is huge, and different for each chip. If it is included in every header file, two things happen: every translation takes long, and the whole program is tied to this one chip. That is why good projects include it only in the `.c` files of the drivers. `led.h` says `void led_on(void);`, and only `led.c` knows that this is pin 5 of port A. If there is a new board one day, only the lowest floor is exchanged.
+In firmware, there is one more floor at the very bottom: the header file of the manufacturer, with names for all the special addresses of the chip. It is huge, and different for each chip. If it is included in every header file, two things happen: every translation takes long, and the whole program is tied to this one chip. That is why good projects include it only in the few `.c` files that control the hardware (the *drivers*). `led.h` says `void led_on(void);`, and only `led.c` knows to which leg of the chip the lamp is connected. If there is a new board one day, only the lowest floor is exchanged.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -353,7 +382,7 @@ lonely.c:1:6: note: previous declaration of ‘light_on’ with type ‘void(str
 
 **What you see:** a warning about the "parameter list", and then an incomprehensible message: "expected `struct lamp *` but argument is of type `struct lamp *`".
 
-**Why:** `struct lamp` appears for the first time *in* the round brackets. So the announcement holds only there. The `struct lamp` that comes later is a different one for the compiler, although it has the same name.
+**Why:** if the name `struct lamp` appears for the first time, this counts as an announcement. But an announcement *in* the round brackets of a function holds only there. The `struct lamp` that comes later is a different one for the compiler, although it has the same name.
 
 **Fixed:** `struct lamp;` in front of the prototype.
 
@@ -365,7 +394,7 @@ Somebody has the problem with the teacher and the room, and finds out: if one in
 
 **What you see:** it works in this file. In the next one, it does not.
 
-**Why:** the order only decides who falls into the hole.
+**Why:** if `teacher-v1.h` begins, it fetches `room-v1.h` first. So `struct room` is described before `struct teacher`, and all is well. If the next file begins with `room-v1.h`, it is the other way round, and the mistake is back.
 
 **Fixed:** a forward declaration in one of the two header files.
 
@@ -375,7 +404,7 @@ Somebody has the problem with the teacher and the room, and finds out: if one in
 Some shorter ones:
 
 - **`typedef` and the announcement.** `struct tank;` and `typedef struct tank Tank;` may both be in several header files (since C11). But if the structure has no tag, `typedef struct { ... } Tank;`, then it cannot be announced.
-- **Including `.c` files in order to "save" the header file.** You know how this ends.
+- **Including `.c` files in order to "save" the header file.** If two files do this, the functions are there twice: "multiple definition".
 - **`-lm` in front of the files**: `gcc -lm root.c`. The library must come *behind* those who need it.
 - **Using a function whose header one has not included**, because "it works". It only works because another header happens to bring it along.
 
@@ -384,21 +413,27 @@ Some shorter ones:
 
 **Is there a tool that finds superfluous `#include` lines?** Yes, *include-what-you-use* and `clang-tidy`. For small programs, thinking is enough.
 
-**Why does C not simply have modules?** Because it is from 1972, and copying text was the simplest solution. Newer languages have learned from it. C++ has had modules since 2020, C has not.
+**Why does C not have an `import`, as other languages do?** Because it is from 1972, and copying text was the simplest solution. Newer languages have learned from it. C++ has had an `import` since 2020, C has not.
 :::
 
 ::: tip Draw the arrows
-Take a sheet of paper, write down all header files, and draw an arrow for each `#include "..."`. If all arrows point downwards, everything is fine. If one points upwards, or if there is a circle, you have found the place where something is not cut well. For many files, `gcc -MM *.c` gives you a list with one line per `.c` file: first the object file, and behind the colon everything that it depends on.
+Take a sheet of paper, write down all header files, and draw an arrow for each `#include "..."`. If all arrows point downwards, everything is fine. If one points upwards, or if there is a circle, you have found the place where something is divided in the wrong way. For many files, `gcc -MM *.c` gives you a list with one line per `.c` file: first the object file, and behind the colon everything that it depends on.
 :::
 
 ::: bug-story 2,297 changes against the tangle
-The Linux kernel has more than ten thousand header files, and they had been growing together for thirty years. If one included a harmless one, it brought along a hundred others. Even the smallest source file became a text with tens of thousands of lines, before the compiler began with it. Every translation of the whole kernel did this again, thousands of times.
+The Linux kernel has more than ten thousand header files. For thirty years, more and more `#include` lines had been added to them. Whoever included one small header file got a hundred others with it. The file `kernel/pid.c`, for example, is not large. But after the preprocessor, it was a text with more than 94,000 lines. The compiler had to read all this, and the same again for thousands of other files.
 
-On 2 January 2022, Ingo Molnar, one of the most experienced kernel developers, sent a message to the mailing list. He had been working on it for more than a year. The subject spoke of the "dependency hell", and the message was the first of a series of 2,297 changes. He had taken the header files apart: replaced `#include` with forward declarations, moved functions from headers into `.c` files, split large files. More than half of all files in the kernel were touched.
+At the end of 2020, Ingo Molnar, one of the most experienced kernel developers, began to clear this up. He expected that 50 to 100 changes would be enough. But the files were so connected that even after 1,000 changes, the kernel was built only about 10 percent faster. He went on. He did the same things that you have learned in this chapter:
 
-The result: depending on the configuration, building the kernel became 50 to 80 percent faster. The finished kernel did nothing differently. Only its header files had been tidied up.
+- He replaced `#include` lines with forward declarations.
+- He moved functions from header files into `.c` files.
+- He split large header files into small ones.
 
-The series was too large to be taken over just like that, and it was discussed for a long time. But the message had arrived. You need not wait thirty years.
+On 2 January 2022, after more than a year, he showed his work to the others. The subject of his message spoke of the "dependency hell". There were 2,297 changes, and they touched more than half of all files in the kernel.
+
+The result: the text for `kernel/pid.c` had shrunk to about 36,000 lines. In one of his measurements, building the kernel took 130 seconds in place of 231. And the kernel still did the same as before. Only its header files had been tidied up.
+
+So many changes at once are hard to check, and so they could not simply be taken over as a whole. That is the other half of the lesson: in a small program, a circle is repaired in five minutes. After thirty years, it costs more than one.
 :::
 
 ## Hidden types with two header files [Deeper]
@@ -414,10 +449,10 @@ Another technique for large projects: **precompiled headers**. If many files inc
 
 ## The exact rules [Expert]
 
-- A tag that appears for the first time in a parameter list has *prototype scope*: it ends with the prototype. That is why the structure in the mistake above is a different type.
-- Two structure types in different translation units are *compatible* if they have the same tag and the same members in the same order. This is what makes header files work at all.
+- A tag that appears for the first time in a parameter list has *prototype scope*: it ends with the prototype. That is why the structure in the mistake above is a different type. (Outside of round brackets, for example in a member of another structure, the first mention holds for the rest of the file.)
+- Strictly speaking, each translation unit has its own `struct tank`. The standard says that two of them count as the same type (they are *compatible*) if they have the same tag and the same members in the same order. With a header file, this is always so, because both get the same text.
 - In a function declaration that is not a definition, parameters and the result may have an incomplete type. With the definition and with a call, it must be complete.
-- `enum colour;` without its constants is not allowed in C17. C23 permits it if the underlying type is given: `enum colour : int;`.
+- `enum colour;` without its constants is not allowed in C17. C23 permits it if one also says which whole-number type is behind it: `enum colour : int;`.
 - The standard guarantees for its own header files: each one is self-contained, may be included several times, and in any order.
 - A standard header file may declare names of other ones. What exactly comes along by such a detour is not fixed, and changes from one version to the next. This is a frequent reason why old programs no longer compile with a new compiler.
 
@@ -507,7 +542,7 @@ With a circle, the result depends on who begins. That is exactly the reason why 
 :::
 
 ::: exercise 2 Complete with as little as possible
-`order.h` (an order in a shop) is missing its beginning. Write in what is needed, but no `#include` of `customer.h` or `product.h`, because pointers are enough here. Work in the folder `ex2`, and call the files `order.h`, `customer.h`, `product.h`, `order.c` and `main.c`, without the `ex2-` that this book puts in front of them.
+`order.h` (an order in a shop) is missing its beginning. Write in what is needed, but no `#include` of `customer.h` or `product.h`, because pointers are enough here. Make a folder `ex2`, and save the files there as `order.h`, `customer.h`, `product.h`, `order.c` and `main.c` (this is `ex2.c`). In the `#include` lines, too, leave out the `ex2-` that this book puts in front of the names.
 
 `order.h` so far:
 
@@ -625,7 +660,7 @@ If somebody adds a telephone number to the customer tomorrow, not every file tha
 :::
 
 ::: exercise 3 Break the circle
-A tree has a bird, and a bird sits on a tree. The program should print `robin sits on oak`, and `oak has robin`. Break the circle, without swapping the two `#include` lines in `main.c`. Then two more things are wrong: a function is in a place where it does not belong (you may create a new file `bird.c` for it), and somebody uses `printf` without the right header. Work in the folder `ex3`, and call the files `bird.h`, `tree.h` and `main.c`.
+A tree has a bird, and a bird sits on a tree. The program should print `robin sits on oak`, and `oak has robin`. Break the circle, without swapping the two `#include` lines in `main.c`. Then two more things are wrong: a function is in a place where it does not belong (you may create a new file `bird.c` for it), and `printf` is used in two places without the right header. Make a folder `ex3`, and save the files there as `bird.h`, `tree.h` and `main.c`. Change the names in the `#include` lines as well.
 
 ```c file=ex3-bird-starter.h
 #ifndef BIRD_H
@@ -769,16 +804,16 @@ fixed.h
 main.h teacher.h
 ```
 
-If there is a circle, print the way round, beginning with the first file of the input from which one can get back to itself, and return 1:
+Go through the files in the order in which they appear in the input. For each one, look whether a way leads from it back to itself. At the first one for which this is so, print the way round and return 1:
 
 ```
 teacher.h -> room.h -> teacher.h
 ```
 
-If there is none, print `no circle`. Follow the includes from left to right, and print the first way that you find. At most 50 files with at most 10 includes each, and names of at most 31 characters. A file without a line of its own includes nothing.
+If there is none, print `no circle` and return 0. Follow the includes from left to right, and print the first way that you find. At most 50 files with at most 10 includes each, and names of at most 31 characters. A file without a line of its own includes nothing.
 
 ::: hint
-A recursive function `bool search(int from, int target, int path[], int length)`: is there a way from file `from` to `target`? In `path`, collect the way so far.
+Give each file a number, its place in an array of structures. In the structure, store the numbers of the files that it includes. Then a recursive function `bool search(int from, int target, int path[], int *length)` can go through them: is `target` among the files that `from` includes, or can one get to it from one of them? In `path` and `length`, it collects the way.
 :::
 
 ::: hint
@@ -910,7 +945,7 @@ In the last example, `main.h` leads into the circle, but is not part of it. That
 :::
 
 ::: challenge 5 Who must be translated again?
-Extend the idea: the first line of the input names a header file that has changed. After it come lines as in exercise 4, but now also with `.c` files. Print all the `.c` files that have to be translated again, because they include the changed file directly or by a detour, in the order of the input. In the last line, print their number and the number of all `.c` files.
+Extend the idea: the first line of the input names a header file that has changed. After it come lines as in exercise 4, but now also with `.c` files. Print all the `.c` files that have to be translated again, because they include the changed file, directly or through other files, in the order of the input. In the last line, print their number and the number of all `.c` files.
 
 ```
 fixed.h
@@ -935,7 +970,7 @@ For each `.c` file: is there a way to the changed file? You can take over most o
 :::
 
 ::: hint
-The path is not needed here, only a yes or no: `bool reaches(int from, int target)`. A file reaches itself.
+The path is not needed here, only a yes or no: `bool reaches(int from, int target)`. Unlike in exercise 4, the answer is "yes" at once if `from` and `target` are the same file.
 :::
 
 ::: solution
