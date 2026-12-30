@@ -39,7 +39,7 @@ In the format | `%15[^;]` | `;` | `%lf` | `;` | `%d`
 Goes to | `room` | skipped | `celsius` | skipped | `humidity`
 ```
 
-`snprintf` is `printf`, only that it writes into an array. `sscanf` is `scanf`, only that it reads from a text. So you already know nearly everything about them. (`%15[^;]` is new. It reads up to 15 characters, but only as far as the next semicolon. More about it soon.) What is new are the few things that can go wrong.
+`snprintf` is `printf`, only that it writes into an array. `sscanf` is `scanf`, only that it reads from a text. So you already know nearly everything about them. (`%15[^;]` is new. It reads up to 15 characters, but only as far as the next semicolon. If the name of the room is longer than that, the next character is no `;`, so `sscanf` stops, and the program says that it cannot read the line. More about it soon.) What is new are the few things that can go wrong.
 
 ::: goals
 - Put texts together with `snprintf`, and notice when they do not fit
@@ -50,7 +50,7 @@ Goes to | `room` | skipped | `celsius` | skipped | `humidity`
 
 ## snprintf: printf into an array [Core]
 
-`snprintf(to, size, format, ...)` writes at most `size` bytes into `to`, *including the end mark*. The end mark is always set. So this function is what one had wished for in vain from `strncpy`.
+`snprintf(to, size, format, ...)` writes at most `size` bytes into `to`, *including the end mark*. If `size` is at least 1, the end mark is always set. So this function does what many people wrongly expect from `strncpy`.
 
 And it hands back something useful: how many characters the text **would have needed**, without the end mark. If this number is not smaller than `size`, something was cut off:
 
@@ -85,7 +85,7 @@ kitchen
 0 [kitchen-0]
 ```
 
-`hall-007` has 8 characters and fits into 10 places. `kitchen-007` would need 11 plus the end mark. You get `kitchen-0`, a correct string with an end mark, and `false` as a warning. (The result is negative only if there was an error in the conversion. That hardly ever happens.)
+The first line, `kitchen`, is what the user has typed. `hall-007` has 8 characters and fits into 10 places. `kitchen-007` would need 11 plus the end mark. You get `kitchen-0`, a correct string with an end mark, and `false` as a warning. (The result is negative only if there was an error in the conversion. That hardly ever happens. And in the `printf`, `label` is only an address: its letters are read after `make_label` has finished.)
 
 | Function | Writes to | Checks the size |
 |---|---|---|
@@ -125,12 +125,12 @@ int main(void)
 [3, 14, 159, 26] 14
 ```
 
-`line + used` is the place of the end mark, and `sizeof line - used` is what is left. The check must stand *before* the addition. Otherwise, `used` could become larger than the array, and the next subtraction would give a gigantic number.
+`line + used` is the place of the end mark, and `sizeof line - used` is what is left. The check must stand *before* the addition. Remember that `n` is not the number of characters that were written, but the number that would have been needed. If you added it without a check, `used` could become larger than the array, and the next subtraction would give a gigantic number.
 
 ::: mental-model Writing on a strip of paper
-`snprintf` writes on a strip of paper that has a certain length. If the text is too long, it writes as much as fits, sets the end mark, and calls to you: "I would have needed 11 places!" It does not write on the table.
+`snprintf` writes on a strip of paper that has a certain length. If the text is too long, it writes as much as fits, sets the end mark, and tells you with its result: "I would have needed 11 characters!" It never writes on the table beside the strip.
 
-**Where this breaks down:** a cut-off sentence is noticed by everybody. A cut-off file name or amount of money looks quite normal. If you do not listen to the call, nobody notices that something is missing.
+**Where this breaks down:** a cut-off sentence is noticed by everybody. A cut-off file name or amount of money looks quite normal. If you do not look at the result, nobody notices that something is missing.
 :::
 
 ```quiz
@@ -192,13 +192,13 @@ int main(void)
 noon    0 -1
 ```
 
-Look at the trick with `%c` at the end. If there is still something behind the minutes, `extra` is read as well, and the result is 3 and not 2. So you notice that `14:30x` is not a time. Without this trick, `sscanf` would simply stop reading, and say nothing about the `x`.
+Look at the trick with `%c` at the end. If there is still something behind the minutes, `extra` is read as well, and the result is 3 and not 2. So you notice that `14:30x` is not a time. (The second format does not fit either: it reads 14, then the `:` as `unit` and the 3 as `extra`, so three values and not two.) Without this trick, `sscanf` would simply stop reading, and say nothing about the `x`.
 
 For `9 h`, the `h` is read as a character and then compared. Why not simply with the format `"%d h"`? Because `sscanf` counts only the *values*. With `"%d h"`, the result would be 1 for `9 h`, and also for `9` and for `9 apples`. Whether the text behind the last value fitted, it does not tell you. So if a letter is important, read it with `%c`, and check it yourself.
 
 ### Up to a certain character: %[...]
 
-`%s` reads up to the next *space*. With `%[^;]`, you read up to the next semicolon. In the square brackets stands a set of characters, and `^` at the beginning means "all except these":
+`%s` reads up to the next *space*. With `%[^;]`, you read up to the next semicolon. In the square brackets stands a set of characters. `^` at the beginning means "all except these". And `0-9` means "from 0 to 9". (Strictly speaking, the meaning of this `-` is implementation-defined, but the usual libraries understand it in this way.)
 
 | Format | Reads |
 |---|---|
@@ -212,7 +212,7 @@ For numbers, `sscanf` has a weakness: with a number that is too large, such as `
 
 ## Splitting a line [Core]
 
-If you do not know how many fields there will be, you need a loop. The library offers `strtok` for this. Look at an example first, and then at what is wrong with it:
+The pieces of such a line are called *fields*, and the character between them is the *separator*. If you do not know how many fields there will be, you need a loop. The library offers `strtok(text, separators)` for this. It hands back the address of the next field, or `NULL` if there is none left. The second argument is a text with all characters that count as separators, here only `;`. Look at an example first, and then at what is wrong with it:
 
 ```c file=strtok.c
 #include <stdio.h>
@@ -249,7 +249,7 @@ After two calls | r | e | d | \0 | g | r | e | e | n | \0
 2. **It swallows empty fields.** Between `green` and `blue`, there was an empty one. It is missing. In a table, everything behind it would be shifted into the wrong column.
 3. **It has a memory.** Between the calls, it remembers the place in a hidden `static` variable. There is only *one*. If a function that you call in the loop uses `strtok` itself, both get mixed up.
 
-For quick experiments with your own texts, it is fine. For data, a function without these surprises is better. With `strchr`, it is short:
+For quick experiments with your own texts, it is fine. For data, a function without these surprises is better. With `strchr`, it is short. It looks for the next separator, and copies everything before it with `%.*s`. This format prints a certain number of characters of a text. It takes two arguments: first the number, as an `int`, and then the address.
 
 ```c file=next-field.c
 #include <stdbool.h>
@@ -301,7 +301,7 @@ int main(void)
 line is still: [red;green;;blue]
 ```
 
-The text stays as it is, the empty field is there, and the place where one has arrived belongs to the *caller*. So two lines can be split at the same time.
+The text stays as it is, and the empty field is there. The place at which the next field begins is not hidden: it is in `position`, a variable of the *caller*. So two lines can be split at the same time, each with a variable of its own. (One weakness remains: the caller cannot tell a field that was too long from an empty one. If that is important, the function needs a third result.)
 
 ```flow alt="How do I take a line apart? Is the format fixed, with a known number of values? Then sscanf. If the number of fields is open, a loop with next_field. strtok only for own texts that may be destroyed."
 You want to take a line apart -> Do you know how many values there are? -yes-> `sscanf`, and check the result
@@ -309,12 +309,12 @@ Do you know how many values there are? -no-> A loop with a function such as `nex
 ```
 
 ::: in-firmware Speaking with a GPS receiver
-A GPS module sends its position once per second as a line of text: `$GPGGA,123519,4807.038,N,01131.000,E,1,08,...`. The third field is the position to the north, the fifth one the position to the east, and the tenth one the height. If the receiver has not found any satellites yet, most of the fields are *empty*, so there are several commas next to each other. `strtok` swallows the empty ones. Then the values behind them move forward, and the program takes, for example, the number of satellites for the position. It is a typical mistake, and it appears only when the device is tested in a cellar.
+A GPS module sends its position once per second as a line of text: `$GPGGA,123519,4807.038,N,01131.000,E,1,08,...`. The third field is the position to the north, and the fifth one the position to the east. The eighth one, here `08`, is the number of satellites. If the receiver has not found any satellites yet, most of the fields are *empty*, so there are several commas next to each other. `strtok` swallows the empty ones. Then the values behind them move forward, and the program takes, for example, the number of satellites for the position. It is a typical mistake, and it appears only where the receiver sees no satellites, for example in a cellar.
 :::
 
 ## Not everything is standard C [Core]
 
-You will come across further functions in programs from the internet. If you use them with our options, GCC says "implicit declaration". They exist, but they do not belong to C17:
+You will come across further functions in programs from the internet. If you use them with our option `-std=c17`, GCC says "implicit declaration", as if they did not exist. They do exist, but they do not belong to C17, and with this option, the header files show only what belongs to it:
 
 | Function | Does | Where it comes from |
 |---|---|---|
@@ -386,7 +386,7 @@ self.c:5:10: note: destination object referenced by ‘restrict’-qualified arg
       |          ^~~~
 ```
 
-**What you see:** a warning about overlapping. (You can ignore the word `restrict` in it, and the first message as well.) What is in `line` afterwards depends on the library.
+**What you see:** a warning about overlapping. (You can ignore the word `restrict` in it, and the first message as well.) What is in `line` afterwards, nobody can say.
 
 **Why:** `snprintf` begins to write while it still has to read. Source and target overlap, and the behaviour is undefined.
 
@@ -420,7 +420,7 @@ start
 
 **Fixed:** `char line[] = "red;green";`, or a function that does not change the text.
 
-**How to avoid it:** a parameter `char *` without `const` in a manual means: "I will change this."
+**How to avoid it:** always write `const char *` for the address of a text in quotes. Then GCC warns if you hand it to `strtok`. For the parameter of `strtok` is a `char *` without `const`, and that means: "I will change this."
 :::
 
 Some shorter ones:
@@ -443,16 +443,16 @@ Separate the two questions "what does the line look like?" and "do the values ma
 :::
 
 ::: bug-story The genes that became dates
-A cell of the human body contains genes, and scientists give them short names. One was called SEPT1, and another one MARCH1. Then somebody opened a list of genes with the program Excel:
+A cell of the human body contains genes, and scientists give them short names. One was called SEPT1, and another one MARCH1. Scientists keep long lists of genes, and many of them use the program Excel for that, which works with tables. This is what happened when they opened such a list:
 
 1. Excel looks at each text and tries to recognise what it is: a number, an amount of money, a date.
 2. "SEPT1" looks like "September 1". So Excel turned it into a date, the first of September, and stored only the date. "MARCH1" became the first of March.
 3. It did not ask, and it did not tell anybody.
 4. When the list was saved, the name of the gene was gone.
 
-In 2016, researchers looked through some thousands of published papers with such lists. In about a fifth of them, they found names that had been damaged in this way. In 2020, the names of 27 human genes were officially changed. MARCH1 is now called MARCHF1.
+In 2016, researchers looked through some thousands of published papers with such lists. In about a fifth of them, they found names that had been damaged in this way. The makers of the names gave up first: by 2020, 27 human genes had got new names because of this. MARCH1 is now called MARCHF1, and that does not look like a date.
 
-Who takes texts apart makes guesses. A good program says so, and it reports what it could not recognise with certainty, in place of silently making something out of it.
+A program that takes texts apart often has to guess what is meant. A good one reports what it could not recognise with certainty, and does not silently make something out of it.
 :::
 
 ## Annex K and Microsoft's functions [Expert]
@@ -460,7 +460,7 @@ Who takes texts apart makes guesses. A good program says so, and it reports what
 ::: fun-fact strcpy_s and friends
 If you use `strcpy` with Microsoft's compiler, you get a warning: use `strcpy_s` instead. With GCC on Linux, on the other hand, this function does not exist. How is that possible?
 
-Microsoft wrote new versions of many functions, with a parameter for the size and with an error handler. In 2011, they came into the C standard as an *optional* part, Annex K. But hardly anybody took it up. glibc has decided against it, and Microsoft's own versions differ from the text of the standard in details, because they are older. In 2015, two experts summarised the experience in a paper for the committee, and recommended removing the annex. The committee could not agree. So it is still there, and hardly anywhere can you rely on it.
+Microsoft wrote new versions of many functions, with a parameter for the size, and with a function that is called if something does not fit. In 2011, they came into the C standard as an *optional* part, which is called Annex K. But hardly anybody took it up. The C library of Linux (glibc) has decided against it, and Microsoft's own versions differ from the text of the standard in details, because they are older. In 2015, two experts summarised the experience in a paper for the committee that writes the standard, and recommended removing the annex. The committee could not agree. So it is still there, and hardly anywhere can you rely on it.
 
 For portable programs, the answer is `snprintf`. It is in the standard since C99, and it exists everywhere.
 :::
@@ -502,7 +502,7 @@ int main(void)
 1 56 34
 ```
 
-Save it as `ex1.c`, and change only the *text* in the second `sscanf`, so that the second line is `2 56 -7`.
+Save it as `ex1.c`, and change only the first argument of the second `sscanf`, `"56 pears"`, so that the second line of the output is `2 56 -7`.
 
 ::: hint
 In the second call, only the first value could be read. What does `b` contain then?
@@ -690,7 +690,7 @@ A sensor writes lines with any number of measurements, separated by commas. A fi
 
 It hands back how many *valid* numbers were in the line, and stores their average. A field is valid if it contains a number and nothing else. If there is none, the average is not changed.
 
-Test it with `"1.5,2.5,,4.0"`, `",,"`, `""`, `"7"` and `"1,x,3,4z"`, and print for each line the number, and behind it the average with two digits, if there is one:
+Test it with `"1.5,2.5,,4.0"`, `",,"`, `""`, `"7"` and `"1,x,3,4z"`, and print for each line how many valid numbers there were, and behind it the average with two digits, if there is one:
 
 ```
 3 2.67
@@ -705,7 +705,7 @@ Take `next_field` from this chapter. For each field, `sscanf(field, "%lf%c", &va
 :::
 
 ::: hint
-The function with `"%lf%c"` hands back 2 if there is still something behind the number, and for an empty field, it hands back `EOF`, so -1.
+With `"%lf%c"`, `sscanf` hands back 2 if there is still something behind the number. For an empty field, it hands back `EOF`, a negative number that means "the text has ended".
 :::
 
 ::: solution
