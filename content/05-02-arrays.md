@@ -85,6 +85,12 @@ The addresses go up in steps of 4, because an `int` has 4 bytes here. There are 
 
 The index does not say "which one", but "**how far from the start**". The first element is 0 steps away from the start, and the second one is 1 step away. So the compiler can work out each place at once: start + index x size. That is why access to element 5000 is just as fast as access to element 0.
 
+```layers alt="The array points as a row. Index 0 holds 10, index 1 holds 25, index 2 holds 30, index 3 holds 45. Behind it, at 4, something else begins that does not belong to the array."
+Index | `[0]` | `[1]` | `[2]` | `[3]` | (4)
+Value | 10 | 25 | 30 | 45 | not yours
+Steps from the start | 0 | 1 | 2 | 3 | 4
+```
+
 From this follows what you must always keep in mind: an array with 4 elements has the indexes 0, 1, 2 and 3. **There is no `points[4]`.** The last index is always the size minus 1.
 
 ::: mental-model Houses in a street
@@ -263,16 +269,24 @@ if (day >= 1 && day <= DAYS) {
 ```
 
 ```flow alt="An index comes from outside. Is it at least 0 and smaller than the size? If yes, use the element. If no, refuse it."
-index from outside -> 0 or more, and smaller than the size? -yes-> use the element [good]
-0 or more, and smaller than the size? -no-> refuse it [bad]
+An index comes from outside -> Is it 0 or more, and smaller than the size? -yes-> Use the element [good]
+Is it 0 or more, and smaller than the size? -no-> Refuse it, with a message [bad]
 ```
 
 ::: bug-story The letter that asked for too much
-Many programs that talk to each other over an encrypted line ask from time to time: "Are you still there? If yes, answer *bird*, 4 letters." The other side sends the 4 letters back. In 2014, two teams found out what the software OpenSSL did when somebody asked: "Answer *bird*, 64,000 letters."
+When your browser talks to a website, the two keep a connection open. From time to time, one of them asks: "Are you still there?" To test this, it sends a word and the length of the word, for example: "Answer with *bird*, 4 letters." The other side stores the word in memory, and sends 4 letters back from there.
 
-It believed the number. It began at the word "bird" and copied 64,000 bytes, that is, everything that lay behind it in memory. Among it were passwords and secret keys of other people. A check was missing: is the number larger than what has really arrived?
+Many websites used a program called OpenSSL for this. In 2014, two teams found out what it did when somebody asked: "Answer with *bird*, 64,000 letters." It believed the number:
 
-The mistake was called *Heartbleed*. It had been in the program for two years, on a large share of all web servers in the world. Nothing had crashed. Reading beyond the end leaves no trace.
+```layers alt="In the memory of the website: first the letters b, i, r, d. Directly behind them, other data: a password of another user, a secret key, and so on. Asked for 4 letters, it sends bird. Asked for 64000, it sends everything that lies behind it, too."
+In the memory of the website | `bird` | a password of somebody else | a secret key | and so on
+"4 letters": it sends | `bird` | | |
+"64,000 letters": it sends | `bird` | the password | the key | 64,000 bytes in total
+```
+
+So anybody could read the memory of the website, piece by piece. A check was missing: is the number larger than the length of the word that has really arrived?
+
+The mistake was called *Heartbleed*. It had been in the program for two years, on a large share of all websites in the world. Nothing had crashed. Reading beyond the end leaves no trace.
 :::
 
 ## What an array cannot do [Core]
