@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 10-09** (locale and wide text).
+**Write 10-10** (variadic functions).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 The next thermostat (v6, 10-99: timestamps and a statistics report) starts from the solution of 09-99, which has five modules. No warm-up; include true stories.
 
@@ -85,6 +85,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 10-09, PHP, Turkish and class names, bug 18556, July 2002 (read): bugs.php.net/bug.php?id=18556
 - 10-08, Netgear routers and the semicolon, CVE-2016-6277, December 2016: kb.cert.org/vuls/id/582384, nvd.nist.gov/vuln/detail/CVE-2016-6277
 - 10-07, AOLserver, one billion seconds, 12 May 2006 (read): dossy.org/2006/08/aolserver-y2038-and-bad-maxidlemaxopen-configuration-examples, jmason.ie/2006/07/20/171844a.html
 - 10-07, Cloudflare and the leap second, 1 January 2017: blog.cloudflare.com/how-and-why-the-leap-second-affected-cloudflare-dns, theregister.com/2017/01/04/cloudflare_trips_over_leap_second
@@ -346,6 +347,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | `qsort` | an assistant who cannot read holds up two boxes and asks | a human would notice contradictory answers | 10-06 |
 | `time_t` and `struct tm` | numbered stones along a road, and addresses | the same stone has different addresses for different people | 10-07 |
 | ways to end a program | leaving a holiday home with a list on the door | the operating system tidies up after a program | 10-08 |
+| locale | table manners of the guest's country, but not in the kitchen | `setlocale` changes the whole program | 10-09 |
 | fixing the first error | following directions through a town; after one wrong turn all later steps look wrong | GCC tries to find its way back | 01-05 |
 | binary | light switches with 8, 4, 2, 1 painted above | memory loses its bits without power; bits do not say what they mean | 01-06 |
 | planning | a drawing before the house | code is easier to change than a house | 01-07, 01-99 |
@@ -467,6 +469,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 10-06 | `qsort`, comparison function, several criteria, stable, `bsearch`, key, binary search in the library, [Deeper] index of pointers, `qsort_r` |
 | 10-07 | epoch, UTC, `time_t`, `struct tm`, `gmtime`, `localtime`, `TZ`, `strftime`, `mktime`, summer time, `difftime`, year 2038, `timespec_get`, leap second, tick counter with `now - start`, ISO 8601, [Deeper] checking a date |
 | 10-08 | `exit` in full, `atexit`, order at the end, `abort`, `quick_exit`, `_Exit`, `system` in full, `WIFEXITED`, `WEXITSTATUS`, command injection, safe state, `"wx"`, [Expert] `_Noreturn` |
+| 10-09 | `setlocale` categories, `localedef`, `LOCPATH`, `LC_ALL`, `LC_NUMERIC`, `strcoll`, `strxfrm`, `wctype.h`, `iswctype`, `wcs...` functions, `wcstok`, `swprintf`, `%*s`, [Deeper] `localeconv`, `newlocale`, `uselocale` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -578,6 +581,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 10-06 | negative, 0 or positive, without contradictions; `(x > y) - (x < y)` | subtracting is fine; `qsort` keeps the order of equal elements | broken program |
 | 10-07 | calculate with the number, show the date | `tm_mon` 1 is January; `clock` measures waiting; every day has 24 hours | real bug |
 | 10-08 | `exit` for a planned failure, `abort` for a broken program; only 8 bits arrive | cleaning up at the end always happens; the exit status can be a count | question |
+| 10-09 | the user's settings for people, fixed settings for files | `strtod` always reads a point; `printf` widths count letters | demo |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -746,7 +750,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 10-06-sorting-and-searching-with-the-library | Sorting and searching with the library | reviewed
 - 10-07-time | Time | reviewed
 - 10-08-ending-a-program | Ending a program | reviewed
-- 10-09-locale-and-wide-text | Locale and wide text | todo
+- 10-09-locale-and-wide-text | Locale and wide text | reviewed
 - 10-10-variadic-functions | Variadic functions | todo
 - 10-11-rare-numeric-headers | Rare numeric headers | todo
 - 10-99 Part 10 wrap-up - todo
