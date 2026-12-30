@@ -389,13 +389,13 @@ Before finishing a chapter, check its text against its lines here and update the
 09-11 | reviewed | # and ## operators
 09-11 | reviewed | variadic macros
 09-11 | reviewed | X-macros
-09-12 | todo | conditional compilation
-09-12 | todo | #error
-09-12 | todo | #line
-09-12 | todo | #pragma
-09-12 | todo | _Pragma
-09-12 | todo | predefined macros
-09-12 | todo | feature-test macros and what -std=c17 hides
+09-12 | reviewed | conditional compilation
+09-12 | reviewed | #error
+09-12 | reviewed | #line
+09-12 | reviewed | #pragma
+09-12 | reviewed | _Pragma
+09-12 | reviewed | predefined macros
+09-12 | reviewed | feature-test macros and what -std=c17 hides
 09-13 | todo | multiple files
 09-13 | todo | coupling
 09-13 | todo | cohesion

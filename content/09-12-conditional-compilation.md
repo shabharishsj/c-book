@@ -88,7 +88,7 @@ $ gcc -std=c17 -DDEBUG debug.c -o debug && ./debug
 6
 ```
 
-**`-DNAME`** on the command line works like `#define NAME 1` in the first line, and `-DNAME=5` like `#define NAME 5`. So one needs to change nothing in the source text. Without the option, `TRACE` becomes `((void)0)`, an expression that does nothing. In the finished program, there is no trace of it left, not even the texts.
+**`-DNAME`** on the command line works like `#define NAME 1` in the first line, and `-DNAME=5` like `#define NAME 5`. So one needs to change nothing in the source text. Without the option, `TRACE` becomes `((void)0)`, an expression that does nothing. In the finished program, there is no trace of it left, not even the texts. (With `#ifdef`, only the *existence* of `DEBUG` counts. Even `-DDEBUG=0` would switch it on here. Rule 3 below shows a better form.)
 
 `assert` works in exactly this way, with the switch `NDEBUG`.
 
@@ -144,7 +144,7 @@ The most important ones:
 | `__FILE__`, `__LINE__`, `__DATE__`, `__TIME__` | place and time of the translation |
 | `__SIZEOF_POINTER__`, `__BYTE_ORDER__` | properties of the target (GCC and Clang) |
 
-GCC knows hundreds of them. This is how you see all of them:
+GCC knows hundreds of them. This is how you see all of them. (`-dM` prints the macros in place of the text, and the single `-` means "read from the keyboard or the pipe". `echo |` delivers an empty program.)
 
 ```console continue
 $ echo | gcc -std=c17 -dM -E - | wc -l
@@ -174,7 +174,7 @@ too-old.c:2:2: error: #error "This program needs a compiler from the future."
       |  ^~~~~
 ```
 
-**`#error`** is much better than a program that is translated and then calculates wrongly. Whoever builds your program sees at once what is missing. For conditions with `sizeof` or `enum`, for which `#if` is not suitable, take `_Static_assert`.
+**`#error`** is much better than a program that is translated and then calculates wrongly. Whoever builds your program sees at once what is missing. For conditions with `sizeof` or `enum`, for which `#if` is not suitable, take `_Static_assert(condition, "message");`.
 
 ```quiz
 Q: What is the difference between `#if 0` and `if (0)`?
@@ -272,7 +272,7 @@ void wait_a_bit(void)
 }
 ```
 
-two files, `wait_linux.c` and `wait_windows.c`, with the same function `wait_a_bit`. And only one of them is in the command. The header file is the same for both. The rest of the program knows nothing of any difference.
+write two files (both lines wait for 10 thousandths of a second): `wait_linux.c` and `wait_windows.c`, with the same function `wait_a_bit`. And only one of them is in the command. The header file is the same for both. The rest of the program knows nothing of any difference.
 
 **2. A normal `if` where it is possible.** If both variants are valid C, write a constant:
 
@@ -461,7 +461,7 @@ recipe.txt:500
 ## The exact rules [Expert]
 
 - In `#if`, first all macros are replaced (not those behind `defined`). After that, every remaining name becomes 0, even names that are keywords of C. (In C23, `true` is an exception.) Then it is calculated with `intmax_t` or `uintmax_t`.
-- The parts that are left out must still consist of valid tokens. That is why GCC warns if there is a single apostrophe in them, as in `don't`.
+- The parts that are left out are still cut into words (tokens), because the preprocessor has to find the `#endif`. That is why GCC warns if there is a single apostrophe in them, as in `don't`: it looks like the beginning of a character constant.
 - C23 has introduced `#elifdef`, `#elifndef` and `#warning`. GCC knew the last one long before.
 - `__DATE__` and `__TIME__` cause each build to give a different file. Whoever wants *reproducible* builds avoids them.
 - Names of feature test macros such as `_GNU_SOURCE` are reserved. The user defines them all the same, because the documentation of the library asks for it.
@@ -558,7 +558,7 @@ ABEF
 :::
 
 ::: exercise 2 Complete the configuration
-Complete `config.h` for a device. The switches can be set with `-D`. If they are not, the default values hold. Work in the folder `ex2`, with `main.c` and `config.h`. (Write `#include "config.h"`.)
+Complete `config.h` for a device. The switches can be set with `-D`. If they are not, the default values hold. Work in the folder `ex2`, with `config.h` and the program below as `main.c`. (This book puts `ex2-` in front of the name. You write `#include "config.h"`.)
 
 - `HAS_DISPLAY`, default 1
 - `LINES`, default 2
@@ -817,9 +817,9 @@ One disadvantage: if a variable is only needed in a message that is switched off
 :::
 
 ::: challenge 5 The cutter
-Write the part of the preprocessor that cuts. The program reads a text, and prints only the lines that remain. It knows:
+Write the part of the preprocessor that cuts. The program reads a text from the standard input, and prints only the lines that remain, without the directives themselves. It knows:
 
-- `#define NAME` and `#undef NAME` (only the existence counts)
+- `#define NAME` and `#undef NAME`, which forgets it again (only the existence counts)
 - `#ifdef NAME`, `#ifndef NAME`, `#else`, `#endif`, also nested
 
 Names can additionally be given as arguments: `./ex5 DEBUG LINUX`. For the text
