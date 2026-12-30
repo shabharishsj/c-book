@@ -1,16 +1,16 @@
 # Grids
 
-In October 1970, a magazine presented a game that nobody plays. The mathematician John Conway had invented it. You need a board of squares. Each square is alive or dead. Then you only watch: from one picture, three simple rules make the next one, and from this one the next, and so on. Some patterns die out. Others blink for ever. And some begin to walk.
+In October 1970, a magazine presented a game that nobody plays. The mathematician John Conway had invented it. You need a board of squares. Each square is alive or dead, and you choose which ones are alive at the start. Then you only watch: from one picture, a few simple rules make the next one, and from this one the next, and so on. (You will get the rules in challenge 5.) Some patterns die out. Others blink for ever. And some begin to walk.
 
 ```
-.#...    .....    .....
-..#..    #.#..    ..#..
-###..    .##..    #.#..
-.....    .#...    .##..
-.....    .....    .....
+.#...  .....  .....  .....  .....
+..#..  #.#..  ..#..  .#...  ..#..
+###..  .##..  #.#..  ..##.  ...#.
+.....  .#...  .##..  .##..  .###.
+.....  .....  .....  .....  .....
 ```
 
-These are three steps, side by side, as your program will print them: `#` is alive, and `.` is dead. The thing in the picture is called a *glider*. No rule says anything about walking, and yet it moves over the board. Whole computer centres are said to have spent their nights with this game.
+These are five pictures, one after the other, from left to right: `#` is alive, and `.` is dead. Compare the first picture with the last one: it is the same shape again, one square further to the right and one further down. The thing is called a *glider*. No rule says anything about walking, and yet it moves over the board. Whole computer centres are said to have spent their nights with this game.
 
 At the end of this chapter, you will write it yourself. For that, you need an array that has rows *and* columns.
 
@@ -60,7 +60,7 @@ It is best to read the declaration like a table: **first the row, then the colum
 
 And as always, the rest is filled with zeros. `int grid[3][4] = {{0}};` makes everything 0, and `{{1}, {2}, {3}}` puts these numbers at the beginning of each row and zeros behind them.
 
-The two [nested loops](03-07-nested-loops-break-continue.md) belong to a grid as the single loop belongs to an array. Name the counters so that nobody mixes them up: `r` and `c`, or `row` and `col`. With `i` and `j`, it is only a question of time.
+To go through a grid, you need two [nested loops](03-07-nested-loops-break-continue.md): the outer one for the rows, the inner one for the places in a row. Name the counters so that nobody mixes them up: `r` and `c`, or `row` and `col`. With `i` and `j`, sooner or later you will write one in the place of the other.
 
 ### Sums of rows and columns
 
@@ -110,7 +110,7 @@ day 2: 16 hours
 day 3: 19 hours
 ```
 
-The order of the indexes stays `[p][d]` both times. Only the order of the *loops* changes. And look at where `total` is declared: inside the outer loop, so that it begins with 0 for each row.
+The order of the indexes stays `[p][d]` both times. Only the order of the *loops* changes. And look at where `total` is declared: inside the outer loop, so that it begins with 0 for each person, and in the second part for each day.
 
 ## How it lies in memory [Core]
 
@@ -127,9 +127,9 @@ seats[1][1] | 1016 | 5
 seats[1][2] | 1020 | 6
 ```
 
-This is called **row order**. The compiler finds the element `[r][c]` with a simple calculation: start + (r x number of columns + c) x size. For this, it must know the number of *columns*. It does not need the number of rows. Keep that in mind, because it explains what comes next.
+This is called **row order**. The compiler finds the element `[r][c]` with a simple calculation: start + (r x number of columns + c) x size of one element. For `seats[1][2]`, that is 1000 + (1 x 3 + 2) x 4 = 1020. For this, it must know the number of *columns*. It does not need the number of rows. Keep that in mind, because it explains what comes next.
 
-You can see it in the sizes. (The first `printf` subtracts two addresses. For a grid of `char`, that gives the distance in bytes. `%td` is the format for it.)
+You can check it. If the rows lie one behind the other without gaps, a row of 5 `char`s must have exactly 5 bytes, and the whole grid 3 x 5 = 15. (The first `printf` subtracts two addresses, which says how far apart two elements are. You will learn that in Part 6. `%td` is the format for it.)
 
 ```c file=order.c
 #include <stdio.h>
@@ -151,7 +151,7 @@ one row further:    5 bytes
 the whole grid:     15 bytes
 ```
 
-`g[0]` is a whole row, an array with 5 `char`s. `sizeof g[0]` is its size. And because a row is a normal array, you can hand it to any function that works with a normal array: `total(hours[2], DAYS)` gives the sum of row 2.
+`g[0]` is a whole row, an array with 5 `char`s. `sizeof g[0]` is its size. And because a row is a normal array, you can hand it to any function that works with a normal array. With the function `total` from [the last chapter](05-03-arrays-and-functions.md), `total(hours[2], DAYS)` gives the sum of row 2.
 
 ::: mental-model A page of text
 A grid is like a page in a book. You see lines, one below the other, but in truth, it is one single long ribbon of text, cut into pieces of equal length. To find "line 3, word 5", you must know how many words there are in a line. The number of lines does not matter.
@@ -165,11 +165,11 @@ Column | 0 | 1 | 2 | 0 | 1 | 2
 r x 3 + c | 0 | 1 | 2 | 3 | 4 | 5
 ```
 
-**Where this breaks down:** if you read on after the last word of a line, you come to the first word of the next one. In a grid, `g[0][5]` also seems to lead to `g[1][0]`. But for C, this is an access outside of row 0, and so the behaviour is undefined.
+**Where this breaks down:** if you read on after the last word of a line, you come to the first word of the next one. In this grid with 3 columns, `g[0][3]` also seems to lead to `g[1][0]`. But for C, this is an access outside of row 0, and so the behaviour is undefined.
 :::
 
 ```quiz
-Q: `int t[4][10];` How many `int`s lie between `t[0][3]` and `t[1][3]`, if you count from one to the other?
+Q: `int t[4][10];` How many elements further in memory does `t[1][3]` lie than `t[0][3]`?
 - [x] 10 :: Yes. One row further means one whole row in memory.
 - [ ] 1 :: That would be so if the *columns* lay one behind the other.
 - [ ] 4 :: This is the number of rows. It plays no role in the calculation.
@@ -221,7 +221,12 @@ int main(void)
 
 One restriction: such a function works only for grids with exactly 4 columns. For many programs, that is fine, since the board of a game always has the same size.
 
-You may wonder why there is no `const` in `print_grid`, although it only reads. That is a small weakness of C. If the parameter of a function is a `const` grid, then up to C17, you may hand over only grids that were declared with `const` themselves. For `small`, which has to change, GCC would warn. So the rule here is: `const` in the parameter only if all the grids for it are fixed tables, as in the next example. C23 has repaired this. For arrays with *one* dimension, there is no such problem.
+Why is there no `const` in `print_grid`, although it only reads? That is a small weakness of C17, the version that you use. For grids, the rule is this:
+
+- Your grid was declared with `const`: the parameter needs a `const`, too.
+- Your grid was declared without `const`, because it has to change: write the parameter without `const`. Otherwise, GCC warns with `-Wpedantic`.
+
+The weakness exists only for grids and not for normal arrays, and C23 has repaired it.
 
 ## Neighbours and edges [Core]
 
@@ -233,7 +238,7 @@ the same row | `[r][c-1]` | the square itself | `[r][c+1]`
 the row below | `[r+1][c-1]` | `[r+1][c]` | `[r+1][c+1]`
 ```
 
-That gives nine pairs, and one of them is the square itself.
+In the program, `dr` is the distance of the row and `dc` the distance of the column. Both go from -1 to 1. That gives nine pairs, and one of them, 0 and 0, is the square itself.
 
 At the edge, some of the neighbours do not exist. `grid[-1][3]` would be undefined behaviour. The simplest solution is a small function that answers for *every* place, also for places that do not exist. In this example, the grid is a field in which bombs, *mines*, are hidden:
 
@@ -295,7 +300,7 @@ int main(void)
  * 1 1 1 1
 ```
 
-You know this picture: these are the numbers in the game *Minesweeper*.
+Each number says how many mines are around this square. These are the numbers in the well-known game *Minesweeper*. (In the parameter `mine[ROWS][COLS]`, the number of rows is there only for the reader. C ignores it.)
 
 Two things are worth copying. The check of the borders stands in only one place. And `is_mine` uses the short circuit of [`&&`](03-02-combining-conditions.md): `mine[r][c]` is read only if all four conditions before it are true.
 
@@ -305,7 +310,7 @@ Are both on the board? -no-> Answer "no mine", without reading the grid
 ```
 
 ::: in-firmware Keyboards and displays are grids
-The keys of a calculator or of a telephone are wired as a grid: 4 rows and 3 columns, so 7 wires are enough for 12 keys. The software switches on one row after the other and looks at which columns react. That is a nested loop over a grid, about a hundred times per second.
+The keys of a calculator or of a telephone are wired as a grid: 4 rows and 3 columns, so 7 wires are enough for 12 keys. The software puts a voltage on one row after the other, and looks at which columns it arrives. If it arrives at a column, the key at this crossing is pressed. That is a nested loop over a grid, about a hundred times per second.
 
 A small display of 128 x 64 dots is a grid, too. Mostly, 8 dots share one byte, and so you need [bit masks](04-12-bitwise-basics.md) for a single dot. The whole picture then takes 1024 bytes.
 :::
@@ -336,7 +341,7 @@ comma.c:7:16: error: assignment to expression with array type
       |                ^
 ```
 
-**What you see:** an error that speaks of an array type, and nothing about a comma.
+**What you see:** a warning about a "comma expression", and an error about an "array type". Neither of them says that the brackets are wrong.
 
 **Why:** in mathematics and in other languages, you write `[1, 2]`. In C, the comma here is [an operator](04-10-order-in-expressions.md): it throws away the 1. What is left is `grid[2]`, a whole row, and you cannot assign to that.
 
@@ -370,36 +375,36 @@ int main(void)
 mixed-up.c:12:26: runtime error: index 2 out of bounds for type 'int [2][5]'
 ```
 
-**What you see:** without the sanitizer, no message at all. The sum would be wrong, but the program ends normally.
+**What you see:** without the sanitizer, probably nothing at all. If you printed the sum, it would be wrong. (The last line of `main` only makes sure that `total` is used, as in the chapter on arrays.)
 
 **Why:** the indexes are swapped, so `c` runs up to 4 in the place of the row, and there are only 2 rows. On a *square* grid, you would never leave the array, and you would not notice this mistake even with the sanitizer.
 
 **Fixed:** `grid[r][c]`
 
-**How to avoid it:** use speaking names, and test with a grid that is *not* square.
+**How to avoid it:** use names that say what they are, such as `r` and `c`, and test with a grid that is *not* square.
 :::
 
 Some shorter ones:
 
-- **Changing the grid while you are still reading it.** If each square depends on its neighbours, write the new values into a second grid. Otherwise, half of the neighbours are already from tomorrow.
+- **Changing the grid while you are still reading it.** If each square depends on its neighbours, write the new values into a second grid. Otherwise, some of the neighbours already have their new value, and others still the old one.
 - **`int grid[][]` as a parameter.** Only the first size may be left out. GCC says "array type has incomplete element type".
 - **`total = 0` in the wrong place.** For a sum per row, it belongs inside of the outer loop.
 - **x and y.** On a screen, x is the column. So the element is `[y][x]`, not `[x][y]`.
 
 ::: wondering
-**Are there also three dimensions?** Yes, `int cube[4][4][4];`. The rule is the same: an array of arrays of arrays. For more than three, one usually chooses another form.
+**Are there also three dimensions?** Yes, `int cube[4][4][4];`. The rule is the same: an array of arrays of arrays. More than three are rare.
 
 **Is it better to use one long array and calculate the index myself?** It is possible: `list[r * COLS + c]`. One does that if the number of columns is known only when the program is running. For fixed sizes, two pairs of brackets are easier to read, and exactly as fast.
 
 **Does it matter which loop is the outer one?** For the result, mostly not. For the speed, it does. More about it in a moment.
 :::
 
-::: tip Paint a small, crooked board
+::: tip Test with a small board that is not square
 For testing, take 2 rows and 3 columns, and put in the numbers 1 to 6. It is small enough to check in your head, and since the sizes are different, each swapped index shows up immediately.
 :::
 
 ::: fun-fact Fifty dollars for a cannon
-Is there a pattern in Conway's game that grows for ever, with more and more living squares? Conway did not believe it. He promised 50 dollars to the first person who could prove that he was right, or show him such a pattern, before the end of the year 1970. It took only weeks. In November, a group around Bill Gosper at MIT, a university in the USA, found one. It swings back and forth, and every 30 steps, it sends out a new
+Is there a pattern in Conway's game that grows for ever, with more and more living squares? Conway did not believe it. But he was not sure. So he promised 50 dollars to the first person who could settle the question before the end of the year 1970: either with a proof that no such pattern exists, or by showing one. It took only weeks. In November, a group around Bill Gosper at MIT, a university in the USA, found one. It moves back and forth, and every 30 steps, it sends out a new
 glider, for ever. It is called the *glider gun*.
 
 Later it was shown that with streams of gliders, you can even build a computer inside the game. Three rules on a grid are enough for everything that a computer can work out.
@@ -407,7 +412,7 @@ Later it was shown that with streams of gliders, you can even build a computer i
 
 ## Why row order matters for speed [Deeper]
 
-The processor does not fetch single bytes from memory, but whole pieces of usually 64 bytes. These stay near to it for a while, in the **cache**. If you go through a row, the next 15 `int`s are already there. If you go down through a column of a large grid, each access is in a new piece.
+The processor does not fetch single bytes from memory, but whole pieces of usually 64 bytes. These stay near to it for a while, in the **cache**. 64 bytes are 16 `int`s. If you go through a row, one access fetches up to 16 of them, and the next ones are already there. If you go down through a column of a large grid, each access is in a new piece.
 
 ```c
 for (int r = 0; r < ROWS; r++) {        /* good: along the memory */
@@ -469,18 +474,20 @@ Rows and columns (1-20): 3 5
 
 As a *parameter*, as in `print_stars`, this is really useful: the function works for grids of any width. The sizes must stand in front of the grid in the list, so that they are already known.
 
-As a *local variable*, a VLA is dangerous. It lies on the stack, and there is no way to find out whether it fits. If the user types in 100 million, the program crashes. Because of that, the check in the example is not a decoration. Many projects forbid VLAs altogether: the Linux kernel, for example, has removed all of them. GCC warns about them with `-Wvla`.
+As a *local variable*, a VLA is dangerous. It lies on the [stack](04-05-recursion.md), and that has only about 8 million bytes. There is no way to find out whether the array fits. If the user could type 100 million, the program would crash. Because of that, the check in the example is necessary. Many projects forbid VLAs altogether: the Linux kernel, for example, has removed all of them. GCC warns about them with `-Wvla`.
 
 ## Exact rules for VLAs [Expert]
 
-- In C99, every compiler had to have VLAs. Since C11, a compiler may leave them out, and then it defines the name `__STDC_NO_VLA__`. The compiler of Microsoft does not have them.
+- In C99, every compiler had to have VLAs. Since C11, a compiler may leave them out. Then it has to tell the program so, with a predefined name, `__STDC_NO_VLA__`. (How one asks for such names comes in Part 9.) The compiler of Microsoft does not have them.
 - A VLA cannot have an initialiser in C17. So you must fill it with a loop. (C23 allows the empty `{}`.)
 - It cannot be `static` or global, because the size of such variables must be known when compiling.
 - `sizeof` of a VLA is not a constant. It is worked out while the program is running.
 - A size of 0 or below is undefined behaviour. The sanitizer `undefined` reports a size that is not positive.
-- You must not jump into the area of a VLA with `goto` or `switch` from outside.
+- The program must not jump over the declaration of a VLA, for example in a `switch`.
 
-About constants: up to C17, handing an `int grid[2][4]` to a parameter of the type `const int [][4]` is, read strictly, not allowed, because the two types do not fit together in all details. C23 changed the rule. GCC accepts it as an extension in older standards, and reports it with `-Wpedantic`.
+## const and grids [Expert]
+
+Up to C17, handing an `int grid[2][4]` to a parameter of the type `const int [][4]` is, read strictly, not allowed, because the two types do not fit together in all details. C23 changed the rule. With `-std=c17`, GCC compiles it anyway, and warns with `-Wpedantic`.
 
 ## Exercises [Core]
 
@@ -523,7 +530,7 @@ In the program above, which index runs in the inner loop?
 :::
 
 ::: hint
-Exchange the heads of the two loops. The `printf` stays as it is.
+Exchange the two lines that begin with `for`. The `printf` stays as it is.
 :::
 
 ::: solution
@@ -556,7 +563,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the search
-`warmest_room` should hand back the number of the row with the highest average temperature. Since all rows are equally long, it is enough to compare the sums. Save the program as `ex2.c` and complete the function.
+Each row is one room, with the temperatures in the morning, at noon and in the evening. `warmest_room` should hand back the number of the row with the highest average temperature. Since all rows are equally long, it is enough to compare the sums. Save the program as `ex2.c` and complete the function.
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -592,7 +599,7 @@ Two patterns in one: a sum for each row, and the largest of these sums. Which on
 :::
 
 ::: hint
-The tests with the cold rooms fail if you begin with 0 as the best sum. Write a helper that adds up one row, and use it for row 0 first.
+The tests with the cold rooms fail if you begin with 0 as the best sum. Write a second function that adds up one row, and use it for row 0 first.
 :::
 
 ::: solution
@@ -737,7 +744,7 @@ int main(void)
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` for a game of noughts and crosses, but only for the referee. It reads 9 characters, `X`, `O` or `.`, row by row, and says who has won. In the example, the program prints `Board:`, the user types the next three lines, and the program answers with the last one. (Spaces and new lines between them are ignored. You know the trick with `" %c"`.) Three in a row, in a column or on one of the two diagonals win.
+Write a program `ex4.c` for the game *noughts and crosses*: two players put `X` and `O` onto a board of 3 x 3 squares, and who has three in a line wins. The program does not play. It only looks at a finished board. It reads 9 characters, `X`, `O` or `.`, row by row, and says who has won. In the example, the program prints `Board:`, the user types the next three lines, and the program answers with the last one. (Spaces and new lines between them are ignored. You know the trick with `" %c"`.) Three in a row, in a column or on one of the two diagonals win.
 
 ```
 Board:
@@ -747,7 +754,7 @@ O X .
 X has won.
 ```
 
-If nobody has three, print `Nobody has won.` For any other character, or if there are fewer than 9, print `Wrong input.` and return 1. Use a function `bool has_won(char board[3][3], char player)`.
+If nobody has three, print `Nobody has won.` For any other character, or if the input ends before there are 9 (Ctrl+D), print `Wrong input.` and return 1. More than 9 are ignored. There is never more than one winner. Use a function `bool has_won(char board[3][3], char player)`.
 
 ::: hint
 Rows and columns can be checked in one loop with three steps: for each `i`, row `i` and column `i`.
@@ -856,7 +863,7 @@ Write Conway's game for a board of 8 x 8 squares. The rules for the next picture
 Begin with the glider at the top left: `[0][1]`, `[1][2]`, `[2][0]`, `[2][1]` and `[2][2]` are alive. Print the first picture, then let 8 steps go by, and print the board again. Use `#` for alive and `.` for dead, and an empty line between the two pictures. Before you begin, think about where the glider should be at the end: it moves one square to the right and one down in 4 steps.
 
 ::: hint
-You need the neighbour function from this chapter, and *two* boards. All squares change at the same moment. So read only from the old board, and write only to the new one.
+Copy `is_mine` and `count_neighbours` from this chapter, and give them better names, such as `is_alive`. Remove the `const` from their parameters, because your boards change. And you need *two* boards. All squares change at the same moment. So read only from the old board, and write only to the new one.
 :::
 
 ::: hint
@@ -1012,7 +1019,7 @@ why: Values from outside are always checked first.
 | everything 0 | `int g[ROWS][COLS] = {{0}};` |
 | go through all | `for (r ...) { for (c ...) { g[r][c] ... } }` |
 | hand it to a function | `void f(int g[][COLS], int rows)` |
-| hand over only one row | `f(g[r], COLS)` |
+| hand one row to a function for normal arrays | `total(g[r], COLS)` |
 | is it on the board? | `r >= 0 && r < ROWS && c >= 0 && c < COLS` |
 :::
 
