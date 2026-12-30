@@ -463,9 +463,9 @@ Before finishing a chapter, check its text against its lines here and update the
 10-09 | reviewed | locale
 10-09 | reviewed | wctype
 10-09 | reviewed | wide text functions
-10-10 | todo | variadic functions
-10-10 | todo | vprintf family
-10-10 | todo | format attribute
+10-10 | reviewed | variadic functions
+10-10 | reviewed | vprintf family
+10-10 | reviewed | format attribute
 10-11 | todo | complex
 10-11 | todo | fenv
 10-11 | todo | tgmath
