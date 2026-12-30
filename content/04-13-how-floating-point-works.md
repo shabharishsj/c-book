@@ -96,8 +96,10 @@ The endings `F` and `L` give a number in the source code the type `float` or `lo
 |---|---|---|---|---|---|---|---|
 | `float` | 32 | about 7 | 3.4 x 10^38 | 1.2 x 10^-38 | `1.5F` | `%f` | `%f` |
 | `double` | 64 | about 15 | 1.8 x 10^308 | 2.2 x 10^-308 | `1.5` | `%f` | `%lf` |
-| `long double`, Linux on a PC | 80 (it takes up 16 bytes, and 6 of them are unused) | about 18 | 1.2 x 10^4932 | 3.4 x 10^-4932 | `1.5L` | `%Lf` | `%Lf` |
+| `long double`, Linux on a PC | 80 | about 18 | 1.2 x 10^4932 | 3.4 x 10^-4932 | `1.5L` | `%Lf` | `%Lf` |
 | `long double`, Cortex-M | 64 | like `double` | like `double` | like `double` | `1.5L` | `%Lf` | `%Lf` |
+
+A `long double` on a PC with Linux uses 80 bits, which are 10 bytes. `sizeof` says 16, because 6 unused bytes are added.
 
 Unlike with whole numbers, there is no unsigned version. Each type reaches just as far on the negative side: a `float` goes from -3.4 x 10^38 to 3.4 x 10^38. The column "Smallest value above 0" shows how close to 0 a number can come and still have all its digits. (The [next chapter](04-14-strange-floating-point-values.md) shows what comes below it, and the names of these limits.) C has even more floating-point types, for special purposes. They are in [the complete list in Part 13](13-23-all-types-and-specifiers.md).
 

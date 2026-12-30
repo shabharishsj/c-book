@@ -25,7 +25,7 @@ Take a line as it could stand in the software of a device:
 static const volatile uint32_t *const status = &registers[2];
 ```
 
-It looks frightening, but it consists of only four parts, and they always come in this order:
+It looks frightening, but it consists of only four parts, and people nearly always write them in this order:
 
 ```layers alt="The declaration in four parts. Storage class: static. Qualifiers: const volatile. Type: uint32_t. Declarator: star const status."
 `static` | `const volatile` | `uint32_t` | `*const status`
