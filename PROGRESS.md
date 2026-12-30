@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 14-02 (Dynamic array)**: see COVERAGE.
+**Write 14-03 (Linked list)**: see COVERAGE.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -121,6 +121,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 14-02, folly, FBVector and the factor 1.5 (read): github.com/facebook/folly/blob/main/folly/docs/FBVector.md
 - 14-01, O(n²) in a check of Windows (WMI), Bruce Dawson, 8 December 2019 (read): randomascii.wordpress.com/2019/12/08/on2-again-now-in-wmi
 - 13-23, why long has 32 bits on Windows, Raymond Chen, 31 January 2005 (read): devblogs.microsoft.com/oldnewthing/20050131-00/?p=36563
 - 13-99, ping of death, 21 October 1996 (read): insecure.org/sploits/ping-o-death.html, en.wikipedia.org/wiki/Ping_of_death
@@ -504,6 +505,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | decoder | a customs officer: outside first, then compare with the list, then look for anything left over | the officer can ask the sender | 13-99 |
 | declaration | the label on a jar: what is in it, how to handle it, who may open the cupboard | a pointer is a jar with the place of another jar | 13-23 |
 | Big-O | invitations to a party: radio, telephone, everybody shakes hands | handshakes can happen at the same time | 14-01 |
+| growing array | moving house with boxes | an array tells nobody its new address | 14-02 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -668,6 +670,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-99 | frame, start byte, CRC, polynomial (name), packer, decoder, failed flag that remains set, encode again as a test, ping of death |
 | 13-23 | four parts of a declaration, declarator, storage-class specifier (first in 04-15), type qualifier (first in 04-11), data model, LP64, LLP64, ILP32, permitted combinations, left and right of the star, [Expert] declaration specifiers |
 | 14-01 | logarithm, class, Big-O, O(1), O(log n), O(n), O(n log n), O(n²), O(2ⁿ), constant factor, best, worst and average case, doubling test, hidden loop, two-pointer technique, [Expert] definition with c and n₀ |
+| 14-02 | dynamic array, growth factor, amortised, reserve, insert, remove with and without order, one pass with read and write place, `vector` with `item_size` and `void *`, hysteresis (named), [Deeper] `DEFINE_ARRAY` macro |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -829,6 +832,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-99 | every field can be right and the sum wrong; accepted frames must encode to the same bytes | a right checksum means a right message | true story: ping of death |
 | 13-23 | at most one storage class, any number of qualifiers; each qualifier makes one promise | `static` protects against changes | true story: long on Windows |
 | 14-01 | one after the other: add, inside each other: multiply; double the data and look at the factor | O(n²) is always slow | demo: ten times the data, a hundred times the work |
+| 14-02 | grow by a factor; if you do not know what to take, take an array | a larger fixed step solves the problem | guess: which of three rules copies least? |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1060,7 +1064,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 
 ### Part 14: Data structures
 - 14-01-counting-the-work | Counting the work | reviewed
-- 14-02-dynamic-array | Dynamic array | todo
+- 14-02-dynamic-array | Dynamic array | reviewed
 - 14-03-linked-list | Linked list | todo
 - 14-04-doubly-linked-and-intrusive-lists | Doubly linked and intrusive lists | todo
 - 14-05-stacks-and-queues | Stacks and queues | todo

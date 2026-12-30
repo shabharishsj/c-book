@@ -643,8 +643,8 @@ Before finishing a chapter, check its text against its lines here and update the
 ## Part 14: Data structures
 14-01 | reviewed | Big-O
 14-01 | reviewed | measuring vs reasoning
-14-02 | todo | dynamic array
-14-02 | todo | growth factor
+14-02 | reviewed | dynamic array
+14-02 | reviewed | growth factor
 14-03 | todo | linked list
 14-03 | todo | insert, remove, free
 14-04 | todo | doubly linked lists
