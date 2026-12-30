@@ -46,7 +46,7 @@ The variable gets a value, and nobody ever uses it. How can that be? `main` prin
 
 What happens in the line `reset(points);`? The value of `points` is worked out. It is 42. Then the function gets this *value*. Its parameter is a **new variable** that starts with a copy of it.
 
-That both variables are called `points` means nothing. They are two different lockers in two different rooms. The function changes its own one, and at the closing brace, that one is gone.
+That both variables are called `points` means nothing. They are two different lockers in two different rooms, one room for each function. The function changes its own one, and at the closing brace, that one is gone.
 
 ```step-through for=reset.c vars="main::points, reset::points"
 12 | Before the call. Only the variable in `main` exists. | main::points = 42 ; reset::points = -
@@ -218,6 +218,8 @@ empty.c:3:6: warning: function declaration isn’t a prototype [-Wstrict-prototy
       |      ^~~~~~~~~~
 ```
 
+The line it names is a definition. But a definition is always a declaration as well, and this one does not say what the parameters are.
+
 With `(void)`, the same call is a clear error: `too many arguments to function ‘print_line’`.
 
 In C23, the two forms finally mean the same, and in C++ they always have. But as long as you write C17, **always write `void` in the brackets of a function without parameters.**
@@ -324,7 +326,7 @@ Some shorter ones:
 ::: wondering
 **Is it slow to copy all the arguments?** No. An `int` or a `double` is copied in one step. For large pieces of data, such as a picture, one passes the address instead, and that is one step as well.
 
-**Can a function change a global variable?** Yes, but that is another topic, and it has its dangers. It comes [in the next chapter](04-03-scope-and-lifetime.md).
+**Is there really no way for a function to change something outside?** There are two. One is an address, as with `scanf`. The other one is a variable that belongs to no function and that all of them can see. It has its dangers, and it comes [in the next chapter](04-03-scope-and-lifetime.md).
 
 **Do I have to write a prototype for `main`?** No. Nobody in your program calls it.
 :::
@@ -335,15 +337,15 @@ Read only the list of prototypes at the top of a program. Can you guess what the
 
 ## More about the check [Deeper]
 
-GCC has two options that make the check stricter. `-Wstrict-prototypes` warns about each empty pair of brackets, and `-Wmissing-prototypes` about each function that can be used from other files and has no prototype. For programs with several files, both are very useful.
+GCC has two options that make the check stricter. `-Wstrict-prototypes` warns about each empty pair of brackets, and `-Wmissing-prototypes` about each function that has no prototype before its definition. For programs that consist of several files, both are very useful.
 
-The arguments are converted to the types of the parameters, but only if there is a prototype (or the definition stands above the call). That is why `square(2.9)` works with 2, and why `fahrenheit(20)` works with 20.0. Without this knowledge, the compiler would have to pass the value as it is.
+The arguments are converted to the types of the parameters, but only if there is a prototype (or the definition stands above the call). That is why `square(2.9)` works with 2. In the same way, a function with a `double` parameter can be called with `20`, and it gets 20.0. If the compiler did not know the types, it would pass the `int` 20 as it is, and the function would read its bits as a `double`, which is nonsense.
 
 `printf` is a special case. Its prototype ends with three dots, `...`, and they mean "and any number of further arguments of any type". For these, the compiler does *not* know the right type. So nothing is converted, and `printf("%f\n", 5)` goes wrong. GCC helps only because it knows the format strings of `printf` and reads them.
 
 ## How far main may be changed [Expert]
 
-Besides the two forms, the standard allows "some other implementation-defined manner". Many systems have a third parameter with the environment, `char *envp[]`. For a freestanding environment, such as a chip, even the name and the type of the first function are left to the implementation. So `void main(void)` can be right with a certain compiler for a certain chip, and it is wrong on your PC.
+Besides the two forms, the standard allows "some other implementation-defined manner". Many systems have a third parameter with the environment, `char *envp[]`. For a *freestanding* environment, such as a chip without an operating system, even the name and the type of the first function are left to the compiler. So `void main(void)` can be right with a certain compiler for a certain chip, and it is wrong on your PC.
 
 In C, a program may call its own `main`. It is allowed, but there is hardly ever a good reason for it. In C++, it is forbidden.
 
@@ -522,7 +524,7 @@ Numbers 2026
 :::
 
 ::: exercise 3 Repair the account
-This program should print `balance: 130` and then `balance: 90`. It has four mistakes. GCC finds only one of them for certain. Save it as `ex3.c`.
+This program should print `balance: 130` and then `balance: 90`. It has four mistakes, and GCC warns about only one of them directly. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>

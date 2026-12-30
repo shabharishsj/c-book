@@ -109,10 +109,10 @@ Before finishing a chapter, check its text against its lines here and update the
 04-01 | reviewed | parameters
 04-01 | reviewed | return
 04-01 | reviewed | void functions
-04-02 | todo | prototypes
-04-02 | todo | f() vs f(void)
-04-02 | todo | pass by value
-04-02 | todo | forms of main
+04-02 | reviewed | prototypes
+04-02 | reviewed | f() vs f(void)
+04-02 | reviewed | pass by value
+04-02 | reviewed | forms of main
 04-03 | todo | scope
 04-03 | todo | lifetime
 04-03 | todo | shadowing and -Wshadow

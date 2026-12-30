@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 04-02** (Prototypes and copies), after the newbie review of 04-01 (drafted, passes the check).
+**Write 04-04** (Small functions and assert), after the newbie review of 04-03 (drafted, passes the check).
 The thermostat project of 04-99 starts from the solution of 03-99. No warm-up; include true stories.
 
 ## Approvals and feedback
@@ -84,7 +84,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 ## Sources of true stories
 - 04-02, prototypes from C++: Ritchie, The Development of the C Language, csapp.cs.cmu.edu/2e/docs/chistory.html
 - 04-01, David Wheeler, EDSAC and subroutines: computerhistory.org/profile/david-john-wheeler, history.computer.org/pioneers/wheeler.html
-- 04-03 (planned), Toyota, more than 11,000 global variables, 2013: users.ece.cmu.edu/~koopman/toyota (experts for the
+- 04-03, Toyota, more than 11,000 global variables, 2013: users.ece.cmu.edu/~koopman/toyota (experts for the
   other side disagreed; say "an expert testified")
 - 04-06 (planned), Gangnam Style counter, December 2014 (partly a joke by YouTube): techcrunch.com/2014/12/03,
   guinnessworldrecords.com/world-records/381953
@@ -292,7 +292,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 
 ### Part 4: Functions, then basics (second pass)
 - 04-01-writing-functions | Writing functions | reviewed
-- 04-02-prototypes-and-copies | Prototypes and copies | todo
+- 04-02-prototypes-and-copies | Prototypes and copies | reviewed
 - 04-03-scope-and-lifetime | Scope and lifetime | todo
 - 04-04-small-functions-and-assert | Small functions and assert | todo
 - 04-05-recursion | Recursion | todo
