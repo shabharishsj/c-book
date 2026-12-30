@@ -32,6 +32,12 @@ union:  8 bytes
 
 Four, eight and eight bytes, plus a gap of four: 24, as expected. But the `union` has only 8. Three members, and altogether no more room than for the largest one.
 
+```layers alt="The 24 bytes of the structure: number in bytes 0 to 3, a gap in 4 to 7, value in 8 to 15, text in 16 to 23. The 8 bytes of the union: number in bytes 0 to 3, value in 0 to 7, text in 0 to 7."
+Bytes | 0 to 7 | 8 to 15 | 16 to 23
+`struct together` | `number`, and a gap | `value` | `text`
+`union instead` | `number`, `value` and `text`, all three here | |
+```
+
 That works only because they all lie *in the same place*. A structure is "this **and** that". A union is "this **or** that".
 
 ::: goals
@@ -224,9 +230,9 @@ With this type, you have what many other languages have built in: a variable tha
 ## Structure, union, or something else? [Core]
 
 ```flow alt="Does a thing always have all the values? Then a structure. If not: are the possibilities known and few? Then a tagged union. If other people should be able to add possibilities, a structure with function pointers is better."
-does it always have all of the values? -yes-> a structure
-does it always have all of the values? -no-> are all possibilities known? -yes-> a tagged union
-are all possibilities known? -no-> function pointers in a structure
+Does the thing always have all of the values? -yes-> A structure
+Does the thing always have all of the values? -no, only one kind at a time-> Do you know all the possible kinds now? -yes-> A tagged union
+Do you know all the possible kinds now? -no, others will add some-> A structure with function pointers
 ```
 
 (The last case: if others are to add kinds of their own without changing your `switch`, each thing brings its own function `area` with it, as a [function pointer](06-08-function-pointers.md) in the structure. That is how libraries do it.)
