@@ -51,7 +51,7 @@ rows     15.5 ms
 columns  63.9 ms
 ```
 
-(`clock()` from `time.h` says how much time the processor has spent on the program so far.)
+(`clock()` from `time.h` says how much time the processor has spent on the program so far. It counts in small units, and `CLOCKS_PER_SEC` says how many of them make a second.)
 
 The numbers on your computer will be different, but the second way is always clearly slower. In [Grids](05-04-grids.md), you were promised an explanation. It leads you to the last secret of memory: between your variable and the memory chip lie several stations, and the address that you see is not even the real one.
 
@@ -86,7 +86,7 @@ along the row | fetch, 15 for free | fetch, 15 for free | ...
 down the column | fetch | fetch | fetch | ...
 ```
 
-That solves the riddle. Along the rows, one of 16 accesses has to wait. Down the columns, the next number is 16,000 bytes further. Every access needs a new line. And until you come to the second column, the first lines have long been pushed out again.
+That solves the riddle. Along the rows, one of 16 accesses has to wait. Down the columns, the next number is 16,000 bytes further. Every access needs a new line. And until you come to the second column, the first lines have long been pushed out again. (The second way is not 16 times slower, because the processor does not only wait. It works on several accesses at the same time.)
 
 This is called **locality**. A program is fast if it
 
@@ -102,7 +102,7 @@ If your recipe needs one ingredient from each of a hundred shops in turn, you sp
 :::
 
 ```quiz
-Q: Why is a loop over an array of `int` faster than one over a linked chain of single pieces from `malloc`, with the same number of elements?
+Q: Why is a loop over an array of `int` faster than one over many single pieces that each came from their own `malloc`, with the same number of elements?
 - [ ] An `int` in an array is smaller :: It has the same size.
 - [ ] `malloc` makes memory slower :: The memory is the same. The arrangement is different.
 - [x] In an array, the next elements arrive with the same cache line, and the single pieces lie scattered :: Yes.
@@ -127,7 +127,8 @@ The addresses that a program sees are **virtual**. For each access, the processo
 
 ```flow alt="A program uses a virtual address. The page table of this process says in which physical page it lies. If there is an entry, the access is made. If not, the operating system decides: provide a page, or stop the program."
 virtual address -> page table of this process: is there an entry? -yes-> physical address in the RAM
-page table of this process: is there an entry? -no-> the system decides: provide a page, or SIGSEGV
+page table of this process: is there an entry? -no-> was this area promised to the program? -yes-> provide a page
+was this area promised to the program? -no-> SIGSEGV
 ```
 
 This explains many things that you have already seen:
@@ -138,7 +139,7 @@ This explains many things that you have already seen:
 - **There can be huge gaps** between heap and stack. Only the pages that are used need an entry.
 - **Libraries are shared.** The code of `printf` exists only once in the memory. In every process, an entry leads to it.
 
-And there is one more effect: memory is provided *only when you use it*. `malloc` with 100 MB first gives you only the promise. The pages come with the first write:
+And there is one more effect: memory is provided *only when you use it*. `malloc` with 100 MB first gives you only the promise: the system notes down that this area belongs to you. The pages come with the first write. (You need not understand the function `resident_mb`. It reads from the system how much real memory the program occupies.)
 
 ```c file=promise.c varying-output
 #include <stdio.h>
@@ -281,7 +282,7 @@ With the wire in your hand, you understand at once why a cache has to be close t
 
 ## A more useful example [Deeper]
 
-Often, one can keep the rows and columns, and only change the order in which one goes through them. When multiplying two tables (matrices), one learns the three loops in the order `i, j, k`. In the innermost one, `b[k][j]` jumps from row to row. If one exchanges the two inner loops, all accesses run along the rows:
+Often, one can keep the rows and columns, and only change the order in which one goes through them. This section is for readers who know the multiplication of matrices from mathematics. The others can skip it. One learns the three loops in the order `i, j, k`. In the innermost one, `b[k][j]` jumps from row to row. If one exchanges the two inner loops, all accesses run along the rows:
 
 ```c file=matrix.c
 #include <assert.h>
@@ -333,8 +334,8 @@ Try it with `N = 1000`, and measure both parts. The difference is considerable, 
 
 - The translation itself needs a cache as well, the **TLB**. It holds some hundred to some thousand entries. If you jump through a large area with steps of 4096 bytes, each access misses this one, too. For large data, there are *huge pages* of 2 MB.
 - A cache is not completely free in where it puts a line. Addresses at a distance of a certain power of two compete for the same few places. So a grid with 4096 columns can be much slower than one with 4097.
-- If two threads write to different variables in the same cache line, the line wanders back and forth between the cores (*false sharing*). For this, one needs `alignas(64)`.
-- After `fork`, parent and child share all pages at first. Only when one of them writes is this page copied (*copy on write*).
+- If two cores of the processor write to different variables in the same cache line, the line wanders back and forth between them (*false sharing*). For this, one needs `alignas(64)`.
+- If a process creates a copy of itself, both share all pages at first. Only when one of them writes is this page copied (*copy on write*).
 - The size of a page is not the same everywhere. Apple's processors use 16 KB. `sysconf(_SC_PAGESIZE)` tells you.
 - With `perf stat -e cache-misses ./program`, Linux counts the misses, if the hardware and the rights allow it. In a virtual machine, this is often not possible. (It was not tried out for this book.)
 
@@ -486,7 +487,7 @@ Page 0 has no entry: that is the crash with `NULL`.
 :::
 
 ::: exercise 3 Repair the slow and wrong table
-This program should find the largest value of each *row* and print the sum of them. It is slow, because it goes down the columns, and it is also wrong. Repair both. There are three mistakes. It should print `sum of the largest: 5498500`. Save it as `ex3.c`.
+This program should find the largest value of each *row* and print the sum of them. It is slow, because both of its loops go down the columns, and it is also wrong. Repair everything: the order in both places, and the comparison. It should print `sum of the largest: 5498500`. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -566,7 +567,7 @@ sum of the largest: 5498500
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that turns a large grid round its diagonal: `to[c][r] = from[r][c]`. One of the two is always read or written down the columns. The remedy: work in *blocks* of 16 x 16. Within a block, everything fits into the cache.
+Write a program `ex4.c` that turns a large grid round its diagonal: `to[c][r] = from[r][c]`. One of the two is always read or written down the columns. The remedy: work in *blocks* of 16 x 16. Such a block touches only 16 rows, so about 16 to 32 lines on each side. They all fit into the cache, and each of them is used completely before it is pushed out.
 
 Write two functions, `transpose_simple` and `transpose_blocks`, for a grid of 1000 x 1000 `int`s. (1000 is not divisible by 16. Think of the edge.) Fill the source with `r * 1000 + c`. Check with `memcmp` that both results are equal, and with `assert` that `to[7][3]` is 3007. Print `Both are equal.` After that, measure both for yourself.
 
@@ -644,7 +645,7 @@ rows    960 hits
 columns 0 hits
 ```
 
-Then try a grid of 32 x 33 (33 columns). What changes, and why?
+Then try a cache with 128 places in place of 8. What changes for the columns, and why?
 
 ::: hint
 The state is an array with 8 numbers of lines. At the beginning, none of the places must contain a valid line, so use a special value.
@@ -717,7 +718,9 @@ rows    960 hits
 columns 0 hits
 ```
 
-Down the columns, 32 rows compete for 8 places, and with 32 columns even for only 4 of them. Each line has been pushed out again before its next element is needed. Not a single hit, although the cache has 8 places.
+With 128 places, all 64 lines of the grid fit into the cache. Then the columns also reach 960 hits. That is why the order does not matter for small grids.
+
+With 8 places, it is different. Down the columns, 32 rows compete for 8 places, and with 32 columns even for only 4 of them. Each line has been pushed out again before its next element is needed. Not a single hit, although the cache has 8 places.
 :::
 :::
 

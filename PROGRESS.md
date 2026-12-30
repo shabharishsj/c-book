@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Finish 07-08 and 07-99** (Part 7 wrap-up): newbie reviews, browser check, Part 7 rows in the tables below. Then write 08-01.
+**Finish 07-99** (Part 7 wrap-up): newbie review, Part 7 rows in the tables below (browser check done). 08-01 is drafted. Then review 08-01 and write 08-02.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 08-01, Baggerly and Coombes, the gene lists shifted by one line, 2009: arxiv.org/abs/1010.1092, bioinformatics.mdanderson.org/Supplements/ReproRsch-Chemo
 - 07-99, names in a Word file, February 2003: seclists.org/politech/2003/Jun/105, oreilly.com/library/view/internet-forensics/059610006X/ch08s02.html
 - 07-08, Grace Hopper's nanoseconds: si.edu/es/object/nanoseconds-associated-grace-hopper:nmah_692464
 - 07-07, MariaDB, misaligned stores and the vectorizer, 2013: gcc.gnu.org/bugzilla/show_bug.cgi?id=58039
@@ -172,7 +173,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - Kit: only Edge was tried with pages opened from disk; Firefox, Safari and a screen reader
   were not. QEMU has not run a program yet (needed before Part 16).
 
-- Browser checks of Parts 1 to 6, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
+- Browser checks of Parts 1 to 7, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
   mode and phone width were fine in the built-in browser.
 - 06-14: line endings and encodings on Windows and the MSVC option /utf-8 are described, not run.
 - 01-08: Clang and MSVC are described, not run (not installed).
@@ -503,7 +504,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 07-05-the-stack-up-close | The stack up close | reviewed
 - 07-06-how-a-heap-works | How a heap works | reviewed
 - 07-07-alignment | Alignment | reviewed
-- 07-08-virtual-memory-and-cache | Virtual memory and cache | todo
+- 07-08-virtual-memory-and-cache | Virtual memory and cache | reviewed
 - 07-99 Part 7 wrap-up - todo
   - Project: hex dump of memory (stand-alone tool)
 

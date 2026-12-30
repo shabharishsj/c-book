@@ -291,9 +291,9 @@ Before finishing a chapter, check its text against its lines here and update the
 07-07 | reviewed | _Alignof
 07-07 | reviewed | max_align_t
 07-07 | reviewed | aligned_alloc
-07-08 | todo | virtual vs physical memory
-07-08 | todo | cache basics
-07-08 | todo | PC vs microcontroller memory
+07-08 | reviewed | virtual vs physical memory
+07-08 | reviewed | cache basics
+07-08 | reviewed | PC vs microcontroller memory
 07-99 | todo | part project and mixed revision quiz
 
 ## Part 8: Custom types
