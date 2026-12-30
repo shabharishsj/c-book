@@ -19,7 +19,7 @@ static inline void put_u32(uint8_t *out, uint32_t value)
 
 static inline uint16_t get_u16(const uint8_t *in)
 {
-    return (uint16_t)(in[0] | in[1] << 8);
+    return (uint16_t)(in[0] | (uint32_t)in[1] << 8);
 }
 
 static inline uint32_t get_u32(const uint8_t *in)

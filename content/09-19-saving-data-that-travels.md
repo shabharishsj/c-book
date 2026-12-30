@@ -26,7 +26,7 @@ int main(void)
 3892510720
 ```
 
-Both have calculated correctly. The bytes in the file do not say in which *order* they are meant to be read. Whoever wrote the file knew it. And if they have not told anybody, the file is a riddle.
+Both have calculated correctly. (On a PC, `memcpy` and `fread` take the first byte as the lowest one. A computer that does it the other way round would print 1000 here.) The bytes in the file do not say in which *order* they are meant to be read. Whoever wrote the file knew it. And if they have not told anybody, the file is a riddle.
 
 Data that stays in your program can look however it likes. But as soon as it *travels*, to another computer, through a cable, or simply into the future, it needs a written agreement. This is called a **format**.
 
@@ -79,7 +79,7 @@ static inline void put_u32(uint8_t *out, uint32_t value)
 
 static inline uint16_t get_u16(const uint8_t *in)
 {
-    return (uint16_t)(in[0] | in[1] << 8);
+    return (uint16_t)(in[0] | (uint32_t)in[1] << 8);
 }
 
 static inline uint32_t get_u32(const uint8_t *in)
@@ -115,11 +115,22 @@ int main(void)
 e8 03 00 00 cd ab
 ```
 
+Follow the number 1000 through `put_u32`. In hex, it is `0x000003e8`:
+
+| Code | Result | Why |
+|---|---|---|
+| `value & 0xff` | `e8` | the mask keeps the lowest 8 bits |
+| `value >> 8 & 0xff` | `03` | `000003e8` moved by two hex digits is `00000003` |
+| `value >> 16 & 0xff` | `00` | only zeros are left |
+| `value >> 24` | `00` | the same |
+
+`get_u32` goes the other way. It pushes each byte back to its place and joins them with `|`. The bytes that are shifted are first converted to `uint32_t`, so that there is room for the result. `in[0]` stays where it is, and needs no conversion.
+
 Why does this work everywhere? Because `value >> 8` calculates with the *number*, and not with its bytes in memory. The number 1000 is the same on every computer. Only its picture in the memory is different.
 
 How your own computer does it is therefore of no importance at all. You need no `#if` for it, and no question "am I little-endian?". Whoever writes such a question into their program has usually chosen the wrong way.
 
-Negative numbers go through the unsigned type: `put_u32(out, (uint32_t)value)`, and back with `(int32_t)get_u32(in)`. For `double`, one copies the bits into a `uint64_t` with `memcpy`, and stores this one.
+Negative numbers go through the unsigned type: `put_u32(out, (uint32_t)value)`, and back with `(int32_t)get_u32(in)`. For a `double`, copy its bits into a `uint64_t` with `memcpy`, and store that number in eight bytes, in the same way. You will do this in exercise 2.
 
 ::: mental-model A letter abroad
 Within your family, you say: "Come at half past six on the third." Everybody knows which month, which part of the day, and where. If you write to a stranger in another country, you write: "2027-02-03, 18:30, Berlin time." You leave nothing open that could be understood in two ways there.
@@ -156,10 +167,9 @@ Each part has its purpose:
 - **Identification** at the front. So the program recognises a wrong file at once.
 - **Version.** If something changes, an old program can say "I do not know this" in place of reading nonsense.
 - **Number before the data.** So the reader knows how much is to come.
-- **Checksum.** It recognises files that were damaged or are incomplete. The simple sum here finds many errors, but not all (swapped bytes, for example). Real formats use a CRC. See [Part 17](17-08-uart.md).
+- **Checksum.** It recognises files that were damaged or are incomplete. The simple sum here finds many errors, but not all (swapped bytes, for example). Real formats often use a CRC, a checksum in which the *position* of each bit counts too. See [Part 17](17-08-uart.md).
 
 ```c file=thermo.c
-#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -275,7 +285,7 @@ Look at `decode` once more. It reads *nothing* that it has not checked before. T
 4. **Is the checksum right?**
 5. Only then use the data. And even then: is a temperature of 3000 degrees possible?
 
-The third point is the most important one. "Number of elements: 60000", but the file has only 20 bytes: whoever believes this reads far beyond the end of the buffer. A large part of all security holes in programs that open pictures, fonts or documents is of exactly this kind. You remember Heartbleed from [Arrays](05-02-arrays.md): there, too, a program believed a length that somebody else had written into the message.
+The third point is the most important one. "Number of elements: 60000", but the file has only 20 bytes: whoever believes this reads far beyond the end of the buffer. Many security holes in programs that open pictures, fonts or documents are of exactly this kind. You remember Heartbleed from [Arrays](05-02-arrays.md): there, too, a program believed a length that somebody else had written into the message.
 
 The rule: **every length that comes from outside is a claim, and not a fact.**
 
@@ -313,34 +323,51 @@ A device stores its settings in the flash memory. After an update of the firmwar
 
 int main(void)
 {
-    /* the first byte says how many follow */
+    /* the first byte says how many letters follow */
     const uint8_t message[] = {9, 'H', 'i', '!'};
-    const uint8_t secret[] = {'p', 'a', 's', 's', 'w', 'd'};
-    int beyond = 0;
 
     for (int i = 1; i <= message[0]; i++) {
-        if ((size_t)i >= sizeof message) {
-            beyond++;           /* here, the next byte would be somebody else's */
-        } else {
-            printf("%c", message[i]);
-        }
+        printf("%c", message[i]);
     }
-    printf("\n%d bytes of something else would be sent as well\n", beyond);
-    (void)secret;
+    printf("\n");
     return 0;
 }
 ```
 
-```output for=believe.c
-Hi!
-6 bytes of something else would be sent as well
+```output for=believe.c tool=sanitizer match="believe\.c:10:\d+: runtime error: index 4 out of bounds"
+believe.c:10:29: runtime error: index 4 out of bounds for type 'uint8_t [4]'
 ```
 
-**What you see:** the message claims to have 9 letters, but there are only 3.
+**What you see:** the sanitizer stops the program as soon as it asks for a fifth byte. There are only four.
 
-**Why:** the length was written by the sender. They can write whatever they like.
+**Why:** the message claims to have 9 letters, but there are only 3. The length was written by the sender, and they can write whatever they like. Without the sanitizer, this is undefined behaviour. What often happens is that the program prints whatever lies in memory behind the message. A server would send it to a stranger: with bad luck, a password.
 
-**Fixed:** `if (message[0] != size - 1)`, refuse.
+**Fixed:** ask how many bytes have *really* arrived, and refuse if the claim does not fit.
+
+```c file=believe-fixed.c
+#include <stdint.h>
+#include <stdio.h>
+
+int main(void)
+{
+    const uint8_t message[] = {9, 'H', 'i', '!'};
+    const size_t arrived = sizeof message;
+
+    if (arrived < 1 || message[0] != arrived - 1) {
+        printf("refused: the length is wrong\n");
+        return 0;
+    }
+    for (int i = 1; i <= message[0]; i++) {
+        printf("%c", message[i]);
+    }
+    printf("\n");
+    return 0;
+}
+```
+
+```output for=believe-fixed.c
+refused: the length is wrong
+```
 
 **How to avoid it:** compare every length with what has *really* arrived, before you use it.
 :::
@@ -389,7 +416,7 @@ Some shorter ones:
 - **Testing only with your own files.** Cut one off in the middle, turn one byte round, take an empty one. A good test tries *every* length from 0 to the full one.
 
 ::: wondering
-**Are there ready-made functions for the byte order?** For the network order, `htonl` and `ntohl` (POSIX), and in C23 a header `stdbit.h` with which one can ask for the order. The small functions with shifts are just as fast: the compiler recognises them, and makes one or two instructions out of them.
+**Are there ready-made functions for the byte order?** For the network order, `htonl` and `ntohl` (POSIX), and in C23 a header `stdbit.h` with which one can ask for the order. The small functions with shifts are not slower: with `-O2`, the GCC of this book turns the four lines of `put_u32` into one single instruction on a PC.
 
 **Should I invent a format of my own at all?** Often not. For settings: simple text. For tables: CSV. For nested data: JSON. For a lot of data that has to be searched: SQLite. A format of your own is worthwhile for small devices and for protocols.
 
@@ -468,8 +495,8 @@ This program does not know any humidity. And yet it reads the new file, because 
 ## The exact rules [Expert]
 
 - The C standard does not fix the byte order. There can even be mixed forms.
-- `(int16_t)value` for a `uint16_t` above 32767 is implementation-defined up to C17, and gives the expected result with all usual compilers. Since C23, two's complement is prescribed.
-- `in[1] << 24` with a `uint8_t` is dangerous: it is first promoted to `int`, and with a value from 128 on, the shift goes into the sign bit. This is undefined. That is why there is the cast to `uint32_t` *before* shifting.
+- `(int16_t)value` for a `uint16_t` above 32767 is implementation-defined. GCC promises the expected result. C23 prescribes two's complement for storing signed numbers, but leaves this conversion implementation-defined.
+- `in[3] << 24` without a cast is dangerous. The `uint8_t` is first promoted to `int`, and from 128 on, the result no longer fits into an `int` of 32 bits. This is undefined. That is why `bytes.h` converts to `uint32_t` *before* shifting. On chips whose `int` has 16 bits, the same happens with `in[1] << 8`.
 - The number of digits with which a `double` survives the way through text is called `DBL_DECIMAL_DIG` (17). `%a` writes it exactly in hexadecimal.
 - `strtod` and `printf` use the decimal point of the current locale. A program that calls `setlocale` can suddenly write commas. See Part 10.
 
@@ -665,6 +692,8 @@ All tests passed.
 ::: exercise 3 Repair the reader
 A message consists of an identification `M`, a length (1 byte), and the text. `read_message` should accept the first one, and refuse the other three. At the moment, it is much too trusting. There are three mistakes. Save it as `ex3.c`.
 
+In the tests, `\x05` inside a string is one single byte with the value 5. So `"M\x05Hello"` is 7 bytes long: `M`, the length 5, and five letters.
+
 ```c file=ex3-starter.c starter
 #include <stdbool.h>
 #include <stdint.h>
@@ -787,7 +816,19 @@ Write a program `ex4.c` with two versions of a format for the settings of a radi
 - Version 1: `RADI`, version (u16) = 1, volume (u8, 0 to 10)
 - Version 2: `RADI`, version (u16) = 2, volume (u8, 0 to 10), station (u32, in kilohertz)
 
-All numbers are little-endian. Write `encode` (always version 2) and `decode` (both). If the station is missing, it is 100000. `decode` returns `false` for everything else: a wrong length, identification or version, a volume above 10.
+All numbers are little-endian. Use `bytes.h` from this chapter: copy it into the same folder. Start with these declarations:
+
+```c
+struct radio {
+    uint8_t volume;             /* 0 to 10 */
+    uint32_t station;           /* kilohertz */
+};
+
+static void encode(const struct radio *r, uint8_t out[11]);
+static bool decode(const uint8_t *in, size_t size, struct radio *r);
+```
+
+`encode` always writes version 2. `decode` reads both versions, and stores the result in `*r`. If the station is missing, it is 100000. `decode` returns `false` for everything else: a wrong length, identification or version, a volume above 10.
 
 Test with `assert`: the way there and back; an old file with version 1; every shortened form of a version 2 file is refused; version 3 is refused. Then print the bytes of volume 7, station 98500:
 

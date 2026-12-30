@@ -363,7 +363,7 @@ The types with exact sizes, such as `int32_t`, have no padding, and they use two
 
 ## Reading a pattern as another type [Expert]
 
-If you convert a negative number into an unsigned type, the result is defined exactly: add or subtract "largest value plus one" until it fits. For two's complement, that means that the bits stay as they are. In the other direction, from unsigned to signed, the result is implementation-defined if the number does not fit. GCC documents that it also keeps the bits. C23 makes this the rule for all.
+If you convert a negative number into an unsigned type, the result is defined exactly: add or subtract "largest value plus one" until it fits. For two's complement, that means that the bits stay as they are. In the other direction, from unsigned to signed, the result is implementation-defined if the number does not fit. GCC documents that it also keeps the bits. C23 did not change this rule: it only fixed two's complement as the way of storing.
 
 `INT_MIN / -1` is undefined for the same reason as `-INT_MIN`. On the usual processors of PCs, it even stops the program with the same message as a division by zero. `INT_MIN % -1` is undefined as well, although the result would be 0.
 

@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Review 09-19** with the newbie (drafted, passes the check), fix the doubts, then write 09-20 and the Part 9 wrap-up 09-99 (thermostat v5: several files with saved settings, from the solution of 08-99). After that: Recall bank rows for 09-01 to 09-20, analogies and terms for 09-19 and 09-20, browser check of 09-18 to 09-99.
+**Write 09-20** (arguments and environment), then the Part 9 wrap-up 09-99 (thermostat v5: several files with saved settings, from the solution of 08-99). In the wrap-up session also: Recall bank rows for 09-01 to 09-18, and a browser check of 09-18 to 09-99.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat (v5, 09-99) starts from the solution of 08-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 04-07 and 09-19, unsigned to signed in C23 is still implementation-defined: N3220, 6.3.1.3 (read; 04-07 corrected 2026-12-30)
 - 09-19, Danny Cohen, On Holy Wars and a Plea for Peace, 1 April 1980 (read): rfc-editor.org/ien/ien137.txt
 - 09-18, ext4 and the zero-length files, 2009: thunk.org/tytso/blog/2009/03/12/delayed-allocation-and-the-zero-length-file-problem, answers.launchpad.net/bugs/317781
 - 09-16, Toy Story 2 nearly deleted, 1998 (accounts differ in details): thenextweb.com/news/how-pixars-toy-story-2-was-deleted-twice-once-by-technology-and-again-for-its-own-good
@@ -319,6 +320,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | file position | a book and a finger | two people can have a finger in it | 09-16 |
 | buffer | a letter basket by the door | the post office has a basket, too | 09-17 |
 | binary records | cassette and numbered cinema seats | nothing can be inserted in the middle | 09-18 |
+| file format | a letter abroad that leaves nothing open | a file cannot be asked | 09-19 |
 | fixing the first error | following directions through a town; after one wrong turn all later steps look wrong | GCC tries to find its way back | 01-05 |
 | binary | light switches with 8, 4, 2, 1 painted above | memory loses its bits without power; bits do not say what they mean | 01-06 |
 | planning | a drawing before the house | code is easier to change than a house | 01-07, 01-99 |
@@ -430,6 +432,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 09-16 | stream, `fopen` modes, `fclose`, `ferror`, `feof`, `ungetc`, `fscanf` |
 | 09-17 | full, line and no buffering, `fflush`, `setvbuf`, `fsync` (named), orientation |
 | 09-18 | `fwrite`, `fread`, `fseek`, `ftell`, `rewind`, `rename`, `tmpfile`, safe replacing |
+| 09-19 | format, serialising, little-endian, big-endian, network byte order, identification, version, checksum, CRC (named), `%.17g`, [Deeper] TLV blocks, fuzzing (named) |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -512,6 +515,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 08-08 | remember `next`, then free | `sizeof` works on an announced type | question |
 | 08-09 | request `sizeof *p + n`; back with `offsetof` in bytes | `*b = *a` copies the flexible part | code to read |
 | 08-10 | free blocks remember each other | sanitizers find mistakes in a pool | scenario |
+| 09-19 | store values byte by byte, not memory; a length from outside is a claim | reading numbers needs to know the byte order of your own computer | question |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -666,7 +670,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 09-16-reading-and-writing-files | Reading and writing files | reviewed
 - 09-17-buffering | Buffering | reviewed
 - 09-18-binary-files-and-positions | Binary files and positions | reviewed
-- 09-19-saving-data-that-travels | Saving data that travels | todo
+- 09-19-saving-data-that-travels | Saving data that travels | reviewed
 - 09-20-arguments-and-environment | Arguments and environment | todo
 - 09-99 Part 9 wrap-up - todo
   - Project: thermostat v5: several files with saved settings
