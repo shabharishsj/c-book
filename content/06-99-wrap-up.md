@@ -77,9 +77,9 @@ The number behind `-t` must be from 1 to 1000. What about `-t`, `-t x` and `-t 0
 The program reads *one character at a time* with `getchar`. So lines can be as long as they like. It only has to remember whether it is *in a word* at the moment, and which letters it has collected:
 
 ```flow alt="Read a character. Does it belong to a word? If yes, append it to the current word. If no: was there a word? Then the word is finished and is entered into the table. Then the next character."
-read a character -> belongs to a word? -yes-> append it to the current word -> read a character
-belongs to a word? -no-> was there a word? -yes-> enter it into the table -> read a character
-was there a word? -no-> read a character
+Read the next character -> Does it belong to a word? -yes-> Append it to the current word -> Read the next character
+Does it belong to a word? -no-> Was there a word just before it? -yes-> The word is finished: enter it into the table -> Read the next character
+Was there a word just before it? -no-> Read the next character
 ```
 
 The table consists of two arrays that belong together: `words[i]` is a word, and `counts[i]` says how often it occurred.
@@ -90,7 +90,16 @@ int counts[MAX_WORDS];
 size_t used;
 ```
 
-For sorting, there is a trick. If you exchanged the words themselves, you would have to keep both arrays in step. It is easier to sort a *third* array that contains only the numbers of the rows, `order[0]`, `order[1]` and so on. You have met this idea with [the texts](06-06-pointers-to-pointers.md): the data stay where they are, and only the order changes.
+For sorting, there is a trick. If you exchanged the words themselves, you would have to keep both arrays in step. It is easier to sort a *third* array that contains only the numbers of the rows, `order[0]`, `order[1]` and so on. You have met this idea with [the texts](06-06-pointers-to-pointers.md): the data stay where they are, and only the order changes. For the cat text, sorted by the number:
+
+```layers alt="The rows of the table: row 0 is the, 4 times. Row 1 is cat, 2 times. Row 2 is saw, 2 times. Row 3 is dog, 2 times. Row 4 is too, once. After sorting by number and then by the alphabet, order contains 0, 1, 3, 2, 4."
+Row | 0 | 1 | 2 | 3 | 4
+`words` | the | cat | saw | dog | too
+`counts` | 4 | 2 | 2 | 2 | 1
+`order`, sorted | 0 | 1 | 3 | 2 | 4
+```
+
+`order` says: print row 0 first, then row 1, then row 3, then row 2, then row 4. So "dog" comes before "saw", although it stands behind it in the table.
 
 ::: mental-model The box of index cards
 Imagine the text being read aloud to you. In front of you stands a box with cards, one for each word. If you hear "cat", you look for the card and make one more mark on it. If there is none, you write a new one. At the end, you put the cards into the order that somebody asks for.
