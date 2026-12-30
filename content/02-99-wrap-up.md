@@ -22,7 +22,7 @@ At the beginning of this part, your programs could only repeat fixed texts. Now 
 | explain the difference between `=` and `==`? | [True, false and comparing](02-07-true-false-and-comparing.md) |
 | name three cases of undefined behaviour? | [When C makes no promise](02-08-when-c-makes-no-promise.md) |
 
-Which type for which value? This picture covers nearly everything so far:
+Which type for which value? These questions cover nearly everything so far:
 
 ```flow alt="Is it a yes or no? Then bool. Is it a single character? Then char. Do you count it? Then int. Do you measure it? Then double."
 Yes or no? -yes-> bool
@@ -31,11 +31,13 @@ Do you count it? -yes-> int
 Do you measure it? -yes-> double
 ```
 
+If you measure something, but only in whole units, such as full minutes or whole centimetres, an `int` is fine as well. Then you can also use `/` and `%` to split it.
+
 ## Project: a unit converter [Core]
 
 You will write a program that converts five values into other units. The values are fixed: they stand in variables at the top of the program. (From Part 3 on, the user will be able to type them.)
 
-This is the finished output:
+This is the finished output. The kilometres have three digits after the point, the miles two, and the other results one:
 
 ```
 UNIT CONVERTER
@@ -65,7 +67,7 @@ Then decide on the type of each variable. The height is given as a whole number 
 
 ### Step 2: build it in pieces
 
-1. Create `my-work/02-99/ex1.c` with the frame and the title. Compile it and run it.
+1. Create `my-work/02-99/ex1.c` with `#include`, `main` and `return 0;`. Print the title and the line of 38 dashes. Compile it and run it.
 2. Declare the variables for the five values, with units in their names, such as `height_cm`.
 3. Add *one* conversion, print it, and compare it with your calculator. Begin with the time, because you have done it before.
 4. Then do the byte, the temperature and the distance.
@@ -143,7 +145,7 @@ The script checks only one set of values. A good test uses others, for which you
 | `celsius` | 0, then 100 | 32.0, then 212.0 |
 | `celsius` | -40 | -40.0; it is the same in both units |
 | `total_minutes` | 59, 60 and 61 | 0 h 59 min, 1 h 0 min, 1 h 1 min |
-| `distance_km` | 1.609344 | 1.00 miles |
+| `distance_km` | 1.609344 | 1.00 miles (the kilometres are shown as 1.609) |
 | `byte` | 255 | 0xff |
 
 Look at the values around 60. Mistakes like to hide at such limits.

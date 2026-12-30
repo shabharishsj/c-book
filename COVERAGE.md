@@ -71,7 +71,7 @@ Before finishing a chapter, check its text against its lines here and update the
 02-07 | reviewed | = vs ==
 02-08 | reviewed | undefined behaviour introduced early
 02-08 | reviewed | unspecified and implementation-defined, first look
-02-99 | todo | part project and mixed revision quiz
+02-99 | reviewed | part project and mixed revision quiz
 
 ## Part 3: Control flow
 03-01 | todo | if

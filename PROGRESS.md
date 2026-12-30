@@ -1,10 +1,9 @@
 # Progress
 
 ## Next step
-**Write 02-01** (Variables and int). Last finished section: none.
-No warm-up. Include a true story (planned: Ada Lovelace's Note G, 1843; its table had columns for variables and a swapped division).
-Other planned stories: Patriot clock 1991 for 02-05 (gao.gov imtec-92-26), Ariane 5 1996 for 04-08
-(csapp.cs.cmu.edu/2e/docs/ariane5rep.html).
+**Write 03-03** (Reading input with scanf), after the newbie review of 03-01 and 03-02, which are
+drafted and pass the check. No warm-up. True stories planned: AT&T outage 1990 (`break` in a `switch`)
+for 03-04, Zune 30 on 31 December 2008 for 03-05, Ariane 5 for 04-08.
 
 ## Approvals and feedback
 - 2026-12-30: "Keep performing your work until we hit the usage limit": several chapters in a row are
@@ -134,6 +133,16 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | terminal | a chat with your computer | a friend guesses what you mean, a terminal does not; it may not ask "are you sure?" | 01-02 |
 | working directory | standing in a room of a building; `cd` walks through a door | `cd` can jump straight to any folder | 01-03 |
 | program, process and computer | recipe, cooking, kitchen: storage = shelf, memory = worktop, processor = cook | the cook understands the dish | 01-04 |
+| variable | a locker with a name on the door; one value inside; never empty | reading only copies the value | 02-01 |
+| comment | a pencil note in the margin of a cookbook | a note stays true, code changes | 02-02 |
+| format string | a printed form with blank fields | printf does not notice a wrong value | 02-03 |
+| remainder | the hands of a clock | a clock shows 12 for 0; negative numbers | 02-04 |
+| double | a ruler with fine marks; a value lies on a mark | the marks get further apart for large numbers | 02-05 |
+| characters | a drawer of numbered stamps | there are more than 128 characters | 02-06 |
+| `=` and `==` | an order and a question | both have a value, so the compiler may not notice | 02-07 |
+| undefined behaviour | the guarantee on a drill used as a hammer | in C you often do not notice | 02-08 |
+| `if` and `else` | a railway switch | a condition is worked out again each time | 03-01 |
+| `&&` and `\|\|` | two doors in a row, two doors side by side | an expression can do something, a door cannot | 03-02 |
 | fixing the first error | following directions through a town; after one wrong turn all later steps look wrong | GCC tries to find its way back | 01-05 |
 | binary | light switches with 8, 4, 2, 1 painted above | memory loses its bits without power; bits do not say what they mean | 01-06 |
 | planning | a drawing before the house | code is easier to change than a house | 01-07, 01-99 |
@@ -153,6 +162,14 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 01-06 | bit, decimal, binary, place value, byte (0 to 255), hexadecimal, `0x`, `od -An -tx1`, `$((2#1101))`, `printf '%x'` in the shell, ASCII (one line), kilobyte, [Deeper] KiB, [Expert] octal, permissions as 755 |
 | 01-07 | input and output of a problem, algorithm, tracing, off-by-one error, [Deeper] pseudocode, flowchart |
 | 01-08 | assembly language, Unix, kernel, portability, C standard, ISO, C89 to C23, extension, open source, Clang, MSVC, [Deeper] trigraph, [Expert] implementation, conforming, hosted, freestanding |
+| 02-01 | variable, declaration, type, `int`, assignment, `%d`, initialising, uninitialised, definition (in GCC messages), lvalue, left operand, undefined behaviour (named), address (ignore until Part 6) |
+| 02-02 | comment (`//`, `/* */`), commenting out, indentation, identifier, keyword, data sheet, [Deeper] reserved names, [Expert] digraphs, `iso646.h` |
+| 02-03 | format string, format specifier, `%f %s %c %x %%`, string, width, field, flags `-` and `0`, precision, argument of a function, `double` (named), [Deeper] `+`, space, `#`, `*`, `puts`, value of `printf` |
+| 02-04 | operator, operand, expression, integer division, remainder, modulo, precedence, compound assignment, increment, decrement, `-fsanitize=undefined`, [Deeper] negative remainders, `++x` and `x++` |
+| 02-05 | `double`, floating-point number, literal, `1.5e3`, cast, rounding with + 0.5, [Expert] IEEE 754 |
+| 02-06 | `char`, character constant, ASCII, `'\t'`, `'\''`, `'\0'`, digit minus `'0'`, [Deeper] all escapes, `\x41`, `\101`, [Expert] signed or unsigned `char` |
+| 02-07 | comparison operators, true, false, `bool`, `stdbool.h`, header, [Expert] `_Bool` |
+| 02-08 | undefined, unspecified, implementation-defined, overflow, optimising, `-O2`, sanitizer, [Deeper] constraint, [Expert] `-fwrapv` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -165,6 +182,14 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 01-06 | places are worth 1, 2, 4, 8; one hex digit is four bits | a byte goes up to 256; 0x20 is 20 | question |
 | 01-07 | examples and steps first, then trace, then code | 10 m of fence with a post every 2 m needs 5 posts | real bug |
 | 01-08 | C is close to the machine but portable; the standard is a document | the compiler decides what C is | true story |
+| 02-01 | `=` stores a copy once; give every variable a first value | variables stay connected; new variables are 0 | finished demo |
+| 02-02 | layout and comments are for people only | indentation decides what belongs together | real bug |
+| 02-03 | the letter must match the value; width is a minimum | `%2f` gives two digits; numbers are cut | finished demo |
+| 02-04 | `int / int` cuts; `%` is the rest; multiply first | `18 / 20 * 100` is 90 | question |
+| 02-05 | one operator at a time; 0.1 is not stored exactly | `double x = 1 / 2` is 0.5; `int` rounds | question |
+| 02-06 | a character is a number; `'7' - '0'` is 7 | `'7'` is 7 | question |
+| 02-07 | 0 is false, everything else is true; `==` asks, `=` changes | GCC always warns about `=` | real bug |
+| 02-08 | undefined means no promise at all | "it works, so it is right" | broken program |
 | 06-02 (pilot) | pass an address to let a function change your variable | swapping the pointers swaps the values | broken program |
 
 ## Saved quiz questions
@@ -216,7 +241,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 02-07-true-false-and-comparing | True, false and comparing | reviewed
 - 02-08-when-c-makes-no-promise | When C makes no promise | reviewed
   - Note: Introduce undefined behaviour early; full detail is in 13-02.
-- 02-99 Part 2 wrap-up - todo
+- 02-99 Part 2 wrap-up - reviewed
   - Project: unit converter with fixed values
 
 ### Part 3: Control flow
