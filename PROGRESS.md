@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 11-07 (CMake first steps)**.
+**Write 11-08 (CMake libraries and folders)**.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10-99 (eight modules).
@@ -115,6 +115,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 11-07, CMake, Kitware and the National Library of Medicine, 1999 (read): aosabook.org/en/v1/cmake.html
+- 11-07, Ninja and Chrome, Evan Martin, 2010 (read): aosabook.org/en/posa/ninja.html
 - 11-06, Peter Miller, Recursive Make Considered Harmful, 1997 (reprint of 2006 read): accu.org/journals/overload/14/71/miller_2004
 - 11-05, Stuart Feldman, Steve Johnson and make, about 1976 (read): tuhs.mirrorservice.org/Documentation/OralHistory/transcripts/feldman.htm; the tab: linuxtopia.org/online_books/programming_books/art_of_unix_programming/ch15s04.html
 - 11-04, Raspbian, armel and armhf, 2012 (read; the pages give no date, the year is that of the first Raspberry Pi): raspbian.org/RaspbianAbout, raspbian.org/RaspbianFAQ
@@ -407,6 +409,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | security options | a net under a tightrope | the net catches only some falls | 11-04 |
 | make | a cook who compares the times on the labels | the cook knows what belongs in a soup, make does not | 11-05 |
 | lists of headers | somebody who writes down each ingredient as it is taken from the shelf | the list exists only after the first cooking | 11-06 |
+| CMake | an architect who draws plans for the local building firm | an architect asks if a wish makes no sense | 11-07 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -531,6 +534,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 11-04 | `-fstack-protector-strong`, `_FORTIFY_SOURCE`, `-pie`, relro, cross-compiling, `arm-none-eabi-gcc`, `-mcpu`, `-mthumb`, FPU, `-mfpu`, `-mfloat-abi` (soft, softfp, hard), hosted and freestanding, `-ffreestanding`, `-nostdlib`, `libgcc`, `-Wstack-usage=`, `-Wdouble-promotion`, four sets of options, [Deeper] `-fhardened`, `-march`, `-mtune` |
 | 11-05 | `make`, Makefile, target, prerequisite, recipe, tab, `$(NAME)`, `CC`, `CFLAGS`, `CPPFLAGS`, `LDFLAGS`, `LDLIBS`, `$$`, `@`, `all`, `clean`, `.PHONY`, `-n`, `-B`, `-j`, `-f`, [Deeper] built-in rules, [Expert] `:=`, `?=`, `+=` |
 | 11-06 | pattern rule, `%`, stem, `$@`, `$<`, `$^`, `$(wildcard)`, replacement, `$(info)`, prerequisites behind `\|`, `-MMD -MP`, `.d` files, `-include`, `MODE ?=`, `ifeq`, `--trace`, messages of make, [Deeper] `$(shell)`, `.DELETE_ON_ERROR`, `ccache` |
+| 11-07 | CMake, `CMakeLists.txt`, generator, configure and build, `-S`, `-B`, `cmake --build`, `project`, `set`, `add_executable`, `target_compile_options`, `target_compile_definitions`, target, `CMAKE_BUILD_TYPE`, Debug, Release, RelWithDebInfo, MinSizeRel, Ninja, `--verbose`, [Deeper] `CMakeCache.txt` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -652,6 +656,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 11-04 | options turn "taken over" into "crashed"; the same `-m` options everywhere | the net replaces the check; without a library the compiler needs no functions | broken program |
 | 11-05 | a rule says what is made from what; times decide | a Makefile is a list of steps from top to bottom; `make` notices changed options | scenario |
 | 11-06 | one rule for all files; the compiler writes the lists of headers | a stale object file gives an error message | finished demo |
+| 11-07 | CMake writes build files; configure once, build often | without a build type you get a debug build; CMake is a kind of make | true story |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -833,7 +838,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 11-04-gcc-security-and-target-flags | GCC security and target flags | reviewed
 - 11-05-make-basics | Make basics | reviewed
 - 11-06-make-for-real-projects | Make for real projects | reviewed
-- 11-07-cmake-first-steps | CMake first steps | todo
+- 11-07-cmake-first-steps | CMake first steps | reviewed
 - 11-08-cmake-libraries-and-folders | CMake libraries and folders | todo
 - 11-09-cmake-options-tests-presets | CMake options, tests and presets | todo
 - 11-10-cmake-beyond-your-computer | CMake beyond your computer | todo

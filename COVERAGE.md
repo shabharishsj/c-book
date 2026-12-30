@@ -500,11 +500,11 @@ Before finishing a chapter, check its text against its lines here and update the
 11-06 | reviewed | pattern rules
 11-06 | reviewed | dependency flags (-MMD -MP)
 11-06 | reviewed | common Make errors
-11-07 | todo | why CMake exists
-11-07 | todo | CMakeLists.txt
-11-07 | todo | targets
-11-07 | todo | build types
-11-07 | todo | Ninja
+11-07 | reviewed | why CMake exists
+11-07 | reviewed | CMakeLists.txt
+11-07 | reviewed | targets
+11-07 | reviewed | build types
+11-07 | reviewed | Ninja
 11-08 | todo | CMake libraries
 11-08 | todo | include paths
 11-08 | todo | PUBLIC/PRIVATE/INTERFACE
