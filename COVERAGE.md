@@ -600,13 +600,13 @@ Before finishing a chapter, check its text against its lines here and update the
 13-17 | reviewed | C with C++
 13-17 | reviewed | extern "C"
 13-17 | reviewed | where the languages differ
-13-18 | todo | bool/true/false keywords
-13-18 | todo | nullptr
-13-18 | todo | static_assert keyword
-13-18 | todo | alignas and thread_local keywords
-13-18 | todo | binary literals
-13-18 | todo | digit separators
-13-18 | todo | empty initialiser {}
+13-18 | reviewed | bool/true/false keywords
+13-18 | reviewed | nullptr
+13-18 | reviewed | static_assert keyword
+13-18 | reviewed | alignas and thread_local keywords
+13-18 | reviewed | binary literals
+13-18 | reviewed | digit separators
+13-18 | reviewed | empty initialiser {}
 13-19 | todo | constexpr
 13-19 | todo | auto type inference
 13-19 | todo | typeof

@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 13-18 (C23 new keywords)**: see COVERAGE. C23 programs use `std=c23 needs="gcc>=14"`.
+**Write 13-19 (C23 types)**: see COVERAGE. C23 programs use `std=c23 needs="gcc>=14"`.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -119,6 +119,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 13-18, digit separators, Lawrence Crowl, 2007 to 2013 (read): open-std.org/jtc1/sc22/wg21/docs/papers/2007/n2281.html and 2013/n3499.html ("upper comma", Vandevoorde), isocpp.org/blog/2013/10/n3781 (adopted in Chicago). Versions of GCC and glibc in 13-18 to 13-22: gcc.gnu.org/gcc-9 to gcc-15/changes.html and NEWS of glibc 2.43 (read)
 - 13-17, GCC becomes a C++ program, June 2008 to 2013 (read): gcc.gnu.org/legacy-ml/gcc/2008-06/msg00385.html, lwn.net/Articles/339262 (phase 1, 25 June 2009), gcc.gnu.org/gcc-4.8/changes.html. The reason (types that tidy up) is general knowledge.
 - 13-16, inline assembly and the inlining decisions of GCC, Nadav Amit, October 2018 (read): gcc.gnu.org/pipermail/gcc/2018-October/227480.html (quote, 379 functions, macros as repair); gcc.gnu.org/onlinedocs/gcc/Size-of-an-asm.html (newlines and separators are counted, asm inline). That asm inline came with GCC 9: search result, lkml.iu.edu/1909.0/04764.html
 - 13-15, Compiler Explorer, Matt Godbolt, 22 May 2012, renamed 30 April 2014 (only search result, pages refused): xania.org/202206/happy-birthday-ce, blog.jetbrains.com/clion/2017/10/godbolting-your-cpp-code
@@ -296,6 +297,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 13-18 to 13-22: the older versions of GCC and glibc in the tables come from their lists of changes. Only GCC 15.2 and glibc 2.43 were run.
 - Book content: 01-01 names a website (onlinegdb.com). Its Language list and Run button were
   seen on 2026-12-30, but no program was run there.
 - Kit: only Edge was tried with pages opened from disk; Firefox, Safari and a screen reader
@@ -481,6 +483,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | assembly | a cook with a few bowls and a storeroom far away | the instructions contain no purpose | 13-15 |
 | inline assembly | a secretary who copies a sentence in a foreign language, with a form: comes out, is needed, is disturbed | the compiler never asks back | 13-16 |
 | name mangling | two offices and one letterbox: first name, or full name with the parameters | a postman might ask, a linker never does | 13-17 |
+| new keyword | a word moves from the garden shed into the house | it takes a name away from everybody | 13-18 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -637,6 +640,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-15 | instruction, register, label, calling convention, ABI, link register, `lea`, usual tricks of the compiler, `objdump -d -S`, [Deeper] frame with -O0, [Expert] red zone of the ABI |
 | 13-16 | inline assembly, `__asm__`, template, operand, constraint (`r`, `a` to `d`, `m`, `i`, `=`, `+`, `=&`), clobber, `"cc"`, flags, `"memory"`, `__asm__ volatile`, AT&T notation, `cpuid`, `rdtsc`, `wfi`, `cpsid i`, `primask`, critical section with interrupts, CMSIS, intrinsic, `<cpuid.h>`, [Deeper] `asm inline`, a function in a `.s` file, [Expert] `"=@cco"`, `asm goto`, basic asm |
 | 13-17 | `g++`, overloading, name mangling, `c++filt`, `extern "C"`, `__cplusplus`, `-x c++`, `-Wc++-compat`, rules for the border (types, memory, exceptions), `sizeof 'A'`, `const` outside of functions in C++, [Deeper] callbacks, [Expert] language linkage |
+| 13-18 | `-std=c23`, `-std=c2x`, digit separator, binary numbers, `%b`, `bool` as a keyword, `nullptr`, `nullptr_t`, `static_assert`, `alignas`, `alignof`, `thread_local`, `= {}`, parameter without a name, code for two standards, `-fsyntax-only` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -790,6 +794,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-15 | jump backwards is a loop; reading is for understanding, measuring for deciding | fewer instructions are faster | riddle: a division without a division |
 | 13-16 | GCC only copies the text, and believes the form | the compiler checks or understands the instruction | finished demo: the name of the processor |
 | 13-17 | the linker compares only names; a message with types in brackets means: `extern "C"` is missing | C++ is C with more in it | linker message |
+| 13-18 | new spellings for old things; `0` is a number first, `nullptr` never | C23 breaks good C17 programs | question: which number is larger? |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1009,7 +1014,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 13-15-reading-assembly | Reading assembly | reviewed
 - 13-16-inline-assembly | Inline assembly | reviewed
 - 13-17-c-and-cpp-together | C and C++ together | reviewed
-- 13-18-c23-new-keywords | C23 new keywords | todo
+- 13-18-c23-new-keywords | C23 new keywords | reviewed
   - Note: C23 chapters: state the minimum GCC or library version per feature and test it with a probe.
 - 13-19-c23-types | C23 types | todo
 - 13-20-c23-attributes-and-preprocessor | C23 attributes and preprocessor | todo
