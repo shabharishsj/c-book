@@ -30,7 +30,7 @@ day 6  14 ##############
 day 7   9 #########
 ```
 
-With what you knew until now, this would need seven variables, `degrees1` to `degrees7`, and seven nearly equal lines. And what about a year? The line with the braces creates all seven at once, and `degrees[day]` picks one of them. *Which* one is decided by a variable, while the program is running. That is the great step in this chapter.
+With what you knew until now, this would need seven variables, `degrees1` to `degrees7`, and seven nearly equal lines. And what about a year? The line `int degrees[7] = {...};` creates all seven at once, and `degrees[day]` picks one of them. *Which* one is decided by a variable, while the program is running. That is the great step in this chapter.
 
 ::: goals
 - Create an array, fill it, and go through it with a loop
@@ -83,7 +83,7 @@ The addresses go up in steps of 4, because an `int` has 4 bytes here. There are 
 
 ### Why does it begin with 0?
 
-The index does not say "which one", but "**how far from the start**". The first element is 0 steps away from the start, and the second one is 1 step away. So the compiler can work out each place at once: start + index x size. That is why access to element 5000 is just as fast as access to element 0.
+The index does not say "which one", but "**how far from the start**". The first element is 0 steps away from the start, and the second one is 1 step away. So the place of an element can be found with one small calculation: start + index x size of *one element* in bytes. In the picture, `points[2]` lies at 1000 + 2 x 4 = 1008. That is why access to element 5000 is just as fast as access to element 0.
 
 ```layers alt="The array points as a row. Index 0 holds 10, index 1 holds 25, index 2 holds 30, index 3 holds 45. Behind it, at 4, something else begins that does not belong to the array."
 Index | `[0]` | `[1]` | `[2]` | `[3]` | (4)
@@ -171,7 +171,7 @@ int main(void)
 5 1 4 1 3
 ```
 
-Change `COUNT` to 500, and the program works for 500 numbers, without any other change. With single variables, that would be hopeless, because the program has to remember *all* values until it knows the last one.
+(`= {0}` makes all five elements 0 at the start. More about it in a moment.) Change `COUNT` to 500, and the program works for 500 numbers, without any other change. With single variables, that would be hopeless, because the program has to remember *all* values until it knows the last one.
 
 ## Initialising [Core]
 
@@ -183,7 +183,7 @@ Change `COUNT` to 500, and the program works for 500 numbers, without any other 
 | `int a[] = {1, 2, 3};` | 1 2 3: the compiler counts, and the size is 3 |
 | `int a[4];` | in a function: anything at all. You must not read it yet. |
 
-The fourth line is practical for tables that you will extend later. But then how large is it? `sizeof` knows:
+The fourth line is practical if you will add more values later. But then how large is it? `sizeof` knows:
 
 ```c file=count.c
 #include <stdio.h>
@@ -212,7 +212,7 @@ int main(void)
 2 3 5 7 11 13
 ```
 
-The size of all, divided by the size of one: that is the number of elements. If you add 17 to the list, everything else adapts by itself. (`size_t` is the unsigned type of `sizeof`, as you know from [Part 4](04-06-integer-types-and-limits.md). That is why `i` has this type here, too.)
+The size of all, divided by the size of one: that is the number of elements. If you write one more number into the braces, for example 17, everything else adapts by itself. (`size_t` is the unsigned type of `sizeof`, as you know from [Part 4](04-06-integer-types-and-limits.md). That is why `i` has this type here, too.)
 
 One warning in advance: this works only in the function in which the array was declared. If you hand an array to another function, `sizeof` gives a wrong number there. The next chapter shows why.
 
@@ -248,7 +248,9 @@ int main(void)
 The loop has ended.
 ```
 
-No crash, no message. The program read a sixth value that does not exist, and it went on calculating with it. That is the dangerous thing about this mistake: *often, you notice nothing*. The sum is a little wrong. Or it is right today, because there was a 0 by chance.
+No crash, no message. The array has five elements, and the program read a sixth `int` from the memory behind it. Whatever lay there was added to the sum. That is the dangerous thing about this mistake: *often, you notice nothing*. If the program printed the sum, it would be a little wrong. Or it would be right today, because there was a 0 by chance.
+
+(The last line of `main` has nothing to do with arrays. GCC warns about a variable that is calculated and never used. With this small trick, `total` is used.)
 
 Writing is even worse. `a[5] = 0;` changes whatever lies behind the array. That may be another variable, in a part of the program that has nothing to do with it. You then look for the mistake there, for hours.
 
@@ -258,13 +260,15 @@ With the tools of [the last chapter](05-01-find-your-crash.md), it takes a secon
 too-far.c:9:19: runtime error: index 5 out of bounds for type 'int [5]'
 ```
 
-"index 5 out of bounds for type 'int [5]'". It cannot be said more clearly. So from now on, compile everything that uses arrays with `-g -fsanitize=address,undefined`. (This message comes from the part called `undefined`. It knows the size of the array. The part called `address` watches the memory, and finds cases in which the size is not known.)
+"index 5 out of bounds for type 'int [5]'". It cannot be said more clearly. So from now on, compile everything that uses arrays with `-g -fsanitize=address,undefined`. (This message comes from the part called `undefined`. It can check an index if the size of the array is written in the same function. The part called `address` watches the memory itself. It also finds the mistake in other functions, where the size is not known.)
 
-If an index comes from outside, for example from a user, check it *before* you use it:
+If an index comes from outside, for example from a user, check it *before* you use it. People count from 1, so here, `day` goes from 1 to 7, and the index is `day - 1`, from 0 to 6:
 
 ```c
 if (day >= 1 && day <= DAYS) {
     printf("%d\n", degrees[day - 1]);
+} else {
+    printf("There is no such day.\n");
 }
 ```
 
@@ -274,9 +278,9 @@ Is it 0 or more, and smaller than the size? -no-> Refuse it, with a message [bad
 ```
 
 ::: bug-story The letter that asked for too much
-When your browser talks to a website, the two keep a connection open. From time to time, one of them asks: "Are you still there?" To test this, it sends a word and the length of the word, for example: "Answer with *bird*, 4 letters." The other side stores the word in memory, and sends 4 letters back from there.
+When your browser talks to a website, the two keep a connection open. From time to time, one of them asks: "Are you still there?" To test this, it sends a word and the length of the word, for example: "Answer with *bird*, 4 letters." The other side stores the word in an array, and sends 4 letters back from there.
 
-Many websites used a program called OpenSSL for this. In 2014, two teams found out what it did when somebody asked: "Answer with *bird*, 64,000 letters." It believed the number:
+Many websites used a program called OpenSSL for this. In 2014, two teams found out what it did when somebody lied about the length: "Answer with *bird*, 64,000 letters." It believed the number:
 
 ```layers alt="In the memory of the website: first the letters b, i, r, d. Directly behind them, other data: a password of another user, a secret key, and so on. Asked for 4 letters, it sends bird. Asked for 64000, it sends everything that lies behind it, too."
 In the memory of the website | `bird` | a password of somebody else | a secret key | and so on
@@ -284,23 +288,24 @@ In the memory of the website | `bird` | a password of somebody else | a secret k
 "64,000 letters": it sends | `bird` | the password | the key | 64,000 bytes in total
 ```
 
-So anybody could read the memory of the website, piece by piece. A check was missing: is the number larger than the length of the word that has really arrived?
+So anybody could read the memory of the website, piece by piece. It is the mistake of this chapter: reading beyond the end of an array, because nobody compared the number with the length of the word that had really arrived.
 
-The mistake was called *Heartbleed*. It had been in the program for two years, on a large share of all websites in the world. Nothing had crashed. Reading beyond the end leaves no trace.
+The mistake was called *Heartbleed*. It had been in the program for two years, on a large share of all websites in the world. Nothing had crashed, so nobody had noticed anything.
 :::
 
 ## What an array cannot do [Core]
 
-An array is a row of variables and not a value of its own. So some things do not work that work with an `int`:
+An array is a row of variables, and in most places, C works only with the single elements. So some things that work with an `int` do not work with a whole array:
 
 | Not like this | But like this |
 |---|---|
 | `b = a;` (copy) | a loop: `b[i] = a[i];` |
 | `if (a == b)` (compare) | a loop that compares each element |
 | `printf("%d", a);` | a loop that prints each element |
-| `a[7]` becomes larger | it stays as large as it was declared |
 
-The first one is a compiler error. The second one is allowed by the language, but it compares *where* the two lie and not what is in them, so it is always false for two arrays. GCC warns about it. The size is fixed for the whole life of the array. If you do not know how many values will come, declare it large enough and count in a second variable how many places are used:
+The first one is a compiler error. The second one is allowed by the language, but it compares *where* the two lie and not what is in them, so it is always false for two arrays. GCC warns about it. For the third one, GCC warns, too: `%d` needs one `int`.
+
+An array also cannot grow. The size is fixed for the whole life of the array. If you do not know how many values will come, declare it large enough and count in a second variable how many places are used:
 
 ```c file=some.c input="8 6 7 -1\n"
 #include <stdio.h>
@@ -329,10 +334,10 @@ Marks (-1 to end): 8 6 7 -1
 3 marks, the last one is 7
 ```
 
-Look at the condition of the loop. `used < MAX` comes *first*. If the array is full, nothing more is read. And `used` has two meanings at the same time: how many there are, and where the next one goes.
+Look at the condition of the loop. `used < MAX` comes *first*. If the array is full, this part is false, and because of the [short circuit](03-02-combining-conditions.md) of `&&`, `scanf` is not called at all. So nothing is read for which there is no room. And `used` has two meanings at the same time: how many there are, and where the next one goes.
 
 ::: in-firmware Fixed sizes on purpose
-In firmware, a fixed size is not a disadvantage. The chip has perhaps 20 KB of memory, and nobody can add more. An array such as `uint16_t samples[256];` occupies exactly 512 bytes, always, and the tools show that already when you compile. The question "what do we do if it is full?" has to be answered in any case. With a fixed size, you cannot forget it.
+In firmware, a fixed size is not a disadvantage. The chip has perhaps 20 KB of memory, and nobody can add more. An array such as `uint16_t samples[256];` occupies exactly 512 bytes, always, and you know this number before the device runs for the first time. The question "what do we do if it is full?" has to be answered in any case. With a fixed size, you cannot forget it.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -395,26 +400,26 @@ The tallest person has number 3.
 
 **Fixed:** `if (heights[i] > heights[tallest])`
 
-**How to avoid it:** let the name say what it is: `tallest_index`, or `max_height`.
+**How to avoid it:** let the name say what it is: `tallest_index` for a number of a place, and `max_height` for a height in centimetres.
 :::
 
 Some shorter ones:
 
 - **`int a[3] = {1, 2, 3, 4};`.** Too many values. GCC warns, and the 4 is lost.
 - **`a[i++] = i;`.** The order is not fixed, so this is undefined. Write two lines.
-- **A negative index.** `a[-1]` is just as wrong as `a[5]`. It happens when you look for a "predecessor": begin with `i = 1` there.
+- **A negative index.** `a[-1]` is just as wrong as `a[5]`. It happens when you compare each element with the one before it: for `i = 0`, `a[i - 1]` is `a[-1]`. So such a loop has to begin with `i = 1`.
 - **`sizeof a` as the number of elements.** That is the number of *bytes*. For an `int`, it is four times too large.
 
 ::: wondering
-**Why does C not check the index?** It would cost a comparison with every access. In 1972, that was a lot, and in the innermost loops, it still counts today. Other languages check. In C, you have the sanitizer for testing and your own `if` for values from outside.
+**Why does C not check the index?** It would cost a comparison with every access. When C was made, around 1972, that was a lot, and in the innermost loops, it still counts today. Other languages check. In C, you have the sanitizer for testing and your own `if` for values from outside.
 
-**Can I create an array whose size the user types in?** There is a way with limits, which comes in [the chapter on grids](05-04-grids.md), and a better one in [Part 7](07-02-dynamic-memory.md). Until then: large enough, and count what is used.
+**Can I create an array whose size the user types in?** There is a way that is good only for small sizes. It comes in [the chapter on grids](05-04-grids.md), and a better one in [Part 7](07-02-dynamic-memory.md). Until then: large enough, and count what is used.
 
 **Is `5[a]` really allowed?** Yes! It means the same as `a[5]`. You will understand why in Part 6. Please never use it.
 :::
 
 ::: tip Draw boxes
-If you are not sure about an index, draw the array as a row of boxes with the numbers 0, 1, 2, ... below. Put your finger on the first box and on the last one, and ask for both: which value does `i` have here? This takes ten seconds, and it prevents most mistakes with arrays.
+If you are not sure about an index, draw the array as a row of boxes with the numbers 0, 1, 2, ... below. Put your finger on the first box and on the last one, and ask yourself for both: which value does `i` have here? This takes ten seconds, and it prevents most mistakes with arrays.
 :::
 
 ## Naming single places [Deeper]
@@ -446,18 +451,18 @@ int main(void)
 8 0 0 11 0 5 0
 ```
 
-All others become 0. This fits well with `enum` constants: the table stays right, even if somebody adds a day in the middle. The last constant, `DAYS`, gives you the number of all others for free. You will see this pattern in many real programs.
+All others become 0. This fits well with `enum` constants: if somebody changes the order of the names, each value still belongs to the right name. And you know that an `enum` counts by itself: `MONDAY` is 0, `SUNDAY` is 6, and `DAYS` is 7. That is exactly the number of days, for free. You will see this pattern in many real programs.
 
-If you go on without a name after a designated value, counting goes on from there: `{[5] = 1, 2}` fills the places 5 and 6. And in `int a[] = {[9] = 1};`, the highest index decides the size, so there are 10 elements.
+After `[5] = 1`, you can go on with a simple value. It goes to the next place: `{[5] = 1, 2}` puts the 1 at place 5 and the 2 at place 6. And in `int a[] = {[9] = 1};`, the highest index decides the size, so there are 10 elements.
 
 ## The exact rules [Expert]
 
-- Only the elements from `a[0]` to `a[n - 1]` may be read or written. The *address* of the place directly behind the last one, `&a[n]`, may be formed, but not used for an access. This is important for pointers, in [Part 6](06-03-pointer-arithmetic.md).
+- Only the elements from `a[0]` to `a[n - 1]` may be read or written. The *address* of the place directly behind the last one, `&a[n]`, may be calculated, but nothing may be read or written there. This is important for pointers, in [Part 6](06-03-pointer-arithmetic.md).
 - The size must be a constant expression above 0. An array of size 0 is an extension of GCC, and `-Wpedantic` warns about it. If the size is a variable, it is a variable-length array, with rules of its own.
 - `{}` as an initialiser, with nothing in it, is allowed only from C23 on. In C17, write `{0}`.
 - The order in which the expressions in an initialiser are worked out is not specified. So do not put anything with a side effect there.
-- The largest possible array is limited by `size_t`, and practically by the place where it lies. A local array of 10 million `int`s is too much for the [stack](04-05-recursion.md), the memory for local variables, which usually has 8 MB, and the program crashes when it enters the function. For large tables, use `static`, or the dynamic memory of Part 7.
-- An index can have any integer type. But calculate it in a type that is large enough: with `unsigned int`, `i - 1` for `i = 0` gives a huge number and not -1.
+- The largest possible array is limited by `size_t`, and practically by the place where it lies. A local array of 10 million `int`s is too much for the [stack](04-05-recursion.md), the memory for local variables, which usually has 8 MB on Linux. They need 40 MB, and the program crashes when it enters the function. For large tables, use `static`, or the dynamic memory of Part 7.
+- An index can have any integer type. But be careful with unsigned types: with `unsigned int`, `i - 1` for `i = 0` gives a huge number and not -1.
 
 ## Exercises [Core]
 
@@ -527,7 +532,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the change of temperature
-The program should print how much each day differs from the day before, with a sign. `%+d` prints one. Save it as `ex2.c`. The output is `+3 +6 +3 -5 -5 -5`.
+The program should print how much each day differs from the day before, with a sign. `%+d` prints one. Save it as `ex2.c`. Its only output should be the line `+3 +6 +3 -5 -5 -5`, with a space after each number. (So the `printf` with the days has to go.)
 
 ```c file=ex2-starter.c starter
 #include <stdio.h>
@@ -574,7 +579,7 @@ int main(void)
 :::
 
 ::: exercise 3 Repair the copy
-This program should copy an array in reverse order and print `5 4 3 2 1`. There are three mistakes. Save it as `ex3.c`, and use the sanitizers.
+This program should copy an array in reverse order and print `5 4 3 2 1`. There are three mistakes. (Think of it like this: the last element of an array has the index `SIZE - 1`, and the one before it `SIZE - 2`. So counted from the end, element `i` is `SIZE - 1 - i`.) Save it as `ex3.c`, and use the sanitizers.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -648,7 +653,7 @@ Throws (0 to end): 3 6 3 1 0
 6: *
 ```
 
-There is exactly one space after the colon. Use an array of counters, and no `if` for the single numbers.
+There is exactly one space after the colon. Use an array of six counters: the number that was thrown decides which counter grows. So a *value* becomes an *index*. Do not write an `if` for each single number.
 
 ::: hint
 The number that was thrown tells you which counter to increase. That is the whole idea.
