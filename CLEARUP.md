@@ -71,7 +71,7 @@ array, binary search), 10-08 (the router story), 10-10 (the `%n` attack), 10-05 
 - [x] 01-03-the-terminal (1)
 - [x] 01-04-how-computers-run-programs (2)
 - [x] 01-05-reading-error-messages (1)
-- [ ] 01-06-binary-and-hex (1)
+- [x] 01-06-binary-and-hex (1)
 - [ ] 01-07-how-to-think-through-a-problem (1)
 - [ ] 01-08-the-story-of-c (1)
 - [ ] 01-99-wrap-up (1)

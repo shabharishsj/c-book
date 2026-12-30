@@ -22,7 +22,7 @@ programmers use every day.
 - Recognise `0x` numbers when you meet them in C, in messages and in documents
 :::
 
-You need only adding and doubling here. Take a pencil and some paper: this chapter is easier to do than to read.
+You need only simple calculating here, such as 8 + 4 or 13 - 8. Take a pencil and some paper: this chapter is easier to do than to read.
 
 ## Bits [Core]
 
@@ -42,8 +42,8 @@ One bit is not much. But every extra bit doubles the number of patterns you can 
 | 4 | | 16 |
 | 8 | | 256 |
 
-To store a number, the computer needs a rule that says which pattern stands for which number. The usual rule is
-one you already know, in a different form.
+To store a number, the computer needs a rule that says which pattern stands for which number. The next section shows
+the usual rule. It works like our ordinary numbers.
 
 ## Reading binary [Core]
 
@@ -59,7 +59,7 @@ system, and it has ten digits, 0 to 9.
 | `1101` | 1 | 1 | 0 | 1 |
 
 To read the number, add up the places that hold a 1. Here that is 8 + 4 + 1 = 13. So the binary number
-`1101` is thirteen. It is the same thirteen as always, only written differently.
+`1101` and the ordinary number 13 are two ways of writing the same number.
 
 ::: mental-model Light switches
 Imagine a row of light switches, each with a number painted above it: 8, 4, 2, 1. A switch that is on adds
@@ -67,7 +67,7 @@ its number to the total. A switch that is off adds nothing. To read a binary num
 add the numbers of the switches that are on.
 
 **Where this breaks down:** switches stay as you left them, but computer memory loses its bits without power.
-And the painted numbers are only an agreement. The same eight bits can also stand for a letter, or for a part of
+And the painted numbers are only an agreement. The same bits can also stand for a letter, or for a part of
 a picture. The bits themselves do not say what they mean.
 :::
 
@@ -84,15 +84,16 @@ why: Write 8, 4, 2, 1 above the digits, and add the ones that have a 1 below the
 
 ## Writing binary [Core]
 
-To go the other way, start with the largest place and ask the same question for each place: does it fit into
-what is left?
+To go the other way, first write down the places: 1, 2, 4, 8, 16 and so on. Stop before a place becomes larger than your number.
+For 13, you need 8, 4, 2 and 1, because 16 is already too large. Then start with the largest of them, and ask the same question for each
+place: does it fit into what is left?
 
 ```flow alt="Take the largest place. Does it fit into what is left? Yes: write 1 and subtract it. No: write 0. Then take the next smaller place and ask again, until the last place is done."
 Take the largest place -> Does it fit into what is left? -yes-> Write `1`, and subtract the place -> Take the next smaller place
 Does it fit into what is left? -no-> Write `0` -> Take the next smaller place -> Does it fit into what is left?
 ```
 
-Take 13 again, and the places 8, 4, 2 and 1:
+This is the way for 13:
 
 | Place | Does it fit? | Write | What is left |
 |---|---|---|---|
@@ -123,11 +124,15 @@ value: 0x00
 goal: 0x4D
 ```
 
-The largest place that fits is 64, and then 13 is left. You know the bits for 13 already.
+128 does not fit, so its bit stays 0. 64 fits, and then 13 is left. You know the bits for 13 already: `1101`. They belong in
+the four places on the right. The places 32 and 16 between them stay 0. So the answer is `01001101`.
 
-The value is shown twice, and for now only the ordinary number after the `=` matters. The form with `0x` comes later in this chapter: `0x4D` is
-77. The small numbers above the bits count the places from the right, beginning with 0. You can ignore the line about signed
-numbers until [Part 4](04-07-how-integers-are-stored.md).
+Look only at the ordinary number behind the `=`. It changes with each click, and it should become 77. The rest is for later chapters:
+
+- `0x4D` is the same number in another form. You will meet it further down on this page.
+- The small numbers above the bits, 7 to 0, are only names for the places, counted from the right. They are not the values.
+- You may see a line about "signed" numbers. Those are numbers that can be negative. [Part 4](04-07-how-integers-are-stored.md)
+  explains them.
 
 ## Bytes [Core]
 
@@ -149,7 +154,7 @@ For larger numbers, the computer puts several bytes together:
 | 4 | 32 | more than 4 billion |
 | 8 | 64 | about 18 billion billion |
 
-What happens if a number does not fit into its bytes? That depends, and it causes real bugs.
+What happens if a number does not fit into its bytes? The result is wrong, or worse, and this has caused many real bugs.
 [Part 4](04-06-integer-types-and-limits.md) is about it.
 
 Sizes of files and memory are given in bytes. When you typed `wc -c hello.c` in the last chapters, the answer
@@ -158,11 +163,11 @@ was the number of bytes in the file. A *kilobyte* is about a thousand bytes, a *
 
 ## Hexadecimal [Core]
 
-Binary is right for computers and hard for people. Compare `10110101` with `10110001`. Did you see the
+Binary is good for computers, but hard to read for people. Compare `10110101` with `10110001`. Did you see the
 difference at once? In a row of 32 bits, nobody would.
 
-Decimal numbers are easy to read, but they hide the bits. Nothing about 181 tells you that its third bit from the left
-is on. Programmers want something short that still shows the bits. The answer is **hexadecimal**, or *hex* for
+Decimal numbers are easy to read, but they hide the bits. The first of these two numbers is 181 in decimal. If you see only "181",
+you cannot tell which of its bits are on. Programmers want something short that still shows the bits. The answer is **hexadecimal**, or *hex* for
 short.
 
 Hex has sixteen digits. The first ten are the ones you know. For the rest, people took letters:
@@ -179,10 +184,11 @@ Hex has sixteen digits. The first ten are the ones you know. For the rest, peopl
 | 7 | `7` | `0111` | | 15 | `f` | `1111` |
 
 Why sixteen? Because four bits make exactly sixteen patterns. So **one hex digit stands for exactly four
-bits**, and one byte is always two hex digits. That is the whole trick, and it means that you can translate without
+bits**, and one byte is always two hex digits. So you can translate with the table alone, without
 calculating.
 
-From binary to hex, split the bits into groups of four, starting at the right, and look up each group:
+From binary to hex, split the bits into groups of four, starting at the right. Then treat each group as a small number of its own, with
+the places 8, 4, 2 and 1, or look it up in the table:
 
 ```layers alt="The byte 10110101 in two groups of four bits. The left group 1011 is 8 + 2 + 1 = 11, which is the hex digit b. The right group 0101 is 4 + 1 = 5, which is the hex digit 5. Together: b5."
 The bits, in two groups | `1011` | `0101`
@@ -197,11 +203,20 @@ From hex to binary, go back: write four bits for each digit. `3c` is `0011` and 
 ### The 0x in front
 
 Is `10` ten or sixteen? You cannot tell by looking at it. So C, and many other languages and documents, write `0x` in
-front of a hex number. `10` is ten, and `0x10` is sixteen. The `0x` is not part of the value. It only says "hex follows".
+front of a hex number. `10` is ten, and `0x10` is sixteen. The `0x` itself has no value. It only says that the digits after it are
+hex digits.
 Capital letters mean the same as small ones: `0xB5` is `0xb5`.
 
-If you need the decimal value, the place on the right is worth 1 and the next one 16. So `0xb5` is
-11 x 16 + 5 = 181. The shell can check that, too:
+How do you get the decimal value? In decimal, each place is worth ten times as much as the one to its right. In binary, it is
+twice as much. In hex, with its sixteen digits, it is sixteen times as much:
+
+| Place value | 256 | 16 | 1 | Value |
+|---|---|---|---|---|
+| `0x10` | | 1 | 0 | 1 x 16 + 0 = 16 |
+| `0xb5` | | b, which is 11 | 5 | 11 x 16 + 5 = 181 |
+| `0x105` | 1 | 0 | 5 | 1 x 256 + 0 x 16 + 5 = 261 |
+
+The shell can check that, too:
 
 ```console
 $ echo $((0xb5))
@@ -237,8 +252,8 @@ yourself, press Enter after the `!`.)
 Hi!
 ```
 
-The command `od` shows the bytes of a file. `-tx1` asks for hex, one byte at a time, and `-An` leaves out a column of
-positions that you do not need:
+The command `od` shows the bytes of a file. `-tx1` asks for hex, one byte at a time. Normally, `od` also prints at the start of
+each line how many bytes came before it. `-An` leaves that out:
 
 ```console
 $ cat hi.txt
@@ -255,8 +270,8 @@ So a file of text and a file of machine code are made of the same stuff. The dif
 them. The chapter on [characters](02-06-characters.md) comes back to this.
 
 ::: tip Learn four numbers
-You do not need the whole table by heart. Remember `8` = `1000`, `a` = `1010`, `c` = `1100` and `f` = `1111`. The
-others are one or two steps away, and after a few weeks you will know them all.
+You do not need the whole table by heart. Remember `8` = `1000`, `a` = `1010`, `c` = `1100` and `f` = `1111`. You find the
+others by counting up or down from there: `b` comes after `a`, so it is `1011`. After a few weeks you will know them all.
 :::
 
 ::: fun-fact Older than computers
@@ -264,16 +279,16 @@ Gottfried Wilhelm Leibniz, a German scholar, worked on binary numbers in 1679. I
 received his paper about them. There were no computers yet, so he could not use these numbers for anything practical. He
 liked them because all numbers can be made from only 0 and 1.
 
-The words are much younger. *Bit* was suggested by John Tukey, and it appeared in a famous paper by
-Claude Shannon in 1948. *Byte* came from Werner Buchholz at IBM in 1956. He spelt it with a `y` on purpose, so that nobody
-would confuse it with *bit*.
+The words *bit* and *byte* are much younger. *Bit* was suggested by John Tukey, and it appeared in a famous paper by
+Claude Shannon in 1948. *Byte* came from Werner Buchholz at IBM in 1956. It sounds like the English word *bite*. He wrote it with a
+`y` on purpose. If somebody forgets the `e` in *bite*, it becomes *bit*, and that would be a different thing.
 :::
 
 ## Mistakes everyone makes [Core]
 
 ::: mistake Reading a hex number as a decimal one
-**What you see:** a document says "write 0x20 to this place", and somebody writes 20. Nothing works, and there is no
-error message.
+**What you see:** somebody writes a program for a lamp that hangs on a small computer. The document of the lamp says: "To switch it
+on, send the number 0x20." The programmer sends 20. The lamp stays dark, and there is no error message.
 
 **Why:** `0x20` is 2 x 16 = 32. The number 20 has completely different bits:
 
@@ -284,11 +299,12 @@ error message.
 
 **Fixed:** copy the `0x` as well. C understands it.
 
-**How to avoid it:** always say and write the `0x`. Say "hex twenty", not "twenty".
+**How to avoid it:** always write the `0x`. When you read it aloud, say "hex two zero", not "twenty".
 :::
 
 ::: mistake Forgetting the zeros at the front of a group
-You want to translate `0x105` into binary, and write `1`, `0`, `101` next to each other: `10101`.
+You want to translate `0x105` into binary. You translate each digit: `1` is `1`, `0` is `0`, and `5` is `101`. Then you write
+the three results next to each other: `10101`.
 
 **What you see:** a number that is far too small. `10101` is 21, but `0x105` is 261.
 
@@ -302,8 +318,8 @@ end of the whole number, because they add nothing: `1 0000 0101`. All other zero
 
 Some shorter ones:
 
-- **Grouping from the left.** Split `101101` from the right: `10` and `1101`. The group on the left gets extra zeros:
-  `0010 1101`, so `0x2d`.
+- **Grouping from the left.** If you split `101101` from the left, you get `1011` and `01`, and so `0xb1`, which is wrong. Begin at the
+  right: `10` and `1101`. The group on the left gets extra zeros: `0010 1101`, so `0x2d`.
 - **Thinking that a byte goes up to 256.** There are 256 values, but they start at 0. The largest is 255.
 - **The letter O instead of a zero.** `Ox10` begins with a letter, so GCC does not see a number. It reports an error.
 
@@ -311,8 +327,8 @@ Some shorter ones:
 **Does the computer store hex?** No. It stores bits. Hex and decimal are ways to show them to people. `0xb5` and 181 are
 the same byte.
 
-**Why eight bits in a byte?** It turned out to be practical: enough for a letter, and a power of two. Early
-computers used other sizes. Today practically every computer uses eight.
+**Why eight bits in a byte?** It turned out to be practical: with 256 patterns, there is enough room for all letters, digits and
+signs of English. On some early computers, a byte had six or nine bits. Today practically every computer uses eight.
 
 **Will I have to calculate like this all the time?** No. The shell and GCC do it for you. But you will read hex often, and
 when you write firmware, single bits switch real things on and off.
@@ -331,38 +347,41 @@ To be exact, there are separate names for the powers of two:
 | megabyte, MB | 1,000,000 | mebibyte, MiB | 1,048,576 |
 | gigabyte, GB | 1,000,000,000 | gibibyte, GiB | 1,073,741,824 |
 
-This explains a common surprise. A disk sold as 500 GB appears in Windows as about 465 GB. Nothing is missing. The
-maker counts in thousands, and Windows counts in steps of 1024 but writes "GB".
+This explains a common surprise. A disk sold as 500 GB appears in Windows as about 465 GB. Nothing is missing:
 
-This book writes KiB and MiB when it means powers of two. Data sheets of chips often write KB for 1024.
+- The maker means 500 x 1,000,000,000 bytes.
+- Windows divides these 500,000,000,000 bytes by 1,073,741,824, the number for GiB in the table, and gets about 465. But it writes
+  "GB" behind the number.
+
+This book writes KiB and MiB when it means 1024 and 1024 x 1024. The documents that describe chips often write KB for 1024.
 
 ## Octal, the third system [Expert]
 
-There is also **octal**, with the eight digits 0 to 7. Each digit stands for three bits. You will meet it in two
-places.
+There is also **octal**, with the eight digits 0 to 7. Three bits make eight patterns, so each octal digit stands for three bits.
+The places are worth 1, 8, 64 and so on. You will meet octal in two places.
 
 Linux uses it for the *permissions* of files, which say who may read (`r`), write (`w`) and run (`x`) a file. Each of the
-three is one bit, 1 for yes and 0 for no. So `rwx` is `111`, or 7, and `r-x` is `101`, or 5. A file with the
-permissions `rwxr-xr-x` therefore has the octal number 755.
+three is one bit, 1 for yes and 0 for no. So `rwx` is `111`, or 7, and `r-x` is `101`, or 5. The permissions `rwxr-xr-x` are three
+groups of three: `rwx` for the owner, `r-x` for a group of users, and `r-x` for everybody else. So the octal number is 755.
 
-In C, a number that starts with `0` and has more digits is octal. So `010` in C is not ten but eight. GCC does
-not warn you. The shell follows the same rule:
+In C, a number is octal if it starts with `0` and the next character is a digit, not an `x`. So `010` in C is not ten but eight:
+1 x 8 + 0. GCC does not warn you. The shell follows the same rule:
 
 ```console
 $ echo $((010))
 8
 ```
 
-Never put zeros in front of a decimal number in C, not even to make a list look neat.
+So never put zeros in front of a decimal number in C. People like to do it to make numbers equally long, such as 008, 009, 010.
 
 ## Exercises [Core]
 
 Save your answers in `my-work/01-06/`, and check them from there with
-`python3 ../../tools/try.py 01-06 1`. You still have to do the calculating yourself. The programs only print your
-results.
+`python3 ../../tools/try.py 01-06 1`. In these exercises, you calculate on paper, and your program only prints the results. The
+script then tells you whether they are right.
 
 ::: exercise 1 Predict, then change
-What does this program print? It is not a trick question. Then work out on paper what each binary number means.
+What does this program print? (It is as easy as it looks.) Save it as `ex1.c`. Then work out on paper what each binary number means.
 
 ```c file=ex1-start.c
 #include <stdio.h>
@@ -517,7 +536,7 @@ The compiler could not help you here. It checks the C code, not what the text sa
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that counts down from 5 to 0 in binary. Use three digits on each line, so that the first line is `101`.
+Write a program `ex4.c` that prints the numbers from 5 down to 0 in binary. Work them out yourself, and use one `printf` for each. Use three digits on each line, so that the first line is `101`.
 After the last number, print `Lift-off!`.
 
 ::: hint
@@ -573,11 +592,15 @@ Work out the text with this part of the ASCII table, and write a program that pr
 | | | `75` | u |
 
 ::: hint
-The first and the last character that you can see are the same. In C they need a backslash.
+The first and the last character that you can see are the same. In C you write `\"` for each of them.
 :::
 
 ::: hint
 Write the text on paper first. It has three words.
+:::
+
+::: hint
+To check the bytes of your program's output, type `./ex5 | od -An -tx1`. The sign `|` sends the output of one command to another.
 :::
 
 ::: solution
@@ -595,7 +618,7 @@ int main(void)
 "C is fun"
 ```
 
-You can see the bytes of your own program's output with the sign `|`, which sends the output of one command to another:
+These are the bytes of its output:
 
 ```console setup="gcc ex5.c -o ex5"
 $ ./ex5 | od -An -tx1
