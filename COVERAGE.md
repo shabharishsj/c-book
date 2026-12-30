@@ -344,10 +344,10 @@ Before finishing a chapter, check its text against its lines here and update the
 09-02 | reviewed | observable behaviour
 09-02 | reviewed | the as-if rule
 09-02 | reviewed | removed or reordered: delay loops, dead stores, overflow checks
-09-03 | todo | preprocess, compile, assemble, link, load, run
-09-03 | todo | the real file after each stage (.i, .s, .o, executable)
-09-03 | todo | translation phases and units
-09-03 | todo | compiler errors vs linker errors vs runtime errors
+09-03 | reviewed | preprocess, compile, assemble, link, load, run
+09-03 | reviewed | the real file after each stage (.i, .s, .o, executable)
+09-03 | reviewed | translation phases and units
+09-03 | reviewed | compiler errors vs linker errors vs runtime errors
 09-04 | todo | object files
 09-04 | todo | symbols
 09-04 | todo | symbol tables

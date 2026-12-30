@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Review 09-03** (drafted, passes the check), then write 09-04.
+**Review 09-04** (drafted, passes the check), then write 09-05.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat (v5, 09-99) starts from the solution of 08-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 09-04, GCC 10 and -fno-common, 2020: gcc.gnu.org/gcc-10/porting_to.html, wiki.gentoo.org/wiki/Gcc_10_porting_notes/fno_common
 - 09-05, the xz backdoor, 29 March 2024: openwall.com/lists/oss-security/2024/03/29/4, en.wikipedia.org/wiki/XZ_Utils_backdoor
 - 09-03, Reflections on Trusting Trust, 1983-84: research.swtch.com/nih, win.tue.nl/~aeb/linux/hh/thompson/trust.html
 - 09-02, GCC bug 8537, memset of a password removed, 2002: gcc.gnu.org/bugzilla/show_bug.cgi?id=8537, cwe.mitre.org/data/definitions/14.html
@@ -596,7 +597,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 ### Part 9: Larger programs and how they are built
 - 09-01-how-a-compiler-works | How a compiler works | reviewed
 - 09-02-what-the-optimiser-may-do | What the optimiser may do | reviewed
-- 09-03-how-the-build-works | How the build works | todo
+- 09-03-how-the-build-works | How the build works | reviewed
 - 09-04-symbols-and-linking | Symbols and linking | todo
 - 09-05-loading-a-program | Loading a program | todo
 - 09-06-inline-functions | Inline functions | todo

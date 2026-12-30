@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Symbols and linking - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="09-04" data-slug="09-04-symbols-and-linking">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 9: Larger programs and how they are built <i>/</i> <b>Symbols and linking</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 09-04</p>
+<h1>Symbols and linking</h1>
+<p>Two files. The first one has two variables, and prints them:</p>
+
+<figure class="code is-bad"><figcaption><span class="file">tank.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> level = <span class="t-num">7</span>;
+</span><span class="ln" data-n="4"><span class="t-key">int</span> alarm_at = <span class="t-num">9</span>;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">void</span> <span class="t-fn">read_sensor</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-fn">read_sensor</span>();
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;level %d, alarm at %d\n&quot;</span>, level, alarm_at);
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic tank.c sensor.c -o tank</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic tank.c sensor.c -o tank">Copy</button></div><div class="cmd"><code>./tank</code><button type="button" class="copy" data-copy="./tank">Copy</button></div></details></figure>
+<figure class="code"><figcaption><span class="file">sensor.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">extern</span> <span class="t-key">double</span> level;        <span class="t-com">/* is in tank.c */</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">void</span> <span class="t-fn">read_sensor</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    level = <span class="t-num">1.5</span>;
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>level 0, alarm at 1073217536</samp></pre></figure>
+<p><code class="whole">alarm_at</code> was 9, and nobody has touched it. Compiler: no warning. Linker: no message. And yet there is an absurd number in it, and the alarm will never go off.</p>
+<p>The mistake is only visible if one looks at both files side by side: in one, <code class="whole">level</code> is an <code class="whole">int</code>, and in the other one a <code class="whole">double</code>. The compiler never sees both at the same time. The linker does see both. But what does it see exactly? Only a <em>name</em>. In this chapter, you look at the world through the eyes of the linker, and learn why it overlooks some things and complains about others.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Read the list of names in an object file with <code class="whole">nm</code></li>
+<li>Understand how the linker fills the gaps</li>
+<li>Find the cause of &quot;undefined reference&quot; and &quot;multiple definition&quot; without guessing</li>
+<li>Keep names private with <code class="whole">static</code></li>
+</ul>
+</section>
+
+<h2 id="names-in-an-object-file">Names in an object file</h2>
+<p>For the linker, an object file consists of a few blocks of bytes (the code, the data) and a list of names. Such a name is called a <strong>symbol</strong>. A symbol stands for an <em>address</em>: here begins this function, here lies this variable. There is nothing more in it. No type, no parameters.</p>
+<p>Here is a file with a bit of everything:</p>
+
+<figure class="code"><figcaption><span class="file">parts.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> <span class="t-fn">square</span>(<span class="t-key">int</span> x);                      <span class="t-com">/* is somewhere else */</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> calls;                              <span class="t-com">/* 0 at the start */</span>
+</span><span class="ln" data-n="4"><span class="t-key">int</span> limit = <span class="t-num">3</span>;
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> secret = <span class="t-num">7</span>;
+</span><span class="ln" data-n="6"><span class="t-key">const</span> <span class="t-key">char</span> title[] = <span class="t-str">&quot;Squares&quot;</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">helper</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    calls++;
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-fn">square</span>(x) + secret;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">compute</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-fn">helper</span>(x) + limit;
+</span><span class="ln" data-n="17">}
+</span></code></pre></figure>
+<p>The tool <code class="whole">nm</code> (for &quot;names&quot;) shows its symbol table:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -c parts.c</kbd>
+<kbd>$ nm parts.o</kbd>
+0000000000000000 B calls
+0000000000000032 T compute
+0000000000000000 t helper
+0000000000000000 D limit
+0000000000000004 d secret
+                 U square
+0000000000000000 R title</samp></pre></figure>
+<p>On the left is the place within its block, in the middle a letter, and on the right the name. The letter says in which block the thing lies:</p>
+<table>
+<thead>
+<tr>
+  <th>Letter</th>
+  <th>Meaning</th>
+  <th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">T</code></td>
+  <td>code (&quot;text&quot;)</td>
+  <td><code class="whole">compute</code></td>
+</tr>
+<tr>
+  <td><code class="whole">D</code></td>
+  <td>data with a start value</td>
+  <td><code class="whole">limit</code></td>
+</tr>
+<tr>
+  <td><code class="whole">B</code></td>
+  <td>data that is 0 at the start (BSS)</td>
+  <td><code class="whole">calls</code></td>
+</tr>
+<tr>
+  <td><code class="whole">R</code></td>
+  <td>read-only data</td>
+  <td><code class="whole">title</code></td>
+</tr>
+<tr>
+  <td><code class="whole">U</code></td>
+  <td><strong>undefined</strong>: is needed here, but is not here</td>
+  <td><code class="whole">square</code></td>
+</tr>
+</tbody>
+</table>
+<p>And one more rule: <strong>capital letters are public, and small ones private.</strong> <code class="whole">helper</code> and <code class="whole">secret</code> have a small <code class="whole">t</code> and a small <code class="whole">d</code>, because they are <code class="whole">static</code>. They are in the file, but nobody from outside may use them.</p>
+<p>You will not find any local variables here. They live on the stack or in registers, and have no fixed address. So the linker is not interested in them.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The notice board</span></p><p>Each object file comes to the linker with two lists: &quot;I <strong>offer</strong>: <code class="whole">compute</code>, <code class="whole">limit</code>, <code class="whole">calls</code>, <code class="whole">title</code>&quot; and &quot;I am <strong>looking for</strong>: <code class="whole">square</code>&quot;. The linker collects all offers on a large notice board. Then it goes through the searches. For each one, there must be exactly <em>one</em> offer.</p>
+<p>No offer: &quot;undefined reference&quot;. Two offers: &quot;multiple definition&quot;. What is marked with <code class="whole">static</code> is not put on the board at all.</p>
+<p><strong>Where this breaks down:</strong> a person would notice if somebody is looking for a <em>lamp</em> and a <em>camp</em> is on offer under this name, or if the lamp is too large. The linker compares only the letters of the name. This is exactly what went wrong at the beginning.</p>
+</section>
+
+<h2 id="filling-the-gaps-relocation">Filling the gaps: relocation</h2>
+<p>What does the gap in the machine code look like? <code class="whole">objdump</code> shows it. <code class="whole">-d</code> means &quot;disassemble&quot;, and <code class="whole">-r</code> &quot;show the notes&quot;:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O1 -c parts.c</kbd>
+<kbd>$ objdump -dr -M intel parts.o | grep -A1 &#x27;call &#x27;</kbd>
+   f:	e8 00 00 00 00       	call   14 &lt;compute+0x14&gt;
+			10: R_X86_64_PLT32	square-0x4</samp></pre></figure>
+<p><code class="whole">e8</code> is the instruction &quot;call&quot;. The four bytes behind it should contain the distance to the function. They are all 0: here is the gap. The line below it is the note: &quot;At this place, put in the distance to <code class="whole">square</code>.&quot; Such a note is called a <strong>relocation</strong>.</p>
+<p>Now we link it with a file that offers <code class="whole">square</code>, and look at the same place again:</p>
+
+<figure class="code"><figcaption><span class="file">use-parts.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">compute</span>(<span class="t-key">int</span> x);
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">compute</span>(<span class="t-num">5</span>));
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic use-parts.c parts.c square.c -o use-parts</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic use-parts.c parts.c square.c -o use-parts">Copy</button></div><div class="cmd"><code>./use-parts</code><button type="button" class="copy" data-copy="./use-parts">Copy</button></div></details></figure>
+<figure class="code"><figcaption><span class="file">square.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> <span class="t-fn">square</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">return</span> x * x;
+</span><span class="ln" data-n="4">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>35</samp></pre></figure>
+
+<figure class="term"><figcaption>Terminal <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O1 use-parts.c parts.c square.c -o use-parts</kbd>
+<kbd>$ objdump -d -M intel use-parts | grep &#x27;call.*&lt;square&gt;&#x27;</kbd>
+    118c:	e8 0f 00 00 00       	call   11a0 &lt;square&gt;</samp></pre></figure>
+<p>The gap is filled, and the note has gone. That is all that a linker does with the code: put blocks one behind the other, look up names, enter numbers.</p>
+
+<figure class="diagram flow" role="img" aria-label="The linker reads all object files. It puts all offered names on a list. If a name is offered twice, it reports multiple definition. Then it looks for each searched name. If it is missing, it looks in the libraries. If it is not there either: undefined reference. Otherwise it fills in the address."><div aria-hidden="true"><div class="flow-row"><span class="node ask">collect all offers --&gt; is a name offered twice?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">multiple definition</span></div><div class="flow-row"><span class="node ask">is a name offered twice?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node ask">look at each search --&gt; is there an offer in the files or libraries?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">fill in the address</span></div><div class="flow-row"><span class="node ask">is there an offer in the files or libraries?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">undefined reference</span></div></div></figure>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">nm</code> shows a line with <code class="whole">U printf</code>. What does it mean?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">printf</code> is unused</span><span class="fb" hidden>On the contrary, it is needed.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">printf</code> is an error</span><span class="fb" hidden>In an object file, this is quite normal.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>The file calls <code class="whole">printf</code>, but does not contain it</span><span class="fb" hidden>Yes, &quot;undefined&quot; here. Somebody else has to deliver it.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>U is a search, and all the other capital letters are offers.</p></details></fieldset>
+
+<h2 id="undefined-reference">&quot;undefined reference&quot;</h2>
+<p>The search has found no offer. There are five usual reasons:</p>
+<ol>
+<li><strong>The file is missing in the command.</strong> <code class="whole">gcc main.c</code> in place of <code class="whole">gcc main.c square.c</code>.</li>
+<li><strong>The library is missing.</strong> <code class="whole">-lm</code> for <code class="whole">cbrt</code>, for example.</li>
+<li><strong>A spelling mistake.</strong> <code class="whole">Square</code>, or <code class="whole">sqaure</code>.</li>
+<li><strong>The function is <code class="whole">static</code></strong> in its file, and so private.</li>
+<li><strong>It was only declared, and never written.</strong> There is a prototype, and nothing more.</li>
+</ol>
+<p>This is how you find out which one it is:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ nm square.o parts.o 2&gt;/dev/null | grep -i square</kbd>
+                 U square
+<kbd>$ gcc -std=c17 -c square.c</kbd>
+<kbd>$ nm square.o parts.o | grep -iE &#x27;square|:&#x27;</kbd>
+square.o:
+0000000000000000 T square
+parts.o:
+                 U square</samp></pre></figure>
+<p>At first, only one file was there, and it is <em>looking for</em> <code class="whole">square</code>. After translating the second one, there is an offer (<code class="whole">T</code>). If you see only <code class="whole">U</code> everywhere, then it is clear: nobody delivers it. If you see a small <code class="whole">t</code>, it is hidden.</p>
+
+<h2 id="multiple-definition">&quot;multiple definition&quot;</h2>
+
+<figure class="code"><figcaption><span class="file">one.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> counter = <span class="t-num">1</span>;
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">next</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> counter;
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">two.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> counter = <span class="t-num">2</span>;
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> counter;
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 one.c two.c -o both</kbd>
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cce8GcNI.o:(.data+0x0): multiple definition of `counter&#x27;; /tmp/cc6epb30.o:(.data+0x0): first defined here
+collect2: error: ld returned 1 exit status</samp></pre></figure>
+<p>Both files offer a <code class="whole">counter</code>. Which one is meant? The linker refuses to choose.</p>
+<p>So the rule is: <strong>each public name has exactly one definition in the whole program.</strong> What does &quot;definition&quot; mean here? The following table is worth learning by heart:</p>
+<table>
+<thead>
+<tr>
+  <th>Written outside of all functions</th>
+  <th>It is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">int counter = 1;</code></td>
+  <td>a definition: here it is, with this value</td>
+</tr>
+<tr>
+  <td><code class="whole">extern int counter;</code></td>
+  <td>a declaration: it is somewhere else</td>
+</tr>
+<tr>
+  <td><code class="whole">static int counter;</code></td>
+  <td>a definition that is private to this file</td>
+</tr>
+<tr>
+  <td><code class="whole">int counter;</code></td>
+  <td>a <strong>tentative</strong> definition (see below)</td>
+</tr>
+<tr>
+  <td><code class="whole">int next(void);</code></td>
+  <td>a declaration</td>
+</tr>
+<tr>
+  <td><code class="whole">int next(void) { ... }</code></td>
+  <td>a definition</td>
+</tr>
+</tbody>
+</table>
+<p>For repairing it, there are two ways. Do both files really need the <em>same</em> variable? Then one defines it, and the others write <code class="whole">extern</code>. (Better still: they do not share the variable at all, but call functions.) Did both files only happen to choose the same name? Then <code class="whole">static</code> in front of both.</p>
+<p><strong>Make <code class="whole">static</code> a habit.</strong> Everything that only one file needs gets <code class="whole">static</code>: helper functions, tables, counters. Then no name can collide, the compiler warns about unused functions, and it can optimise better, because it sees all the uses.</p>
+
+<h2 id="int-counter-without-a-value">int counter; without a value</h2>
+<p>What does <code class="whole">int counter;</code> mean outside of a function, without <code class="whole">extern</code> and without a start value? C calls it a <strong>tentative definition</strong>: &quot;Perhaps this is the definition. If in the rest of the file a real one comes, that one counts. If not, then it is this one, with the value 0.&quot;</p>
+<p>Within <em>one</em> file, this is harmless:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">tentative.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> counter;
+</span><span class="ln" data-n="4"><span class="t-key">int</span> counter;
+</span><span class="ln" data-n="5"><span class="t-key">int</span> counter = <span class="t-num">5</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, counter);
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic tentative.c -o tentative</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic tentative.c -o tentative">Copy</button></div><div class="cmd"><code>./tentative</code><button type="button" class="copy" data-copy="./tentative">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5</samp></pre></figure></div></div></div>
+<p>But what if it is written in <em>two</em> files? By the rules, these are two definitions, and so an error. For decades, however, Unix compilers were more generous: they put such variables into a common pot, and the linker combined those with the same name. This was the option <code class="whole">-fcommon</code>. Since GCC 10, from 2020, the strict variant <code class="whole">-fno-common</code> is the default:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ printf &#x27;int counter;\nint main(void) { return counter; }\n&#x27; &gt; a.c</kbd>
+<kbd>$ printf &#x27;int counter;\nvoid count(void) { counter++; }\n&#x27; &gt; b.c</kbd>
+<kbd>$ gcc -std=c17 a.c b.c -o common</kbd>
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/ccIUXoY5.o:(.bss+0x0): multiple definition of `counter&#x27;; /tmp/ccq37n2I.o:(.bss+0x0): first defined here
+collect2: error: ld returned 1 exit status
+<kbd>$ gcc -std=c17 -fcommon a.c b.c -o common &amp;&amp; echo &quot;works&quot;</kbd>
+works</samp></pre></figure>
+<p>Do not use <code class="whole">-fcommon</code> as a solution. It only hides that two files use the same variable, perhaps without knowing about each other.</p>
+
+<h2 id="what-the-linker-does-not-see">What the linker does not see</h2>
+<p>Back to the tank from the beginning. The linker had one search for <code class="whole">level</code> and one offer. So: everything in order. It entered the address. That one file writes 8 bytes there and the other one has only reserved 4 is written nowhere in the symbol table. So <code class="whole">1.5</code> was written over <code class="whole">level</code> <em>and</em> over its neighbour <code class="whole">alarm_at</code>.</p>
+<p>The same holds for functions. If you write <code class="whole">int area(int w, int h);</code> in one file, and in the other one it is <code>int area(double w, double h)</code>, both compiler and linker are satisfied. The function finds its parameters in the wrong registers, and calculates nonsense.</p>
+<p>The remedy is simple, and <span class="soon" title="This chapter is not written yet">a whole chapter</span> is about it: <strong>write each declaration only once, in a header file, and include it everywhere, also in the file with the definition.</strong> Then the compiler sees both in <em>one</em> translation unit, and can compare them:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">both-sides.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">extern</span> <span class="t-key">double</span> level;        <span class="t-com">/* as if it came from the header file */</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> level = <span class="t-num">7</span>;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> level;
+</span><span class="ln" data-n="8">}
+</span></code></pre></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>both-sides.c:3:5: error: conflicting types for ‘level’; have ‘int’
+    3 | int level = 7;
+      |     ^~~~~
+both-sides.c:1:15: note: previous declaration of ‘level’ with type ‘double’
+    1 | extern double level;        /* as if it came from the header file */
+      |               ^~~~~</samp></pre></figure></div></div></div>
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The map file</span></p><p>In firmware, one always wants to know <em>what</em> fills the memory. The linker can write down everything that it has done: which function lies at which address, from which file it comes, and how large it is. It is called a map file (<code class="whole">-Wl,-Map=out.map</code>). If the flash memory is full, one looks there first, or lets <code class="whole">nm --size-sort</code> show the largest symbols. Quite often, it turns out that a single <code class="whole">printf</code> with <code class="whole">%f</code> has brought 20 KB with it. More in <span class="soon" title="This chapter is not written yet">GCC: linking and size</span>.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">A variable in a header file</span></p><figure class="code"><figcaption><span class="file">settings.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> brightness = <span class="t-num">5</span>;
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">screen.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;settings.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> brightness;
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">lamp.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;settings.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">lamp</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> brightness;
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 screen.c lamp.c -o light</kbd>
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/ccbWIgS8.o:(.data+0x0): multiple definition of `brightness&#x27;; /tmp/ccpERHFG.o:(.data+0x0): first defined here
+collect2: error: ld returned 1 exit status</samp></pre></figure>
+<p><strong>What you see:</strong> &quot;multiple definition of <code class="whole">brightness</code>&quot;, although the line is written only once.</p>
+<p><strong>Why:</strong> <code class="whole">#include</code> copies it into <em>both</em> files. So both offer it.</p>
+<p><strong>Fixed:</strong> <code class="whole">extern int brightness;</code> in the header file, and <code class="whole">int brightness = 5;</code> in exactly one <code class="whole">.c</code> file.</p>
+<p><strong>How to avoid it:</strong> a header file contains only declarations and types. Nothing in it may take up memory in the finished program.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Forgetting the prototype and guessing it</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">guess.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">double</span> r = <span class="t-fn">cube</span>(<span class="t-num">2.0</span>);
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%f\n&quot;</span>, r);
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">double</span> <span class="t-fn">cube</span>(<span class="t-key">double</span> x)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> x * x * x;
+</span><span class="ln" data-n="14">}
+</span></code></pre></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>guess.c: In function ‘main’:
+guess.c:5:16: error: implicit declaration of function ‘cube’ [-Wimplicit-function-declaration]
+    5 |     double r = cube(2.0);
+      |                ^~~~
+guess.c: At top level:
+guess.c:11:8: error: conflicting types for ‘cube’; have ‘double(double)’
+   11 | double cube(double x)
+      |        ^~~~
+guess.c:5:16: note: previous implicit declaration of ‘cube’ with type ‘int()’
+    5 |     double r = cube(2.0);
+      |                ^~~~</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> &quot;implicit declaration of function&quot;. In older versions of GCC, this was only a warning.</p>
+<p><strong>Why:</strong> when the compiler reads the call, it does not know <code class="whole">cube</code> yet. Early C then simply assumed that it returns an <code class="whole">int</code>. With a second file, such a program would even have been linked, and would have calculated rubbish.</p>
+<p><strong>Fixed:</strong> a prototype before <code class="whole">main</code>, or the right <code class="whole">#include</code>.</p>
+<p><strong>How to avoid it:</strong> never write a prototype for a foreign function yourself. Include its header file.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>Names such as <code class="whole">list</code>, <code class="whole">init</code>, <code class="whole">count</code>, <code class="whole">error</code></strong> as public functions. Sooner or later, somebody else has the same idea. Put the name of the module in front: <code class="whole">tank_init</code>.</li>
+<li><strong>Your own function <code class="whole">read</code>, <code class="whole">write</code>, <code class="whole">time</code> or <code class="whole">remove</code>.</strong> These names belong to the C library. Your function can then replace the one of the library, also for <code class="whole">printf</code>.</li>
+<li><strong><code class="whole">extern int x = 5;</code></strong> This is a definition in spite of <code class="whole">extern</code>. GCC warns.</li>
+<li><strong>Linking the old object file.</strong> You have corrected everything, and the error is still there. Delete all <code class="whole">.o</code> files, and translate again.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Does the size of the symbol table matter?</strong> For the running program, no: it is not loaded. With <code class="whole">strip</code>, you remove it from the finished file. That makes the file smaller, and the debugger blind.</p>
+<p><strong>Why can one define <code class="whole">static</code> functions of the same name in two files?</strong> Because they never get onto the notice board. For the linker, these are two different things.</p>
+<p><strong>What about C++?</strong> There, the parameter types are built into the symbol name: <code class="whole">area(double, double)</code> becomes <code class="whole">_Z4areadd</code>. So the linker notices wrong types there. That is why one needs <code class="whole">extern &quot;C&quot;</code> if C and C++ are to be linked together.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Ask both sides</span></p><p>For every linker error, two questions are enough: <em>Who is looking for the name?</em> That is in the message. <em>Who offers it?</em> That is said by <code class="whole">nm *.o | grep name</code>. After that, there is nothing left to guess.</p>
+</section>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">The day the pot was closed</span></p><p>From the first days of Unix, one could write <code class="whole">int counter;</code> in a header file, include it in ten files, and it worked. All ten definitions landed in the common pot, and the linker made <em>one</em> variable out of them. According to the C standard, that was never right. But because it worked, hardly anybody noticed it, and thousands of programs were written like that.</p>
+<p>In spring 2020, GCC 10 came out, and its authors had changed one single default value: <code class="whole">-fcommon</code> became <code class="whole">-fno-common</code>. Suddenly, a great number of old, tried and tested programs could no longer be linked. &quot;Multiple definition&quot;, it said, over and over again. The people from Gentoo, Fedora, openSUSE and other systems wrote long lists and instructions, and repaired one package after the other. Mostly, only a single word was missing: <code class="whole">extern</code>.</p>
+<p>Sometimes, however, something worse came to light: two files that had used the same variable for years without knowing it. The pot had hidden real mistakes.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="weak-symbols">Weak symbols</h2><span class="tag">Deeper</span></summary><p>Besides &quot;offered&quot; and &quot;looked for&quot;, there is something in between: a <strong>weak</strong> symbol. It is an offer that steps back if there is a better one:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">weak.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-com">/* the usual version, if nobody delivers another one */</span>
+</span><span class="ln" data-n="4"><span class="t-fn">__attribute__</span>((weak)) <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">greeting</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> <span class="t-str">&quot;Hello&quot;</span>;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">greeting</span>());
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic weak.c -o weak</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic weak.c -o weak">Copy</button></div><div class="cmd"><code>./weak</code><button type="button" class="copy" data-copy="./weak">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Hello</samp></pre></figure></div></div></div>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ printf &#x27;const char *greeting(void)\n{\n    return &quot;Moin&quot;;\n}\n&#x27; &gt; north.c</kbd>
+<kbd>$ gcc -std=c17 weak.c north.c -o weak &amp;&amp; ./weak</kbd>
+Moin
+<kbd>$ gcc -std=c17 -c weak.c &amp;&amp; nm weak.o | grep greeting</kbd>
+0000000000000000 W greeting</samp></pre></figure>
+<p><code class="whole">weak.c</code> was not changed, and there is no &quot;multiple definition&quot; either. The strong symbol wins. (<code class="whole">__attribute__((weak))</code> is an extension of GCC and Clang.)</p>
+<p>This is important in firmware. The startup code of a chip contains a weak function for each interrupt, which does nothing. If you write a function with the <em>same name</em>, it takes its place. And if you misspell the name, nothing happens: the weak one stays in place, and nobody complains. That is a popular way to lose an afternoon.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li>C speaks of <strong>linkage</strong>. A name with <em>external linkage</em> means the same thing in all files, one with <em>internal linkage</em> only within one file (<code class="whole">static</code>), and one without linkage only in its block. Everything about it is in <span class="soon" title="This chapter is not written yet">Sharing names between files</span>.</li>
+<li>If an identifier with external linkage is used, there must be exactly one external definition in the whole program. If it is not used, at most one. A violation is undefined behaviour, no diagnostic is demanded.</li>
+<li>All declarations of the same object or function must have compatible types, also across files. Otherwise: undefined behaviour. With <code class="whole">-flto</code>, GCC can report some of these cases (<code class="whole">-Wlto-type-mismatch</code>).</li>
+<li>A tentative definition with internal linkage must have a complete type: <code class="whole">static int table[];</code> is not allowed.</li>
+<li>The multiple definitions in a common pot are named in an annex of the standard as a &quot;common extension&quot;.</li>
+<li>The first 31 characters of an external name are guaranteed to be significant. In practice, there is no limit.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/09-04/</code>, and check them from there with
+<code>python3 ../../tools/try.py 09-04 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>What does this program print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> value;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">value_twice</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> value * <span class="t-num">2</span>;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">extern</span> <span class="t-key">int</span> value;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, value);
+</span><span class="ln" data-n="15">    value = <span class="t-num">4</span>;
+</span><span class="ln" data-n="16">    {
+</span><span class="ln" data-n="17">        <span class="t-key">int</span> value = <span class="t-num">100</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">        value++;
+</span><span class="ln" data-n="20">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, value);
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">value_twice</span>());
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">int</span> value = <span class="t-num">3</span>;
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3 101 8</samp></pre></figure></details></section></div></div></div>
+<p>After that, translate it with <code class="whole">-c</code>, and compare <code class="whole">nm</code> with your expectation: which names are there, and with which letters? Then save it as <code class="whole">ex1.c</code>, and shorten one line so that the output becomes <code class="whole">0 101 8</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>There is one tentative definition and one real one. Which one counts?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Without a start value in the whole file, the variable is 0.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> value;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">value_twice</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> value * <span class="t-num">2</span>;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">extern</span> <span class="t-key">int</span> value;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, value);
+</span><span class="ln" data-n="15">    value = <span class="t-num">4</span>;
+</span><span class="ln" data-n="16">    {
+</span><span class="ln" data-n="17">        <span class="t-key">int</span> value = <span class="t-num">100</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">        value++;
+</span><span class="ln" data-n="20">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, value);
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">value_twice</span>());
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">int</span> value;
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0 101 8</samp></pre></figure></div></div></div>
+<p><code class="whole">nm</code> now shows <code class="whole">B value</code> and no longer <code class="whole">D value</code>. The inner <code class="whole">value</code> with 100 does not appear at all, and <code class="whole">value_twice</code> has a small <code class="whole">t</code>.</p>
+</details><p>Save your program as <code>my-work/09-04/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-04 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-04 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-04#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the linker's question</span></h3><p>This function gets the lines of <code class="whole">nm</code> output as text, and should say what the file offers or needs. Complete <code class="whole">classify</code>. Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> symbol { SYMBOL_BAD, SYMBOL_OFFERED, SYMBOL_PRIVATE, SYMBOL_NEEDED };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* Reads &quot;0000000000000004 T name&quot; or &quot;                 U name&quot;.</span>
+</span><span class="ln" data-n="9"><span class="t-com">   name gets at most 31 characters. */</span>
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">enum</span> symbol <span class="t-fn">classify</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line, <span class="t-key">char</span> name[<span class="t-num">32</span>])
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">char</span> name[<span class="t-num">32</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-fn">assert</span>(<span class="t-fn">classify</span>(<span class="t-str">&quot;0000000000000032 T compute&quot;</span>, name) == SYMBOL_OFFERED);
+</span><span class="ln" data-n="20">    <span class="t-fn">assert</span>(<span class="t-fn">strcmp</span>(name, <span class="t-str">&quot;compute&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">assert</span>(<span class="t-fn">classify</span>(<span class="t-str">&quot;0000000000000004 d secret&quot;</span>, name) == SYMBOL_PRIVATE);
+</span><span class="ln" data-n="22">    <span class="t-fn">assert</span>(<span class="t-fn">strcmp</span>(name, <span class="t-str">&quot;secret&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="23">    <span class="t-fn">assert</span>(<span class="t-fn">classify</span>(<span class="t-str">&quot;                 U square&quot;</span>, name) == SYMBOL_NEEDED);
+</span><span class="ln" data-n="24">    <span class="t-fn">assert</span>(<span class="t-fn">strcmp</span>(name, <span class="t-str">&quot;square&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">assert</span>(<span class="t-fn">classify</span>(<span class="t-str">&quot;parts.o:&quot;</span>, name) == SYMBOL_BAD);
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Two forms, two attempts with <code class="whole">sscanf</code>: first with a hexadecimal number in front, and then without.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">%*x</code> reads a hexadecimal number and throws it away. It is not counted in the result: <code>sscanf(line, &quot;%*x %c %31s&quot;, &amp;letter, name) == 2</code>. A space in the format skips any number of spaces, also none at all. For the second form, there must be at least one space behind the letter: <code class="whole">%*[ ]</code> reads one or more spaces and throws them away.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> symbol { SYMBOL_BAD, SYMBOL_OFFERED, SYMBOL_PRIVATE, SYMBOL_NEEDED };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* Reads &quot;0000000000000004 T name&quot; or &quot;                 U name&quot;.</span>
+</span><span class="ln" data-n="9"><span class="t-com">   name gets at most 31 characters. */</span>
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">enum</span> symbol <span class="t-fn">classify</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line, <span class="t-key">char</span> name[<span class="t-num">32</span>])
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">char</span> letter = <span class="t-str">&#x27; &#x27;</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%*x %c %31s&quot;</span>, &amp;letter, name) != <span class="t-num">2</span>
+</span><span class="ln" data-n="15">        &amp;&amp; <span class="t-fn">sscanf</span>(line, <span class="t-str">&quot; %c%*[ ]%31s&quot;</span>, &amp;letter, name) != <span class="t-num">2</span>) {
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> SYMBOL_BAD;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (letter == <span class="t-str">&#x27;U&#x27;</span>) {
+</span><span class="ln" data-n="19">        <span class="t-key">return</span> SYMBOL_NEEDED;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (!<span class="t-fn">isalpha</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)letter)) {
+</span><span class="ln" data-n="22">        <span class="t-key">return</span> SYMBOL_BAD;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-fn">isupper</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)letter) ? SYMBOL_OFFERED : SYMBOL_PRIVATE;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">char</span> name[<span class="t-num">32</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-fn">assert</span>(<span class="t-fn">classify</span>(<span class="t-str">&quot;0000000000000032 T compute&quot;</span>, name) == SYMBOL_OFFERED);
+</span><span class="ln" data-n="32">    <span class="t-fn">assert</span>(<span class="t-fn">strcmp</span>(name, <span class="t-str">&quot;compute&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="33">    <span class="t-fn">assert</span>(<span class="t-fn">classify</span>(<span class="t-str">&quot;0000000000000004 d secret&quot;</span>, name) == SYMBOL_PRIVATE);
+</span><span class="ln" data-n="34">    <span class="t-fn">assert</span>(<span class="t-fn">strcmp</span>(name, <span class="t-str">&quot;secret&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="35">    <span class="t-fn">assert</span>(<span class="t-fn">classify</span>(<span class="t-str">&quot;                 U square&quot;</span>, name) == SYMBOL_NEEDED);
+</span><span class="ln" data-n="36">    <span class="t-fn">assert</span>(<span class="t-fn">strcmp</span>(name, <span class="t-str">&quot;square&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="37">    <span class="t-fn">assert</span>(<span class="t-fn">classify</span>(<span class="t-str">&quot;parts.o:&quot;</span>, name) == SYMBOL_BAD);
+</span><span class="ln" data-n="38">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="40">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>All tests passed.</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/09-04/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-04 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-04 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-04#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the scoreboard</span></h3><p>Three files, and the linker and the compiler complain. The program should print <code class="whole">Ada 3</code>, <code class="whole">Bob 1</code>. Make a folder <code class="whole">ex3</code> with <code class="whole">main.c</code>, <code class="whole">score.c</code> and <code class="whole">score.h</code>. There are four mistakes. None of them is in the calculations.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;ex3-score-starter.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">int</span> player)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s %d\n&quot;</span>, name, <span class="t-fn">score_get</span>(player));
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">score_add</span>(<span class="t-num">0</span>, <span class="t-num">2</span>);
+</span><span class="ln" data-n="12">    <span class="t-fn">score_add</span>(<span class="t-num">1</span>, <span class="t-num">1</span>);
+</span><span class="ln" data-n="13">    <span class="t-fn">score_add</span>(<span class="t-num">0</span>, <span class="t-num">1</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">show</span>(<span class="t-str">&quot;Ada&quot;</span>, <span class="t-num">0</span>);
+</span><span class="ln" data-n="15">    <span class="t-fn">show</span>(<span class="t-str">&quot;Bob&quot;</span>, <span class="t-num">1</span>);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c ex3-score-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c ex3-score-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<figure class="code"><figcaption><span class="file">ex3-score-starter.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> points[<span class="t-num">2</span>];
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">void</span> <span class="t-fn">score_add</span>(<span class="t-key">int</span> player, <span class="t-key">int</span> count);
+</span><span class="ln" data-n="4"><span class="t-key">double</span> <span class="t-fn">score_get</span>(<span class="t-key">int</span> player);
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">ex3-score-starter.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> points[<span class="t-num">2</span>] = {<span class="t-num">0</span>, <span class="t-num">0</span>};
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">score_add</span>(<span class="t-key">int</span> player, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    points[player] += count;
+</span><span class="ln" data-n="6">}
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">score_get</span>(<span class="t-key">int</span> player)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> points[player];
+</span><span class="ln" data-n="11">}
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">score.c</code> does not include its own header file. Add this first. What does the compiler notice then?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Does anybody outside of <code class="whole">score.c</code> need the array <code class="whole">points</code>? Then where does it belong, and with which word in front?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><p><code class="whole">main.c</code>:</p>
+
+<figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;ex3-score.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">int</span> player)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s %d\n&quot;</span>, name, <span class="t-fn">score_get</span>(player));
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">score_add</span>(<span class="t-num">0</span>, <span class="t-num">2</span>);
+</span><span class="ln" data-n="12">    <span class="t-fn">score_add</span>(<span class="t-num">1</span>, <span class="t-num">1</span>);
+</span><span class="ln" data-n="13">    <span class="t-fn">score_add</span>(<span class="t-num">0</span>, <span class="t-num">1</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">show</span>(<span class="t-str">&quot;Ada&quot;</span>, <span class="t-num">0</span>);
+</span><span class="ln" data-n="15">    <span class="t-fn">show</span>(<span class="t-str">&quot;Bob&quot;</span>, <span class="t-num">1</span>);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c ex3-score.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c ex3-score.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure>
+<p><code class="whole">score.h</code>:</p>
+
+<figure class="code"><figcaption><span class="file">ex3-score.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">void</span> <span class="t-fn">score_add</span>(<span class="t-key">int</span> player, <span class="t-key">int</span> count);
+</span><span class="ln" data-n="2"><span class="t-key">int</span> <span class="t-fn">score_get</span>(<span class="t-key">int</span> player);
+</span></code></pre></figure>
+<p><code class="whole">score.c</code>:</p>
+
+<figure class="code"><figcaption><span class="file">ex3-score.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;ex3-score.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> points[<span class="t-num">2</span>] = {<span class="t-num">0</span>, <span class="t-num">0</span>};
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">void</span> <span class="t-fn">score_add</span>(<span class="t-key">int</span> player, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    points[player] += count;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">score_get</span>(<span class="t-key">int</span> player)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> points[player];
+</span><span class="ln" data-n="13">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Ada 3
+Bob 1</samp></pre></figure>
+<p>The four: the variable in the header file, the missing <code class="whole">#include</code> of its own header, <code class="whole">static</code> in front of a function that others need, and the wrong return type, which nobody would have noticed without the <code class="whole">#include</code>. (With you, the header file is called <code class="whole">score.h</code>.)</p>
+</details><p>Save your program as <code>my-work/09-04/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-04 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-04 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-04#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a program <code class="whole">ex4.c</code> that does the first half of a linker's work. The input describes files and their symbols:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">file main
+</span><span class="ln" data-n="2">needs draw
+</span><span class="ln" data-n="3">needs printf
+</span><span class="ln" data-n="4">offers main
+</span><span class="ln" data-n="5">file screen
+</span><span class="ln" data-n="6">offers draw
+</span><span class="ln" data-n="7">offers main
+</span></code></pre></figure>
+<p>At the end, it reports for each name that is needed and never offered, <code>undefined reference to NAME (FILE)</code>, and for each second offer, <code>multiple definition of NAME (FILE, first in FILE)</code>. The double offers come first, in the order of the input, and then the missing ones. If everything is all right, it prints <code class="whole">linked</code>. For errors, it returns 1.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">multiple definition of main (screen, first in main)
+</span><span class="ln" data-n="2">undefined reference to printf (main)
+</span></code></pre></figure>
+<p>At most 200 symbols, and names of at most 31 characters.</p>
+
+<details class="hint"><summary>Hint</summary><p>A <code class="whole">struct symbol</code> with <code class="whole">name</code>, <code class="whole">file</code> and <code class="whole">bool offered</code>. Read everything first, and then check.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>A helper function <code>const struct symbol *find_offer(const char *name)</code> returns the <em>first</em> offer of a name. For the second offer, this is a different element than itself.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { SYMBOLS = <span class="t-num">200</span>, NAME = <span class="t-num">32</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> symbol {
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> name[NAME];
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> file[NAME];
+</span><span class="ln" data-n="10">    <span class="t-key">bool</span> offered;
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">struct</span> symbol symbols[SYMBOLS];
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> symbol *<span class="t-fn">find_offer</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="19">        <span class="t-key">if</span> (symbols[i].offered &amp;&amp; <span class="t-fn">strcmp</span>(symbols[i].name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="20">            <span class="t-key">return</span> &amp;symbols[i];
+</span><span class="ln" data-n="21">        }
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">char</span> what[<span class="t-num">8</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="29">    <span class="t-key">char</span> name[NAME] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="30">    <span class="t-key">char</span> file[NAME] = <span class="t-str">&quot;?&quot;</span>;
+</span><span class="ln" data-n="31">    <span class="t-key">int</span> errors = <span class="t-num">0</span>;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-key">while</span> (count &lt; SYMBOLS &amp;&amp; <span class="t-fn">scanf</span>(<span class="t-str">&quot;%7s %31s&quot;</span>, what, name) == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="34">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;file&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="35">            <span class="t-fn">strcpy</span>(file, name);
+</span><span class="ln" data-n="36">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="37">            <span class="t-key">struct</span> symbol *s = &amp;symbols[count];
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">            <span class="t-fn">strcpy</span>(s-&gt;name, name);
+</span><span class="ln" data-n="40">            <span class="t-fn">strcpy</span>(s-&gt;file, file);
+</span><span class="ln" data-n="41">            s-&gt;offered = <span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;offers&quot;</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="42">            count++;
+</span><span class="ln" data-n="43">        }
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="47">        <span class="t-key">const</span> <span class="t-key">struct</span> symbol *first = <span class="t-fn">find_offer</span>(symbols[i].name);
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">        <span class="t-key">if</span> (symbols[i].offered &amp;&amp; first != &amp;symbols[i]) {
+</span><span class="ln" data-n="50">            <span class="t-fn">printf</span>(<span class="t-str">&quot;multiple definition of %s (%s, first in %s)\n&quot;</span>,
+</span><span class="ln" data-n="51">                   symbols[i].name, symbols[i].file, first-&gt;file);
+</span><span class="ln" data-n="52">            errors++;
+</span><span class="ln" data-n="53">        }
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="56">        <span class="t-key">if</span> (!symbols[i].offered &amp;&amp; <span class="t-fn">find_offer</span>(symbols[i].name) == NULL) {
+</span><span class="ln" data-n="57">            <span class="t-fn">printf</span>(<span class="t-str">&quot;undefined reference to %s (%s)\n&quot;</span>, symbols[i].name, symbols[i].file);
+</span><span class="ln" data-n="58">            errors++;
+</span><span class="ln" data-n="59">        }
+</span><span class="ln" data-n="60">    }
+</span><span class="ln" data-n="61">    <span class="t-key">if</span> (errors == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="62">        <span class="t-fn">printf</span>(<span class="t-str">&quot;linked\n&quot;</span>);
+</span><span class="ln" data-n="63">    }
+</span><span class="ln" data-n="64">    <span class="t-key">return</span> errors == <span class="t-num">0</span> ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="65">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>file main
+needs draw
+needs printf
+offers main
+file screen
+offers draw
+offers main
+multiple definition of main (screen, first in main)
+undefined reference to printf (main)</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>file a
+offers main
+needs f
+file b
+offers f
+linked</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/09-04/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-04 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-04 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-04#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A linker that fills gaps</span></h3><p>Now the second half. The &quot;machine code&quot; consists of numbers. Each file has a name, some code, and symbols with their place in it:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">file main
+</span><span class="ln" data-n="2">code 10 0 20 0
+</span><span class="ln" data-n="3">offers main 0
+</span><span class="ln" data-n="4">gap 1 draw
+</span><span class="ln" data-n="5">gap 3 color
+</span><span class="ln" data-n="6">file screen
+</span><span class="ln" data-n="7">code 50 51 52
+</span><span class="ln" data-n="8">offers draw 1
+</span><span class="ln" data-n="9">offers color 2
+</span></code></pre></figure>
+<p><code class="whole">gap 1 draw</code> means: at place 1 of this file, put in the address of <code class="whole">draw</code>. All the files are put one behind the other, beginning at address 100. So <code class="whole">main</code> lies at 100 to 103, and <code class="whole">screen</code> at 104 to 106. <code class="whole">draw</code> is at place 1 of <code class="whole">screen</code>, so at address 105.</p>
+<p>Print the symbols with their addresses in the order of the input, and then the finished code:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">main 100
+</span><span class="ln" data-n="2">draw 105
+</span><span class="ln" data-n="3">color 106
+</span><span class="ln" data-n="4">code 10 105 20 106 50 51 52
+</span></code></pre></figure>
+<p>For an unknown symbol, print <code>undefined reference to NAME</code>, and return 1. You may assume at most 20 files, 100 numbers, 50 symbols and 50 gaps, and otherwise correct input.</p>
+
+<details class="hint"><summary>Hint</summary><p>While reading, you already know where each file begins: at 100 plus the number of numbers read so far. So <code class="whole">offers draw 1</code> can be turned into an address at once.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The gaps can only be filled when everything has been read, because <code class="whole">draw</code> comes later than its use. So remember the gaps with their <em>absolute</em> place in the large array.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { START = <span class="t-num">100</span>, NUMBERS = <span class="t-num">100</span>, SYMBOLS = <span class="t-num">50</span>, GAPS = <span class="t-num">50</span>, NAME = <span class="t-num">32</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> symbol {
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> name[NAME];
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> address;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">struct</span> gap {
+</span><span class="ln" data-n="12">    <span class="t-key">char</span> name[NAME];
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> place;                  <span class="t-com">/* index into code */</span>
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">struct</span> program {
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> code[NUMBERS];
+</span><span class="ln" data-n="18">    <span class="t-key">int</span> size;
+</span><span class="ln" data-n="19">    <span class="t-key">int</span> file_start;             <span class="t-com">/* index at which the current file begins */</span>
+</span><span class="ln" data-n="20">    <span class="t-key">struct</span> symbol symbols[SYMBOLS];
+</span><span class="ln" data-n="21">    <span class="t-key">int</span> symbol_count;
+</span><span class="ln" data-n="22">    <span class="t-key">struct</span> gap gaps[GAPS];
+</span><span class="ln" data-n="23">    <span class="t-key">int</span> gap_count;
+</span><span class="ln" data-n="24">};
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">read_program</span>(<span class="t-key">struct</span> program *p)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">char</span> word[NAME] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">while</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%31s&quot;</span>, word) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="31">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;file&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="32">            <span class="t-key">if</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%31s&quot;</span>, word) != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="33">                <span class="t-key">return</span>;
+</span><span class="ln" data-n="34">            }
+</span><span class="ln" data-n="35">            p-&gt;file_start = p-&gt;size;
+</span><span class="ln" data-n="36">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;code&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="37">            <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">            <span class="t-key">while</span> (p-&gt;size &lt; NUMBERS &amp;&amp; <span class="t-fn">scanf</span>(<span class="t-str">&quot;%d&quot;</span>, &amp;number) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="40">                p-&gt;code[p-&gt;size] = number;
+</span><span class="ln" data-n="41">                p-&gt;size++;
+</span><span class="ln" data-n="42">            }
+</span><span class="ln" data-n="43">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;offers&quot;</span>) == <span class="t-num">0</span> &amp;&amp; p-&gt;symbol_count &lt; SYMBOLS) {
+</span><span class="ln" data-n="44">            <span class="t-key">struct</span> symbol *s = &amp;p-&gt;symbols[p-&gt;symbol_count];
+</span><span class="ln" data-n="45">            <span class="t-key">int</span> place = <span class="t-num">0</span>;
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47">            <span class="t-key">if</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%31s %d&quot;</span>, s-&gt;name, &amp;place) != <span class="t-num">2</span>) {
+</span><span class="ln" data-n="48">                <span class="t-key">return</span>;
+</span><span class="ln" data-n="49">            }
+</span><span class="ln" data-n="50">            s-&gt;address = START + p-&gt;file_start + place;
+</span><span class="ln" data-n="51">            p-&gt;symbol_count++;
+</span><span class="ln" data-n="52">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;gap&quot;</span>) == <span class="t-num">0</span> &amp;&amp; p-&gt;gap_count &lt; GAPS) {
+</span><span class="ln" data-n="53">            <span class="t-key">struct</span> gap *g = &amp;p-&gt;gaps[p-&gt;gap_count];
+</span><span class="ln" data-n="54">            <span class="t-key">int</span> place = <span class="t-num">0</span>;
+</span><span class="ln" data-n="55"> 
+</span><span class="ln" data-n="56">            <span class="t-key">if</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%d %31s&quot;</span>, &amp;place, g-&gt;name) != <span class="t-num">2</span>) {
+</span><span class="ln" data-n="57">                <span class="t-key">return</span>;
+</span><span class="ln" data-n="58">            }
+</span><span class="ln" data-n="59">            g-&gt;place = p-&gt;file_start + place;
+</span><span class="ln" data-n="60">            p-&gt;gap_count++;
+</span><span class="ln" data-n="61">        }
+</span><span class="ln" data-n="62">    }
+</span><span class="ln" data-n="63">}
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65"><span class="t-com">/* Hands back 0 if there is no such symbol. */</span>
+</span><span class="ln" data-n="66"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">address_of</span>(<span class="t-key">const</span> <span class="t-key">struct</span> program *p, <span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="67">{
+</span><span class="ln" data-n="68">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; p-&gt;symbol_count; i++) {
+</span><span class="ln" data-n="69">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(p-&gt;symbols[i].name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="70">            <span class="t-key">return</span> p-&gt;symbols[i].address;
+</span><span class="ln" data-n="71">        }
+</span><span class="ln" data-n="72">    }
+</span><span class="ln" data-n="73">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="74">}
+</span><span class="ln" data-n="75"> 
+</span><span class="ln" data-n="76"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="77">{
+</span><span class="ln" data-n="78">    <span class="t-key">static</span> <span class="t-key">struct</span> program p;
+</span><span class="ln" data-n="79"> 
+</span><span class="ln" data-n="80">    <span class="t-fn">read_program</span>(&amp;p);
+</span><span class="ln" data-n="81">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; p.gap_count; i++) {
+</span><span class="ln" data-n="82">        <span class="t-key">int</span> address = <span class="t-fn">address_of</span>(&amp;p, p.gaps[i].name);
+</span><span class="ln" data-n="83"> 
+</span><span class="ln" data-n="84">        <span class="t-key">if</span> (address == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="85">            <span class="t-fn">printf</span>(<span class="t-str">&quot;undefined reference to %s\n&quot;</span>, p.gaps[i].name);
+</span><span class="ln" data-n="86">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="87">        }
+</span><span class="ln" data-n="88">        <span class="t-key">if</span> (p.gaps[i].place &gt;= <span class="t-num">0</span> &amp;&amp; p.gaps[i].place &lt; p.size) {
+</span><span class="ln" data-n="89">            p.code[p.gaps[i].place] = address;
+</span><span class="ln" data-n="90">        }
+</span><span class="ln" data-n="91">    }
+</span><span class="ln" data-n="92"> 
+</span><span class="ln" data-n="93">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; p.symbol_count; i++) {
+</span><span class="ln" data-n="94">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s %d\n&quot;</span>, p.symbols[i].name, p.symbols[i].address);
+</span><span class="ln" data-n="95">    }
+</span><span class="ln" data-n="96">    <span class="t-fn">printf</span>(<span class="t-str">&quot;code&quot;</span>);
+</span><span class="ln" data-n="97">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; p.size; i++) {
+</span><span class="ln" data-n="98">        <span class="t-fn">printf</span>(<span class="t-str">&quot; %d&quot;</span>, p.code[i]);
+</span><span class="ln" data-n="99">    }
+</span><span class="ln" data-n="100">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="101">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="102">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>file main
+code 10 0 20 0
+offers main 0
+gap 1 draw
+gap 3 color
+file screen
+code 50 51 52
+offers draw 1
+offers color 2
+main 100
+draw 105
+color 106
+code 10 105 20 106 50 51 52</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>file main
+code 1 0
+offers main 0
+gap 1 lost
+undefined reference to lost</samp></pre></figure></div></div></div>
+<p>It works in two passes: first give everything its place, and then fill the gaps. A real linker does exactly this. The only difference is that its machine code is real.</p>
+</details><p>Save your program as <code>my-work/09-04/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-04 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-04 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-04#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does the linker know about a function in an object file?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>Its name and its place</span><span class="fb" hidden>Yes, nothing more. (And whether it is public.)</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Its name, its parameters and its return type</span><span class="fb" hidden>The types are gone after the compiler.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Its source text</span><span class="fb" hidden>This is no longer in the file.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>That is why two files can contradict each other in the types without anybody noticing.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A helper function is used only in one file. How do you write it?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>With <code class="whole">static</code></span><span class="fb" hidden>Yes. Then its name is private and cannot collide.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>With <code class="whole">extern</code></span><span class="fb" hidden>This would say that it is somewhere else.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Into the header file</span><span class="fb" hidden>Then it would be in every file that includes it.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>What nobody else needs does not belong on the notice board.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">nm *.o | grep draw</code> shows only <code class="whole">U draw</code>, twice. What is the problem?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>There are two definitions</span><span class="fb" hidden><code class="whole">U</code> is no definition, but a search.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">draw</code> is private</span><span class="fb" hidden>Then you would see a small letter.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>Two files need <code class="whole">draw</code>, and none offers it</span><span class="fb" hidden>Yes. A file or a library is missing.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Two searches and no offer: undefined reference.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What belongs into a header file?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">int brightness = 5;</code></span><span class="fb" hidden>This would be a definition in each file that includes it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span><code class="whole">extern int brightness;</code></span><span class="fb" hidden>Yes, a declaration may appear as often as you like.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">static int brightness;</code></span><span class="fb" hidden>Then every file would get a variable of its <em>own</em>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Announce often, define once.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A symbol is a name for an address. An object file has a table of names that it offers and names that it needs.</li>
+<li>The linker puts the blocks one behind the other, gives each name its address, and fills in the gaps (relocation).</li>
+<li>Each public name has exactly one definition. <code class="whole">static</code> makes a name private.</li>
+<li><code class="whole">int x;</code> outside of functions is a tentative definition. In two files, this has been an error since GCC 10.</li>
+<li>The linker does not know any types. Only a common header file protects against contradictions.</li>
+<li>For every error of the linker: who is looking for it, and who offers it?</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>show symbols</td>
+  <td><code class="whole">nm file.o</code></td>
+</tr>
+<tr>
+  <td>who offers the name?</td>
+  <td><code class="whole">nm *.o | grep name</code></td>
+</tr>
+<tr>
+  <td>machine code with notes</td>
+  <td><code class="whole">objdump -dr file.o</code></td>
+</tr>
+<tr>
+  <td>private to a file</td>
+  <td><code class="whole">static int helper(void)</code></td>
+</tr>
+<tr>
+  <td>variable from another file</td>
+  <td><code class="whole">extern int level;</code></td>
+</tr>
+<tr>
+  <td>offer that steps back</td>
+  <td><code class="whole">__attribute__((weak))</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>One symbol has stayed open in all our programs: <code class="whole">printf</code>. In the finished program, too, <code class="whole">nm</code> still shows it as <code class="whole">U</code>. The linker has let it through all the same. Who fills this last gap, and when? In the next chapter, you follow a program from pressing Enter to the first line of <code class="whole">main</code>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="09-04-symbols-and-linking"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="09-03-how-the-build-works.html"><small>Previous</small>How the build works</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

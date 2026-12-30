@@ -1,0 +1,1 @@
+int brightness = 5;

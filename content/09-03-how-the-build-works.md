@@ -1,6 +1,6 @@
 # How the build works
 
-You type `gcc main.c square.c -o squares`, and after the blink of an eye, there is a program. With the option `-v`, GCC says what it has really done. Here are the names of the programs that it has called:
+You type `gcc main.c square.c -o squares`, and after the blink of an eye, there is a program. With the option `-v`, GCC says what it has really done, in many long lines. (`grep` and `tr` pick out only the names of the programs here. You need not remember this command.) Here are the names of the programs that it has called:
 
 ```c file=main.c with="square.c"
 #include <stdio.h>
@@ -40,7 +40,7 @@ as
 collect2
 ```
 
-Five calls of three different programs! `cc1` is the actual compiler, `as` the assembler, and `collect2` calls the linker. `gcc` itself translates nothing at all. It is only the boss, who passes on the work.
+Five calls of three different programs! `cc1` is the actual compiler, `as` the assembler, and `collect2` calls the linker, a program with the name `ld`. `gcc` itself translates nothing at all. It is only the boss, who passes on the work.
 
 In this chapter, you do the work of the boss by hand, step by step, and look at the file after each one.
 
@@ -71,7 +71,7 @@ C library --> linker --> squares --> loader --> running program
 The preprocessor works only with *text*. It knows nothing about C. It does everything that begins with `#`:
 
 - `#include <stdio.h>`: put the text of this file here.
-- `#define LIMIT 3`: from now on, write `3` in place of `LIMIT`.
+- `#define LIMIT 3`: from now on, write `3` in place of `LIMIT`. Such a name is called a **macro**.
 - `#if` and its relatives: leave out this part, or not. (See [Conditional compilation](09-12-conditional-compilation.md).)
 - And it removes the comments.
 
@@ -122,13 +122,15 @@ One thing is decisive for everything that follows: the compiler only ever sees *
 The assembler turns each line of assembly into machine code. The result is an **object file**, `.o`:
 
 ```console continue
+$ gcc -c square.s
 $ gcc -std=c17 -c main.c
-$ gcc -std=c17 -c square.c
 $ file main.o
 main.o: ELF 64-bit LSB relocatable, x86-64, version 1 (SYSV), not stripped
 $ ls main.o square.o
 main.o	square.o
 ```
+
+`square.o` was made from the assembly of the last step. For `main.o`, we have started from the `.c` file. That is allowed as well: `-c` means "do everything up to the object file, and then stop", no matter where you begin.
 
 There is real machine code in it, for your processor. But it cannot run yet. For one thing, it does not contain any `printf`. For another, there are gaps in it. In `main.o`, there is a call of `square`, but at which address? The assembler does not know it. So it puts in zeros, and writes a note: "Put in the address of `square` here."
 
@@ -234,7 +236,7 @@ Compiler and linker were satisfied. The mistake depends on values. Now the debug
 |---|---|---|
 | `file.c:12:5: error:` | compiler | a mistake in this line or in front of it |
 | `No such file or directory` with `#include` | preprocessor | a wrong path or a missing package |
-| `undefined reference to` | linker | a missing `.c`, `.o` or `-l`, or a spelling mistake |
+| `undefined reference to` | linker | a missing `.c` or `.o` file, a missing library, or a spelling mistake |
 | `multiple definition of` | linker | the same function in two files |
 | `error while loading shared libraries` | loader | a library that is not installed |
 | `Segmentation fault` | the running program | a wrong address |
@@ -256,7 +258,7 @@ Somebody gets "undefined reference to `square`", and finds a solution that works
 
 **Why:** `#include` copies the text. So the function is in *both* translation units, and so in both object files.
 
-**Fixed:** put the prototype at the top (better: into a header file), and add `square.c` to the command: `gcc main.c square.c`.
+**Fixed:** put the prototype at the top (better: into a header file of your own, see [Header files](09-07-header-files.md)), and add `square.c` to the command: `gcc main.c square.c`.
 
 **How to avoid it:** only `.h` files are included. `.c` files are *translated*.
 :::
@@ -274,7 +276,7 @@ $ gcc -std=c17 root.c -o root -lm && ./root
 
 **What you see:** "undefined reference to `cbrt`", although `#include <math.h>` is there.
 
-**Why:** the header file contains only the *prototype*. It satisfies the compiler. The machine code is in a separate library, `libm`, which one has to name: `-lm`.
+**Why:** the header file contains only the *prototype*. It satisfies the compiler. The machine code is in a separate library with the name `libm`, which one has to name: `-lm`. (`-l` and the name without `lib`. With a fixed number, `cbrt(27.0)`, GCC would calculate the result itself and need no library. That is why `argc` is in there.)
 
 **Fixed:** `gcc root.c -o root -lm`
 
@@ -354,11 +356,11 @@ The backslash at the end of the line glues the next line to the comment. And pha
 
 ## The exact rules [Expert]
 
-- A translation unit is a source file together with everything that was included, minus what was skipped by conditional inclusion.
+- A translation unit is a source file together with everything that was included, minus what was left out with `#if`.
 - The standard knows neither object files nor a linker as a program. It only says that references to external objects and functions are resolved in phase 8.
-- If something is used that is defined nowhere, or something is defined twice with external linkage, then the behaviour is undefined according to the standard. Nearly all linkers report it. But if two files contradict each other in the *type* of a function, normally nobody reports it.
+- If something is used that is defined nowhere, or a public function or variable is defined twice, then the behaviour is undefined according to the standard. Nearly all linkers report it. But if two files contradict each other in the *type* of a function, normally nobody reports it.
 - `gcc` decides by the file extension: `.c` is C before the preprocessor, `.i` after it, `.s` assembly, and `.S` assembly that still goes through the preprocessor.
-- `#include` with quotation marks searches first in the folder of the including file, and with angle brackets only in the folders of the system and those from `-I`.
+- `#include` with quotation marks searches first in the folder of the including file, and with angle brackets only in the folders of the system and those that one names with the option `-I`.
 
 ## Exercises [Core]
 
@@ -387,14 +389,14 @@ int main(void)
 Hello there 11
 ```
 
-Then check with `gcc -E`. Save the program as `ex1.c`, and change only the line `#define SIZE`, so that the area is 25.
+Then check with `gcc -E`. Save the program as `ex1.c`, and change only the line `#define SIZE`, so that the area is 25. The `2 + 3` should stay.
 
 ::: hint
 The preprocessor does not calculate. It puts in text.
 :::
 
 ::: hint
-`2 + 3 * 2 + 3`
+`2 + 3 * 2 + 3`. Round brackets may be part of the text that is put in.
 :::
 
 ::: solution
@@ -630,7 +632,7 @@ sum 10, largest 4
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that does the third phase: it copies its input to the output, and replaces each comment, `/* ... */` as well as `// ...`, with *one* space. In string literals and character constants, nothing may be changed.
+Write a program `ex4.c` that removes comments: it copies its input to the output, and replaces each comment, `/* ... */` as well as `// ...`, with *one* space. In string literals and character constants, nothing may be changed.
 
 For the input
 
@@ -780,7 +782,7 @@ MAX Ada
 
 In addition: the replacement itself is searched through again. So after `#define TWICE MAX MAX`, the line `TWICE` becomes `10 10`. But a name is never replaced within its own replacement: with `#define X X + 1`, `X` becomes `X + 1`, and not an endless loop.
 
-At most 50 names, and lines of at most 200 characters.
+At most 50 names with at most 31 characters each, and lines of at most 200 characters.
 
 ::: hint
 A table with `struct macro { char name[32]; char text[200]; bool defined; bool active; }`. `active` means: this one is being replaced at the moment.
