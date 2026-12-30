@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 10-04** (math).
+**Write 10-05** (random numbers).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 The next thermostat (v6, 10-99: timestamps and a statistics report) starts from the solution of 09-99, which has five modules. No warm-up; include true stories.
 
@@ -85,6 +85,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 10-04, the Greens and 4.97 percent, Schleswig-Holstein, 5 April 1992 (read): mate.uprh.edu/~pnegron/notas4061/parliament.htm (Debora Weber-Wulff, 7 April 1992), en.wikipedia.org/wiki/1992_Schleswig-Holstein_state_election
 - 10-03, PHP and 2.2250738585072011e-308, January 2011: bugs.php.net/bug.php?id=53632, nvd.nist.gov/vuln/detail/CVE-2010-4645, exploringbinary.com
 - 10-03, size of strtod on a Cortex-M3 (newlib-nano, -Os): measured with arm-none-eabi-size on 2026-12-30
 - 10-02, Sendmail, a char of 255 taken for -1, March 2003: nvd.nist.gov/vuln/detail/CVE-2003-0161, diswww.mit.edu/menelaus/bt/29554, lwn.net/Articles/27217
@@ -332,8 +333,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | arguments | a secretary who puts slips of paper on the desk | a secretary would notice a strange slip | 09-20 |
 | the library | a public library: headers are catalogue cards, the machine code is in the store room | your computer normally has only the machine code | 10-01 |
 | ctype | a row of 256 numbered hooks with cards | there is one more hook for -1, `EOF` | 10-02 |
-| 10-03 | `strtoll`, `strtoul`, `strtoull`, `strtof`, `strtold`, `atoi`, base 0, `HUGE_VAL`, `SCNu8`, `INT64_C`, `intmax_t`, `%jd`, `strtoimax`, [Deeper] `%.17g` and `%a` round trip, `0b` in C23 |
 | `strtol` and `atoi` | a coin counting machine that stops at a button | with digits, the order matters | 10-03 |
+| radians | a string laid along the rim of a round table | nobody can lay 6.28 strings exactly | 10-04 |
 | fixing the first error | following directions through a town; after one wrong turn all later steps look wrong | GCC tries to find its way back | 01-05 |
 | binary | light switches with 8, 4, 2, 1 painted above | memory loses its bits without power; bits do not say what they mean | 01-06 |
 | planning | a drawing before the house | code is easier to change than a house | 01-07, 01-99 |
@@ -449,6 +450,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 09-20 | option, switch, `--`, usage line, exit status 2, environment variable, `getenv`, `$NAME`, `export`, `unset`, `env -i`, `setenv`, `system` (first use), script, [Deeper] `getopt`, `optarg`, `optind`, symbolic link |
 | 10-01 | the 29 headers of C17, `man 3`, SYNOPSIS, `static_assert`, `INT16_MAX`, `SIZE_MAX`, `uint_least16_t`, `uint_fast16_t`, `div`, `labs`, `stddef.h`, saturating, reserved names, [Deeper] hosted, freestanding, `__has_include` |
 | 10-02 | `isxdigit`, `isblank`, `isprint`, `isgraph`, `iscntrl`, control character, set of characters, `strspn`, `strcspn`, `strpbrk`, trimming, [Deeper] `strtok_r`, `strcoll`, `strxfrm` |
+| 10-03 | `strtoll`, `strtoul`, `strtoull`, `strtof`, `strtold`, `atoi`, base 0, `HUGE_VAL`, `SCNu8`, `INT64_C`, `intmax_t`, `%jd`, `strtoimax`, [Deeper] `%.17g` and `%a` round trip, `0b` in C23 |
+| 10-04 | `sqrt`, `cbrt`, `pow`, `hypot`, `fmod`, `fmax`, `fmin`, `log`, `log10`, `log2`, `exp`, sine, cosine, radians, `asin`, `floor`, `ceil`, `trunc`, `round`, `lround`, `nearbyint`, domain error, range error, `EDOM`, [Deeper] `log1p`, `expm1`, `fma`, `atan2`, `modf`, `frexp`, `ldexp`, `copysign`, `nextafter`, `remainder` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -555,6 +558,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 10-01 | know what kinds of things exist, and how to look them up | the header contains the function; `abs` works for `double` | demo |
 | 10-02 | `(unsigned char)` before every `ctype.h` call; skip the gaps, measure the word | the second argument of `strcspn` is a word; `isalpha` hands back 1 | question |
 | 10-03 | value and place: anything used, anything left, in my range? | `strtoul` refuses `-1`; `atoi` reports errors | real bug |
+| 10-04 | choose the kind of rounding by what the result is for; decide with the exact value | a cast to `int` rounds; `sin` takes degrees | question |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -718,7 +722,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 10-01-map-of-the-library | Map of the library | reviewed
 - 10-02-testing-characters-and-text | Testing characters and text | reviewed
 - 10-03-numbers-from-text | Numbers from text | reviewed
-- 10-04-math | Math | todo
+- 10-04-math | Math | reviewed
 - 10-05-random-numbers | Random numbers | todo
 - 10-06-sorting-and-searching-with-the-library | Sorting and searching with the library | todo
 - 10-07-time | Time | todo

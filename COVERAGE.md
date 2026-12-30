@@ -441,9 +441,9 @@ Before finishing a chapter, check its text against its lines here and update the
 10-03 | reviewed | strtol family vs atoi
 10-03 | reviewed | strtod
 10-03 | reviewed | inttypes.h
-10-04 | todo | math.h
-10-04 | todo | rounding functions
-10-04 | todo | math errors
+10-04 | reviewed | math.h
+10-04 | reviewed | rounding functions
+10-04 | reviewed | math errors
 10-05 | todo | random numbers
 10-05 | todo | rand limits and seeds
 10-05 | todo | fair ranges
