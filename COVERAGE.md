@@ -274,12 +274,12 @@ Before finishing a chapter, check its text against its lines here and update the
 07-03 | reviewed | realloc through a temporary pointer
 07-03 | reviewed | size overflow
 07-03 | reviewed | reallocarray
-07-04 | todo | ownership
-07-04 | todo | leaks
-07-04 | todo | dangling pointers
-07-04 | todo | double free
-07-04 | todo | Valgrind
-07-04 | todo | dmalloc (one sentence)
+07-04 | reviewed | ownership
+07-04 | reviewed | leaks
+07-04 | reviewed | dangling pointers
+07-04 | reviewed | double free
+07-04 | reviewed | Valgrind
+07-04 | reviewed | dmalloc (one sentence)
 07-05 | todo | stack frames
 07-05 | todo | stack overflow
 07-05 | todo | alloca and its dangers

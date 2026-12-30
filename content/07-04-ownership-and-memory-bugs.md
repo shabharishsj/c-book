@@ -63,8 +63,9 @@ Nearly all functions borrow. That is the normal case, and you do not have to men
 /* Hands back a new text. The caller must free it. */
 char *copy_of(const char *text);
 
-/* Takes over word. The caller must not use or free it afterwards. */
-void queue_put(char *word);
+/* Stores word in the list and will free it one day.
+   The caller must not use or free it afterwards. */
+void list_take(char *word);
 ```
 
 A `const` helps as well: a function with `const char *text` can hardly want to free the text. So `const` nearly always means "only borrowed".
@@ -124,7 +125,7 @@ READ of size 2 at 0x703682be0040 thread T0
 [...]
 ```
 
-GCC sees it in this short program. If the `free` stands in another function, it says nothing. And what would happen without any tool? The heap gives the second request the same place that has just become free. So `message` suddenly says "nonsense". The message has changed, without anybody writing to it. Such effects can keep you busy for days.
+GCC sees it in this short program. If the `free` stands in another function, it says nothing. And what would happen without any tool? Very often, the heap gives the second request the same place that has just become free. Then `message` suddenly says "nonsense". The message has changed, without anybody writing to it. Such effects can keep you busy for days.
 
 **3. Double free.** The same piece is given back twice:
 
@@ -159,9 +160,9 @@ start
 free(): double free detected in tcache 2
 ```
 
-Between the two calls, somebody else could have got the memory. Then the second `free` would give away *their* piece. glibc notices simple cases and stops the program. You cannot rely on it.
+Between the two calls, somebody else could have got the memory. Then the second `free` would give away *their* piece. glibc notices simple cases and stops the program. (`tcache` is the name of one of its internal lists.) You cannot rely on it.
 
-**4. Beyond the edge.** Somebody writes in front of or behind the piece. The notes of the heap lie there. The crash comes later, mostly in a `malloc` or `free` that has nothing to do with it.
+**4. Beyond the edge.** Somebody writes in front of or behind the piece. Directly next to your piece, the heap writes down what it needs for its work, such as the size. These notes are destroyed. The crash comes later, mostly in a `malloc` or `free` that has nothing to do with it.
 
 This is a rule worth remembering: **if a program crashes inside `malloc` or `free`, the mistake is somewhere else.** The heap was damaged before.
 
@@ -169,7 +170,7 @@ This is a rule worth remembering: **if a program crashes inside `malloc` or `fre
 already freed? -yes-> using it: use after free. Freeing it: double free
 already freed? -no-> inside its size? -no-> beyond the edge
 inside its size? -yes-> does somebody still know its address? -no-> a leak
-does somebody still know its address? -yes-> everything is fine
+does somebody still know its address? -yes-> fine, as long as this somebody frees it at the end
 ```
 
 ```quiz
@@ -218,7 +219,7 @@ Read it from the bottom upwards:
 
 1. **`ERROR SUMMARY: 1 errors`**: is there anything at all? 0 is the goal. (Leaks are counted here only with `--leak-check=full`. So do not forget this option.)
 2. **`definitely lost: 4 bytes in 1 blocks`**: a real leak. This is what you have to repair.
-3. **`at ... malloc`, `by ... copy_of (leak.c:7)`, `by ... main (leak.c:17)`**: *where was the lost piece created?* Read this from the top down, up to the first line that tells you something. Here, it is `main`, line 17: the memory for "Ada".
+3. **`at ... malloc`, `by ... copy_of (leak.c:7)`, `by ... main (leak.c:17)`**: *where was the lost piece created?* This is the chain of calls. `copy_of` only does what it was asked to do, and creates every copy. So go on to its caller: `main`, line 17. There, you see *which* copy it was: the one of "Ada".
 
 Valgrind says where the piece was *created*, and not where the `free` is missing. It cannot know that. You have to think about it yourself: who should have been the owner?
 
@@ -389,7 +390,7 @@ int main(void)
 
 Some shorter ones:
 
-- **`free` in a loop, and then going on in the loop.** `for (p = list; p != NULL; p = p->next) free(p);` reads `p` after it was freed. (You will meet the arrow `->` in Part 8.)
+- **Reading something out of a piece that has just been freed.** `free(words); count = strlen(words[0]);` is a use after free, even if only one line lies in between.
 - **Setting only one of several pointers to `NULL`.** The copies still point to the old place.
 - **`return` in the middle.** Between `malloc` and the `return`, there is no `free`.
 - **Trusting a program because it "runs".** Run it once with Valgrind before you hand it on. It costs a minute.
@@ -416,7 +417,7 @@ The report adds that such a mistake would probably not have been found by the us
 
 ## Looking for leaks in the running program [Deeper]
 
-Valgrind reports at the end. But what about a program that never ends? You can count it yourself. For testing, replace `malloc` and `free` by functions that keep a tally:
+Valgrind reports at the end. But what about a program that never ends? You can count it yourself. For testing, call two functions of your own in place of `malloc` and `free`, which keep a tally:
 
 ```c file=tally.c
 #include <stdio.h>
@@ -867,7 +868,7 @@ Write a small checker that finds leaks and double frees *without* Valgrind. It k
 
 A fixed list with 100 places is enough. The line number comes from the caller. The compiler puts it in if you write `__LINE__`.
 
-Test it with this `main`. The line numbers must fit to *your* file, so put `main` at the very top, behind the prototypes, exactly as it is here. Then the output is the one below.
+Test it with this `main`. The line numbers must fit to *your* file, so write everything that is new *below* `main`, also your arrays, and change nothing above it. Then the output is the one below.
 
 ```c file=ex5-starter.c starter
 #include <stdio.h>
@@ -1039,7 +1040,7 @@ why: For each request, one `free`, from the inside to the outside.
 |---|---|
 | look for leaks | `valgrind --leak-check=full ./program` |
 | write down the owner | `/* The caller must free the result. */` |
-| replace safely | copy first, then `free(*text);`, then store |
+| replace a text by a new one | first create the new one, then free the old one, then store the new address |
 | free a list of texts | first each `list[i]`, and then `list` |
 | one way out | `goto cleanup;` with all the `free`s there |
 :::

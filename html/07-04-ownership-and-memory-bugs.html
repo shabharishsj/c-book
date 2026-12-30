@@ -99,8 +99,9 @@
 <figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* Hands back a new text. The caller must free it. */</span>
 </span><span class="ln" data-n="2"><span class="t-key">char</span> *<span class="t-fn">copy_of</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text);
 </span><span class="ln" data-n="3"> 
-</span><span class="ln" data-n="4"><span class="t-com">/* Takes over word. The caller must not use or free it afterwards. */</span>
-</span><span class="ln" data-n="5"><span class="t-key">void</span> <span class="t-fn">queue_put</span>(<span class="t-key">char</span> *word);
+</span><span class="ln" data-n="4"><span class="t-com">/* Stores word in the list and will free it one day.</span>
+</span><span class="ln" data-n="5"><span class="t-com">   The caller must not use or free it afterwards. */</span>
+</span><span class="ln" data-n="6"><span class="t-key">void</span> <span class="t-fn">list_take</span>(<span class="t-key">char</span> *word);
 </span></code></pre></figure>
 <p>A <code class="whole">const</code> helps as well: a function with <code class="whole">const char *text</code> can hardly want to free the text. So <code class="whole">const</code> nearly always means &quot;only borrowed&quot;.</p>
 
@@ -145,7 +146,7 @@ after-free.c:13:5: note: call to ‘free’ here
 ==150788==ERROR: AddressSanitizer: heap-use-after-free on address 0x703682be0040 at pc 0x740684878b32 bp 0x7fff66ef9ea0 sp 0x7fff66ef9658
 READ of size 2 at 0x703682be0040 thread T0
 [...]</samp></pre></figure></div></div></div>
-<p>GCC sees it in this short program. If the <code class="whole">free</code> stands in another function, it says nothing. And what would happen without any tool? The heap gives the second request the same place that has just become free. So <code class="whole">message</code> suddenly says &quot;nonsense&quot;. The message has changed, without anybody writing to it. Such effects can keep you busy for days.</p>
+<p>GCC sees it in this short program. If the <code class="whole">free</code> stands in another function, it says nothing. And what would happen without any tool? Very often, the heap gives the second request the same place that has just become free. Then <code class="whole">message</code> suddenly says &quot;nonsense&quot;. The message has changed, without anybody writing to it. Such effects can keep you busy for days.</p>
 <p><strong>3. Double free.</strong> The same piece is given back twice:</p>
 
 <div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">double-free.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
@@ -169,11 +170,11 @@ double-free.c:10:5: note: call to ‘free’ here
    10 |     free(a);
       |     ^~~~~~~</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status SIGABRT)</span></figcaption><pre tabindex="0"><samp>start
 free(): double free detected in tcache 2</samp></pre></figure></div></div></div>
-<p>Between the two calls, somebody else could have got the memory. Then the second <code class="whole">free</code> would give away <em>their</em> piece. glibc notices simple cases and stops the program. You cannot rely on it.</p>
-<p><strong>4. Beyond the edge.</strong> Somebody writes in front of or behind the piece. The notes of the heap lie there. The crash comes later, mostly in a <code class="whole">malloc</code> or <code class="whole">free</code> that has nothing to do with it.</p>
+<p>Between the two calls, somebody else could have got the memory. Then the second <code class="whole">free</code> would give away <em>their</em> piece. glibc notices simple cases and stops the program. (<code class="whole">tcache</code> is the name of one of its internal lists.) You cannot rely on it.</p>
+<p><strong>4. Beyond the edge.</strong> Somebody writes in front of or behind the piece. Directly next to your piece, the heap writes down what it needs for its work, such as the size. These notes are destroyed. The crash comes later, mostly in a <code class="whole">malloc</code> or <code class="whole">free</code> that has nothing to do with it.</p>
 <p>This is a rule worth remembering: <strong>if a program crashes inside <code class="whole">malloc</code> or <code class="whole">free</code>, the mistake is somewhere else.</strong> The heap was damaged before.</p>
 
-<figure class="diagram flow" role="img" aria-label="A piece of memory in four questions. Has it been freed? Then using it is a use after free, and freeing it is a double free. Is the access inside its size? If not, it is beyond the edge. Does anybody still have its address? If not, it is a leak."><div aria-hidden="true"><div class="flow-row"><span class="node ask">already freed?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">using it: use after free. Freeing it: double free</span></div><div class="flow-row"><span class="node ask">already freed?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node ask">inside its size?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">beyond the edge</span></div><div class="flow-row"><span class="node ask">inside its size?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node ask">does somebody still know its address?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">a leak</span></div><div class="flow-row"><span class="node ask">does somebody still know its address?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">everything is fine</span></div></div></figure>
+<figure class="diagram flow" role="img" aria-label="A piece of memory in four questions. Has it been freed? Then using it is a use after free, and freeing it is a double free. Is the access inside its size? If not, it is beyond the edge. Does anybody still have its address? If not, it is a leak."><div aria-hidden="true"><div class="flow-row"><span class="node ask">already freed?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">using it: use after free. Freeing it: double free</span></div><div class="flow-row"><span class="node ask">already freed?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node ask">inside its size?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">beyond the edge</span></div><div class="flow-row"><span class="node ask">inside its size?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node ask">does somebody still know its address?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">a leak</span></div><div class="flow-row"><span class="node ask">does somebody still know its address?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">fine, as long as this somebody frees it at the end</span></div></div></figure>
 
 <fieldset class="activity quiz"><legend>Quick question</legend><p>A program crashes in the line <code class="whole">free(list);</code>, and <code class="whole">list</code> has a correct address. What is most likely?</p>
 <label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">free</code> has a bug</span><span class="fb" hidden>This function is used billions of times every day.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>The program wrote beyond the edge of some piece before, or has already freed it once</span><span class="fb" hidden>Yes. The notes of the heap were damaged, and <code class="whole">free</code> is the first one to stumble over it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>There is not enough memory for <code class="whole">free</code></span><span class="fb" hidden><code class="whole">free</code> needs none.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The place of the crash and the place of the mistake lie far apart here. So take a tool.</p></details></fieldset>
@@ -212,7 +213,7 @@ Grace
 <ol>
 <li><strong><code class="whole">ERROR SUMMARY: 1 errors</code></strong>: is there anything at all? 0 is the goal. (Leaks are counted here only with <code class="whole">--leak-check=full</code>. So do not forget this option.)</li>
 <li><strong><code>definitely lost: 4 bytes in 1 blocks</code></strong>: a real leak. This is what you have to repair.</li>
-<li><strong><code class="whole">at ... malloc</code>, <code>by ... copy_of (leak.c:7)</code>, <code class="whole">by ... main (leak.c:17)</code></strong>: <em>where was the lost piece created?</em> Read this from the top down, up to the first line that tells you something. Here, it is <code class="whole">main</code>, line 17: the memory for &quot;Ada&quot;.</li>
+<li><strong><code class="whole">at ... malloc</code>, <code>by ... copy_of (leak.c:7)</code>, <code class="whole">by ... main (leak.c:17)</code></strong>: <em>where was the lost piece created?</em> This is the chain of calls. <code class="whole">copy_of</code> only does what it was asked to do, and creates every copy. So go on to its caller: <code class="whole">main</code>, line 17. There, you see <em>which</em> copy it was: the one of &quot;Ada&quot;.</li>
 </ol>
 <p>Valgrind says where the piece was <em>created</em>, and not where the <code class="whole">free</code> is missing. It cannot know that. You have to think about it yourself: who should have been the owner?</p>
 <p>The numbers in &quot;total heap usage&quot; are often larger than you expect: <code class="whole">printf</code> asks for a buffer of its own.</p>
@@ -373,7 +374,7 @@ Grace
 </section>
 <p>Some shorter ones:</p>
 <ul>
-<li><strong><code class="whole">free</code> in a loop, and then going on in the loop.</strong> <code>for (p = list; p != NULL; p = p-&gt;next) free(p);</code> reads <code class="whole">p</code> after it was freed. (You will meet the arrow <code class="whole">-&gt;</code> in Part 8.)</li>
+<li><strong>Reading something out of a piece that has just been freed.</strong> <code>free(words); count = strlen(words[0]);</code> is a use after free, even if only one line lies in between.</li>
 <li><strong>Setting only one of several pointers to <code class="whole">NULL</code>.</strong> The copies still point to the old place.</li>
 <li><strong><code class="whole">return</code> in the middle.</strong> Between <code class="whole">malloc</code> and the <code class="whole">return</code>, there is no <code class="whole">free</code>.</li>
 <li><strong>Trusting a program because it &quot;runs&quot;.</strong> Run it once with Valgrind before you hand it on. It costs a minute.</li>
@@ -392,7 +393,7 @@ Grace
 <p>The report adds that such a mistake would probably not have been found by the usual tests. That is right: with ten test runs, a leak looks like nothing. For this, you need a tool that counts, or a test that runs for weeks.</p>
 </section>
 
-<details class="tier tier-deeper"><summary><h2 id="looking-for-leaks-in-the-running-program">Looking for leaks in the running program</h2><span class="tag">Deeper</span></summary><p>Valgrind reports at the end. But what about a program that never ends? You can count it yourself. For testing, replace <code class="whole">malloc</code> and <code class="whole">free</code> by functions that keep a tally:</p>
+<details class="tier tier-deeper"><summary><h2 id="looking-for-leaks-in-the-running-program">Looking for leaks in the running program</h2><span class="tag">Deeper</span></summary><p>Valgrind reports at the end. But what about a program that never ends? You can count it yourself. For testing, call two functions of your own in place of <code class="whole">malloc</code> and <code class="whole">free</code>, which keep a tally:</p>
 
 <div class="pair"><div><figure class="code"><figcaption><span class="file">tally.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
 </span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
@@ -776,7 +777,7 @@ lost: 0</samp></pre></figure></div></div></div>
 <li><code class="whole">void report(void)</code> prints for each piece that is still there: <code class="whole">line 7: 20 bytes lost</code>.</li>
 </ul>
 <p>A fixed list with 100 places is enough. The line number comes from the caller. The compiler puts it in if you write <code class="whole">__LINE__</code>.</p>
-<p>Test it with this <code class="whole">main</code>. The line numbers must fit to <em>your</em> file, so put <code class="whole">main</code> at the very top, behind the prototypes, exactly as it is here. Then the output is the one below.</p>
+<p>Test it with this <code class="whole">main</code>. The line numbers must fit to <em>your</em> file, so write everything that is new <em>below</em> <code class="whole">main</code>, also your arrays, and change nothing above it. Then the output is the one below.</p>
 
 <figure class="code"><figcaption><span class="file">ex5-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
 </span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
@@ -931,8 +932,8 @@ line 11: 20 bytes lost</samp></pre></figure></div></div></div>
   <td><code>/* The caller must free the result. */</code></td>
 </tr>
 <tr>
-  <td>replace safely</td>
-  <td>copy first, then <code class="whole">free(*text);</code>, then store</td>
+  <td>replace a text by a new one</td>
+  <td>first create the new one, then free the old one, then store the new address</td>
 </tr>
 <tr>
   <td>free a list of texts</td>
@@ -948,7 +949,7 @@ line 11: 20 bytes lost</samp></pre></figure></div></div></div>
 <p>You now know both areas from the outside: the stack, which takes care of itself, and the heap, which you take care of. In the next two chapters, you look inside. First the stack: what exactly happens when a function is called?</p>
 
 <label class="tick read"><input type="checkbox" data-read="07-04-ownership-and-memory-bugs"> I have finished reading this chapter</label>
-<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="07-03-growing-memory-safely.html"><small>Previous</small>Growing memory safely</a></nav>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="07-03-growing-memory-safely.html"><small>Previous</small>Growing memory safely</a><a class="next" href="07-05-the-stack-up-close.html"><small>Next</small>The stack up close</a></nav>
 </main>
 <aside id="rail" aria-label="Your progress and this page">
 <section class="progress-card"></section>
