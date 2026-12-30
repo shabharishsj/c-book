@@ -248,9 +248,9 @@ Before finishing a chapter, check its text against its lines here and update the
 06-12 | reviewed | strtok hazards
 06-12 | reviewed | POSIX string functions
 06-12 | reviewed | box: Annex K and Microsoft string functions, and why rarely available
-06-13 | todo | safe input with fgets and strtol
-06-13 | todo | errno, first look
-06-13 | todo | a reusable read_int
+06-13 | reviewed | safe input with fgets and strtol
+06-13 | reviewed | errno, first look
+06-13 | reviewed | a reusable read_int
 06-14 | todo | character sets
 06-14 | todo | Unicode
 06-14 | todo | UTF-8

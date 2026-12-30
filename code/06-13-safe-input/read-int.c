@@ -63,7 +63,7 @@ bool read_int(const char *question, int low, int high, int *result)
         if (!cut && parse_int(line, low, high, result)) {
             return true;
         }
-        printf("Please type a whole number.\n");
+        printf("Please type a whole number from %d to %d.\n", low, high);
     }
 }
 

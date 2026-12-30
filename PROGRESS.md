@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 06-14** (Unicode and UTF-8), after the newbie review of 06-13 (drafted, passes the check).
+**Write 06-15** (Wide characters), after the newbie review of 06-14 (drafted, passes the check).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 06-99 is a word counter (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
@@ -98,7 +98,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - 06-01, Tony Hoare, null reference 1965, talk 2009: infoq.com/presentations/Null-References-The-Billion-Dollar-Mistake-Tony-Hoare
 - 05-99, David Warren and the black box, 1953-56: spectrum.ieee.org/the-inventor-of-the-black-box-was-told-to-drop-the-idea-and-get-on-with-blowing-up-fuel-tanks, nma.gov.au/defining-moments/resources/black-box-invented
 - 05-06, Wii signing bug (strncmp), 2008: wiibrew.org/wiki/Signing_bug, marcan.st/uploads/25c3_console_hacking
-- 06-14 (idea), the "Effective Power" text that crashed iPhones, May 2015: snopes.com/iphone-effective-power-imessage-glitch
+- 06-14, UTF-8 on a placemat, September 1992: cl.cam.ac.uk/~mgk25/ucs/utf-8-history.txt
+- 06-14, the "Effective Power" text that crashed iPhones, May 2015: snopes.com/iphone-effective-power-imessage-glitch
 - 05-05, Morris worm, 2 November 1988: cs.swarthmore.edu/~newhall/readings/worm.pdf (Spafford), en.wikipedia.org/wiki/Morris_worm (the 10 percent is a guess)
 - 05-04, Game of Life, October 1970, and the glider gun: ibiblio.org/lifepatterns/october1970.html, conwaylife.com/wiki/Conway's_Game_of_Life
 - 05-03, Walter Bright, C's Biggest Mistake, 2009: digitalmars.com/articles/C-biggest-mistake.html
@@ -161,6 +162,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 
 - Browser checks of Parts 1 to 5, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
   mode and phone width were fine in the built-in browser.
+- 06-14: line endings and encodings on Windows and the MSVC option /utf-8 are described, not run.
 - 01-08: Clang and MSVC are described, not run (not installed).
 - 01-02: seven command blocks are NOT TESTED (WSL install, Multipass on a Mac, apt install, Docker,
   and commands that need the reader's own folder). Compared with the official Microsoft, VS Code
@@ -430,7 +432,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 06-10-string-functions | String functions | reviewed
 - 06-11-memory-functions | Memory functions | reviewed
 - 06-12-building-and-splitting-strings | Building and splitting strings | reviewed
-- 06-13-safe-input | Safe input | todo
+- 06-13-safe-input | Safe input | reviewed
   - Note: fgets + strtol come after pointers. Only a first look at errno.
 - 06-14-unicode-and-utf-8 | Unicode and UTF-8 | todo
 - 06-15-wide-characters | Wide characters | todo

@@ -4,7 +4,7 @@ How many wrong answers are there to the question "How old are you?" Try to think
 
 `scanf("%d", &age)` cannot cope with most of them. It takes `42.5` for 42 and leaves `.5` for the next question. With `forty`, it leaves everything lying there. For the number that is too large, the behaviour is even undefined.
 
-In this chapter, you build one function, `read_int`, which gets along with *all* of these. It has about forty lines, and you will use it in every program from now on. For it, you need two tools: `fgets`, which reads a whole line and never writes too far, and `strtol`, which turns a text into a number and tells you exactly where it stopped.
+In this chapter, you build one function, `read_int`, which gets along with *all* of these. Together with two small helpers, it fits on one page, and you will use it in many programs from now on. For it, you need two tools: `fgets`, which reads a whole line and never writes too far, and `strtol`, which turns a text into a number and tells you exactly where it stopped.
 
 ::: goals
 - Read a line with `fgets`, and deal with lines that are too long
@@ -167,9 +167,9 @@ From `end`, you can see everything:
 |---|---|
 | no number at all | `end == text`: not a single character was used |
 | something follows the number | `*end != '\0'` |
-| all is well | `end != text && *end == '\0'` |
+| the form is right | `end != text && *end == '\0'` (whether the number was too large, you will see in a moment) |
 
-(It is the principle "[fetch, work, store](06-06-pointers-to-pointers.md)": `strtol` needs the address of your pointer, so a `char **`.)
+(`end` is an out parameter. Because it is itself a pointer, `strtol` needs the address of a pointer, so a [`char **`](06-06-pointers-to-pointers.md).)
 
 There is an older function, `atoi(text)`. It does the same without `end`. For `"forty"`, it hands back 0, and for `"0"`, too. You cannot tell them apart. So do not use it.
 
@@ -288,7 +288,7 @@ bool read_int(const char *question, int low, int high, int *result)
         if (!cut && parse_int(line, low, high, result)) {
             return true;
         }
-        printf("Please type a whole number.\n");
+        printf("Please type a whole number from %d to %d.\n", low, high);
     }
 }
 
@@ -307,15 +307,15 @@ int main(void)
 
 ```output for=read-int.c
 Your age (0 to 125): forty
-Please type a whole number.
+Please type a whole number from 0 to 125.
 Your age (0 to 125):
-Please type a whole number.
+Please type a whole number from 0 to 125.
 Your age (0 to 125): 42 years
-Please type a whole number.
+Please type a whole number from 0 to 125.
 Your age (0 to 125): 99999999999999999999
-Please type a whole number.
+Please type a whole number from 0 to 125.
 Your age (0 to 125): 130
-Please type a whole number.
+Please type a whole number from 0 to 125.
 Your age (0 to 125):   42
 Next year, you will be 43.
 ```
@@ -444,7 +444,7 @@ For answers of a person, a fixed limit is even an advantage. Nobody needs 5000 c
 - `strtoul`, the version for unsigned numbers, also accepts a minus sign. `strtoul("-1", ...)` gives the largest value, without any error. For unsigned values, it is better to use `strtol` or `strtoll` with a range check.
 - If `end` is `text`, the standard leaves it open whether `errno` is set. (POSIX allows `EINVAL`.)
 - `long` has 64 bits on Linux and only 32 on Windows. For a comparison with `int` limits, both are enough, as long as `errno` is checked as well. For larger ranges, use `strtoll`.
-- `errno` is not a normal variable, but a macro. In a program with several threads, each one has an `errno` of its own.
+- You can use `errno` like a variable, but behind the name, there may be something more complicated. In a program that does several things at once, each of these parts has an `errno` of its own.
 - If `size` is 1, `fgets` reads nothing and only sets an end mark. If the input contains a character with the value 0, it is stored like any other, and `strlen` then sees only the part in front of it.
 - If the program reads from a terminal, the *terminal* collects the line first. So the Backspace key works before your program sees anything at all. On Linux, such a line can have at most 4095 characters.
 
@@ -655,7 +655,7 @@ int main(void)
 ```
 
 ::: hint
-What does `line` contain if the user presses only Enter? One additional line right after reading solves two of the problems.
+What does `line` contain if the user presses only Enter? So the comparison with `""` in the head of the loop is never true. Remove the new line as the first thing in the body, and then leave the loop with `break` if the line is empty.
 :::
 
 ::: hint
@@ -722,7 +722,7 @@ Write the sister of `parse_int`:
 
 `bool parse_double(const char *text, double low, double high, double *result)`
 
-It uses `strtod(text, &end)`. It must also refuse `nan` and `inf`, and numbers with something behind them. Spaces around the number are allowed. Test it with `assert` for at least eight cases. Then the program asks for a temperature from -50 to 60, *once*, and prints it in Fahrenheit with one digit after the point:
+It uses `strtod(text, &end)`. It must also refuse the words `nan` and `inf`, which `strtod` accepts as [special values](04-14-strange-floating-point-values.md), and numbers with something behind them. Spaces around the number are allowed. Test it with `assert` for at least eight cases. Then the program asks for a temperature from -50 to 60, *once*, and prints it in Fahrenheit with one digit after the point:
 
 ```
 Celsius: 21.5
@@ -841,7 +841,7 @@ Not usable.
 :::
 
 ::: challenge 5 The unbreakable calculator
-Write a program that calculates lines such as `12 + 30`, until the input ends or an empty line comes. Allowed are `+`, `-`, `*` and `/` with two whole numbers of the type `int`. There may be any number of spaces, or none at all. There is no prompt. For each line, exactly one answer comes:
+Write a program that calculates lines such as `12 + 30`, until the input ends or an empty line comes. Allowed are `+`, `-`, `*` and `/` with two whole numbers of the type `int`. There may be spaces everywhere, or none at all. (A line that does not fit into an array of 100 places may be refused.) There is no prompt. For each line, exactly one answer comes:
 
 - the result, if everything is right
 - `overflow`, if the result does not fit into an `int`
