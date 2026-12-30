@@ -69,7 +69,7 @@ The check is the easy part. The more important question is what comes after it. 
 | **limit** it to the smallest or largest value | "too much" means the same as "the maximum" | brightness, volume, motor power |
 | **stop** with `assert` | it cannot happen unless the program has a mistake | an index that you calculated yourself |
 
-What is hardly ever right is going on as if nothing had happened. In the Ariane, the computer noticed the mistake and switched itself off. The backup computer had the same software and had already done the same. A computer that is silent was the worst of all answers.
+What is hardly ever right is going on as if nothing had happened. In the Ariane, the processor raised an error at this conversion. But no piece of code was there to deal with it, so the computer switched itself off. The backup computer had the same software and had already done the same. A computer that is silent was the worst of all answers.
 
 ::: mental-model A guard at the gate
 At the entrance to a small room stands a guard with a list: "from 0 to 255". The guard looks at each number *before* it goes in. Inside, nobody has to check any more, because only numbers that fit can be there.
@@ -122,7 +122,7 @@ too large: 30000000000
 
 Why `INT_MAX + 1.0` and not `value <= INT_MAX`? Because 2147483647.9 also fits: the part after the point is cut off. The `1.0` makes sure that the addition is done with `double`s. `INT_MAX + 1` would be an overflow.
 
-There is one more kind of value to think of. A `double` can also hold special values such as "infinity" and "not a number". For both, `fits_int` gives false, because it asks whether the value *is* in the range. If you ask the other way round, "is it too small or too large?", a "not a number" slips through. You will learn why in [04-14](04-14-strange-floating-point-values.md). So always **ask for what is allowed, not for what is forbidden.**
+There is one more kind of value to think of. A `double` can also hold special values such as "infinity" and "not a number". For both, `fits_int` gives false, because it asks whether the value *is* in the range. The reason: *every* comparison with "not a number" is false. If you ask the other way round, "is it too small or too large?", both answers are no, and it slips through. [04-14](04-14-strange-floating-point-values.md) tells you more about it. So always **ask for what is allowed, not for what is forbidden.**
 
 **The part after the point.** A conversion cuts it off. You know the trick to round a positive number, `(int)(x + 0.5)`. For negative numbers, it goes wrong:
 
@@ -153,7 +153,9 @@ int main(void)
 -3
 ```
 
--2.7 plus 0.5 is -2.2, and cut off, that is -2. But the nearest whole number is -3. For negative values, you have to *subtract* 0.5. (The library has functions for this, such as `lround`. They come in [Part 10](10-04-math.md).)
+-2.7 plus 0.5 is -2.2, and cut off, that is -2. But the nearest whole number is -3. For negative values, you have to *subtract* 0.5.
+
+`round_to_int` itself does not check the range. If you need both, round *first*, still as a `double`, and then check the rounded value with `fits_int`. The other way round, 2147483647.9 would pass the check, and the 0.5 would push it over the edge. (The library has functions for this, such as `lround`. They come in [Part 10](10-04-math.md).)
 
 ```quiz
 Q: `double x = 70000.0; int16_t y = (int16_t)x;` What can you say about `y`?
@@ -254,6 +256,8 @@ int main(void)
 366
 ```
 
+The first condition is written as `!(celsius >= lowest)` and not as `celsius < lowest`, so that a "not a number" is caught as well. It becomes the lowest value. (A real driver should also report it, as you will see in a moment.)
+
 The order is: limit, calculate, round, convert. After the limiting, the value is at most 999.9, so 9999 tenths, and an `int16_t` has room for that. The cast can no longer go wrong, whatever the sensor delivers. (The word `const` says that a variable must not be changed. It is a topic of [04-11](04-11-values-and-constants.md).)
 
 ::: in-firmware The sensor is always the enemy
@@ -322,7 +326,7 @@ int main(void)
         printf("does not fit\n");
     }
 
-    float small = 2147483648.0f;
+    float small = 2147483648.0F;
     if (small <= INT_MAX) {
         printf("fits: %f\n", small);
     }
@@ -337,7 +341,7 @@ fits: 2147483648.000000
 
 **What you see:** the second value is 2,147,483,648, one more than the largest `int`, and still the program says "fits".
 
-**Why:** in the comparison, `INT_MAX` is converted to `float`, the smaller floating-point type. A `float` has only about 7 reliable digits, so 2,147,483,647 is rounded to 2,147,483,648. Then both are equal.
+**Why:** `float` is the smaller floating-point type, and the `F` makes a literal of this type. In the comparison, `INT_MAX` is converted to `float`. A `float` has only about 7 reliable digits, so 2,147,483,647 is rounded to 2,147,483,648. Then both are equal.
 
 **Fixed:** `small < INT_MAX + 1.0`, or simply always use `double`, which holds every `int` exactly.
 
@@ -349,10 +353,10 @@ Some shorter ones:
 - **`if (x > 32768) { x = 32768; }` for an `int16_t`.** One too many. Use the names, `INT16_MAX`, not the numbers.
 - **Forgetting the lower limit.** Negative values are the ones that people overlook.
 - **`(uint8_t)-1`** is 255. If you use -1 as the sign for "no value", it must not go through an unsigned type.
-- **Comments such as "can never be larger".** Write an `assert` in its place. In the new rocket, it would have been noticed in the first test.
+- **Comments such as "can never be larger".** Write an `assert` in its place. It reports itself as soon as somebody tests the program with the values of the new rocket. A comment stays silent.
 
 ::: wondering
-**Do I have to do this for every assignment?** No. Between types of the same size and sign, nothing can happen, and also not from a smaller to a larger one. Compile with `-Wconversion`, and look only at the places that it shows.
+**Do I have to do this for every assignment?** No. From a smaller to a larger type with the same kind of sign, nothing can happen, for example from `uint8_t` to `uint32_t`, or from `int` to `long long` or `double`. Compile with `-Wconversion`, and look only at the places that it shows.
 
 **Is limiting not a kind of lying?** It can be. For a volume control, it is right. For a bank account, it would be a disaster. That is why you have to decide it each time.
 
@@ -388,7 +392,7 @@ int main(void)
 
 The last digit has changed. For a measurement, this does not matter. For an account number or the number of a message, it does. Such numbers do not belong into a `double`. This mistake is known from programs in which all numbers are floating-point numbers, as in the language JavaScript.
 
-A general test for "without loss" is to convert the value back and compare: `(long long)(double)id == id`. But be careful with values near the largest `long long`. There, the way back can itself be out of range.
+A general test for "without loss" is to convert the value back and compare: `(long long)(double)id == id`. But near the largest `long long`, the rounded `double` can be too large for the way back. So before that, check that the `double` is less than 9.2e18.
 
 ## Checking a sum before it overflows [Deeper]
 
@@ -432,7 +436,7 @@ If you convert a `double` that is too large into an `int`, an x86 processor deli
 
 GCC does not include this check in `-fsanitize=undefined`. You have to switch it on separately, with `-fsanitize=float-cast-overflow`. Then you get a message such as `3e+10 is outside the range of representable values of type 'int'`.
 
-In the language Ada, in which the software of the Ariane was written, such a conversion is checked automatically, and an error is raised. The engineers had switched off the check for three variables on purpose, to save computing time. The language could not help.
+In the language Ada, in which the software of the Ariane was written, such a conversion is checked automatically, and an error is raised. The engineers had switched off the check for three variables on purpose, to save computing time. So when the processor reported the error, there was no code to deal with it.
 
 ## Exercises [Core]
 
@@ -736,7 +740,7 @@ Test it with `assert`. Then simulate the start: the sideways speed begins at 0 a
 At the end, print in which second the value was limited for the first time: `limited since second 33`.
 
 ::: hint
-Three questions, in this order: is it at least as large as the largest value? Is it at most as small as the smallest one? Is it in between? If all three answers are no, it is "not a number".
+Three questions, in this order: `value >= INT16_MAX`? `value <= INT16_MIN`? Is it in between? If all three answers are no, it is "not a number".
 :::
 
 ::: hint
@@ -855,7 +859,7 @@ why: Unsigned numbers wrap around. 3 - 5 is a very large number.
 |---|---|
 | does it fit into a `uint8_t`? | `value >= 0 && value <= UINT8_MAX` |
 | does a `double` fit into an `int`? | `value > INT_MIN - 1.0 && value < INT_MAX + 1.0` |
-| round any number | `(int)(x < 0.0 ? x - 0.5 : x + 0.5)` |
+| round a number that is clearly inside the range | `(int)(x < 0.0 ? x - 0.5 : x + 0.5)` |
 | distance of two unsigned numbers | `a > b ? a - b : b - a` |
 | count down with an unsigned number | `for (unsigned i = n; i-- > 0; )` |
 :::

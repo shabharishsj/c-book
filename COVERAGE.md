@@ -142,10 +142,10 @@ Before finishing a chapter, check its text against its lines here and update the
 04-08 | reviewed | conversion rank
 04-08 | reviewed | usual arithmetic conversions
 04-08 | reviewed | -Wconversion
-04-09 | todo | safe conversions
-04-09 | todo | signed/unsigned traps
-04-09 | todo | range checks before converting
-04-09 | todo | double to int
+04-09 | reviewed | safe conversions
+04-09 | reviewed | signed/unsigned traps
+04-09 | reviewed | range checks before converting
+04-09 | reviewed | double to int
 04-10 | todo | precedence
 04-10 | todo | order of evaluation
 04-10 | todo | sequence points

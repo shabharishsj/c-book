@@ -11,7 +11,7 @@ int main(void)
         printf("does not fit\n");
     }
 
-    float small = 2147483648.0f;
+    float small = 2147483648.0F;
     if (small <= INT_MAX) {
         printf("fits: %f\n", small);
     }
