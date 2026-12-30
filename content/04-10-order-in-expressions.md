@@ -4,7 +4,7 @@ This line is popular on the internet, and sometimes even in job interviews. `i` 
 
 `int a = i++ + i++;`
 
-People argue about it for pages. Some say 6, others say 7, and each side has a program that proves it. The right answer is much shorter: *nobody can say, and nobody should write this.* C does not promise any result.
+People argue about it for pages. Some say 6: both times, the old value is taken, 3 + 3. Others say 7: the first `i++` gives 3, and the second one already gives 4. Each side has a program that proves it. The right answer is much shorter: *nobody can say, and nobody should write this.* C does not promise any result.
 
 Why not? After this chapter, you will be able to explain it, and you will know which expressions are safe. You only have to keep two questions apart that sound the same: *what belongs to what?* and *what happens first?*
 
@@ -32,8 +32,8 @@ Here is the table of all operators of C, from the strongest to the weakest. Some
 
 | Level | Operators | Groups from | |
 |---|---|---|---|
-| 1 | `x++` `x--` `f(...)` `a[i]` `.` `->` | left | calls; Parts 5, 6, 8 |
-| 2 | `++x` `--x` `+x` `-x` `!` `~` `(type)` `*p` `&x` `sizeof` `_Alignof` | right | `~` in 04-12, `*p` in Part 6 |
+| 1 | `x++` `x--` `f(...)` `a[i]` `.` `->` | left | `f(...)` is a call; the others in Parts 5 and 8 |
+| 2 | `++x` `--x` `+x` `-x` `!` `~` `(type)` `*p` `&x` `sizeof` `_Alignof` | right | `~` in 04-12, `*p` and `&x` in Part 6, `_Alignof` in Part 7 |
 | 3 | `*` `/` `%` | left | |
 | 4 | `+` `-` | left | |
 | 5 | `<<` `>>` | left | 04-12 |
@@ -48,7 +48,7 @@ Here is the table of all operators of C, from the strongest to the weakest. Some
 | 14 | `=` `+=` `-=` `*=` `/=` `%=` and the others | right | |
 | 15 | `,` | left | below |
 
-You do not have to know this by heart. For your daily work, one sentence is enough: **signs in front, then multiplying, adding, comparing, "and", "or", and at the end assigning.** For everything else, write brackets. A reader who has to look into this table has already lost the thread.
+You do not have to know this by heart. For your daily work, one sentence is enough: **signs in front, then multiplying, adding, comparing, "and", "or", and at the end assigning.** For everything else, write brackets. If a reader needs this table to understand your line, the line is too difficult.
 
 ```quiz
 Q: How does C group `a + b > c && !d`?
@@ -95,7 +95,7 @@ The precedence decides what belongs to what:
 `*` multiplies its two sides -> `number(3)`
 ```
 
-So the result is 7, on every computer. For the sum, both sides must be known, and for the product, too. But the picture does not say which of the three calls at the ends comes first. But the order in the first line is only what GCC did here. Another compiler could print `[2] [3] [1]`, or any other order. As you know from [Part 2](02-08-when-c-makes-no-promise.md), this is *unspecified*.
+So the result is 7, on every computer. For the sum, both sides must be known, and for the product, too. But the picture does not say which of the three calls comes first. The output `[1] [2] [3]` shows only what GCC did here. Another compiler could print `[2] [3] [1]`, or any other order. As you know from [Part 2](02-08-when-c-makes-no-promise.md), this is *unspecified*.
 
 | Question | Decided by | Fixed? |
 |---|---|---|
@@ -117,6 +117,8 @@ For normal expressions, such as `a * b + c * d`, the order makes no difference, 
 Now back to `i++ + i++`. Both parts want to change the same variable, and C does not say which one comes first. It does not even say that one of them has to be finished before the other one begins. In the language of the standard, the two are **unsequenced**. And for this case, there is a strict rule:
 
 > If a variable is changed in an expression, and in the same expression it is changed a second time, or read for another purpose, without a fixed order between the two, the behaviour is **undefined**.
+
+"For another purpose" means: for something other than working out its own new value. In `i = i + 1`, `i` is read exactly for that, so it is fine. In `i++ * 2 + i`, the second `i` is read for the sum, and that is another purpose.
 
 ```c file=undefined-order.c broken
 #include <stdio.h>
@@ -165,7 +167,7 @@ And these are fine:
 | `i++ + j++` | two different variables |
 | `a = i++ * 2` | `i` appears only once |
 
-**The cure is always the same: one change in each statement.** `a = i + (i + 1); i += 2;` is longer by one line, and everybody knows what it does.
+**The solution is always the same: change a variable in a statement of its own.** `a = i + (i + 1);` and then `i += 2;` are two statements in place of one, and everybody knows what they do.
 
 ## Where the order is fixed [Core]
 
@@ -177,7 +179,7 @@ At some places, C does guarantee that everything before them is finished before 
 | `a && b`, `a \|\| b` | first `a` completely, then perhaps `b` |
 | `a ? b : c` | first `a` completely, then one of the two others |
 | the condition of an `if` or a loop | finished before the body begins |
-| a function call | all arguments are finished before the body begins |
+| a function call | all arguments are finished before the body begins. (Between the arguments themselves, there is *no* order.) |
 | the comma operator `a, b` | first `a`, then `b` |
 
 For `n++ == 1 && n == 2`, with 1 in `n` at the start, it looks like this:
@@ -210,18 +212,18 @@ n is now 2
 
 Between the two parts of the `&&`, there is a sequence point. So `n++` is completely finished when `n == 2` is worked out. It is correct C. Whether it is *good* C is another question.
 
-::: bug-story An apology after twenty years
-In the table, the operator `&` stands *below* `==`. That is unfortunate, as you will see in [04-12](04-12-bitwise-basics.md): `flags & 4 == 4` means `flags & (4 == 4)`, and hardly anybody wants that.
+::: bug-story A mistake that could not be repaired
+In the table, the operator `&` stands *below* `==`. That is unfortunate. `&` works on single bits, and you will learn it in [04-12](04-12-bitwise-basics.md). For now, you only have to know this: programmers want to write `flags & 4 == 4` and mean `(flags & 4) == 4`. But because `==` is stronger, C reads `flags & (4 == 4)`, and that is something completely different.
 
 Dennis Ritchie, who made C, told in 1993 how this happened:
 
-1. In the older language B, there was only one "and", the `&`. People also used it in conditions, such as `a == b & c == d`. For that, `&` must stand below `==`.
-2. When B became C, the language got a second "and", the `&&`, for conditions. Now `&` was only needed for bits, and there it would have been better above `==`.
+1. In the older language B, there was only one "and", the `&`. People also used it in conditions, such as `a == b & c == d`. That should mean `(a == b) & (c == d)`: first the two comparisons, then the "and". So `&` had to be weaker than `==`, and it stood below it in the table.
+2. When B became C, the language got a second "and", the `&&`, for conditions. Now `&` was only needed for bits, and there it should have been stronger than `==`.
 3. But there were already programs with the old form. If he had moved the `&`, they would have changed their meaning. So he left it where it was.
 
-Later, he wrote that it would have been better to move it. But by then, far too many programs existed.
+Twenty years later, he wrote that it would have been better to move it. But by then, far too many programs existed.
 
-Since then, every C programmer has had to write an extra pair of brackets, for more than fifty years.
+So every C programmer still writes this extra pair of brackets today.
 :::
 
 ## The comma operator [Core]
@@ -251,11 +253,14 @@ In `low++, high--`, it is an operator. (The one in `int low = 0, high = 5` is no
 Because it stands at the very bottom of the table, it can surprise you. `x = 1, 2;` means `(x = 1), 2;`, so `x` becomes 1. And an expression in brackets, such as `(3, 5)`, has the value 5.
 
 ::: in-firmware Reading that changes something
-For normal variables, reading has no effect. In a chip, it can have one. If you read the register with the last received byte, the chip often clears it at the same moment and is ready for the next one. So an expression such as `read_byte() * 256 + read_byte()` has a side effect in *both* parts, and it depends on the compiler which byte comes first. In firmware, one therefore always writes two statements:
+For normal variables, reading has no effect. In a chip, it can have one. Suppose that another device sends numbers to the chip, byte by byte. The program fetches each byte with a function `read_byte`. After that, the byte is gone, and the next call gives the next byte.
+
+A number with 16 bits arrives as two bytes: first the high one, then the low one. The number is high x 256 + low. But if you write `read_byte() * 256 + read_byte()`, it depends on the compiler which call comes first, and the two bytes may be exchanged. In firmware, one therefore always writes separate statements:
 
 ```c
 int high = read_byte();
 int low = read_byte();
+int number = high * 256 + low;
 ```
 :::
 
@@ -289,7 +294,7 @@ difference: 6
 
 **What you see:** 6. With another compiler, the same program may give -6. There is no warning.
 
-**Why:** C does not say which of the two calls comes first. (It is unspecified, not undefined, because two function calls are never mixed with each other.)
+**Why:** C does not say which of the two calls comes first. (It is unspecified, not undefined: one of the two calls runs to its end, and then the other one. So you get one of two possible results, and not just anything.)
 
 **Fixed:**
 
@@ -343,18 +348,18 @@ Some shorter ones:
 - **"Brackets fix the order."** They fix the grouping. In `(i++) + (i++)`, nothing has become better.
 - **"`++i` is finished at once, so `++i + ++i` is fine."** It is undefined in the same way.
 - **Relying on the fact that a compiler works from left to right.** Many do, often. None has to.
-- **`a[i] = i++`.** The same mistake in a new form. You will meet it with arrays.
+- **`a[i] = i++`.** You will meet this with arrays, in Part 5. `i` is changed on the right and read on the left, without a fixed order. It is the same mistake.
 
 ::: wondering
-**Why does C not simply fix the order from left to right?** Java does. In C, the compiler may choose the order that is fastest on its processor. It is the usual bargain: more freedom for the compiler, more care for you.
+**Why does C not simply fix the order from left to right?** Some languages do, for example Java. In C, the compiler may choose the order that is fastest on its processor. That gives faster programs, but you have to be more careful.
 
-**Does GCC find all these mistakes?** The simple ones, yes, with `-Wall`. If the two changes are hidden behind functions or addresses, it cannot see them.
+**Does GCC find all these mistakes?** The simple ones, yes, with `-Wall`. If the two changes are hidden in functions, it cannot see them.
 
 **Is code with many `++` in one line faster?** No. The compiler makes the same machine code from two simple lines.
 :::
 
 ::: tip One statement, one change
-If you follow this single rule, you can forget nearly everything else in this chapter: *each statement changes at most one variable, and no function with a side effect stands in the middle of a calculation.*
+If you follow this single rule, you can forget nearly everything else in this chapter: *write each change of a variable, and each call with a side effect, as a statement of its own.* `a = i++ * 2` is correct C, but `a = i * 2;` and then `i++;` can be read without thinking.
 :::
 
 ## Unsequenced and indeterminately sequenced [Deeper]
@@ -371,11 +376,11 @@ A conflict between unsequenced parts is undefined. Between indeterminately seque
 
 For an assignment, the new value is stored after the right side has been *worked out*. For `i++`, "worked out" means only that its value, the old one, is known. The adding of 1 is a side effect, and it may happen a little earlier or later. So in `i = i++`, two things are stored in `i`, and nobody says which one comes last. In `i = i + 1`, only one thing is stored.
 
-In the declaration `int a = f(), b = g();`, on the other hand, the order is fixed. Between the two parts, there is a sequence point, so `f` is certainly called first.
+One more place where the order is fixed is a declaration of two variables: in `int a = f(), b = g();`, `f` is certainly called first. Here, the comma is not an operator. But the standard says that each first value in a declaration is finished before the next one begins.
 
 ## More about the order [Expert]
 
-For whole numbers, the compiler may rearrange `a + b + c` in any way that does not change the result. For `double`s, `(a + b) + c` and `a + (b + c)` can differ in the last digits, because each step is rounded. So GCC keeps the grouping of the source code. With the option `-ffast-math`, you allow it to rearrange. Then the programs become faster, and the results are no longer exactly predictable.
+The grouping is always fixed. But a compiler may do anything whose *result* is the same. For whole numbers, it may therefore add `a + b + c` in another order, because you cannot notice any difference. For `double`s, `(a + b) + c` and `a + (b + c)` can differ in the last digits, because each step is rounded. So GCC keeps the grouping of the source code. With the option `-ffast-math`, you allow it to rearrange. Then the programs become faster, and the results are no longer exactly predictable.
 
 A `sizeof` works out only the type of its expression. So `sizeof(i++)` does not change `i`, and there is no side effect that could collide with anything.
 
@@ -387,7 +392,7 @@ Save your answers in `my-work/04-10/`, and check them from there with
 `python3 ../../tools/try.py 04-10 1`.
 
 ::: exercise 1 Predict, then change
-First write all the brackets that C puts in its mind. Then predict the six numbers.
+First write down the expressions with all the brackets that C adds in its mind. Then predict the six numbers.
 
 ```c file=ex1-start.c
 #include <stdio.h>
@@ -639,7 +644,7 @@ In which order does your compiler work out the parts? Write a program with a fun
 
 Then write as a comment next to each of them whether the *order* is guaranteed, and whether the *result* is.
 
-The order may differ from computer to computer, so `try.py` cannot check it. When you have seen it, change the program into the version that `try.py` expects: `trace` prints nothing any more, but counts its calls, and `main` prints the three results and the number of calls. (Here, [a global variable](04-03-scope-and-lifetime.md) is all right.)
+The order may differ from computer to computer, so `try.py` cannot check it. When you have seen it, change the program into the version that `try.py` expects, and save it as `ex5.c`: `trace` prints nothing any more, but counts its calls, and `main` prints the three results and the number of calls. (Here, [a global variable](04-03-scope-and-lifetime.md) is all right.)
 
 ```
 2
@@ -714,7 +719,7 @@ Q: Which of these is well defined?
 - [x] `i = i * 2 + 1;` :: Yes. `i` is read to work out its own new value.
 why: Changed once, and read only for that purpose: this is always fine.
 
-Q: `if (count > 0 && total / count > 5)` Can the division happen before the comparison?
+Q: `if (count > 0 && total / count > 5)` Can the division happen before the comparison `count > 0`?
 - [ ] Yes, because division has the higher precedence :: Precedence only groups. It does not decide what happens first.
 - [ ] That depends on the compiler :: For `&&`, the standard fixes the order.
 - [x] No. `&&` is a sequence point, and the left side is finished first :: Yes, and if it is false, the right side is not worked out at all.
@@ -734,13 +739,13 @@ why: All arguments are finished before `printf` begins. More is not promised.
 - The order in which the parts of an expression are worked out is mostly unspecified.
 - Changing a variable twice, or changing it and reading it for another purpose, without a fixed order, is undefined behaviour.
 - `;`, `&&`, `||`, `? :`, the comma operator and a function call are sequence points.
-- One statement, one change. Then you never have to think about it.
+- Write each change as a statement of its own. Then you never have to think about it.
 
 | Instead of | Write |
 |---|---|
 | `a = i++ + i++;` | `a = i + (i + 1); i += 2;` |
-| `i = i++ + 1;` | `i++;` |
-| `f() - f()` with side effects | `x = f(); y = f(); x - y` |
+| `i = i++ + 1;`, if `i` should become 1 larger | `i++;` |
+| `d = f() - f();` with side effects | `x = f(); y = f(); d = x - y;` |
 | `a \|\| b && c` | `a \|\| (b && c)` |
 :::
 
