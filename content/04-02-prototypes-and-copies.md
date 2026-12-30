@@ -24,7 +24,7 @@ int main(void)
 42
 ```
 
-If you predicted 0, you are in good company. GCC has a suspicion, but its message is hard to understand if you do not know the reason:
+If you predicted 0, you are in good company. GCC prints a warning, but it is hard to understand if you do not know the reason:
 
 ```output for=reset.c tool=compiler
 reset.c: In function ‘reset’:
@@ -46,7 +46,7 @@ The variable gets a value, and nobody ever uses it. How can that be? `main` prin
 
 What happens in the line `reset(points);`? The value of `points` is worked out. It is 42. Then the function gets this *value*. Its parameter is a **new variable** that starts with a copy of it.
 
-That both variables are called `points` means nothing. They are two different lockers in two different rooms, one room for each function:
+Both variables are called `points`, but that is not important. They are two different lockers in two different rooms, one room for each function:
 
 ```memory-diagram for=reset.c title="Two variables with the same name"
 # reset has just begun: its points is a copy | 5
@@ -75,10 +75,10 @@ This way of handing over is called **pass by value**. In C, *every* argument is 
 ::: mental-model A photocopy
 You give a colleague a photocopy of a page. They can write on it, cut it up or throw it away. Your original in the drawer stays as it is.
 
-**Where this breaks down:** if you write "the original is in locker 12" on the page, your colleague can go there and change the original. That is also possible in C, and `scanf` does it with the `&`. The copy then holds an *address*. You will learn it properly in [Part 6](06-02-the-swap-example.md).
+**Where this breaks down:** if you write "the original is in locker 12" on the page, your colleague can go there and change the original. That is also possible in C, and `scanf` does it with the `&`. It is still a copy: what gets copied is the *address* of the variable, its place in memory. You will learn it properly in [Part 6](06-02-the-swap-example.md).
 :::
 
-Is that not annoying? No, it is one of the best properties of functions. When you read `print_status(room, target, heating);`, you know without looking into the function: my variables still have the same values afterwards. In a program with a thousand functions, this is worth a great deal.
+So a function cannot change your variables. Is that a disadvantage? No, it is one of the best properties of functions. When you read `print_status(room, target, heating);`, you know without looking into the function: my variables still have the same values afterwards. In a program with a thousand functions, this is worth a great deal.
 
 So how do you get a result out of a function? You know the way already. Hand it back, and let the *caller* store it:
 
@@ -123,7 +123,7 @@ why: C passes arguments by value. A parameter is a new variable that starts with
 
 ## Announcing a function: the prototype [Core]
 
-So far, every function had to stand above its first call. For a larger program, that is a nuisance. You would like to have `main` at the top, because it tells the story, and the details below. But look at what GCC says:
+So far, every function had to stand above its first call. For a larger program, that is not practical. You would like to have `main` at the top, because it tells the story, and the details below. But look at what GCC says:
 
 ```c file=below.c should-fail
 #include <stdio.h>
@@ -180,9 +180,9 @@ Line 3 is a **prototype**: the first line of the function, followed by a semicol
 | Says | what the function looks like | what it does |
 | How often? | as often as you like, if all are the same | exactly once |
 
-With the prototype, the compiler can check each call: is the number of arguments right? Do the types fit? What comes back? It does not need the body for that.
+With the prototype, the compiler can check each call: is the number of arguments right? Do the types fit? Is the result used as the type that comes back? It does not need the body for that.
 
-Now you also know what is in `stdio.h`: among other things, the prototypes of `printf`, `scanf` and `getchar`. That is what `#include` brings into your program. The bodies are in the library, already translated.
+Now you also know what is in `stdio.h`: among other things, the prototypes of `printf`, `scanf` and `getchar`. That is what `#include` brings into your program. The bodies are in the library, already compiled.
 
 ```flow alt="GCC reads prototype.c from top to bottom. Line 3, the prototype: square takes an int and hands back an int. Line 7, the call: does square(12) fit to the prototype? Yes. Line 11, the definition: here is the body."
 Line 3, the prototype: "`square` takes an `int` and hands back an `int`" -> Line 7, the call: does `square(12)` fit to that -> It does. GCC does not need the body yet -> Line 11, the definition: here is the body [good]
@@ -193,7 +193,7 @@ The names of the parameters are optional in a prototype. `int square(int);` is e
 ### When do you need one?
 
 - If a function is defined *above* its first call, the definition is enough.
-- If two functions call each other, one of them must be announced.
+- If two functions call each other, one of them must be announced, because they cannot both stand above the other one. (That is rare. You will see it in [the chapter on recursion](04-05-recursion.md).)
 - If you want `main` at the top, announce all the others.
 - If a program consists of several files, prototypes are necessary. That is the topic of [Part 9](09-07-header-files.md).
 
@@ -224,7 +224,7 @@ int main(void)
 **********
 ```
 
-Two arguments for a function that wants none. A call like this one is undefined behaviour, and yet GCC says nothing with our options. One more option finds the empty brackets:
+Two arguments for a function that wants none. The standard says: if the number of arguments is wrong, the behaviour is undefined. And yet GCC says nothing with our options. One more option finds the empty brackets:
 
 ```console
 $ gcc -std=c17 -Wall -Wextra -Wpedantic -Wstrict-prototypes empty.c -o empty
@@ -233,7 +233,7 @@ empty.c:3:6: warning: function declaration isn’t a prototype [-Wstrict-prototy
       |      ^~~~~~~~~~
 ```
 
-The line it names is a definition. But a definition is always a declaration as well, and this one does not say what the parameters are.
+Line 3 is the first line of the definition. For the compiler, such a line also announces the function, like a prototype. But it is a real prototype only if the brackets say something about the parameters: their types, or `void`. You can see in the body that no parameter is used. The compiler does not draw this conclusion. In C17, empty brackets mean "not said", also here.
 
 With `(void)`, the same call is a clear error: `too many arguments to function ‘print_line’`.
 
@@ -245,17 +245,17 @@ In C23, the two forms finally mean the same, and in C++ they always have. But as
 
 | Form | When |
 |---|---|
-| `int main(void)` | the program needs nothing from outside |
+| `int main(void)` | the program does not need any words from the command line |
 | `int main(int argc, char *argv[])` | the program gets the arguments from the command line |
 
-The second form is how `gcc` learns that you typed `-Wall` and `hello.c`. To read it, you need arrays and pointers, so it has to wait until [Part 9](09-20-arguments-and-environment.md). Until then, use the first one.
+GCC is a program with a `main`, too. When you type `gcc -Wall hello.c`, its `main` gets the words `-Wall` and `hello.c` through this second form. To read it, you need arrays and pointers, so it has to wait until [Part 9](09-20-arguments-and-environment.md). Until then, use the first one.
 
 The return type is `int` in both, and the value is the exit status. That is why `return 1;` in `main` has always told the shell that something went wrong.
 
 ::: fun-fact Borrowed from a relative
 In the first years, C had no prototypes. A declaration said only what a function hands back, as in `int square();`, and nobody checked the arguments. If you gave a number of the wrong type, the function read nonsense. A separate program called *lint* had to be used to search for such mistakes.
 
-The idea of the prototype came from C++, the younger language, which had been built on C. When the committee wrote the first C standard, it took the idea over. In his history of C, Dennis Ritchie names it as the only really important change that the committee made to the language. The empty brackets are what remained from the old days.
+The idea of the prototype came from C++, the younger language, which had been built on C. When a committee wrote the first C standard in the 1980s, it took the idea over. Dennis Ritchie, who made C, wrote a history of it later. In it, he names this as the only really important change that the committee made to the language. The empty brackets are what remained from the old days.
 :::
 
 ::: in-firmware Who calls main on a chip?
@@ -294,7 +294,9 @@ conflict.c:3:8: note: previous declaration of ‘half’ with type ‘double(int
 
 **Why:** somebody changed one of the two and forgot the other. The `note` shows where the first declaration is.
 
-**Fixed:** decide what the function should hand back, and make both lines the same.
+(`int(int)` is the short form for "takes an `int`, hands back an `int`". The type in front of the brackets is what comes back.)
+
+**Fixed:** decide what the function should hand back, and make both lines the same. Here, half of 5 should be 2.5. So it is `double` in both lines, and the body has to be `return n / 2.0;`.
 
 **How to avoid it:** copy the first line of the definition, and put a semicolon after it. When you change one, change the other in the same moment. The compiler will remind you.
 :::
@@ -333,8 +335,8 @@ int main(void)
 
 Some shorter ones:
 
-- **No semicolon after a prototype.** The compiler then takes the next lines for the body, and the messages become strange.
-- **A prototype inside of `main`.** It is allowed, but it then holds only there. Put all prototypes at the top of the file.
+- **No semicolon after a prototype.** The compiler then expects the body, with its opening brace. It finds the next line of your program instead, and the messages become strange.
+- **A prototype inside of `main`.** It is allowed, but then only `main` knows the function. Put all prototypes at the top of the file.
 - **`void f(int a, b);`** Each parameter needs its own type, also in a prototype.
 - **`undefined reference to ‘square’`.** There is a prototype, but no definition. The compiler was satisfied, and the linker did not find the function. Often the name is misspelt in one of the two places.
 
@@ -354,13 +356,13 @@ Read only the list of prototypes at the top of a program. Can you guess what the
 
 GCC has two options that make the check stricter. `-Wstrict-prototypes` warns about each empty pair of brackets, and `-Wmissing-prototypes` about each function that has no prototype before its definition. For programs that consist of several files, both are very useful.
 
-The arguments are converted to the types of the parameters, but only if there is a prototype (or the definition stands above the call). That is why `square(2.9)` works with 2. In the same way, a function with a `double` parameter can be called with `20`, and it gets 20.0. If the compiler did not know the types, it would pass the `int` 20 as it is, and the function would read its bits as a `double`, which is nonsense.
+The arguments are converted to the types of the parameters, but only if the compiler knows these types: from a prototype, or from a definition above the call. That is why `square(2.9)` gets 2 and hands back 4. In the same way, a function with a `double` parameter can be called with `20`, and it gets 20.0. If the function was announced with empty brackets, the compiler does not know the types. Then it passes the `int` 20 as it is, and the function reads its bits as if they were a `double`. The result is nonsense.
 
 `printf` is a special case. Its prototype ends with three dots, `...`, and they mean "and any number of further arguments of any type". For these, the compiler does *not* know the right type. So nothing is converted, and `printf("%f\n", 5)` goes wrong. GCC helps only because it knows the format strings of `printf` and reads them.
 
 ## How far main may be changed [Expert]
 
-Besides the two forms, the standard allows "some other implementation-defined manner". Many systems have a third parameter with the environment, `char *envp[]`. For a *freestanding* environment, such as a chip without an operating system, even the name and the type of the first function are left to the compiler. So `void main(void)` can be right with a certain compiler for a certain chip, and it is wrong on your PC.
+Besides the two forms, the standard allows "some other implementation-defined manner". That means: a compiler may offer more forms, and its manual has to describe them. Many systems have a third parameter, `char *envp[]`, with settings of the shell such as `PATH`. On a chip without an operating system, which the standard calls a *freestanding environment*, even the name and the type of the first function are left to the compiler. So `void main(void)` can be right with a certain compiler for a certain chip, and it is wrong on your PC.
 
 In C, a program may call its own `main`. It is allowed, but there is hardly ever a good reason for it. In C++, it is forbidden.
 
@@ -539,7 +541,7 @@ Numbers 2026
 :::
 
 ::: exercise 3 Repair the account
-This program should print `balance: 130` and then `balance: 90`. It has four mistakes, and GCC warns about only one of them directly. Save it as `ex3.c`.
+This program should print `balance: 130` and then `balance: 90`. It has four mistakes: two in the functions, and two in `main`. GCC does not find all of them. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -633,6 +635,10 @@ For a wrong input, `main` prints `Wrong input.` and returns 1.
 
 ::: hint
 Begin with the prototypes and `main`. Is it readable, although no body has been written yet?
+:::
+
+::: hint
+The format `%02d` prints a number with at least two digits, and puts a 0 in front if necessary. And you know from Part 3 that `scanf` hands back how many values it could read.
 :::
 
 ::: hint
