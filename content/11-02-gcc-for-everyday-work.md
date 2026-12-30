@@ -389,8 +389,8 @@ GCC gives no warning. Now with both sanitizers. (The report is long, so only its
 $ gcc -std=c17 -Wall -Wextra -g -fsanitize=address,undefined steps.c -o steps
 $ ./steps 2>&1 | grep -E 'runtime error|ERROR|#0.*main'
 steps.c:14:16: runtime error: signed integer overflow: 2147483300 + 600 cannot be represented in type 'int'
-==797==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x6d098c3e0020 at pc 0x5cbebf25259b bp 0x7ffed59ed840 sp 0x7ffed59ed830
-    #0 0x5cbebf25259a in main ~/11-02-gcc-for-everyday-work/steps.c:17
+==1186==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x74292f9e0020 at pc 0x637091c6259b bp 0x7ffddf7a5810 sp 0x7ffddf7a5800
+    #0 0x637091c6259a in main ~/11-02-gcc-for-everyday-work/steps.c:17
 ```
 
 Look at the difference between the two. After the overflow in line 14, the program *went on*. UBSan only reports, and lets the program continue. At the wrong access in line 17, AddressSanitizer stopped the program.

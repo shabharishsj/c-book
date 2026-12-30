@@ -5,7 +5,7 @@ It is Monday morning. On the server, a program should have worked through all or
 ```console setup="gcc -std=c17 -g night.c -o night" match="Segmentation fault"
 $ ./night
 job 3: name with 10 letters
-bash: line 3:   586 Segmentation fault         ./night
+bash: line 3:  9025 Segmentation fault         ./night
 ```
 
 One job was finished, number 3. What about the others? Nobody was there. It cannot be repeated either: the program read the orders of the night from another computer, and they are gone. With those of this morning, it runs perfectly well.
@@ -14,12 +14,12 @@ But the people who run this server have switched on something useful. If a progr
 
 ```console match="#0 +0x[0-9a-f]+ in length[\s\S]*#1 .*report[\s\S]*file = 0x0" setup="gcc -std=c17 -g night.c -o night; ulimit -c unlimited; ./night > /dev/null 2>&1; mv core* core.2741"
 $ gdb -q -batch -ex backtrace -ex 'frame 1' -ex 'print *j' ./night core.2741 2>&1 | tail -n 6
-#0  0x00005cfb54970243 in length (text=0x0) at night.c:27
-#1  0x00005cfb54970270 in report (j=0x5cfb776ba030) at night.c:35
-#2  0x00005cfb549702ee in main () at night.c:44
-#1  0x00005cfb54970270 in report (j=0x5cfb776ba030) at night.c:35
+#0  0x000057e67ee3e243 in length (text=0x0) at night.c:27
+#1  0x000057e67ee3e270 in report (j=0x57e68ac9a030) at night.c:35
+#2  0x000057e67ee3e2ee in main () at night.c:44
+#1  0x000057e67ee3e270 in report (j=0x57e68ac9a030) at night.c:35
 35	    printf("job %d: name with %zu letters\n", j->number, length(j->file));
-$1 = {number = 2, file = 0x0, next = 0x5cfb776ba010}
+$1 = {number = 2, file = 0x0, next = 0x57e68ac9a010}
 ```
 
 The first three lines are the open calls. Then we go to number 1, the function `report` (GDB prints it once more), and look at its job. It is number 2, and it has no file name: `file` is `NULL`. The function `length` tried to read the text at this address, and crashed. This chapter is about what a program leaves behind when it crashes, and how you read it. And it is about a tool that shows what a program and the operating system say to each other.
@@ -94,9 +94,9 @@ A backtrace is the list of all calls that were open at this moment. You find it 
 
 ```console match="#0 [\s\S]*#1 [\s\S]*#2 " setup="gcc -std=c17 -g night.c -o night; ulimit -c unlimited; ./night > /dev/null 2>&1; mv core* core.2741"
 $ gdb -q -batch -ex backtrace ./night core.2741 2>&1 | grep '^#' | tail -n 3
-#0  0x0000601e07839243 in length (text=0x0) at night.c:27
-#1  0x0000601e07839270 in report (j=0x601e2f023030) at night.c:35
-#2  0x0000601e078392ee in main () at night.c:44
+#0  0x000062b9e8196243 in length (text=0x0) at night.c:27
+#1  0x000062b9e8196270 in report (j=0x62b9f9acb030) at night.c:35
+#2  0x000062b9e81962ee in main () at night.c:44
 ```
 
 - **Number 0** is where the program was when it died. Below stands who called this function, and at the bottom, `main`.
@@ -149,9 +149,9 @@ $ ulimit -c
 $ ulimit -c unlimited
 $ ./night
 job 3: name with 10 letters
-bash: line 7:  3166 Segmentation fault         (core dumped) ./night
+bash: line 7:  9097 Segmentation fault         (core dumped) ./night
 $ ls core*
-core.3166
+core.9097
 ```
 
 **`ulimit -c unlimited`** switches it on, for this shell and everything that you start from it. Now, `(core dumped)` stands behind the message, and the file is there.
@@ -177,9 +177,9 @@ Because the whole memory is in it, you can also ask for things that have nothing
 
 ```console match="number = 3[\s\S]*number = 2[\s\S]*number = 1" setup="gcc -std=c17 -g night.c -o night; ulimit -c unlimited; ./night > /dev/null 2>&1; mv core* core.2741"
 $ gdb -q -batch -ex 'print *first' -ex 'print *first->next' -ex 'print *first->next->next' ./night core.2741 2>&1 | grep '^\$'
-$1 = {number = 3, file = 0x651dacfcc02d "orders.txt", next = 0x651de583d030}
-$2 = {number = 2, file = 0x0, next = 0x651de583d010}
-$3 = {number = 1, file = 0x651dacfcc027 "a.txt", next = 0x0}
+$1 = {number = 3, file = 0x5652736c202d "orders.txt", next = 0x56528ec70030}
+$2 = {number = 2, file = 0x0, next = 0x56528ec70010}
+$3 = {number = 1, file = 0x5652736c2027 "a.txt", next = 0x0}
 ```
 
 Three rules, so that it works when you need it:
@@ -243,13 +243,13 @@ int main(void)
 $ gcc -std=gnu17 -g witness.c -o witness
 $ ./witness
 crash! please send us these lines:
-./witness(+0x1241) [0x625bf46bc241]
-/usr/lib/x86_64-linux-gnu/libc.so.6(+0x45d10) [0x732a12445d10]
-./witness(+0x12a9) [0x625bf46bc2a9]
-./witness(+0x12fd) [0x625bf46bc2fd]
-/usr/lib/x86_64-linux-gnu/libc.so.6(+0x2a601) [0x732a1242a601]
-/usr/lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x88) [0x732a1242a718]
-./witness(+0x1145) [0x625bf46bc145]
+./witness(+0x1241) [0x5d64741bf241]
+/usr/lib/x86_64-linux-gnu/libc.so.6(+0x45d10) [0x7a323f845d10]
+./witness(+0x12a9) [0x5d64741bf2a9]
+./witness(+0x12fd) [0x5d64741bf2fd]
+/usr/lib/x86_64-linux-gnu/libc.so.6(+0x2a601) [0x7a323f82a601]
+/usr/lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x88) [0x7a323f82a718]
+./witness(+0x1145) [0x5d64741bf145]
 ```
 
 The innermost call stands at the top. The first line is `on_crash` itself, and the second one belongs to the C library, which has called it. Then come `store` and `main`, and below them the start code. But one sees only addresses: "so many bytes behind the beginning of the program". The customer cannot do anything with them. But *you* can, because you have kept the file with the table. **`addr2line`** translates an address into a function and a line:

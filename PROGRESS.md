@@ -55,6 +55,7 @@ The next thermostat (v8, 12-99: unit tests, logging, a planted-bug hunt) starts 
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions
+- 2026-12-31: --fill does not refresh the output of a console block with match= as long as the pattern still fits. After changing such an example, empty its output first, then --fill. (Done for 11-02 to 12-05; one output in 12-05 was out of date.)
 - 2026-12-31: tools/booklib.py: core dumps are still off in the checks, but a chapter may switch them on with `ulimit -c` (needed for 12-03). The selftest and all 134 chapters passed.
 - 2026-12-31: check.py records whatever a console block prints, also an error. So read all outputs after --fill, and compare the output of each solution with the text of its exercise. In Part 11, four mistakes were found only in this way.
 - 2026-12-31: Console blocks with CMake need `setup="export CLICOLOR=0"` (otherwise colour codes are recorded). For Ninja, `CMAKE_BUILD_PARALLEL_LEVEL=1` keeps the order of the lines. Examples with Git set GIT_CONFIG_GLOBAL and fixed dates.

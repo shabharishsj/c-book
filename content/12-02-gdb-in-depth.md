@@ -325,7 +325,7 @@ $ gcc -std=c17 -g stock.c -o stock
 $ gdb -q -batch -ex 'break take if count == 9' -ex run -ex 'print find("lock")->pieces' -ex 'set var count = 0' -ex continue ./stock 2>&1 | tail -n 3
 $1 = 5
 lock: 5 pieces
-[Inferior 1 (process 840) exited normally]
+[Inferior 1 (process 8767) exited normally]
 ```
 
 - `print find("lock")->pieces` *calls* the function `find`, while the program stands still. Careful: if a function changes something, it really does that.

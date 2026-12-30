@@ -113,7 +113,7 @@ $ cmake -S . -B build
 -- Check for working C compiler: /usr/bin/cc - skipped
 -- Detecting C compile features
 -- Detecting C compile features - done
--- Configuring done (0.4s)
+-- Configuring done (0.5s)
 -- Generating done (0.0s)
 -- Build files have been written to: ~/11-07-cmake-first-steps/build
 $ cmake --build build

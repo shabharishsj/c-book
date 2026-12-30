@@ -27,16 +27,16 @@ Now somebody types a name with 28 characters. We translate the same file in thre
 $ gcc -std=c17 -O2 -U_FORTIFY_SOURCE -fno-stack-protector greet.c -o greet
 $ ./greet "Ada Lovelace and Grace Hopper"
 hello Ada Lovelace and Grace Hopper
-bash: line 3:   610 Segmentation fault         ./greet "Ada Lovelace and Grace Hopper"
+bash: line 3:  1952 Segmentation fault         ./greet "Ada Lovelace and Grace Hopper"
 $ gcc -std=c17 -O2 -U_FORTIFY_SOURCE -fstack-protector-strong greet.c -o greet
 $ ./greet "Ada Lovelace and Grace Hopper"
 hello Ada Lovelace and Grace Hopper
 *** stack smashing detected ***: terminated
-bash: line 7:   626 Aborted                    ./greet "Ada Lovelace and Grace Hopper"
+bash: line 7:  1983 Aborted                    ./greet "Ada Lovelace and Grace Hopper"
 $ gcc -std=c17 -O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 greet.c -o greet
 $ ./greet "Ada Lovelace and Grace Hopper"
 *** buffer overflow detected ***: terminated
-bash: line 11:   636 Aborted                    ./greet "Ada Lovelace and Grace Hopper"
+bash: line 11:  1993 Aborted                    ./greet "Ada Lovelace and Grace Hopper"
 ```
 
 All three crash, but not in the same way. (The lines with `bash:` come from the shell, which reports how the program ended.) In the first one, the long name has overwritten the return address. At the end of `greet`, the program jumped to an "address" that is made of letters from the name. With other characters, chosen by somebody who knows what they are doing, it would not have crashed. It would have jumped to a place of *their* choice. The second and the third program noticed the overflow, and stopped themselves.

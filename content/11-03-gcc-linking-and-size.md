@@ -256,7 +256,7 @@ For example, where did `celsius` end up?
 
 ```console match="\.text\.celsius\s+0x[0-9a-f]+\s+0x[0-9a-f]+ .*\.o" continue
 $ grep -A 1 '^ .text.celsius' station.map
- .text.celsius  0x0000000000001179       0x13 /tmp/ccgXEe0E.o
+ .text.celsius  0x0000000000001179       0x13 /tmp/ccBwfKBB.o
                 0x0000000000001179                celsius
 ```
 

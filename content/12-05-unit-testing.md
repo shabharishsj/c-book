@@ -294,9 +294,10 @@ How good is this test? Put a mistake into the function, and see whether somebody
 ```console match="problem with \"1:60\"[\s\S]*FAILED[\s\S]*2 failed"
 $ sed 's/rest > 59/rest > 60/' duration.c > wrong.c
 $ gcc -std=c17 test_duration.c wrong.c -o test_wrong && ./test_wrong
-accepted: "1:60"
-test_duration.c:41: FAILED: minutes is 120, expected 7
-duration: 28 checks, 1 failed
+problem with "1:60":
+test_duration.c:46: FAILED: !accepted
+test_duration.c:47: FAILED: minutes is 120, expected 7
+duration: 56 checks, 2 failed
 ```
 
 (The line in front of the messages names the text. Otherwise, one would not know which of the 28 it was, because all of them stand in the same line of the source text.) One single text has seen the mistake, exactly the one on the border. Without `1:60` in the table, all would have been green. This is a good way to examine your own tests, and it even has a name, *mutation testing*.
