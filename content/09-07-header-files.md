@@ -56,14 +56,14 @@ Whoever uses the tank only reads the shop window.
 
 | Belongs into the `.h` file | Belongs into the `.c` file |
 |---|---|
-| prototypes of the public functions | the functions themselves |
+| prototypes of the public functions (those that other files may call) | the functions themselves |
 | types that users need: `struct`, `enum`, `typedef` | types that only the inside needs |
 | constants for users: `enum`, `#define` | constants of the inside |
 | `extern` declarations (rarely) | the definitions of variables, mostly `static` |
 | tiny `static inline` functions | helper functions, with `static` |
 | comments: how does one use it? | comments: why does it work like this? |
 
-The rule behind it: **a header file must not contain anything that takes up memory in the finished program.** It may be included a hundred times, and that must make no difference.
+The rule behind it: **a header file must not contain anything that takes up memory in the finished program.** It may be included a hundred times, and that must make no difference. (The tiny `static inline` functions are the one exception. They take up memory only where they are really used.)
 
 ## Three files, step by step [Core]
 
@@ -271,7 +271,7 @@ There are two forms:
 - **`#include "tank.h"`**: first look in the folder of the file in which this line stands, and then as for the other form.
 - **`#include <stdio.h>`**: only look in the list of the system.
 
-So: quotation marks for your own files, and angle brackets for foreign ones. The list can be shown:
+So: quotation marks for your own files, and angle brackets for foreign ones. The list can be shown. (`echo |` hands GCC an empty program, and `sed` picks out the interesting lines.)
 
 ```console continue
 $ echo | gcc -E -v - 2>&1 | sed -n '/search starts/,/End of/p'
@@ -442,7 +442,7 @@ On 5 April 2021, the Supreme Court of the USA ended the dispute with six votes t
 If you want to know which files a source file brings in, `-H` shows them, with one dot for each level:
 
 ```console continue varying-output match="tank\.h"
-$ gcc -std=c17 -H -fsyntax-only main.c 2>&1 | grep '^\.' | sort | uniq | head -n 8
+$ gcc -std=c17 -H -fsyntax-only main.c 2>&1 | grep -E '^\.{1,2} ' | head -n 8
 . /usr/include/stdio.h
 . tank.h
 .. /usr/include/x86_64-linux-gnu/bits/floatn.h
@@ -466,7 +466,7 @@ GCC is clever, by the way: if it recognises that a whole file is surrounded by a
 - Standard header files may be included as often as one likes and in any order (`assert.h` is an exception: it looks at `NDEBUG` each time anew).
 - At least 15 levels of nested header files must be possible.
 - In a `#include <...>`, the standard header need not even be a file.
-- Repeated declarations of the same function are allowed as long as they are compatible. That is why header files with only prototypes also work without a guard. For `struct` and `enum` with content, this holds only from C23 on.
+- Repeated declarations of the same function are allowed as long as they are compatible. So a header file with nothing but prototypes would also work without a guard. Put one in all the same: tomorrow, somebody adds a structure. (For `struct` and `enum` with content, C23 allows the repetition as well.)
 - C23 has `#embed` for including binary data, such as a picture, in an array.
 
 ## Exercises [Core]
@@ -548,7 +548,7 @@ This technique really is used: large tables that another program has calculated 
 :::
 
 ::: exercise 2 Complete the header file
-`main.c` and `temperature.c` are finished. Write `temperature.h` so that both can be translated without a warning. Work in the folder `ex2`.
+`main.c` and `temperature.c` are finished. Write `temperature.h` so that both can be translated without a warning. Work in the folder `ex2`, and write `#include "temperature.h"` in your files. (The long names belong to this book.)
 
 `main.c`:
 
@@ -600,8 +600,6 @@ kitchen 22.5
 garden
 ```
 
-(In your files, write `#include "temperature.h"`.)
-
 ::: hint
 Two types and three prototypes. Does the array `names` belong in it as well?
 :::
@@ -637,7 +635,7 @@ The array `names` stays inside: it is `static`, and no user needs it.
 :::
 
 ::: exercise 3 Repair the clock
-Three files, four mistakes. The program should print `08:05`, then `09:10`. Work in the folder `ex3` with `main.c`, `clock.c` and `clock.h`.
+Three files, four mistakes. The program should print `08:05`, then `09:10`. Work in the folder `ex3` with `main.c`, `clock.c` and `clock.h`. (The long names in the `#include` lines belong to this book. Write `#include "clock.h"`.)
 
 ```c file=ex3-starter.c starter with="ex3-clock-starter.c"
 #include <stdio.h>
@@ -763,7 +761,7 @@ The four: no guard, a variable in the header, a wrong prototype, and the missing
 :::
 
 ::: exercise 4 From an empty file
-Take the growing list of `int` values from [Structs in functions](08-02-structs-in-functions.md), and make a module of it: `int_list.h` and `int_list.c`, and a `main.c` that uses it. Work in the folder `ex4`. The module has:
+Take the growing list of `int` values from [Structs in functions](08-02-structs-in-functions.md), and make a module of it. (A **module** is what one calls a pair of a header file and a `.c` file that belong together.) So: `int_list.h` and `int_list.c`, and a `main.c` that uses it. Work in the folder `ex4`. The module has:
 
 - `struct int_list` with `items`, `count` and `capacity`
 - `bool int_list_add(struct int_list *list, int value)`
@@ -780,7 +778,7 @@ The function that makes the memory larger is a helper function of its own, `grow
 (The first line is typed.)
 
 ::: hint
-Which header files does `int_list.h` need itself? Only those for `bool` and `size_t`.
+Which header files does `int_list.h` need itself? Only those for `bool` (`stdbool.h`) and `size_t` (`stddef.h`).
 :::
 
 ::: hint
@@ -914,6 +912,10 @@ Write a program that reads a header file from the standard input and checks its 
 4. `NAME` must fit the file name: capital letters, and everything that is not a letter or a digit becomes `_`. So `ring-buffer.h` gives `RING_BUFFER_H`.
 
 It prints `ok`, or the first problem: `no #ifndef`, `no matching #define`, `no #endif`, or `the name should be RING_BUFFER_H`. For a problem, it returns 1. (The problem with the name is checked last.) Lines are at most 200 characters long.
+
+::: hint
+Comments over several lines, and lines with spaces at the beginning, need no special treatment. They count as normal lines.
+:::
 
 ::: hint
 Store three things while reading: the first and the second line that count, and the last one that is not empty.

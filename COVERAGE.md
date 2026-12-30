@@ -366,14 +366,14 @@ Before finishing a chapter, check its text against its lines here and update the
 09-05 | reviewed | incremental builds
 09-06 | reviewed | inline basics, before headers
 09-06 | reviewed | static inline
-09-07 | todo | why headers exist
-09-07 | todo | declaration vs definition
-09-07 | todo | what #include really does (text copy)
-09-07 | todo | <...> vs "..."
-09-07 | todo | include search paths
-09-07 | todo | include guards and #pragma once
-09-07 | todo | what belongs in .h and .c
-09-07 | todo | a 3-file example step by step
+09-07 | reviewed | why headers exist
+09-07 | reviewed | declaration vs definition
+09-07 | reviewed | what #include really does (text copy)
+09-07 | reviewed | <...> vs "..."
+09-07 | reviewed | include search paths
+09-07 | reviewed | include guards and #pragma once
+09-07 | reviewed | what belongs in .h and .c
+09-07 | reviewed | a 3-file example step by step
 09-08 | todo | static and inline functions in headers
 09-08 | todo | circular includes
 09-08 | todo | forward declarations

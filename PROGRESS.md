@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Review 09-07** (drafted, passes the check), then write 09-08.
+**Review 09-08** (drafted, passes the check), then write 09-09.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat (v5, 09-99) starts from the solution of 08-99. No warm-up; include true stories.
 
@@ -605,7 +605,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 09-05-loading-a-program | Loading a program | reviewed
 - 09-06-inline-functions | Inline functions | reviewed
   - Note: inline basics come before headers.
-- 09-07-header-files | Header files | todo
+- 09-07-header-files | Header files | reviewed
 - 09-08-headers-in-bigger-programs | Headers in bigger programs | todo
 - 09-09-sharing-names-between-files | Sharing names between files | todo
   - Note: Teach full linkage together with multiple files.
