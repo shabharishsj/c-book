@@ -115,7 +115,7 @@ $ nm hello | grep -E ' (_start|main)$'
 
 `_start` prepares the C library, and has the constructors called, such as `hello` above.
 
-**5. `main`** is called, with `argc` and `argv`. What it returns is handed over to `exit`. This calls the functions that were registered with `atexit`, writes out the text that is still in the buffer of `printf`, and tells the kernel that it is over.
+**5. `main`** is called, with `argc` and `argv`. What it returns is handed over to `exit`. This calls the functions that you have registered with `atexit(function);` for the end of the program (the last one first), writes out the text that is still in the buffer of `printf`, and tells the kernel that it is over.
 
 With the tool `strace`, one can watch the conversation with the kernel. It shows every system call:
 
@@ -132,7 +132,7 @@ $ strace ./hello-static 2>&1 | wc -l
 19
 ```
 
-In the first list, you see the start, how the loader opens the library, the one `write` for your text, and the end. All together, there are more than thirty system calls for a program that prints *one* line. The static version needs far fewer.
+In the first list, you see the start, how the loader opens the library, the one `write` for your text, and the end. (Behind the `6`, the `Hello` of the program itself has got into the list. Both write to the same screen.) All together, there are more than thirty system calls for a program that prints *one* line. The static version needs far fewer.
 
 ::: mental-model A theatre evening
 The audience believes that the play begins when the curtain opens. That is `main`. But before that, somebody has rented the hall (the kernel), read the list "is needed: piano, two lamps" and fetched these from the store room (the loader), and switched on the light and given the first actor a sign (`_start`). After the last sentence, somebody clears up (`exit`).
@@ -184,14 +184,12 @@ $ ./visitor
 ./visitor: error while loading shared libraries: libgreet.so: cannot open shared object file: No such file or directory
 ```
 
-Translated and linked without a complaint, and yet it does not start! The linker has found the library, because `-L.` says "look here as well". But the *loader* knows nothing of this option. It is a different program, at a different time. It looks in this order:
+(`-shared` makes a library in place of a program, and `-fPIC` machine code that works at any address. `-lgreet` looks for `libgreet.so`.) Translated and linked without a complaint, and yet it does not start! The linker has found the library, because `-L.` says "look here as well". But the *loader* knows nothing of this option. It is a different program, at a different time. It looks in this order:
 
-1. in the folders that are written in the program itself (the **runpath**),
-2. in the folders of the environment variable `LD_LIBRARY_PATH`,
+1. in the folders of the environment variable `LD_LIBRARY_PATH`,
+2. in the folders that are written in the program itself (the **runpath**),
 3. in the list of the system (`/etc/ld.so.cache`),
 4. in `/lib` and `/usr/lib`.
-
-(Strictly speaking, 2 comes before 1. An older form of the note in the program, the *rpath*, comes before both.)
 
 So there are three ways to help it:
 
@@ -209,8 +207,8 @@ Hello from the library
 
 ```flow alt="error while loading shared libraries. First look with ldd which library is not found. Is it on the computer at all? If no, install the package. If yes, is it your own? Then set a runpath. For a short test, LD_LIBRARY_PATH."
 ldd shows "not found" --> is the file on this computer? -no-> install the package
-is the file on this computer? -yes-> only a short test? -yes-> LD_LIBRARY_PATH
-only a short test? -no-> runpath with $ORIGIN, or install it
+is the file on this computer? -yes-> is it a library of your own? -yes-> runpath with $ORIGIN (or LD_LIBRARY_PATH for a short test)
+is it a library of your own? -no-> install the right version
 ```
 
 ## Debug and release [Core]
@@ -318,9 +316,9 @@ $ gcc -std=c17 -O2 -DNDEBUG side-effect.c -o side-effect && ./side-effect
 
 **Why:** with `NDEBUG`, the *whole* expression in the brackets disappears, together with the call.
 
-**Fixed:** `int ok = take_one(); assert(ok);`
+**Fixed:** call first, then check: `int first = take_one(); assert(first);`, and in the same way for the second one.
 
-**How to avoid it:** in `assert`, only *look*, and never change anything.
+**How to avoid it:** in `assert`, only *look*, and never change anything. (In the small test programs of this book, there are calls in `assert` that store something. That is all right, because such a test is never built with `NDEBUG`.)
 :::
 
 ::: mistake "But it is installed!"
@@ -338,7 +336,7 @@ Some shorter ones:
 - **`-L` and the loader.** `-L` helps only the linker. For the start, you need a runpath or one of the other ways.
 - **Setting `LD_LIBRARY_PATH` permanently** in your settings. Then other programs suddenly get wrong libraries.
 - **`gcc -g -O2` and wondering why the debugger jumps.** For looking around, take `-O0` or `-Og`.
-- **`main` with `void`.** `_start` expects an `int`, and hands it on as the exit status.
+- **`void main(void)`.** `main` must return an `int`. The code that has called it hands this number on as the exit status.
 
 ::: wondering
 **Is `ld.so` a program or a library?** Both. It has an entry point of its own, and you can even call it: `/lib64/ld-linux-x86-64.so.2 ./hello`.
@@ -444,7 +442,7 @@ bye
 last
 ```
 
-(The functions registered with `atexit` are called in the *reverse* order.) Save it as `ex1.c`. Change `main` so that `bye` comes before `main`, without calling it directly in `main` and without deleting the line with `atexit(last)`. The output should be `early`, `bye`, `main`, `last`.
+Save it as `ex1.c`. Move the call of `bye` so that the output is `early`, `bye`, `main`, `last`. `bye` should appear only once, and it must not be called in `main`.
 
 ::: hint
 What runs before `main`?
@@ -588,7 +586,7 @@ The empty entry is a well-known trap, by the way: `LD_LIBRARY_PATH=:/opt/lib` al
 :::
 
 ::: exercise 3 Repair it for the release
-In the debug build, this program prints `2 loaded, first: lamp`. With `-DNDEBUG`, it goes wrong. Repair it so that both builds print the same. There are two places. Save it as `ex3.c`.
+In the debug build, this program prints `2 loaded, first: lamp`. With `-DNDEBUG`, it goes wrong. Repair it so that both builds print the same. All three lines with `assert` are affected. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c broken
 #include <assert.h>

@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inline functions - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="09-06" data-slug="09-06-inline-functions">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 9: Larger programs and how they are built <i>/</i> <b>Inline functions</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 09-06</p>
+<h1>Inline functions</h1>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">clamp.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">int</span> <span class="t-fn">clamp</span>(<span class="t-key">int</span> x, <span class="t-key">int</span> low, <span class="t-key">int</span> high)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> x &lt; low ? low : x &gt; high ? high : x;
+</span><span class="ln" data-n="6">}
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d\n&quot;</span>, <span class="t-fn">clamp</span>(-<span class="t-num">5</span>, <span class="t-num">0</span>, <span class="t-num">100</span>), <span class="t-fn">clamp</span>(<span class="t-num">42</span>, <span class="t-num">0</span>, <span class="t-num">100</span>), <span class="t-fn">clamp</span>(<span class="t-num">500</span>, <span class="t-num">0</span>, <span class="t-num">100</span>));
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic clamp.c -o clamp</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic clamp.c -o clamp">Copy</button></div><div class="cmd"><code>./clamp</code><button type="button" class="copy" data-copy="./clamp">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0 42 100</samp></pre></figure></div></div></div>
+<p>Everything in this program is familiar, except for one word: <code class="whole">inline</code>. Ask ten programmers what it means, and nine will say: &quot;It makes the function faster.&quot; That is nearly always wrong. The tenth one says: &quot;It allows me to write the function into a header file.&quot; That is the answer that you need for the next chapter.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what a function call costs, and when the compiler saves it</li>
+<li>Know what <code class="whole">static inline</code> really means</li>
+<li>Know the trap with <code class="whole">inline</code> alone</li>
+<li>Decide which functions are suitable for it</li>
+</ul>
+</section>
+
+<h2 id="what-does-a-call-cost">What does a call cost?</h2>
+<p>Calling a function is a small detour: put the parameters into registers, jump there, set up a stack frame, calculate, clear it away, jump back. You have seen it in <a href="07-05-the-stack-up-close.html">The stack up close</a>. That takes perhaps one or two nanoseconds. For a function that does something substantial, this does not matter. But <code class="whole">clamp</code> consists of two comparisons. There, the detour takes longer than the work.</p>
+<p>So the compiler has a trick: it does not call the function, but <strong>inserts its content at the place of the call</strong>. This is called <em>inlining</em>. Look at a function that calls a tiny one:</p>
+
+<figure class="code"><figcaption><span class="file">add-tax.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">twice</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">return</span> x * <span class="t-num">2</span>;
+</span><span class="ln" data-n="4">}
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">twice_plus_one</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-fn">twice</span>(x) + <span class="t-num">1</span>;
+</span><span class="ln" data-n="9">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O0 -S -masm=intel -fno-asynchronous-unwind-tables -o - add-tax.c | grep -E &#x27;^\s+(call|add|lea|ret)&#x27;</kbd>
+	add	eax, eax
+	ret
+	call	twice
+	add	eax, 1
+	leave
+	ret
+<kbd>$ gcc -std=c17 -O2 -S -masm=intel -fno-asynchronous-unwind-tables -o - add-tax.c | grep -E &#x27;^\s+(call|add|lea|ret)&#x27;</kbd>
+	lea	eax, 1[rdi+rdi]
+	ret</samp></pre></figure>
+<p>Without optimisation, there is a <code class="whole">call</code>. With <code class="whole">-O2</code>, there is none. The two functions have grown together into a single instruction: <code class="whole">rdi + rdi + 1</code>. And <code class="whole">twice</code> does not exist in the program at all any more.</p>
+<p>Look closely: in this example, the word <code class="whole">inline</code> does <em>not</em> appear. The compiler has decided this by itself. With <code class="whole">-O2</code>, it does so for small functions, and for <code class="whole">static</code> ones that are called at only one place. And with <code class="whole">-O0</code>, it does not do it, even if <code class="whole">inline</code> is written there.</p>
+<p>So for the speed, you need not do anything. Write small functions with good names. They cost nothing.</p>
+
+<h2 id="what-the-word-is-good-for">What the word is good for</h2>
+<p>For inlining, the compiler has to <em>see</em> the content of the function. And it only ever sees one translation unit. If <code class="whole">clamp</code> is in <code class="whole">math.c</code>, and you call it in <code class="whole">main.c</code>, then the compiler knows only the prototype. It must produce a call.</p>
+<p>If the function is to be inserted everywhere, its <em>definition</em> must be in a header file. But you know what happens then: every file that includes it contains the function, and the linker reports &quot;multiple definition&quot;.</p>
+<p>With <code class="whole">static</code>, that would be solved: each file gets its private copy. But then, GCC warns in every file that includes the header and does not use the function:</p>
+
+<figure class="code"><figcaption><span class="file">unused.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">clamp_plain</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">return</span> x &lt; <span class="t-num">0</span> ? <span class="t-num">0</span> : x;
+</span><span class="ln" data-n="4">}
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">int</span> <span class="t-fn">clamp_inline</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> x &lt; <span class="t-num">0</span> ? <span class="t-num">0</span> : x;
+</span><span class="ln" data-n="9">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -Wall -c unused.c</kbd>
+unused.c:1:12: warning: ‘clamp_plain’ defined but not used [-Wunused-function]
+    1 | static int clamp_plain(int x)
+      |            ^~~~~~~~~~~</samp></pre></figure>
+<p>Only the one without <code class="whole">inline</code> is reported. So this is what <strong><code class="whole">static inline</code></strong> means in practice:</p>
+<blockquote>
+<p>A small function that may be in a header file. Each file has its own copy. If nobody needs it, it disappears without a complaint.</p>
+</blockquote>
+<p>Remember the two words as a fixed expression. In this form, there are no traps.</p>
+
+<figure class="code"><figcaption><span class="file">limits.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">int</span> <span class="t-fn">larger</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">return</span> a &gt; b ? a : b;
+</span><span class="ln" data-n="4">}
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">first.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;limits.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">largest_of_three</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b, <span class="t-key">int</span> c);
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, <span class="t-fn">larger</span>(<span class="t-num">3</span>, <span class="t-num">8</span>), <span class="t-fn">largest_of_three</span>(<span class="t-num">4</span>, <span class="t-num">9</span>, <span class="t-num">2</span>));
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic first.c second.c -o first</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic first.c second.c -o first">Copy</button></div><div class="cmd"><code>./first</code><button type="button" class="copy" data-copy="./first">Copy</button></div></details></figure>
+<figure class="code"><figcaption><span class="file">second.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;limits.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">largest_of_three</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b, <span class="t-key">int</span> c)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> <span class="t-fn">larger</span>(<span class="t-fn">larger</span>(a, b), c);
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>8 9</samp></pre></figure>
+<p>Two files with the same function, and the linker is satisfied.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A recipe in the recipe</span></p><p>In a cookbook, it says: &quot;Make a white sauce (see page 80).&quot; You turn to page 80, read, and turn back. That is a function call. If the sauce is only &quot;melt butter, stir in flour&quot;, a good cookbook prints these four words directly in the recipe. Then nobody has to turn pages.</p>
+<p>But if one did this with every recipe, the book would be ten times as thick, and one would have to turn more pages again.</p>
+<p><strong>Where this breaks down:</strong> in a book, a correction would have to be made at every place. In C, you change one line in the header file, and the compiler prints it anew everywhere.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the main reason for writing <code class="whole">static inline</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The function is guaranteed to be inserted</span><span class="fb" hidden>The compiler decides this for itself.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The function needs no memory</span><span class="fb" hidden>If it is not inserted, it is as large as any other one.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>The function may be in a header file, without errors from the linker and without warnings</span><span class="fb" hidden>Yes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>It is about the <em>place</em> where the function stands, and only indirectly about speed.</p></details></fieldset>
+
+<h2 id="what-is-suitable">What is suitable?</h2>
+<ul>
+<li><strong>Very small functions</strong>, with one to three lines: <code class="whole">clamp</code>, <code class="whole">larger</code>, converting units, reading a bit of a register.</li>
+<li><strong>That are called very often</strong>, or from many files.</li>
+<li><strong>Whose content is hardly ever going to change.</strong> Because if it changes, all files that include the header must be translated again.</li>
+</ul>
+<p>And what is not? Everything that is longer. If a function with fifty lines is inserted at a hundred places, the program becomes large. And large programs are often <em>slower</em>, because the machine code no longer fits into the fast instruction cache of the processor.</p>
+
+<figure class="diagram flow" role="img" aria-label="Is the function needed in several files? If no, write static, without inline. If yes: is it only one to three lines long? If yes, static inline in the header file. If no, a normal function in a .c file with a prototype in the header file."><div aria-hidden="true"><div class="flow-row"><span class="node ask">is it needed in more than one file?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">static, in the .c file</span></div><div class="flow-row"><span class="node ask">is it needed in more than one file?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node ask">only one to three lines?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">static inline, in the .h file</span></div><div class="flow-row"><span class="node ask">only one to three lines?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">normal function, prototype in the .h file</span></div></div></figure>
+<p>And why not a macro, <code class="whole">#define CLAMP(x) ...</code>? Because a function checks its types, evaluates each parameter exactly once, and can be looked at in the debugger. In <span class="soon" title="This chapter is not written yet">Macros</span>, you will see what goes wrong otherwise.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Access without a detour</span></p><p>In firmware, one often wants to set one single bit in the hardware. As a normal function, with a call, this costs perhaps ten steps of the processor. Inserted, it is only two or three. So the header files of chip manufacturers are full of <code class="whole">static inline</code> functions such as <code class="whole">GPIO_SetPin(...)</code>. One reads the code like normal functions, and gets the speed of handwritten assembly. But also here: only with optimisation switched on. With <code class="whole">-O0</code>, each of them is a real call, and some programs that have to be very fast then miss their deadlines.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">inline without static</span></p><figure class="code"><figcaption><span class="file">alone.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">inline</span> <span class="t-key">int</span> <span class="t-fn">twice</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">return</span> x * <span class="t-num">2</span>;
+</span><span class="ln" data-n="4">}
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-fn">twice</span>(<span class="t-num">21</span>);
+</span><span class="ln" data-n="9">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O0 alone.c -o alone</kbd>
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/ccRnIxxm.o: in function `main&#x27;:
+alone.c:(.text+0xe): undefined reference to `twice&#x27;
+collect2: error: ld returned 1 exit status
+<kbd>$ gcc -std=c17 -O2 alone.c -o alone &amp;&amp; ./alone; echo &quot;result $?&quot;</kbd>
+result 42</samp></pre></figure>
+<p><strong>What you see:</strong> &quot;undefined reference to <code class="whole">twice</code>&quot;, although the function is directly above it! And with <code class="whole">-O2</code>, everything is fine.</p>
+<p><strong>Why:</strong> <code class="whole">inline</code> alone says in C: &quot;This is only a template for inserting. The real function is in another file.&quot; With <code class="whole">-O2</code>, the compiler inserts it and needs no real function. With <code class="whole">-O0</code>, it produces a call, and nobody delivers the target.</p>
+<p><strong>Fixed:</strong> <code>static inline int twice(int x)</code></p>
+<p><strong>How to avoid it:</strong> always write <code class="whole">static inline</code>, and forget that there is something else. (C++ handles this differently, and there, <code class="whole">inline</code> alone is right.)</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Believing in inline as a turbo</span></p><p>Somebody writes <code class="whole">inline</code> in front of every function, and measures: nothing changes.</p>
+<p><strong>Why:</strong> the compiler has been deciding this by itself for a long time. It weighs up size and number of calls, and takes <code class="whole">inline</code> at most as a small hint.</p>
+<p><strong>Fixed:</strong> switch on <code class="whole">-O2</code>. It is as simple as that.</p>
+<p><strong>How to avoid it:</strong> first measure, then think about it. If a call really costs too much time in one single place, there is <code>__attribute__((always_inline))</code>. You will hardly ever need it.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>A <code class="whole">static</code> variable in a <code class="whole">static inline</code> function in a header file.</strong> Each file gets its <em>own</em> variable. A counter then counts separately in each file.</li>
+<li><strong>Long functions in the header file</strong>, &quot;so that everything is together&quot;. Every change then costs the translation of all files.</li>
+<li><strong>Searching for a function in the debugger that has been inserted.</strong> With <code class="whole">-O0</code>, it is back.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Can a recursive function be inserted?</strong> Only a few levels deep. The compiler cannot insert it into itself for ever.</p>
+<p><strong>What about functions from other files, if I do not want to put them into a header?</strong> There is <em>link-time optimisation</em>: with <code class="whole">-flto</code>, the compiler postpones the decision until linking, and then sees everything. This can make large programs faster and smaller.</p>
+<p><strong>Does the address of an inserted function exist?</strong> If you take the address, as for <code class="whole">qsort</code>, the compiler also produces a real function.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">First normal, then perhaps inline</span></p><p>Write each function in a <code class="whole">.c</code> file first. Move it into a header file as <code class="whole">static inline</code> only when there is a reason. The other way round, a header file soon becomes half a program, and nobody knows any more why.</p>
+</section>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">The inline disease</span></p><p>At the end of 2005, a discussion broke out among the developers of the Linux kernel. Somebody had counted: there were more than 22,000 functions with the word <code class="whole">inline</code>, and they were inserted at about 100,000 places. Many of them were not small at all. Over the years, everybody had written <code class="whole">inline</code>, because it sounds fast. And at that time, GCC was instructed in the kernel to always obey.</p>
+<p>According to one estimate, all this copying made the kernel 20 to 30 percent larger than necessary. And larger means: the cache overflows more often, and everything becomes slower. The word that was meant to make things faster had done the opposite.</p>
+<p>Arjan van de Ven then suggested a new section for the coding rules of the kernel, with the heading &quot;The inline disease&quot;. It is still in there today. The rule of thumb: do not write <code class="whole">inline</code> in front of functions with more than three lines. And if a <code class="whole">static</code> function is called at only one place, the compiler inserts it anyway, without any help.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="the-three-forms">The three forms</h2><span class="tag">Deeper</span></summary><p>For the sake of completeness, here are all the forms that C knows:</p>
+<table>
+<thead>
+<tr>
+  <th>Written</th>
+  <th>The compiler produces</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>static inline int f(...) { ... }</code></td>
+  <td>insert it, or a private function in this file</td>
+</tr>
+<tr>
+  <td><code>inline int f(...) { ... }</code></td>
+  <td>insert it, or a call of a function that is somewhere else</td>
+</tr>
+<tr>
+  <td><code>extern inline int f(...) { ... }</code>, or the second form plus a declaration <code class="whole">extern int f(...);</code></td>
+  <td>insert it, and <em>also</em> a real public function</td>
+</tr>
+</tbody>
+</table>
+<p>The second and the third form belong together: the template with <code class="whole">inline</code> is in the header file, and in exactly one <code class="whole">.c</code> file is the line <code class="whole">extern int f(int x);</code>. There, the real function is created. This saves the private copies:</p>
+
+<figure class="code"><figcaption><span class="file">half.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">inline</span> <span class="t-key">int</span> <span class="t-fn">half</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">return</span> x / <span class="t-num">2</span>;
+</span><span class="ln" data-n="4">}
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">half.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;half.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">extern</span> <span class="t-key">int</span> <span class="t-fn">half</span>(<span class="t-key">int</span> x);     <span class="t-com">/* here, the real function is created */</span>
+</span></code></pre></figure>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">use-half.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;half.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">half</span>(<span class="t-num">10</span>));
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic use-half.c half.c -o use-half</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic use-half.c half.c -o use-half">Copy</button></div><div class="cmd"><code>./use-half</code><button type="button" class="copy" data-copy="./use-half">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5</samp></pre></figure></div></div></div>
+<p>It works with and without optimisation. But it is so easy to get wrong that most projects take <code class="whole">static inline</code>. In old code, you will also see <code class="whole">__inline__</code>, and before C99, GCC had the meanings of the second and third form <em>exactly the other way round</em> (<code class="whole">-std=gnu89</code>).</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li><code class="whole">inline</code> suggests that calls should be as fast as possible. To what extent this has an effect is implementation-defined.</li>
+<li>If all declarations of a function in a translation unit contain <code class="whole">inline</code> without <code class="whole">extern</code>, the definition is an <em>inline definition</em>. It provides no external definition, and it is unspecified whether a call uses it or the external one.</li>
+<li>An inline definition with external linkage may not contain a modifiable <code class="whole">static</code> variable, and may not refer to a name with internal linkage.</li>
+<li><code class="whole">main</code> must not be <code class="whole">inline</code> on normal systems.</li>
+<li><code class="whole">_Noreturn</code> (in C23 <code class="whole">[[noreturn]]</code>) stands at the same place, and says that a function never returns, such as <code class="whole">exit</code>.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/09-06/</code>, and check them from there with
+<code>python3 ../../tools/try.py 09-06 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>What does this program print? Pretend that you are the compiler, and insert the body of <code class="whole">square_plus</code> at the place of the call.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">int</span> <span class="t-fn">square_plus</span>(<span class="t-key">int</span> x, <span class="t-key">int</span> plus)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    x = x * x;
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> x + plus;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> x = <span class="t-num">3</span>;
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> y = <span class="t-fn">square_plus</span>(x + <span class="t-num">1</span>, <span class="t-num">2</span>);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, x, y);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3 18</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>, and change only the call, so that the output is <code class="whole">3 11</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Is the <code class="whole">x</code> in the function the same one as in <code class="whole">main</code>? Inserting must not change the meaning.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>11 is 3 × 3 + 2.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">int</span> <span class="t-fn">square_plus</span>(<span class="t-key">int</span> x, <span class="t-key">int</span> plus)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    x = x * x;
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> x + plus;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> x = <span class="t-num">3</span>;
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> y = <span class="t-fn">square_plus</span>(x, <span class="t-num">2</span>);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, x, y);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3 11</samp></pre></figure></div></div></div>
+<p>An inline function behaves <em>exactly</em> like a normal one. Its parameters are copies. That is the great difference from a macro.</p>
+</details><p>Save your program as <code>my-work/09-06/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-06 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-06 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-06#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the bit functions</span></h3><p>In firmware, there is a header file like this one in nearly every project. Complete the four functions as <code class="whole">static inline</code>. Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* bit is always from 0 to 31 */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">inline</span> uint32_t <span class="t-fn">bit_set</span>(uint32_t value, <span class="t-key">int</span> bit)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* also: bit_clear, bit_toggle, and bool bit_test */</span>
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    uint32_t v = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    v = <span class="t-fn">bit_set</span>(v, <span class="t-num">0</span>);
+</span><span class="ln" data-n="20">    v = <span class="t-fn">bit_set</span>(v, <span class="t-num">31</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">assert</span>(v == <span class="t-num">0x80000001u</span>);
+</span><span class="ln" data-n="22">    <span class="t-fn">assert</span>(<span class="t-fn">bit_test</span>(v, <span class="t-num">31</span>) &amp;&amp; !<span class="t-fn">bit_test</span>(v, <span class="t-num">30</span>));
+</span><span class="ln" data-n="23">    v = <span class="t-fn">bit_clear</span>(v, <span class="t-num">0</span>);
+</span><span class="ln" data-n="24">    v = <span class="t-fn">bit_clear</span>(v, <span class="t-num">5</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">assert</span>(v == <span class="t-num">0x80000000u</span>);
+</span><span class="ln" data-n="26">    v = <span class="t-fn">bit_toggle</span>(<span class="t-fn">bit_toggle</span>(v, <span class="t-num">4</span>), <span class="t-num">31</span>);
+</span><span class="ln" data-n="27">    <span class="t-fn">assert</span>(v == <span class="t-num">0x10u</span>);
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>The four sentences from <a href="08-04-enums-and-flags.html">Enums and flags</a>, with <code class="whole">UINT32_C(1) &lt;&lt; bit</code> in place of the flag. (<code class="whole">UINT32_C(1)</code> is a 1 with at least 32 bits, from <code class="whole">stdint.h</code>.)</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code>return value &amp; ~(UINT32_C(1) &lt;&lt; bit);</code></p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* bit is always from 0 to 31 */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">inline</span> uint32_t <span class="t-fn">bit_set</span>(uint32_t value, <span class="t-key">int</span> bit)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> value | <span class="t-fn">UINT32_C</span>(<span class="t-num">1</span>) &lt;&lt; bit;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">inline</span> uint32_t <span class="t-fn">bit_clear</span>(uint32_t value, <span class="t-key">int</span> bit)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> value &amp; ~(<span class="t-fn">UINT32_C</span>(<span class="t-num">1</span>) &lt;&lt; bit);
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">inline</span> uint32_t <span class="t-fn">bit_toggle</span>(uint32_t value, <span class="t-key">int</span> bit)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> value ^ <span class="t-fn">UINT32_C</span>(<span class="t-num">1</span>) &lt;&lt; bit;
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">bool</span> <span class="t-fn">bit_test</span>(uint32_t value, <span class="t-key">int</span> bit)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> (value &gt;&gt; bit &amp; <span class="t-num">1u</span>) != <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    uint32_t v = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    v = <span class="t-fn">bit_set</span>(v, <span class="t-num">0</span>);
+</span><span class="ln" data-n="33">    v = <span class="t-fn">bit_set</span>(v, <span class="t-num">31</span>);
+</span><span class="ln" data-n="34">    <span class="t-fn">assert</span>(v == <span class="t-num">0x80000001u</span>);
+</span><span class="ln" data-n="35">    <span class="t-fn">assert</span>(<span class="t-fn">bit_test</span>(v, <span class="t-num">31</span>) &amp;&amp; !<span class="t-fn">bit_test</span>(v, <span class="t-num">30</span>));
+</span><span class="ln" data-n="36">    v = <span class="t-fn">bit_clear</span>(v, <span class="t-num">0</span>);
+</span><span class="ln" data-n="37">    v = <span class="t-fn">bit_clear</span>(v, <span class="t-num">5</span>);
+</span><span class="ln" data-n="38">    <span class="t-fn">assert</span>(v == <span class="t-num">0x80000000u</span>);
+</span><span class="ln" data-n="39">    v = <span class="t-fn">bit_toggle</span>(<span class="t-fn">bit_toggle</span>(v, <span class="t-num">4</span>), <span class="t-num">31</span>);
+</span><span class="ln" data-n="40">    <span class="t-fn">assert</span>(v == <span class="t-num">0x10u</span>);
+</span><span class="ln" data-n="41">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>All tests passed.</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/09-06/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-06 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-06 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-06#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the ticket machine</span></h3><p>Three files, in the folder <code class="whole">ex3</code>: <code class="whole">main.c</code>, <code class="whole">office.c</code> and <code class="whole">ticket.h</code>. Every call of <code class="whole">next_ticket</code> should give the next number, no matter from which file. The program should print <code class="whole">1 2 3 4</code>. There are two mistakes: one that the linker reports without optimisation, and one that nobody reports.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-ticket-starter.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">inline</span> <span class="t-key">int</span> <span class="t-fn">next_ticket</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">static</span> <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">    number++;
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> number;
+</span><span class="ln" data-n="7">}
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;ex3-ticket-starter.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">office_ticket</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, <span class="t-fn">next_ticket</span>());
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, <span class="t-fn">office_ticket</span>());
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, <span class="t-fn">next_ticket</span>());
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">office_ticket</span>());
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c ex3-office-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c ex3-office-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<figure class="code"><figcaption><span class="file">ex3-office-starter.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;ex3-ticket-starter.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">office_ticket</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> <span class="t-fn">next_ticket</span>();
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+<p>(Write <code class="whole">#include &quot;ticket.h&quot;</code> in your files.)</p>
+
+<details class="hint"><summary>Hint</summary><p>Write <code class="whole">static inline</code> first. Now it can be linked. What does the program print, and why?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>How many variables <code class="whole">number</code> are there now? For a function with a memory, there must be exactly one. So it does not belong into a header file at all.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><p><code class="whole">ticket.h</code>:</p>
+
+<figure class="code"><figcaption><span class="file">ex3-ticket.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> <span class="t-fn">next_ticket</span>(<span class="t-key">void</span>);
+</span></code></pre></figure>
+<p><code class="whole">main.c</code>:</p>
+
+<figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;ex3-ticket.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">office_ticket</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, <span class="t-fn">next_ticket</span>());
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, <span class="t-fn">office_ticket</span>());
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, <span class="t-fn">next_ticket</span>());
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">office_ticket</span>());
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c ex3-office.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c ex3-office.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure>
+<p><code class="whole">office.c</code>:</p>
+
+<figure class="code"><figcaption><span class="file">ex3-office.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;ex3-ticket.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">next_ticket</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">static</span> <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    number++;
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> number;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">office_ticket</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-fn">next_ticket</span>();
+</span><span class="ln" data-n="14">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 2 3 4</samp></pre></figure>
+<p>With <code class="whole">static inline</code>, the output is <code class="whole">1 1 2 2</code>: two files, two counters. It would be better still to put <code class="whole">next_ticket</code> into a file <code class="whole">ticket.c</code> of its own.</p>
+</details><p>Save your program as <code>my-work/09-06/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-06 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-06 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-06#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Many small chips cannot calculate with <code class="whole">double</code> quickly. There, one takes <em>fixed-point numbers</em>: an <code class="whole">int32_t</code> that counts in units of 1/256. So 1.0 is stored as 256, and 2.5 as 640.</p>
+<p>Write a program <code class="whole">ex4.c</code> with a type <code>typedef struct { int32_t raw; } Fixed;</code> and these small functions as <code class="whole">static inline</code>:</p>
+<ul>
+<li><code>Fixed fixed_from_int(int n)</code></li>
+<li><code>Fixed fixed_from_ratio(int a, int b)</code>, the value a / b</li>
+<li><code>Fixed fixed_add(Fixed a, Fixed b)</code></li>
+<li><code>Fixed fixed_mul(Fixed a, Fixed b)</code>; calculate with <code class="whole">int64_t</code> in between</li>
+<li><code>double fixed_to_double(Fixed f)</code>, only for printing</li>
+</ul>
+<p>Calculate 2.5 × 4 + 1/3, and print the result with four digits, and its raw value:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">10.3320 (2645)
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>When multiplying, the 256 is contained twice. So divide by 256 once in the end.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Why is it 10.3320 and not 10.3333? 1/3 becomes 85/256, because 85.33 is cut off.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { FIXED_ONE = <span class="t-num">256</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">typedef</span> <span class="t-key">struct</span> {
+</span><span class="ln" data-n="8">    int32_t raw;                <span class="t-com">/* the value times 256 */</span>
+</span><span class="ln" data-n="9">} Fixed;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">inline</span> Fixed <span class="t-fn">fixed_from_int</span>(<span class="t-key">int</span> n)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> (Fixed){n * FIXED_ONE};
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">inline</span> Fixed <span class="t-fn">fixed_from_ratio</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> (Fixed){a * FIXED_ONE / b};
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">inline</span> Fixed <span class="t-fn">fixed_add</span>(Fixed a, Fixed b)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> (Fixed){a.raw + b.raw};
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">inline</span> Fixed <span class="t-fn">fixed_mul</span>(Fixed a, Fixed b)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> (Fixed){(int32_t)((int64_t)a.raw * b.raw / FIXED_ONE)};
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">double</span> <span class="t-fn">fixed_to_double</span>(Fixed f)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> (<span class="t-key">double</span>)f.raw / FIXED_ONE;
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    Fixed product = <span class="t-fn">fixed_mul</span>(<span class="t-fn">fixed_from_ratio</span>(<span class="t-num">5</span>, <span class="t-num">2</span>), <span class="t-fn">fixed_from_int</span>(<span class="t-num">4</span>));
+</span><span class="ln" data-n="39">    Fixed result = <span class="t-fn">fixed_add</span>(product, <span class="t-fn">fixed_from_ratio</span>(<span class="t-num">1</span>, <span class="t-num">3</span>));
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">    <span class="t-fn">assert</span>(product.raw == <span class="t-num">10</span> * FIXED_ONE);
+</span><span class="ln" data-n="42">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.4f (%d)\n&quot;</span>, <span class="t-fn">fixed_to_double</span>(result), (<span class="t-key">int</span>)result.raw);
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>10.3320 (2645)</samp></pre></figure></div></div></div>
+<p>The structure prevents you from adding a <code class="whole">Fixed</code> and an <code class="whole">int</code> by accident. And because all the functions are inserted, it costs nothing at all.</p>
+</details><p>Save your program as <code>my-work/09-06/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-06 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-06 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-06#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The inserter</span></h3><p>Write a program that does the inserting for you, as text. The input first contains definitions with one parameter (a single small letter), and then lines with expressions:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">twice(x) = x * 2
+</span><span class="ln" data-n="2">inc(n) = n + 1
+</span><span class="ln" data-n="3">twice(5) + 1
+</span><span class="ln" data-n="4">twice(inc(4))
+</span></code></pre></figure>
+<p>Every call is replaced with the body in round brackets, and in it, the parameter with the argument, also in round brackets:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">((5) * 2) + 1
+</span><span class="ln" data-n="2">((((4) + 1)) * 2)
+</span></code></pre></figure>
+<p>Check the second line by hand first. <code class="whole">inc(4)</code> becomes <code class="whole">((4) + 1)</code>. This is the argument of <code class="whole">twice</code>, and so it gets round brackets around it once more.</p>
+<p>A line is a definition if it contains an <code class="whole">=</code>. The arguments may contain calls and round brackets themselves. Unknown functions stay as they are, but their arguments are treated. At most 20 definitions, lines of at most 200 characters, and no function calls itself.</p>
+
+<details class="hint"><summary>Hint</summary><p>A recursive function that goes through a text and prints: if it finds a name with a bracket behind it, look for the matching closing bracket (count!), and cut out the argument.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Printing directly is difficult, because the argument first has to be treated and then appears perhaps twice. Write the result into a buffer: <code>void expand(const char *text, char *out, size_t size)</code>. Then the treated argument is a text that you can insert several times.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { FUNCTIONS = <span class="t-num">20</span>, NAME = <span class="t-num">32</span>, LINE = <span class="t-num">202</span>, RESULT = <span class="t-num">4000</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> function {
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> name[NAME];
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> parameter;
+</span><span class="ln" data-n="10">    <span class="t-key">char</span> body[LINE];
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">struct</span> function functions[FUNCTIONS];
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">int</span> function_count;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">append</span>(<span class="t-key">char</span> *out, size_t size, <span class="t-key">const</span> <span class="t-key">char</span> *text, size_t length)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    size_t used = <span class="t-fn">strlen</span>(out);
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-fn">snprintf</span>(out + used, size - used, <span class="t-str">&quot;%.*s&quot;</span>, (<span class="t-key">int</span>)length, text);
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> function *<span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, size_t length)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; function_count; i++) {
+</span><span class="ln" data-n="26">        <span class="t-key">if</span> (<span class="t-fn">strlen</span>(functions[i].name) == length
+</span><span class="ln" data-n="27">            &amp;&amp; <span class="t-fn">strncmp</span>(functions[i].name, name, length) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="28">            <span class="t-key">return</span> &amp;functions[i];
+</span><span class="ln" data-n="29">        }
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-com">/* text begins with &#x27;(&#x27;. Hands back the number of characters up to the matching &#x27;)&#x27;. */</span>
+</span><span class="ln" data-n="35"><span class="t-key">static</span> size_t <span class="t-fn">bracket_length</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">int</span> depth = <span class="t-num">0</span>;
+</span><span class="ln" data-n="38">    size_t i = <span class="t-num">0</span>;
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-key">for</span> (; text[i] != <span class="t-str">&#x27;\0&#x27;</span>; i++) {
+</span><span class="ln" data-n="41">        <span class="t-key">if</span> (text[i] == <span class="t-str">&#x27;(&#x27;</span>) {
+</span><span class="ln" data-n="42">            depth++;
+</span><span class="ln" data-n="43">        } <span class="t-key">else</span> <span class="t-key">if</span> (text[i] == <span class="t-str">&#x27;)&#x27;</span>) {
+</span><span class="ln" data-n="44">            depth--;
+</span><span class="ln" data-n="45">            <span class="t-key">if</span> (depth == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="46">                <span class="t-key">return</span> i;
+</span><span class="ln" data-n="47">            }
+</span><span class="ln" data-n="48">        }
+</span><span class="ln" data-n="49">    }
+</span><span class="ln" data-n="50">    <span class="t-key">return</span> i;
+</span><span class="ln" data-n="51">}
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53"><span class="t-com">/* Puts the body into out, with (argument) in place of the parameter. */</span>
+</span><span class="ln" data-n="54"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">insert_body</span>(<span class="t-key">const</span> <span class="t-key">struct</span> function *f, <span class="t-key">const</span> <span class="t-key">char</span> *argument, <span class="t-key">char</span> *out, size_t size)
+</span><span class="ln" data-n="55">{
+</span><span class="ln" data-n="56">    <span class="t-fn">append</span>(out, size, <span class="t-str">&quot;(&quot;</span>, <span class="t-num">1</span>);
+</span><span class="ln" data-n="57">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">char</span> *p = f-&gt;body; *p != <span class="t-str">&#x27;\0&#x27;</span>; p++) {
+</span><span class="ln" data-n="58">        <span class="t-key">if</span> (*p == f-&gt;parameter) {
+</span><span class="ln" data-n="59">            <span class="t-fn">append</span>(out, size, <span class="t-str">&quot;(&quot;</span>, <span class="t-num">1</span>);
+</span><span class="ln" data-n="60">            <span class="t-fn">append</span>(out, size, argument, <span class="t-fn">strlen</span>(argument));
+</span><span class="ln" data-n="61">            <span class="t-fn">append</span>(out, size, <span class="t-str">&quot;)&quot;</span>, <span class="t-num">1</span>);
+</span><span class="ln" data-n="62">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="63">            <span class="t-fn">append</span>(out, size, p, <span class="t-num">1</span>);
+</span><span class="ln" data-n="64">        }
+</span><span class="ln" data-n="65">    }
+</span><span class="ln" data-n="66">    <span class="t-fn">append</span>(out, size, <span class="t-str">&quot;)&quot;</span>, <span class="t-num">1</span>);
+</span><span class="ln" data-n="67">}
+</span><span class="ln" data-n="68"> 
+</span><span class="ln" data-n="69"><span class="t-com">/* Appends the text to out, with all known functions inserted. */</span>
+</span><span class="ln" data-n="70"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">expand</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">char</span> *out, size_t size)
+</span><span class="ln" data-n="71">{
+</span><span class="ln" data-n="72">    <span class="t-key">while</span> (*text != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="73">        size_t length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75">        <span class="t-key">while</span> (<span class="t-fn">isalpha</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)text[length])) {
+</span><span class="ln" data-n="76">            length++;
+</span><span class="ln" data-n="77">        }
+</span><span class="ln" data-n="78">        <span class="t-key">if</span> (length == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="79">            <span class="t-fn">append</span>(out, size, text, <span class="t-num">1</span>);
+</span><span class="ln" data-n="80">            text++;
+</span><span class="ln" data-n="81">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="82">        }
+</span><span class="ln" data-n="83">        <span class="t-key">if</span> (text[length] != <span class="t-str">&#x27;(&#x27;</span>) {
+</span><span class="ln" data-n="84">            <span class="t-fn">append</span>(out, size, text, length);
+</span><span class="ln" data-n="85">            text += length;
+</span><span class="ln" data-n="86">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="87">        }
+</span><span class="ln" data-n="88"> 
+</span><span class="ln" data-n="89">        <span class="t-key">const</span> <span class="t-key">struct</span> function *f = <span class="t-fn">find</span>(text, length);
+</span><span class="ln" data-n="90">        <span class="t-key">const</span> <span class="t-key">char</span> *open = text + length;
+</span><span class="ln" data-n="91">        size_t inside = <span class="t-fn">bracket_length</span>(open);
+</span><span class="ln" data-n="92">        <span class="t-key">char</span> argument[LINE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="93">        <span class="t-key">char</span> treated[RESULT] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="94"> 
+</span><span class="ln" data-n="95">        <span class="t-fn">append</span>(argument, <span class="t-key">sizeof</span> argument, open + <span class="t-num">1</span>, inside &gt; <span class="t-num">0</span> ? inside - <span class="t-num">1</span> : <span class="t-num">0</span>);
+</span><span class="ln" data-n="96">        <span class="t-fn">expand</span>(argument, treated, <span class="t-key">sizeof</span> treated);
+</span><span class="ln" data-n="97">        <span class="t-key">if</span> (f != NULL) {
+</span><span class="ln" data-n="98">            <span class="t-fn">insert_body</span>(f, treated, out, size);
+</span><span class="ln" data-n="99">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="100">            <span class="t-fn">append</span>(out, size, text, length + <span class="t-num">1</span>);
+</span><span class="ln" data-n="101">            <span class="t-fn">append</span>(out, size, treated, <span class="t-fn">strlen</span>(treated));
+</span><span class="ln" data-n="102">            <span class="t-fn">append</span>(out, size, <span class="t-str">&quot;)&quot;</span>, <span class="t-num">1</span>);
+</span><span class="ln" data-n="103">        }
+</span><span class="ln" data-n="104">        text = open + inside;
+</span><span class="ln" data-n="105">        <span class="t-key">if</span> (*text == <span class="t-str">&#x27;)&#x27;</span>) {
+</span><span class="ln" data-n="106">            text++;
+</span><span class="ln" data-n="107">        }
+</span><span class="ln" data-n="108">    }
+</span><span class="ln" data-n="109">}
+</span><span class="ln" data-n="110"> 
+</span><span class="ln" data-n="111"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">define</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line)
+</span><span class="ln" data-n="112">{
+</span><span class="ln" data-n="113">    <span class="t-key">struct</span> function *f = &amp;functions[function_count];
+</span><span class="ln" data-n="114"> 
+</span><span class="ln" data-n="115">    <span class="t-key">if</span> (function_count &lt; FUNCTIONS
+</span><span class="ln" data-n="116">        &amp;&amp; <span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%31[a-z](%c) = %201[^\n]&quot;</span>, f-&gt;name, &amp;f-&gt;parameter, f-&gt;body) == <span class="t-num">3</span>) {
+</span><span class="ln" data-n="117">        function_count++;
+</span><span class="ln" data-n="118">    }
+</span><span class="ln" data-n="119">}
+</span><span class="ln" data-n="120"> 
+</span><span class="ln" data-n="121"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="122">{
+</span><span class="ln" data-n="123">    <span class="t-key">char</span> line[LINE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="124"> 
+</span><span class="ln" data-n="125">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="126">        line[<span class="t-fn">strcspn</span>(line, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="127">        <span class="t-key">if</span> (<span class="t-fn">strchr</span>(line, <span class="t-str">&#x27;=&#x27;</span>) != NULL) {
+</span><span class="ln" data-n="128">            <span class="t-fn">define</span>(line);
+</span><span class="ln" data-n="129">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="130">            <span class="t-key">static</span> <span class="t-key">char</span> result[RESULT];
+</span><span class="ln" data-n="131"> 
+</span><span class="ln" data-n="132">            result[<span class="t-num">0</span>] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="133">            <span class="t-fn">expand</span>(line, result, <span class="t-key">sizeof</span> result);
+</span><span class="ln" data-n="134">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, result);
+</span><span class="ln" data-n="135">        }
+</span><span class="ln" data-n="136">    }
+</span><span class="ln" data-n="137">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="138">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>twice(x) = x * 2
+inc(n) = n + 1
+twice(5) + 1
+((5) * 2) + 1
+twice(inc(4))
+((((4) + 1)) * 2)</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>sq(a) = a * a
+sq(1 + 2)
+((1 + 2) * (1 + 2))
+print(sq(sq(3)), y)
+print(((((3) * (3))) * (((3) * (3)))), y)</samp></pre></figure></div></div></div>
+<p>In the second example, you see a danger: the argument appears twice, and so would be calculated twice. A real compiler first stores it in a variable. That is exactly the difference between an inline function and a macro.</p>
+</details><p>Save your program as <code>my-work/09-06/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-06 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-06 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-06#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What happens with <code class="whole">static inline</code> functions with <code class="whole">-O0</code>?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>They are called normally, and every file has its own copy</span><span class="fb" hidden>Yes. It works, it is only slower.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>They are inserted</span><span class="fb" hidden>Without optimisation, GCC does not insert anything.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The linker reports an error</span><span class="fb" hidden>This happens with <code class="whole">inline</code> <em>without</em> <code class="whole">static</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The meaning is the same with every option. Only the speed changes.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A function with 40 lines is needed in ten files. Where does it belong?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>Into a <code class="whole">.c</code> file, with its prototype in a header file</span><span class="fb" hidden>Yes. The call costs nothing worth mentioning compared with its work.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>As <code class="whole">static inline</code> into the header file</span><span class="fb" hidden>Then there would be up to ten copies, and every change would cost ten translations.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>As <code class="whole">static</code> into each of the ten files</span><span class="fb" hidden>Ten copies that will soon differ from each other.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Inline is for tiny functions.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">inline</code> without <code class="whole">static</code> or <code class="whole">extern</code> mean in C?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The same as <code class="whole">static inline</code></span><span class="fb" hidden>Unfortunately not.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>&quot;This is a template for inserting, and the real function is somewhere else&quot;</span><span class="fb" hidden>Yes. If it is not there, linking can fail.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It is an error</span><span class="fb" hidden>It is allowed, but hardly anybody means it.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>That is why it works with <code class="whole">-O2</code> and not with <code class="whole">-O0</code>.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Who decides whether a function is inserted?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The word <code class="whole">inline</code></span><span class="fb" hidden>It is only a hint.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The linker</span><span class="fb" hidden>Only with <code class="whole">-flto</code>, and then it is the compiler again.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>The compiler, by size, number of calls and options</span><span class="fb" hidden>Yes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Write clearly, switch on <code class="whole">-O2</code>, and let it do its job.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Inlining means that the compiler puts the content of a function at the place of the call.</li>
+<li>With <code class="whole">-O2</code>, it decides this by itself. The word <code class="whole">inline</code> hardly has any influence on it.</li>
+<li><code class="whole">static inline</code> is for tiny functions in header files: a copy for each file, and no trouble with the linker.</li>
+<li><code class="whole">inline</code> alone needs a real function somewhere else. Avoid it.</li>
+<li>No functions with a <code class="whole">static</code> variable in a header file: each file would get its own.</li>
+<li>Long functions belong into a <code class="whole">.c</code> file.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Place and use</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>only in one file</td>
+  <td><code class="whole">static int helper(int x)</code></td>
+</tr>
+<tr>
+  <td>tiny, in a header file</td>
+  <td><code>static inline int clamp(int x)</code></td>
+</tr>
+<tr>
+  <td>normal, for all files</td>
+  <td>prototype in <code class="whole">.h</code>, function in <code class="whole">.c</code></td>
+</tr>
+<tr>
+  <td>for speed</td>
+  <td><code class="whole">-O2</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Several times now, a header file has appeared here, as if it were a matter of course. It is time to do this properly: what belongs in it, what does not, how does the compiler find it, and what happens if it is included twice?</p>
+
+<label class="tick read"><input type="checkbox" data-read="09-06-inline-functions"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="09-05-loading-a-program.html"><small>Previous</small>Loading a program</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

@@ -357,13 +357,13 @@ Before finishing a chapter, check its text against its lines here and update the
 09-04 | reviewed | tentative definitions
 09-04 | reviewed | one definition per symbol
 09-04 | reviewed | -fno-common
-09-05 | todo | static vs dynamic linking
-09-05 | todo | symbol visibility
-09-05 | todo | library search paths
-09-05 | todo | the loader
-09-05 | todo | what runs before main
-09-05 | todo | debug vs release builds
-09-05 | todo | incremental builds
+09-05 | reviewed | static vs dynamic linking
+09-05 | reviewed | symbol visibility
+09-05 | reviewed | library search paths
+09-05 | reviewed | the loader
+09-05 | reviewed | what runs before main
+09-05 | reviewed | debug vs release builds
+09-05 | reviewed | incremental builds
 09-06 | todo | inline basics, before headers
 09-06 | todo | static inline
 09-07 | todo | why headers exist
