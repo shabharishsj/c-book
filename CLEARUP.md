@@ -172,7 +172,7 @@ Part 10 has clear text already, and its missing diagrams are done. Go on with 11
 - [x] 09-13-designing-modules (1)
 - [x] 09-14-making-libraries (1)
 - [x] 09-15-errno-and-reporting-errors (1)
-- [ ] 09-16-reading-and-writing-files (1)
+- [x] 09-16-reading-and-writing-files (1)
 - [ ] 09-17-buffering (1)
 - [ ] 09-18-binary-files-and-positions (1)
 - [ ] 09-19-saving-data-that-travels (1)

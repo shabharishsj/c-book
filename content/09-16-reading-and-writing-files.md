@@ -45,6 +45,8 @@ $ cat counter.txt
 3
 ```
 
+At the first start, there is no `counter.txt` yet. This is not an error here: `fopen` gives `NULL`, and the count stays 0. Then the program creates the file and writes the 1 into it. At the next start, it finds the 1, and so on.
+
 Look at the functions: `fscanf`, `fprintf`. You know them already, only with one more letter in front. That is no coincidence. You have been working with files all the time: the keyboard and the screen *are* files for C. Now you only learn how to open some of your own.
 
 ::: goals
@@ -56,7 +58,7 @@ Look at the functions: `fscanf`, `fprintf`. You know them already, only with one
 
 ## Open, use, close [Core]
 
-Every work with a file has the same three steps:
+Working with a file always has the same three steps:
 
 ```c file=write.c
 #include <stdio.h>
@@ -94,7 +96,7 @@ saved
 | `scanf(...)` | `fscanf(file, ...)` |
 | `putchar(c)` | `fputc(c, file)` |
 | `getchar()` | `fgetc(file)` |
-| `puts(text)` | `fputs(text, file)` (without a new line at the end) |
+| `puts(text)` | `fputs(text, file)` (`fputs` does not add a `\n`, `puts` does) |
 | `fgets(line, sizeof line, stdin)` | `fgets(line, sizeof line, file)` |
 
 **3. `fclose(file)`** finishes the work. Only now is it certain that everything has arrived (see [Buffering](09-17-buffering.md)). It returns 0 if everything is all right. That is why one checks its return value after *writing*. If the disk is full, it is often noticed only here.
@@ -163,7 +165,9 @@ Tuesday: sun
 ::: mental-model A book and a finger
 Opening a file is like taking a book from the shelf and putting a finger on the first letter. Everything you read or write happens at the finger, and the finger moves on by itself. You cannot read the same thing twice, unless you move the finger back (this is possible, see [Binary files and positions](09-18-binary-files-and-positions.md)).
 
-`"a"` puts the finger behind the last letter. `"w"` tears out all the pages first. And whoever has finished puts the book back. If you never do that, the table is full one day, and you cannot take any further one.
+`"a"` puts the finger behind the last letter. `"w"` tears out all the pages first. And whoever has finished puts the book back. If you never put any book back, there is no room on your table one day, and you cannot take a new one.
+
+When you write in the middle of a file (with `"r+"`), the new letters *replace* the old ones. Nothing is pushed aside.
 
 **Where this breaks down:** two people can each have a finger in the same file at the same time. Then both write, and nobody notices anything about the other.
 :::
@@ -240,7 +244,7 @@ missing.txt: No such file or directory
 - **`ferror(file)`**: has there been an error with this stream?
 - **`feof(file)`**: did somebody already try to read *beyond* the end?
 
-So there are three possible reasons for the end of the loop, and the program tells all three apart: error, unexpected content, and real end. (Look at the last test: a folder can be opened, but not read. And if the program reads from the keyboard, it closes `stdin` as well. That does no harm here, because nobody needs it any more.)
+So there are three possible reasons for the end of the loop, and the program tells all three apart: error, unexpected content, and real end. (Look at the last test: on Linux, a folder can be opened, but not read. And one shortcut: if the program reads from the keyboard, it closes `stdin`, although it has not opened it. That does no harm here, because the program ends directly after it.)
 
 **`feof` looks back, and not forward.** It does not say "there is nothing left", but "the last attempt failed because of the end". That is why it does *not* belong into the condition of the loop. See the first mistake below.
 
@@ -260,7 +264,7 @@ why: `"w"` means: begin with an empty file.
 
 ## A whole program: number the lines [Core]
 
-```c file=number-lines.c args="poem.txt numbered.txt"
+```c file=number-lines.c part
 #include <stdio.h>
 #include <string.h>
 
@@ -282,25 +286,10 @@ static int number_lines(FILE *in, FILE *out)
     return ferror(in) || ferror(out) ? -1 : 0;
 }
 
-static int create_example(const char *name)
-{
-    FILE *file = fopen(name, "w");
-
-    if (file == NULL) {
-        return -1;
-    }
-    fputs("Roses are red,\nviolets are blue,\n\nthis is line four.\n", file);
-    return fclose(file);
-}
-
 int main(int argc, char *argv[])
 {
     if (argc != 3) {
         fprintf(stderr, "Usage: number-lines from to\n");
-        return 1;
-    }
-    if (create_example(argv[1]) != 0) {
-        perror(argv[1]);
         return 1;
     }
 
@@ -321,9 +310,15 @@ int main(int argc, char *argv[])
 
     int result = number_lines(in, out);
 
+    if (result != 0) {
+        fprintf(stderr, "error while reading or writing\n");
+    }
     fclose(in);
-    if (fclose(out) != 0 || result != 0) {
+    if (fclose(out) != 0) {
         perror(argv[2]);
+        result = -1;
+    }
+    if (result != 0) {
         return 1;
     }
     printf("done\n");
@@ -331,11 +326,10 @@ int main(int argc, char *argv[])
 }
 ```
 
-```output for=number-lines.c
-done
-```
+First, `printf` in the terminal writes a small example into `poem.txt`. Then our program numbers its lines:
 
 ```console
+$ printf 'Roses are red,\nviolets are blue,\n\nthis is line four.\n' > poem.txt
 $ gcc -std=c17 number-lines.c -o number-lines && ./number-lines poem.txt numbered.txt
 done
 $ cat numbered.txt
@@ -348,11 +342,11 @@ $ cat numbered.txt
 Three things in it are worth copying:
 
 1. **The work is done by a function that gets two `FILE *`.** It does not know where they come from. For a test, one can hand over `stdin` and `stdout`: `number_lines(stdin, stdout)`.
-2. **Writing errors are collected.** One need not check every `fprintf`. The stream remembers an error, and `ferror` tells you about it, directly before `fclose`. Then `fclose` reports what still goes wrong with the rest. (For a few short lines, as in the first examples of this chapter, everything is written only by `fclose`. There, checking `fclose` is enough.)
+2. **Writing errors are collected.** One need not check every `fprintf`. If one of them fails, the stream remembers it, and one single `ferror` at the end tells you about it. And `fclose` writes the last part of the data, so its result is checked as well. (The very short examples at the beginning of this chapter only check `fclose`. For a few lines, nothing is written before it.)
 3. **Whatever was opened is closed**, on every way out.
 
 ::: in-firmware Files without a disk
-Most small chips have no files: there is nothing there but memory with addresses. If a device has an SD card, a library is added that understands the format of the card, for example *FatFs*. Its functions are called `f_open`, `f_write` and `f_close`, and they work nearly as here. Two things are more important there: writing takes long and at irregular times (sometimes a hundred milliseconds), and somebody can switch off the device in the middle of it. So one writes rarely, closes quickly, and builds the format so that half a record at the end is recognised. See [Saving data that travels](09-19-saving-data-that-travels.md).
+Most small chips have no files: there is nothing there but memory with addresses. If a device has an SD card, a library is added that understands the format of the card, for example *FatFs*. Its functions are called `f_open`, `f_write` and `f_close`, and they work nearly as here. Two things are more important there: writing takes long and at irregular times (sometimes a hundred milliseconds), and somebody can switch off the device in the middle of it. So one writes rarely, closes quickly, and builds the file so that the program can recognise a last entry of which only one half was written. See [Saving data that travels](09-19-saving-data-that-travels.md).
 :::
 
 ## Mistakes everyone makes [Core]
@@ -440,23 +434,23 @@ Some shorter ones:
 ::: wondering
 **Why does `printf` not need any `fopen`?** `stdout` is opened before `main` begins. This is done by the C library during the start.
 
-**Can I write to a file while reading it?** Not in this way. The safe method: read from the old one, write to a new one with a different name, and in the end, replace the old one with `rename`. See [Binary files and positions](09-18-binary-files-and-positions.md).
+**Can I change a file while I am reading it?** With `"r+"`, it is possible, but only if the new text is exactly as long as the old one. The usual method: read from the old one, write to a new one with a different name, and in the end, replace the old one with `rename`. See [Binary files and positions](09-18-binary-files-and-positions.md).
 
 **What is `/dev/stdin`?** On Linux, a file name that means the standard input. In this way, a program that wants a file name can also read from the keyboard.
 :::
 
 ::: tip Take FILE * as a parameter
-Write functions that work with an *open* stream, and do not open anything themselves: `int load(FILE *in, struct settings *s)`. Then you can feed them from a file, from the keyboard, or in a test from the memory (with `fmemopen`, POSIX). And the function that opens is also the one that closes. So it is always clear who is responsible.
+Write functions that work with an *open* stream, and do not open anything themselves: `int load(FILE *in, struct settings *s)`. Then you can feed them from a file, from the keyboard, or in a test from a string in memory. (The POSIX function `fmemopen(text, strlen(text), "r")` gives you a `FILE *` for it.) And the function that opens is also the one that closes. So it is always clear who is responsible.
 :::
 
 ::: bug-story Nine tenths of a film
 In 1998, the film studio Pixar was working on *Toy Story 2*. All the characters, scenes and models were files on Unix computers. One day, somebody typed a command for deleting files in the wrong folder. The computer did what it had been told, and began to go through the whole project.
 
-Oren Jacob, one of the technical directors, was just looking at the folder with a character. On the screen, there was less and less in it from one moment to the next. They telephoned and had the plug pulled out. When the computer was running again, about nine tenths of the film were gone.
+Oren Jacob, one of the technical directors, was just looking at the folder with a character. On the screen, there was less and less in it from one moment to the next. He called the people who looked after the computers and told them to pull the plug of the machine with the film. When it was running again, about nine tenths of the film were gone.
 
-No problem, there was a backup. But this had not been working properly for about a month, and nobody had noticed it. Nobody had ever checked the return value, so to speak.
+No problem, there was a backup. But the backups had been failing for weeks. The program that made them had not told anybody, and nobody had tried to read one of them.
 
-What saved the film was a coincidence: Galyn Susman, a technical director as well, had been working from home for some time, and had a copy of the film on her computer there. It was wrapped in blankets and brought back to the studio. With it, most things could be restored.
+What saved the film was a coincidence: Galyn Susman, a technical director as well, had been working at home because of a new baby, and had a copy of the film on her computer there. The computer was carefully brought to the studio. With its files and other remains, the film could be put together again. (Some time later, the studio decided that the story was not good enough, and made most of the film anew.)
 
 Two lessons for this chapter: something that deletes does not ask. And something that is supposed to save must *say* whether it has worked, and somebody has to listen.
 :::
@@ -469,12 +463,15 @@ Sometimes, one only knows from the *next* character that one has already read to
 #include <ctype.h>
 #include <stdio.h>
 
-/* Reads digits. The first other character stays in the stream. */
+/* Skips white space, and reads digits. The first other character stays in the stream. */
 static int read_number(FILE *in)
 {
     int value = 0;
     int c = fgetc(in);
 
+    while (c != EOF && isspace(c)) {
+        c = fgetc(in);
+    }
     while (c != EOF && isdigit(c)) {
         value = value * 10 + (c - '0');
         c = fgetc(in);
@@ -492,9 +489,6 @@ int main(void)
 
     while (scanf("%31s", word) == 1) {
         printf("%d of %s\n", number, word);
-        if (scanf(" ") == EOF) {
-            break;
-        }
         number = read_number(stdin);
     }
     return 0;
@@ -507,17 +501,17 @@ int main(void)
 7 of pears
 ```
 
-(`scanf(" ")` skips white space, and returns `EOF` if nothing comes after it.) At least *one* character can always be put back. More is not guaranteed. The file itself is not changed: the character only waits in the memory of the stream.
+At least *one* character can always be put back. More is not guaranteed. The file itself is not changed: the character only waits in the memory of the stream.
 
-And one word about **`fscanf`**: it has the same traps as `scanf`. If something does not fit, the text stays in the stream, and the next call fails at the same place again. For files that people edit by hand, this is therefore the more robust way: a line with `fgets`, and then cut it up with `sscanf`. If a line is wrong, you can name its number, and go on with the next one.
+And one word about **`fscanf`**: it has the same traps as `scanf`. If something does not fit, the text stays in the stream, and the next call fails at the same place again. So for files that people edit by hand, another way is better: read a line with `fgets`, and then take it apart with `sscanf`. If a line is wrong, you can name its number, and go on with the next one.
 
 ## The exact rules [Expert]
 
 - `EOF` is a negative constant, usually -1. The functions that hand back a character return it as an `unsigned char` converted to `int`, or `EOF`.
-- With an update mode (`+`), there must be a `fflush` or a positioning (`fseek`, `rewind`) between writing and reading, and a positioning between reading and writing. Otherwise, the behaviour is undefined.
+- If a file is opened with a `+` for both, you must not simply change between writing and reading. After writing, call `fflush`, `rewind` or `fseek` (see [Binary files and positions](09-18-binary-files-and-positions.md)) before you read. After reading, call `rewind` or `fseek` before you write. Otherwise, the behaviour is undefined.
 - At the normal end of the program (`return` from `main` or `exit`), all open streams are closed. After `abort` or a crash, they are not.
 - `"x"` has existed since C11. It can be combined only with `w`.
-- In text mode, an implementation may change characters. On Windows, `\n` becomes the two bytes `\r\n` when writing. On Linux, nothing is changed.
+- The modes in this chapter open a file as *text*. For text, the system may change characters. On Windows, `\n` becomes the two bytes `\r\n` when writing. On Linux, nothing is changed.
 - Whether the last line of a text file needs a newline is implementation-defined. Your program should be able to cope with both.
 - `fgets` gives `NULL` at the end if *no* character was read. If the last line has no newline, it is handed over normally.
 - `FOPEN_MAX` (at least 8) and `FILENAME_MAX` name the limits of the library.
@@ -622,7 +616,7 @@ one two three four
 :::
 
 ::: exercise 2 Complete the statistics
-Complete `count_text`. It reads a stream up to its end, and counts lines, words and characters, like the tool `wc`. A line is counted at each `\n`. A word is a group of characters without white space. Save the program as `ex2.c`.
+Complete `count_text`. It reads a stream up to its end, and counts lines, words and characters, like the tool `wc`. A line is counted at each `\n`. A word is a group of characters without white space. Every character counts, also spaces and `\n`. For `two words\n`, the result is `1 2 10`. Save the program as `ex2.c`.
 
 ```c file=ex2-starter.c starter
 #include <ctype.h>
@@ -726,7 +720,7 @@ no newline
 :::
 
 ::: exercise 3 Repair the high score
-The program stores the highest score in a file. For each score that is handed over as an argument, it reads the old record and writes a new one if necessary. For `./ex3 50 30 70`, it should print `new record: 50`, `record stays 50`, `new record: 70`. There are four mistakes, all in `play`. Save it as `ex3.c`.
+The program stores the highest score in a file. For each score that is handed over as an argument, it reads the old record and writes a new one if necessary. For `./ex3 50 30 70`, it should print `new record: 50`, `record stays 50`, `new record: 70`. There are four mistakes, all in `play`. (`atoi` in `main` makes an `int` out of a text, without any check. For a small game, this is enough.) Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -958,11 +952,11 @@ b: 2
 :::
 
 ::: challenge 5 The merge
-Two files contain numbers, one per line, each file sorted in ascending order. Write a program `ex5 first second result` that merges them into a third file, which is sorted as well. The files can be larger than the memory. So you must never read a whole file. For the result, print how many numbers there were.
+Two files contain numbers, one per line, each file sorted in ascending order. Write a program `ex5 first second result` that merges them into a third file, which is sorted as well. The files can be larger than the memory. So you must never read a whole file. At the end, print how many numbers there were, as in `7 numbers`.
 
 For problems (a file cannot be opened, something in it is not a number, writing fails), print a message on `stderr` and return 1. All the files that are open must be closed in any case.
 
-So that the program can be checked, it creates two example files itself if it is called without arguments, `a.tmp` with 1, 4, 4, 9 and `b.tmp` with 2, 4, 10. It merges them into `ab.tmp`, prints its numbers in one line, and after that how many there are.
+So that the program can be checked, it creates two example files itself if it is called without arguments, `a.tmp` with 1, 4, 4, 9 and `b.tmp` with 2, 4, 10. It merges them into `ab.tmp`. Only in this case, it also prints the numbers in one line, before the line with how many there are.
 
 ```
 1 2 4 4 4 9 10
@@ -1146,7 +1140,7 @@ why: End and error look the same in the loop. After it, one asks.
 
 | To do this | Write this |
 |---|---|
-| open | `FILE *f = fopen(name, "r"); if (f == NULL) perror(name);` |
+| open | `FILE *f = fopen(name, "r"); if (f == NULL) { perror(name); return 1; }` |
 | line by line | `while (fgets(line, sizeof line, f) != NULL)` |
 | character by character | `for (int c = fgetc(f); c != EOF; c = fgetc(f))` |
 | write | `fprintf(f, "%d\n", x)` |

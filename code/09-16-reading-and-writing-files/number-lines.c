@@ -19,25 +19,10 @@ static int number_lines(FILE *in, FILE *out)
     return ferror(in) || ferror(out) ? -1 : 0;
 }
 
-static int create_example(const char *name)
-{
-    FILE *file = fopen(name, "w");
-
-    if (file == NULL) {
-        return -1;
-    }
-    fputs("Roses are red,\nviolets are blue,\n\nthis is line four.\n", file);
-    return fclose(file);
-}
-
 int main(int argc, char *argv[])
 {
     if (argc != 3) {
         fprintf(stderr, "Usage: number-lines from to\n");
-        return 1;
-    }
-    if (create_example(argv[1]) != 0) {
-        perror(argv[1]);
         return 1;
     }
 
@@ -58,9 +43,15 @@ int main(int argc, char *argv[])
 
     int result = number_lines(in, out);
 
+    if (result != 0) {
+        fprintf(stderr, "error while reading or writing\n");
+    }
     fclose(in);
-    if (fclose(out) != 0 || result != 0) {
+    if (fclose(out) != 0) {
         perror(argv[2]);
+        result = -1;
+    }
+    if (result != 0) {
         return 1;
     }
     printf("done\n");
