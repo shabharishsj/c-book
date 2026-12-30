@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 
@@ -26,7 +27,11 @@ static bool save(const char *name, const char *content)
     if (ok && rename(temporary, name) == 0) {   /* 3. swap the names */
         return true;
     }
+
+    int error = errno;                          /* remove could change it */
+
     remove(temporary);
+    errno = error;
     return false;
 }
 

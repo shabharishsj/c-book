@@ -1,6 +1,6 @@
 # Binary files and positions
 
-The number 1000000, written into two files in two ways:
+The number 1000000, written into two files in two ways. (`fwrite` writes bytes from the memory into a file, and `ftell` says how many bytes there are up to the present place. Both are explained below.)
 
 ```c file=two-ways.c
 #include <stdio.h>
@@ -31,7 +31,7 @@ text: 7 bytes, binary: 4 bytes
 
 The first file contains the characters `1`, `0`, `0`, `0`, `0`, `0`, `0`. You can read them in any editor. The second one contains the four bytes of the `int`, exactly as they are in the memory: `40 42 0f 00`. In an editor, this is rubbish.
 
-But the binary form has an advantage that is not visible here yet: *every* number has exactly four bytes. So number 5000 begins at byte 20000. One can jump there at once, without reading the 4999 numbers before it. In a text file, nobody knows where it begins.
+But the binary form has an advantage that is not visible here yet: *every* `int` has exactly four bytes. If there are many numbers one behind the other, counted from 0, then number 5000 begins at byte 5000 × 4 = 20000. One can jump there at once, without reading the 5000 numbers before it. In a text file, nobody knows where it begins.
 
 ::: goals
 - Read and write raw bytes with `fread` and `fwrite`
@@ -99,7 +99,7 @@ int main(void)
 20: 198
 ```
 
-The **`b`** in the mode means *binary*. On Linux, it has no effect. On Windows, on the other hand, `\n` becomes the two bytes `\r\n` in text mode, and the byte 26 means "end of the file". With a picture, this would be a disaster. So always write the `b` for binary data. It costs nothing.
+The **`b`** in the mode means *binary*. On Linux, it has no effect. On Windows, a file without `b` is treated as text: each byte with the value of `\n` becomes the two bytes `\r\n` when writing, and when reading, the byte 26 can mean "end of the file". In a picture, such bytes can appear anywhere. It would be destroyed, or read only in part. So always write the `b` for binary data. It costs nothing.
 
 If `fread` returns fewer elements than you wanted, it is the same as with `fgets`: afterwards, ask `ferror` and `feof` for the reason.
 
@@ -108,23 +108,23 @@ And one warning: here, a structure was written as it lies in the memory. This is
 | | Text file | Binary file |
 |---|---|---|
 | readable in an editor | yes | no |
-| size | larger | smaller |
+| size | often larger | often smaller, and equal for each number |
 | jump to record number n | not possible directly | yes, if all have the same size |
-| reading | has to be analysed | directly into the memory |
+| reading | the program must turn the letters into numbers | directly into the memory |
 | runs on other computers | nearly always | only if you take care of it |
 
 If in doubt, take text. Binary is for large amounts of data, and for formats that somebody else has fixed.
 
-## The finger in the file [Core]
+## The position in the file [Core]
 
-Every stream has a **position**: the number of the byte that comes next. Each reading and writing moves it on. With `fseek`, you put it somewhere else:
+Every stream has a **position**: the number of the byte that comes next. (This is the finger in the book from [Reading and writing files](09-16-reading-and-writing-files.md).) Each reading and writing moves it on. With `fseek`, you put it somewhere else. The names `SEEK_SET`, `SEEK_CUR` and `SEEK_END` come from `stdio.h`:
 
 | Call | Meaning |
 |---|---|
-| `ftell(file)` | where am I? In bytes from the beginning. -1 for an error |
+| `ftell(file)` | where am I? A `long`, in bytes from the beginning. -1 for an error |
 | `fseek(file, n, SEEK_SET)` | to byte `n` |
 | `fseek(file, n, SEEK_CUR)` | `n` bytes on from here, or back if negative |
-| `fseek(file, n, SEEK_END)` | `n` bytes from the end. Mostly 0 or negative |
+| `fseek(file, n, SEEK_END)` | to the end, and `n` bytes on. So 0 is the end itself, and -1 is the last byte |
 | `rewind(file)` | to the beginning, and forget errors |
 
 `fseek` returns 0 if it worked. With it, one can treat a file like an array on the disk:
@@ -184,14 +184,14 @@ number 30: -1
 1000 records
 ```
 
-In the last lines is the usual way to find out the **size** of a file: jump to the end, and ask where one is.
+The last part of `main` shows the usual way to find out the **size** of a file: jump to the end, and ask for the position.
 
-The mode here is `"w+b"`: create it new, and allow reading as well. For an existing file whose content is to stay, it is `"r+b"`. And whenever you change between writing and reading on the same stream, in either direction, call `fseek` in between. Here, this happens by itself, because each function begins with a `fseek`.
+The mode here is `"w+b"`: create it new, and allow reading as well. For an existing file whose content is to stay, it is `"r+b"`. And whenever you change between writing and reading on the same stream, in either direction, call `fseek` or `rewind` in between. Otherwise, the behaviour is undefined, because there is only one buffer for both. Here, this happens by itself, because each function begins with a `fseek`.
 
 ::: mental-model A cassette and a cinema
-A text file is like a music cassette. If you want to hear the seventh song, you wind forward and listen again and again whether you are there yet. The songs have different lengths, and nobody knows where one begins.
+A text file is like a music cassette, a long tape with songs. If you want to hear the seventh song, you must run through the tape from the beginning and count the songs. They have different lengths, and so nobody can say where the seventh one begins.
 
-A binary file with records of equal size is like a cinema with numbered seats. Seat 30 is at a fixed place: row 3, first seat. You go straight there.
+A binary file with records of equal size is like a cinema with numbered seats. Suppose that each row has 10 seats, and that they are numbered from 0. Then seat 30 is the first one in the fourth row. You can calculate this, and go straight there.
 
 **Where this breaks down:** in a cinema, one can also add a chair in the middle of a row. In a file, this is not possible. One can overwrite bytes and add some at the end. If something is to be *inserted* or *removed* in the middle, everything after it must be written again.
 :::
@@ -208,7 +208,7 @@ why: Equal sizes, so one can calculate instead of searching.
 
 Two functions work with the *name* of a file, and not with a stream:
 
-- **`remove(name)`** deletes it. There is no wastepaper basket.
+- **`remove(name)`** deletes it at once. It cannot be brought back.
 - **`rename(old, new)`** gives it a new name. On Linux, an existing file with the new name is *replaced*.
 
 And for files that are only needed for a short time, there is **`tmpfile()`**. It creates a nameless file, opened with `"w+b"`, which disappears by itself when it is closed, or when the program ends:
@@ -246,6 +246,7 @@ You want to store the settings again. The obvious way: `fopen("settings.txt", "w
 The safe way never touches the old file until the new one is complete:
 
 ```c file=safe-save.c
+#include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 
@@ -274,7 +275,11 @@ static bool save(const char *name, const char *content)
     if (ok && rename(temporary, name) == 0) {   /* 3. swap the names */
         return true;
     }
+
+    int error = errno;                          /* remove could change it */
+
     remove(temporary);
+    errno = error;
     return false;
 }
 
@@ -304,7 +309,7 @@ int main(void)
 target = 21
 ```
 
-On Linux, `rename` is **atomic**: at each moment, there is either the old file or the new one under this name, never half of it. (On Windows, `rename` fails if the new name exists already. There, one needs a function of the system.)
+On Linux, `rename` is **atomic**: at each moment, there is either the old file or the new one under this name, never half of it. (On Windows, `rename` fails if the new name exists already, and so this program does not work there. One needs the function `MoveFileEx` of the system in its place.)
 
 This protects against a crash of your *program*. If the computer itself can lose power, the data must also have reached the disk before the renaming. For this, two calls belong directly in front of `fclose` (POSIX, with `#define _POSIX_C_SOURCE 200809L` and `#include <unistd.h>`):
 
@@ -314,7 +319,7 @@ if (fflush(file) != 0 || fsync(fileno(file)) != 0) {
 }
 ```
 
-`fileno` gives the number by which the operating system knows the file. You know the two waiting rooms from [Buffering](09-17-buffering.md).
+You know both from [Buffering](09-17-buffering.md): `fflush` empties the buffer of the C library, and `fsync` the one of the operating system.
 
 ```flow alt="Write to a new file with a different name. Did everything work, including fclose? If no, delete the new file, and the old one is still there. If yes, rename it to the old name."
 Write everything into a new file, `settings.new` -> Did everything work, also `fclose`? -yes-> Rename it to `settings`: this replaces the old file in one step [good]
@@ -322,7 +327,7 @@ Did everything work, also `fclose`? -no-> Remove `settings.new`. The old file is
 ```
 
 ::: in-firmware Two places, taken in turn
-In the flash memory of a chip, there is no `rename`. So one takes two fixed places, A and B. Each contains the settings, a counter and a checksum. When storing, one always overwrites the *older* one of the two. At the start, both are read. The one with the right checksum and the higher counter is valid. If the power fails in the middle of writing, the checksum of this one is wrong, and the other one is still there. It is the same idea as with the renaming: never destroy the last good copy.
+A small chip has a memory that keeps its content without power, but no files, and so no `rename`. One takes two fixed places in it, A and B. Each contains the settings, a counter that grows by 1 each time, and a *checksum*. This is a number that is calculated from all the bytes. If a byte is wrong, it no longer fits. When storing, one always overwrites the *older* one of the two. At the start, both are read. The one with the right checksum and the higher counter is valid. If the power fails in the middle of writing, the checksum of this one is wrong, and the other one is still there. It is the same idea as with the renaming: never destroy the last good copy.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -354,7 +359,7 @@ int main(void)
 0
 ```
 
-**What you see:** 0, although 26 bytes were read.
+**What you see:** 0, although the file contains 26 bytes.
 
 **Why:** you have asked for *one* element of 100 bytes. There is no complete one, so 0.
 
@@ -373,22 +378,22 @@ struct person {
 fwrite(&ada, sizeof ada, 1, file);
 ```
 
-**What you see:** the file has 16 bytes. After reading, the age is right, but the name is a crash.
+**What you see:** the file has 16 bytes. If another run of the program reads it, the age is right, but printing the name crashes.
 
 **Why:** the *address* was written, and not the letters. In the next run, something completely different lies at this address.
 
-**Fixed:** write the length of the name, and then the letters, and the age by itself.
+**Fixed:** put the letters into the structure, `char name[32]`. Then they are written, too. Or write a text file.
 
 **How to avoid it:** only structures without pointers may be written with `fwrite`. An address has a meaning only in the program in which it came into being.
 :::
 
 Some shorter ones:
 
-- **`fseek(file, index, SEEK_SET)`** in place of `index * sizeof record`. The position is counted in bytes.
-- **Forgetting the `b`.** It works on Linux, and on Windows the picture is broken.
+- **`fseek(file, index, SEEK_SET)`.** The position is counted in bytes, and not in records. So it must be `fseek(file, index * (long)sizeof record, SEEK_SET)`.
+- **Forgetting the `b`.** The program works on Linux, and destroys the data on Windows.
 - **`ftell` for files over 2 GB** on systems on which `long` has only 32 bits. There, one needs `fseeko` and `ftello` (POSIX).
 - **Renaming to another disk.** `rename` then fails (`errno` is `EXDEV`, "other device"). One must copy.
-- **`tmpnam`.** Somebody else can take the name before you do. GCC warns about it. Use `tmpfile`, or if you need a name, `mkstemp` (POSIX), which chooses a name and creates the file in one step.
+- **`tmpnam`.** This function only invents a name for a temporary file. Until you open it, another program can create a file with this name. GCC warns about it. Use `tmpfile`, or if you need a name, `mkstemp` (POSIX), which chooses a name and creates the file in one step.
 
 ::: wondering
 **Can I make a file shorter?** Not with standard C. POSIX has `ftruncate`. Otherwise: write a new one, and rename it.
@@ -399,17 +404,22 @@ Some shorter ones:
 :::
 
 ::: tip Give every binary file a beginning
-Write a few fixed letters at the beginning of your own format, and after them a version number. Then your program recognises at once whether somebody has given it the wrong file. All known formats do this: a PNG picture begins with `89 50 4e 47`, a PDF with `%PDF`, and a program with `7f 45 4c 46`, so `ELF`. You can check this with your own hex dump.
+Write a few fixed letters at the beginning of your own format, and after them a version number. Then your program recognises at once whether somebody has given it the wrong file. All known formats do this: a PNG picture begins with `89 50 4e 47`, a PDF with `%PDF`, and a program on Linux with the byte `7f` and then `45 4c 46`, the letters `ELF`. You can check this with your own hex dump.
 :::
 
 ::: bug-story Files with zero bytes
 In January 2009, testers of a new version of Ubuntu reported something frightening. After a crash of the computer, many files were suddenly *empty*. Settings of the desktop, documents, all with a length of 0 bytes.
 
-The computers were using a new file system, ext4. It was faster than the old one, among other things because it waited longer before it really wrote the data to the disk. And many programs stored their settings in the simple way: open with "empty the file", write, close. The emptying had already arrived on the disk. The new content was still in the waiting room when the computer crashed.
+The computers were using a new *file system*, ext4. This is the part of the operating system that organises the files on the disk. It was faster than the old one, among other things because it waited longer before it really wrote the content of a file to the disk. And so this could happen:
 
-A big argument followed. Theodore Ts'o, who was developing ext4, explained patiently: the programs had never had a guarantee. They would have to call `fsync` before renaming. The authors of the programs answered: with the old file system, it had always worked!
+1. A program stored its settings. Some did it in the simple way: open with `"w"`, write, close. Others wrote a new file and renamed it, but without `fsync`.
+2. The change of the file itself reached the disk soon: "the file is empty now", or "the new file has the old name now".
+3. The new *content* was still in the buffer of the operating system.
+4. The computer crashed. On the disk, there was a file with the right name and 0 bytes.
 
-Both sides moved. The file system got an additional rule which recognises this pattern of programs, and writes the data in time. And many programs learned to save properly: new file, check everything, `fsync`, rename. Now you can do it as well.
+A long discussion followed. Theodore Ts'o, who was developing ext4, explained: nobody had ever promised the programs that this is safe. They must write a new file, call `fsync`, and only then rename it. Others answered: with the old file system, it had always worked!
+
+In the end, both sides changed something. If a program empties a file and writes it anew, or renames a new file to an old name, ext4 now writes the content to the disk earlier. And programs learned to save properly: new file, check everything, `fsync`, rename. Now you can do it as well.
 :::
 
 ## Large files as an array [Deeper]
@@ -422,9 +432,9 @@ For sorting or searching in large files, there is a trick with the position: a *
 
 - In a *text* stream, only these positions are allowed for `fseek`: 0, or a value that `ftell` has returned earlier, with `SEEK_SET`. For binary streams, `SEEK_END` need not be supported meaningfully by an implementation (a system is allowed to fill up binary files with zeros at the end, and then the size is too large). On Linux, Windows and macOS, the way with `SEEK_END` works.
 - `fgetpos` and `fsetpos` store a position in an `fpos_t`. They also work for files that are too large for a `long`.
-- `fseek` clears the end-of-file indicator, and forgets a character that was put back with `ungetc`. `rewind` additionally clears the error indicator, and does not report whether it worked.
+- `fseek` makes `feof` say "no" again, and forgets a character that was put back with `ungetc`. `rewind` does the same for `ferror`, and does not report whether it worked.
 - What `rename` does if the new name exists already is implementation-defined in C. POSIX fixes the replacement.
-- If a file is still open when `remove` is called, this is implementation-defined. On Linux, the name disappears, and the content only when the last stream has been closed. `tmpfile` makes use of exactly this.
+- If a file is still open when `remove` is called, this is implementation-defined. On Linux, the name disappears at once. The content is deleted only when the last stream has been closed. `tmpfile` makes use of exactly this.
 - `fread` with a size or a number of 0 returns 0, and changes nothing.
 
 ## Exercises [Core]
@@ -754,7 +764,7 @@ Go back byte by byte with `fseek(file, position, SEEK_SET)`, and count the newli
 :::
 
 ::: hint
-When the `n`-th newline before the last line has been found, the output begins directly behind it.
+Start at the last byte but one, and count the newlines on the way back. Directly behind the `n`-th one, the output begins.
 :::
 
 ::: solution
@@ -851,7 +861,7 @@ The real `tail` reads backwards in blocks of a few thousand bytes, and not byte 
 ::: challenge 5 A telephone book on the disk
 Write a program that searches in a sorted file with records of equal size, without reading it completely. Each record has 16 bytes for the name (filled up with zeros), and 4 bytes for the number (`int32_t`).
 
-Without an argument, the program creates `phone.tmp` with 1000 entries: `user0000` to `user0999`, with the numbers 5000 to 5999. Then it searches for `user0500`, `user0000`, `user0999` and `nobody`, prints the results and whether each search managed with at most 10 reads, and deletes the file.
+The program needs no arguments. It creates `phone.tmp` with 1000 entries, sorted by name: `user0000` to `user0999`, with the numbers 5000 to 5999. Then it searches for `user0500`, `user0000`, `user0999` and `nobody`, prints the results and whether each search managed with at most 10 reads, and deletes the file.
 
 ```
 user0500: 5500
@@ -862,7 +872,7 @@ at most 10 reads per search: yes
 ```
 
 ::: hint
-A binary search as in memory. Only, in place of `table[middle]`, there is `fseek` and `fread`.
+A binary search as in memory: read the record in the middle, compare the names, and go on only in the half in which the name must be. In place of `table[middle]`, there is `fseek` and `fread`.
 :::
 
 ::: hint
@@ -1000,7 +1010,7 @@ Q: What does `fread(buffer, 4, 10, file)` return if there are only 22 bytes left
 - [ ] 0 :: This would be so with one element of 40 bytes.
 why: Only complete elements are counted.
 
-Q: How do you find out the size of a file with standard C?
+Q: How do you find out the size of a file with the functions of this chapter?
 - [x] `fseek(file, 0, SEEK_END)`, and then `ftell(file)` :: Yes. Go to the end, and ask where you are.
 - [ ] `sizeof file` :: This is the size of the pointer.
 - [ ] `fsize(file)` :: There is no such function.
