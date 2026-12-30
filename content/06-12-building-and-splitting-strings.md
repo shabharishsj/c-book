@@ -31,6 +31,14 @@ int main(void)
 kitchen: 20.5 C, 43 % humidity
 ```
 
+This is how `sscanf` takes the line apart:
+
+```layers alt="The line kitchen;20.5;43, piece by piece: percent 15 bracket not semicolon reads kitchen into room. The semicolon in the format skips the semicolon. Percent lf reads 20.5 into celsius. Percent d reads 43 into humidity."
+In the line | `kitchen` | `;` | `20.5` | `;` | `43`
+In the format | `%15[^;]` | `;` | `%lf` | `;` | `%d`
+Goes to | `room` | skipped | `celsius` | skipped | `humidity`
+```
+
 `snprintf` is `printf`, only that it writes into an array. `sscanf` is `scanf`, only that it reads from a text. So you already know nearly everything about them. (`%15[^;]` is new. It reads up to 15 characters, but only as far as the next semicolon. More about it soon.) What is new are the few things that can go wrong.
 
 ::: goals
@@ -231,7 +239,13 @@ line is now: [red]
 
 The first call gets the text. All further ones get `NULL`, which means: "go on with the same text". It works, but it has three surprises:
 
-1. **It destroys the text.** It puts an end mark in the place of each separator. So you must not hand a string literal to it, and afterwards, only the first field is left of `line`.
+1. **It destroys the text.** It puts an end mark in the place of each separator that ends a field. So you must not hand a string literal to it, and afterwards, only the first field is left of `line`:
+
+```layers alt="The array line, place by place. Before: r e d semicolon g r e e n semicolon. After the first two calls, the two semicolons have become end marks."
+Before | r | e | d | ; | g | r | e | e | n | ;
+After two calls | r | e | d | \0 | g | r | e | e | n | \0
+```
+
 2. **It swallows empty fields.** Between `green` and `blue`, there was an empty one. It is missing. In a table, everything behind it would be shifted into the wrong column.
 3. **It has a memory.** Between the calls, it remembers the place in a hidden `static` variable. There is only *one*. If a function that you call in the loop uses `strtok` itself, both get mixed up.
 
@@ -290,12 +304,12 @@ line is still: [red;green;;blue]
 The text stays as it is, the empty field is there, and the place where one has arrived belongs to the *caller*. So two lines can be split at the same time.
 
 ```flow alt="How do I take a line apart? Is the format fixed, with a known number of values? Then sscanf. If the number of fields is open, a loop with next_field. strtok only for own texts that may be destroyed."
-take a line apart -> fixed number of values? -yes-> sscanf
-fixed number of values? -no-> a loop with next_field
+You want to take a line apart -> Do you know how many values there are? -yes-> `sscanf`, and check the result
+Do you know how many values there are? -no-> A loop with a function such as `next_field`
 ```
 
 ::: in-firmware Speaking with a GPS receiver
-A GPS module sends its position once per second as a line of text: `$GPGGA,123519,4807.038,N,01131.000,E,1,08,...`. If the receiver has no satellites yet, most of the fields are *empty*, so there are several commas next to each other. With `strtok`, the ninth field would then suddenly be the third one, and the program would take the height for the longitude. It is a typical mistake, and it appears only when the device is tested in a cellar.
+A GPS module sends its position once per second as a line of text: `$GPGGA,123519,4807.038,N,01131.000,E,1,08,...`. The third field is the position to the north, the fifth one the position to the east, and the tenth one the height. If the receiver has not found any satellites yet, most of the fields are *empty*, so there are several commas next to each other. `strtok` swallows the empty ones. Then the values behind them move forward, and the program takes, for example, the number of satellites for the position. It is a typical mistake, and it appears only when the device is tested in a cellar.
 :::
 
 ## Not everything is standard C [Core]
@@ -429,7 +443,12 @@ Separate the two questions "what does the line look like?" and "do the values ma
 :::
 
 ::: bug-story The genes that became dates
-A cell of the human body contains genes, and scientists give them short names. One was called SEPT1, and another one MARCH1. If somebody opened a list of genes with the program Excel, it took these texts apart, recognised a pattern, and helpfully turned them into the first of September and the first of March. Nobody had asked for it, and nobody was told.
+A cell of the human body contains genes, and scientists give them short names. One was called SEPT1, and another one MARCH1. Then somebody opened a list of genes with the program Excel:
+
+1. Excel looks at each text and tries to recognise what it is: a number, an amount of money, a date.
+2. "SEPT1" looks like "September 1". So Excel turned it into a date, the first of September, and stored only the date. "MARCH1" became the first of March.
+3. It did not ask, and it did not tell anybody.
+4. When the list was saved, the name of the gene was gone.
 
 In 2016, researchers looked through some thousands of published papers with such lists. In about a fifth of them, they found names that had been damaged in this way. In 2020, the names of 27 human genes were officially changed. MARCH1 is now called MARCHF1.
 
