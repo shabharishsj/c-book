@@ -389,9 +389,13 @@ Some shorter ones:
 :::
 
 ::: bug-story A note that was too old
-In December 1999, the Mars Polar Lander was on its way down to the surface of Mars. The plan: as soon as sensors in the legs feel the ground, the engines are switched off. The software should pay attention to these sensors only in the last 40 metres.
+In December 1999, a spacecraft called Mars Polar Lander was on its way down to the surface of Mars. Engines slowed it down. In its legs, there were sensors that feel the ground. The plan: in the last 40 metres, the program looks at these sensors, and as soon as one of them reports "touchdown", it switches the engines off.
 
-Then the contact was lost, and nothing was ever heard from it again. The investigators could not look at the wreck. But in tests on Earth, they found what had most probably happened. When the legs folded out, high above the ground, they shook so much that a sensor reported "touchdown" for a moment. The program *remembered* this. When the last 40 metres began, nobody had cleared the old note. The software looked, saw "touchdown", and switched the engines off.
+Then the contact was lost, and nothing was ever heard from it again. The investigators could not look at the wreck. But in tests on Earth, they found what had most probably happened:
+
+```flow alt="High above the ground, the legs folded out. They shook so much that a sensor reported touchdown for a moment. The program stored this in a variable. Nobody set the variable back. The last 40 metres began, and the program looked at the variable: touchdown. It switched the engines off, 40 metres above the ground."
+High above the ground, the legs fold out -> They shake, and a sensor reports "touchdown" for a moment -> The program stores this in a variable -> Nobody sets the variable back -> The last 40 metres begin. The program looks: "touchdown" -> Engines off, 40 metres above the ground [bad]
+```
 
 A program that remembers something needs an answer to two questions: when does the note become valid, and *when is it wiped out?*
 :::

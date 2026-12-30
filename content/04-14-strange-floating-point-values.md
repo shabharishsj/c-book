@@ -222,8 +222,8 @@ Look at `is_plausible`. It asks for what is *allowed*. So it answers "no" for Na
 `average` shows a second, useful side: a function can use NaN *on purpose* as an answer for "there is no result". Unlike -1 or 0, it can never be confused with a real value.
 
 ```flow alt="A value comes in. Is it inside the allowed range? If yes, calculate with it. If no, report it and leave it out. NaN and infinity are never inside."
-value -> inside the allowed range? -yes-> calculate [good]
-inside the allowed range? -no-> report it, do not use it [bad]
+A value comes in: 21.5, NaN, `inf` or 900 -> Is it inside of the allowed range? -yes-> Calculate with it: 21.5 [good]
+Is it inside of the allowed range? -no-> Report it, and do not use it: NaN, `inf`, 900 [bad]
 ```
 
 ::: in-firmware NaN and the motor
@@ -355,9 +355,15 @@ If a program prints `nan` at the end, do not search at the end. NaN is contagiou
 :::
 
 ::: bug-story When the processor calculated wrongly
-In 1994, the mathematician Thomas Nicely was adding up very small fractions, and his results did not agree. He looked for the mistake in his program, in the compiler, in the computer, for months. In the end, only one suspect was left: the new Pentium processor itself. For certain numbers, its division was wrong. 4,195,835 divided by 3,145,727 should be 1.33382, and it gave 1.33374.
+In 1994, the mathematician Thomas Nicely was adding up very small fractions. He calculated the same sum in two ways, and on different computers, and the results did not agree. For months, he looked for the mistake: in his program, in the compiler, in the computer. In the end, only one suspect was left: the new Pentium processor, made by Intel. For certain numbers, its division was
+wrong. For example:
 
-In a table inside the chip, a few entries had been forgotten. Intel first played it down, and later exchanged the processors. That cost 475 million dollars.
+| 4,195,835 divided by 3,145,727 | |
+|---|---|
+| the right result | 1.33382 |
+| what the processor gave | 1.33374 |
+
+The reason: for dividing, the processor uses a table inside the chip, and in this table, a few entries were missing. Intel first said that this did not matter for most people. Later, it exchanged the processors for everybody who asked. That cost 475 million dollars.
 
 In nearly all cases, the mistake is in your own program. But Nicely found the truth because he did what you have learned here: he had calculated the result in two ways, and he did not explain the difference away.
 :::
