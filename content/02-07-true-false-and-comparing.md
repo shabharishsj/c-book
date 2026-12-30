@@ -45,7 +45,7 @@ int main(void)
 
 There are six of these operators:
 
-| Operator | Question | `5 ? 7` |
+| Operator | Question | Answer for 5 and 7 |
 |---|---|---|
 | `==` | is it equal? | 0 |
 | `!=` | is it not equal? | 1 |
@@ -95,7 +95,7 @@ window open: 1
 
 Three things are new:
 
-- **Line 1, `#include <stdbool.h>`.** In C17, the names `bool`, `true` and `false` come from this file of the standard library. Without this line, GCC does not know them. (From C23 on, they are part of the language, and you no longer need the line.)
+- **Line 1, `#include <stdbool.h>`.** In C17, the names `bool`, `true` and `false` come from this file of the standard library. (Such files, with names that end in `.h`, are called *headers*.) Without this line, GCC does not know them. (From C23 on, they are part of the language, and you no longer need the line.)
 - **Line 8.** The comparison is worked out first, and its answer goes into the variable.
 - **The names.** `is_hot` reads like a statement that is true or false. A good name for a `bool` begins with a word such as `is`, `has` or `can`, or describes a state, such as `window_open`.
 
@@ -234,7 +234,7 @@ int main(void)
 0
 ```
 
-So do not use `==` with the results of `double` calculations. `<` and `>` are fine, as long as the last digit does not matter.
+So do not use `==` with the results of `double` calculations. `<` and `>` are fine for most purposes: whether a temperature is above 30 does not depend on a tiny error in the 17th digit.
 
 **3. Two texts.** `"yes" == "yes"` does not compare the letters. What it does compare, and how to do it properly, is explained in [the chapter on string functions](06-10-string-functions.md). Single characters are no problem, because they are numbers:
 
@@ -272,7 +272,7 @@ C had no type for yes and no for almost thirty years. Programmers used an `int`,
 
 ## Mistakes everyone makes [Core]
 
-::: mistake Forgetting the header
+::: mistake Forgetting the #include line
 ```c file=no-header.c should-fail
 #include <stdio.h>
 
@@ -369,7 +369,7 @@ This is the order of all operators that you know so far. What stands higher is d
 | 4 | `+`, `-` |
 | 5 | `<`, `<=`, `>`, `>=` |
 | 6 | `==`, `!=` |
-| 7 | `=`, `+=`, `-=` and the others |
+| 7 | `=`, `+=`, `-=`, `*=`, `/=`, `%=` |
 
 Because `=` comes last, `bool same = a + 1 == b;` works without brackets: first the addition, then the question, then the storing. An [appendix](90-02-precedence.md) shows the complete table.
 
@@ -379,8 +379,8 @@ Because `=` comes last, `bool same = a + 1 == b;` works without brackets: first 
 
 A comparison gives an `int` with the value 0 or 1, not a `bool`. In C++, it is a `bool`. You notice the difference almost never.
 
-Storing in a `bool` works differently from storing in any other type. `int n = 0.5;` cuts off the part after the point and gives 0. `bool b = 0.5;` asks "is it not 0?" and gives 1. The same holds for large numbers. If you use an `int` or a `char` in place of a `bool`, a large number may lose its upper bits and
-become 0 by accident. With `bool`, this cannot happen.
+Storing in a `bool` works differently from storing in any other type. `int n = 0.5;` cuts off the part after the point and gives 0. `bool b = 0.5;` asks "is it not 0?" and gives 1. A `char` in place of a `bool` has a trap of its own: it has only 8 bits. The number 256 needs nine, `1 0000 0000`. In a `char`, only the eight zeros on the right are usually kept, so
+"true" becomes 0. With `bool`, this cannot happen.
 
 Before C99, many programs defined `true` and `false` themselves. You will still see that in old code for small chips.
 
@@ -481,7 +481,7 @@ int main(void)
 }
 ```
 
-Try your program with the ages 11, 12, 13, 64, 65 and 66 as well. For the script, set it back to 12.
+Try your program with the ages 11, 12, 13, 64, 65 and 66 as well. Before you check it with `try.py`, set it back to 12.
 
 ::: hint
 "Up to and including" and "and older": does the limit itself belong to it?

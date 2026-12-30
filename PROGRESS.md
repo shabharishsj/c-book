@@ -81,10 +81,11 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 02-99, Gimli Glider, July 1983: faa.gov/lessonslearned/transportairplane/accidents/CGAUN, en.wikipedia.org/wiki/Gimli_Glider
 - 02-05, Patriot battery, Dhahran 1991: gao.gov/assets/imtec-92-26.pdf
 - 02-06, DEL and paper tape: en.wikipedia.org/wiki/Delete_character, history.computer.org/pioneers/bemer.html
-- 02-07 (planned), Linux backdoor attempt 2003 (`=` for `==`): blog.citp.princeton.edu/2013/10/09/the-linux-backdoor-attempt-of-2003
-- 02-08 (planned), Linux tun check removed by GCC, 2009: nvd.nist.gov/vuln/detail/CVE-2009-1897
+- 02-07, Linux backdoor attempt 2003 (`=` for `==`): blog.citp.princeton.edu/2013/10/09/the-linux-backdoor-attempt-of-2003
+- 02-08, Linux tun check removed by GCC, 2009: nvd.nist.gov/vuln/detail/CVE-2009-1897
 - 02-01, Ada Lovelace's Note G: ams.org/journals/notices/202403/noti2890, en.wikipedia.org/wiki/Note_G
 - 02-02, Apple "goto fail", February 2014: imperialviolet.org/2014/02/22/applebug.html, queue.acm.org/detail.cfm?id=2620662
 - 02-03, iPhone Wi-Fi name "%p%s%s%s%s%n", 2021: malwarebytes.com/blog (how-one-word-can-disable-an-iphones-wifi)
@@ -212,7 +213,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 02-04-arithmetic | Arithmetic | reviewed
 - 02-05-numbers-with-a-decimal-point | Numbers with a decimal point | reviewed
 - 02-06-characters | Characters | reviewed
-- 02-07-true-false-and-comparing | True, false and comparing | todo
+- 02-07-true-false-and-comparing | True, false and comparing | reviewed
 - 02-08-when-c-makes-no-promise | When C makes no promise | todo
   - Note: Introduce undefined behaviour early; full detail is in 13-02.
 - 02-99 Part 2 wrap-up - todo

@@ -65,10 +65,10 @@ Before finishing a chapter, check its text against its lines here and update the
 02-06 | reviewed | char
 02-06 | reviewed | character constants
 02-06 | reviewed | simple escape sequences
-02-07 | todo | bool
-02-07 | todo | stdbool.h
-02-07 | todo | comparison operators
-02-07 | todo | = vs ==
+02-07 | reviewed | bool
+02-07 | reviewed | stdbool.h
+02-07 | reviewed | comparison operators
+02-07 | reviewed | = vs ==
 02-08 | todo | undefined behaviour introduced early
 02-08 | todo | unspecified and implementation-defined, first look
 02-99 | todo | part project and mixed revision quiz

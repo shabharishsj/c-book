@@ -1,0 +1,629 @@
+# When C makes no promise
+
+Is a number plus one larger than the number itself? Let us ask the computer, in two ways. This program uses the largest value that fits into an `int` on this computer:
+
+```c file=more.c broken
+#include <stdio.h>
+
+int main(void)
+{
+    int people = 2147483647;
+    int more = people + 1;
+
+    printf("%d\n", more > people);
+    printf("%d\n", people + 1 > people);
+    return 0;
+}
+```
+
+The second `printf` asks the same question as the first one. The only difference is that the first one stores the sum in a variable before it asks. Here are the answers:
+
+```output for=more.c
+0
+1
+```
+
+One "no" and one "yes", in the same run of the same program. GCC gave no warning, and neither answer is a mistake of GCC.
+
+The mistake is in the program. It does something for which C makes no promise. You have met such places several times in this part. This chapter collects them, explains why they exist, and shows you how to stay out of trouble.
+
+::: goals
+- Explain what undefined behaviour is, and why "it works on my computer" proves nothing
+- Tell it apart from two harmless relatives
+- Name the cases that you have met so far
+- Let GCC and its helpers search for them
+:::
+
+## What the standard promises [Core]
+
+You know from [the story of C](01-08-the-story-of-c.md) that C is described in a document, the standard. For most of what you write, it says exactly what has to happen. `2 + 3` is 5, with every compiler, on every computer, every time.
+
+But in some places, the standard says, in effect: *a correct program does not do this. If yours does it anyway, we say nothing about what happens.* This is **undefined behaviour**, often shortened to UB.
+
+"Nothing" really means nothing. The program may:
+
+- print the result that you expected
+- print something else, or something different each time
+- stop with a message
+- go on and do something wrong much later, in a place that has nothing to do with the mistake
+
+All of these are allowed. So is a program that works for three years and fails on the day when somebody installs a new version of the compiler.
+
+::: mental-model The guarantee on a drill
+You buy a drill, and it comes with a guarantee: if you use it as the manual says, it will work. If you use the drill as a hammer, the guarantee ends. The maker does not say that it *will* break. Perhaps it survives. Perhaps it breaks at once, and perhaps next week. You cannot complain, whatever happens.
+
+The standard is the manual, and undefined behaviour is the use as a hammer.
+
+**Where this breaks down:** you know when you are hammering with a drill. In C, you often do not notice, because the program looks perfectly normal.
+:::
+
+## The cases you have met [Core]
+
+These are the places in this part where the guarantee ends:
+
+| What you do | Chapter | What you should do |
+|---|---|---|
+| read a variable that has no value yet | [02-01](02-01-variables-and-int.md) | give it a value in the declaration |
+| give `printf` a value that does not fit the letter | [02-03](02-03-printing-with-printf.md) | never ignore a format warning |
+| give `printf` fewer values than gaps | [02-03](02-03-printing-with-printf.md) | count them |
+| divide an `int` by 0 | [02-04](02-04-arithmetic.md) | make sure that it cannot be 0 |
+| calculate a result that is too large for an `int` | here | think about the largest possible value |
+
+The last one is new, and you saw it at the beginning. An `int` has a largest value, on your computer 2,147,483,647. If the result of a calculation is larger, there is an **overflow**, and for an `int`, that is undefined behaviour.
+
+What happened in `more.c`? For the first question, the processor really added. The bits ran over, and a large negative number came out. That is not larger than `people`, so the answer is 0. For the second question, GCC reasoned: "Overflow never happens in a correct program. So a number plus one is always larger.
+I do not even have to calculate." So the answer is 1.
+
+Both ways are allowed, because the program had left the guarantee. You cannot rely on seeing these two answers either. Another compiler, or the next version of GCC, may give others.
+
+::: mistake "But I tested it"
+```c file=tested.c broken
+#include <stdio.h>
+
+int main(void)
+{
+    int visitors;
+
+    visitors = visitors + 1;
+    printf("%d\n", visitors);
+    return 0;
+}
+```
+
+```output for=tested.c tool=compiler
+tested.c: In function ‘main’:
+tested.c:7:14: warning: ‘visitors’ is used uninitialized [-Wuninitialized]
+    7 |     visitors = visitors + 1;
+      |     ~~~~~~~~~^~~~~~~~~~~~~~
+tested.c:5:9: note: ‘visitors’ was declared here
+    5 |     int visitors;
+      |         ^~~~~~~~
+```
+
+**What you see:** perhaps a 1. Then you say: "The warning is wrong, it works." Tomorrow, after a small change somewhere else in the program, it prints 32767.
+
+**Why:** the variable has no first value. Whether you find a 0 there is an accident.
+
+**Fixed:** `int visitors = 0;`
+
+**How to avoid it:** a test shows what happened *once*. Undefined behaviour cannot be tested away. It has to be removed from the code.
+:::
+
+```quiz
+Q: A program with undefined behaviour prints the right result, a hundred times in a row. What does that prove?
+- [ ] That it is correct :: It has only been lucky a hundred times.
+- [x] Nothing :: Yes. The right result is one of the things that may happen. The next compiler or the next computer may do something else.
+- [ ] That this kind of undefined behaviour is harmless :: There is no harmless kind.
+why: C does not promise the result. So nobody can rely on it, however often it appeared.
+```
+
+## Two harmless relatives [Core]
+
+Not everything that the standard leaves open is dangerous. There are two more words, and you will meet all three again and again in this book.
+
+**Implementation-defined** means: each compiler may choose, but it must choose *something sensible, always the same, and write it down*. One example is the largest `int`. It is 2,147,483,647 with GCC on a PC, and it may be only 32,767 on a small chip.
+
+Another example is a `char` that gets the number 200. With GCC on an ordinary PC, a `char` goes from -128 to 127, and with GCC for many Arm chips, it goes from 0 to 255. The option `-funsigned-char` makes GCC on your PC behave as on such a chip:
+
+```c file=big-char.c
+#include <stdio.h>
+
+int main(void)
+{
+    int big = 200;
+    char c = big;
+
+    printf("%d\n", c);
+    return 0;
+}
+```
+
+```output for=big-char.c
+-56
+```
+
+```console
+$ gcc -std=c17 -Wall -Wextra -Wpedantic -funsigned-char big-char.c -o big-char
+$ ./big-char
+200
+```
+
+Neither result is wrong. But a program that depends on one of them does not work everywhere.
+
+**Unspecified** means: there are several correct ways, and the compiler may take any of them, without telling you. The usual example is an *order*. If you want to see it, you need a `printf` that uses other `printf`s as its values. (As you may remember, `printf` hands back the number of characters it has printed.)
+
+```c file=order.c broken
+#include <stdio.h>
+
+int main(void)
+{
+    printf("%d %d\n", printf("first\n"), printf("second\n"));
+    return 0;
+}
+```
+
+```output for=order.c
+second
+first
+6 7
+```
+
+Did you expect "first" to come first? C does not say in which order the values after the commas are worked out. Here, GCC began with the last one. Another compiler may begin with the first. Both follow the rules. So never write code where that order matters.
+
+Here are all three side by side:
+
+| | Who decides? | Can you rely on it? | Example |
+|---|---|---|---|
+| **implementation-defined** | the compiler, and it is written in its documentation | yes, with this compiler on this kind of computer | the size of an `int` |
+| **unspecified** | the compiler, and it does not tell you | only that it will be one of the allowed ways | which value after a comma is worked out first |
+| **undefined** | nobody | on nothing at all | dividing an `int` by 0 |
+
+```flow alt="Does the standard say exactly what happens? If yes, all is well. If no, does it say that the compiler must choose one of several ways? If yes, it is implementation-defined or unspecified. If no, it is undefined."
+Does C say what happens? -yes-> You can rely on it
+Does C say what happens? -no-> Must the compiler choose a sensible way? -yes-> Implementation-defined or unspecified
+Must the compiler choose a sensible way? -no-> Undefined: stay away
+```
+
+```quiz
+Q: On your PC, an `int` has 4 bytes. On a small chip it may have 2. What is that?
+- [ ] Undefined behaviour :: Then nobody could use `int` at all. Each compiler has chosen a size and documents it.
+- [x] Implementation-defined :: Yes. You can look it up for each compiler.
+- [ ] A mistake in one of the compilers :: The standard allows both.
+why: The size is left to the implementation, which is the compiler with its library.
+```
+
+## Why does C do this? [Core]
+
+Other languages check more. If you divide by zero or if a number gets too large, they stop with a clear message. Why not C?
+
+There are two reasons, and both come from [the time when C was made](01-08-the-story-of-c.md).
+
+**Speed.** Every check costs time. If C had to test for overflow at every addition, all programs would pay for it, also the correct ones. C trusts you to have done your work.
+
+**Many different computers.** A division by zero stops the program on one processor and gives 0 on another. If the standard demanded one of these, the other processor would need extra code for every division. So the standard leaves it open.
+
+There is a third effect, and it surprises even experienced people. Compilers *use* the freedom. They reason like a detective: "A correct program never divides by zero. Here the program divides by `n`. So `n` is not 0, and I can remove the check for 0 that comes later." This makes correct programs faster. And it makes broken programs behave in
+very strange ways.
+
+::: bug-story The check that disappeared
+In 2009, a mistake was found in Linux, in a part that handles network connections. The code first *used* a certain address in memory, and one line later it checked whether the address was valid. That is the wrong way round, but it looked harmless, because the check was there.
+
+GCC reasoned as described above: "The address has been used. In a correct program, it must have been valid. So the check is not needed." It removed the check from the machine code. With this, somebody who had an ordinary account on the computer could become its administrator.
+
+In the source code, everybody could see the check. In the finished program, it did not exist. The order was corrected, and the Linux developers now also tell GCC not to remove such checks.
+:::
+
+::: in-firmware No safety net
+On your PC, Linux stops a process that misbehaves, and the damage ends there. On a small chip, there is often nobody to stop it. After an overflow, the motor may turn in the wrong direction. That is why rules for cars and medical devices forbid undefined behaviour, and why their makers use several tools to search for it.
+
+A program also often moves from one chip to another. Everything that is implementation-defined can change with it.
+:::
+
+## How to stay out of trouble [Core]
+
+You do not have to know every rule by heart. There are more than two hundred kinds of undefined behaviour, and hardly anybody knows them all. These habits protect you from most of them:
+
+1. **Compile with all warnings, and fix every one.** GCC already found three of the five cases in the table by itself.
+2. **Give every variable a value when you declare it.**
+3. **Before each division, ask whether it can be 0. Before each large multiplication, ask how large it can get.**
+4. **Let the program check itself.** Add `-fsanitize=undefined` while you are writing and testing.
+
+You saw the last one in [the chapter on arithmetic](02-04-arithmetic.md). It puts small checks into the finished program. They cost time, but while you are testing, that does not matter. For the program from the beginning, it reports:
+
+```output for=more.c tool=sanitizer match="signed integer overflow" lines=1-1
+more.c:6:9: runtime error: signed integer overflow: 2147483647 + 1 cannot be represented in type 'int'
+```
+
+It names the file, the line, the column and the reason. "Signed integer" is the general name for whole number types that can be negative, such as `int`. "Cannot be represented" means that the result does not fit.
+
+This helper is called the *undefined behaviour sanitizer*. It has a relative, `-fsanitize=address`, that watches over the memory. You will need that one from Part 5 on. The script `try.py` has been using both for your exercises all the time.
+
+But remember: the sanitizer sees only what really happens while the program runs. If your test never divides by zero, it says nothing. **No report does not mean that the program is correct.**
+
+::: tip Three questions for a strange program
+The option `-O2` asks GCC to make the program faster. GCC then reasons much more, as it did in `more.c`. So if a program behaves strangely, ask: does it behave differently with `-O2`? Does it change when I add a `printf` that has nothing to do with the problem? Does it work on one computer and not on another? If one answer is yes, look for undefined behaviour first.
+:::
+
+## Mistakes everyone makes [Core]
+
+::: mistake A multiplication that is too large
+```c file=too-large.c broken
+#include <stdio.h>
+
+int main(void)
+{
+    int days = 30;
+    int milliseconds = days * 24 * 60 * 60 * 1000;
+
+    printf("%d\n", milliseconds);
+    return 0;
+}
+```
+
+```output for=too-large.c tool=sanitizer match="signed integer overflow" lines=1-1
+too-large.c:6:9: runtime error: signed integer overflow: 30 * 86400000 cannot be represented in type 'int'
+```
+
+**What you see:** without the sanitizer, usually a negative number, and no warning. With 20 days, everything was still right.
+
+**Why:** 30 days have 2,592,000,000 milliseconds. That is more than an `int` can hold.
+
+**Fixed:** use a smaller unit count, such as seconds, or a `double`. In [Part 4](04-06-integer-types-and-limits.md), you will get larger whole number types.
+
+**How to avoid it:** estimate. If a result can reach two billion, an `int` is the wrong type.
+:::
+
+::: mistake Looking for a rule in the output
+**What you see:** somebody writes a small program to find out "what C does" with an uninitialised variable or with `a = a++`. They run it, note the result, and use it as a rule.
+
+**Why it is wrong:** the program shows what *this* compiler did *today*. For undefined behaviour, there is no rule to find.
+
+**Fixed:** look it up, in a good book or in the standard. An experiment can show you what is possible, but never what is promised.
+
+**How to avoid it:** say "on my computer, I saw", not "C does".
+:::
+
+Some shorter ones:
+
+- **Calling everything "undefined" that surprises you.** `7 / 2` is 3 by a clear rule, everywhere. Surprising is not the same as undefined.
+- **Turning off a warning, because the program works.** The warning is often the only sign you will ever get.
+- **Believing that a crash is the worst case.** It is the best one, because you notice it. A wrong result that nobody notices is worse.
+
+::: wondering
+**Can undefined behaviour damage my computer?** Hardly. On a PC, the operating system keeps each process in its own space. But in programs that are connected to the internet, it is one of the most frequent ways for attackers to get in.
+
+**Why does GCC not report it as an error?** Often it cannot know. Whether `n` is 0 is decided only when the program runs. Where GCC can see it, it usually warns you.
+
+**Do other languages have this, too?** C++ has it in the same way. Languages such as Python or Java avoid it, and pay with speed. Rust checks a great deal already while compiling.
+:::
+
+## The words of the standard [Deeper]
+
+There is a common misunderstanding: that undefined behaviour affects only the one line in which it happens. The standard goes further. If a program does something undefined during a run, it makes no promise about *that whole run*. So even the lines before it may behave differently, because the compiler may
+rearrange the code. In practice, output that has already reached the screen stays there. But do not use the last line on the screen as proof that everything up to there was right.
+
+The standard also uses the word *constraint*. If you break one of those rules, for example with a missing declaration, the compiler has to tell you. For undefined behaviour, it does not have to say anything.
+
+Annex J of the standard contains lists of all three kinds. It is a useful place to look something up, but it is not easy to read.
+
+## Overflow is not always undefined [Expert]
+
+What you learned here about overflow holds for signed types such as `int`. For *unsigned* types, which have no negative numbers, the standard promises something exact: the result goes round like a clock. After the largest value comes 0. You will meet these types in [Part 4](04-06-integer-types-and-limits.md).
+
+And the conversion of 200 into a `char` in `big-char.c` is not an overflow in this sense. No calculation went wrong. A value was put into a type that is too small. For signed types, the result of such a conversion is implementation-defined. GCC documents that it keeps the lowest bits. From C23 on, all compilers must do it like this.
+
+GCC has an option, `-fwrapv`, that gives overflow of `int` a fixed meaning. Some large projects, including the Linux kernel, use options of this kind. Then the program is no longer written in standard C, but in "C with this option", and it must never be compiled without it.
+
+## Exercises [Core]
+
+Save your answers in `my-work/02-08/`, and check them from there with
+`python3 ../../tools/try.py 02-08 1`.
+
+::: exercise 1 Surprising or undefined?
+This program has no undefined behaviour at all. Every line follows a clear rule from this part. Predict the output, then save the program as `ex1.c` and run it.
+
+```c file=ex1-start.c
+#include <stdio.h>
+
+int main(void)
+{
+    int n = 7;
+
+    printf("%d\n", n / 2);
+    printf("%d\n", -n / 2);
+    printf("%d\n", 'A' + 1);
+    printf("%.1f\n", n / 2 * 2.0);
+    printf("%d\n", 0 / n);
+    return 0;
+}
+```
+
+```output for=ex1-start.c predict
+3
+-3
+66
+6.0
+0
+```
+
+One change to the value of `n` would make one of the lines undefined. Which value, and which line? Do not try it. Instead, change `n` to -7 and predict again.
+
+::: hint
+In which line does `n` stand to the right of a `/`?
+:::
+
+::: hint
+For -7: a division of whole numbers throws away the part after the point, so -3.5 becomes -3.
+:::
+
+::: solution
+```c file=ex1.c
+#include <stdio.h>
+
+int main(void)
+{
+    int n = -7;
+
+    printf("%d\n", n / 2);
+    printf("%d\n", -n / 2);
+    printf("%d\n", 'A' + 1);
+    printf("%.1f\n", n / 2 * 2.0);
+    printf("%d\n", 0 / n);
+    return 0;
+}
+```
+
+```output for=ex1.c
+-3
+3
+66
+-6.0
+0
+```
+
+With `n` equal to 0, the last line would divide by zero. `0 / n` is fine as long as `n` is something else.
+:::
+:::
+
+::: exercise 2 Complete the sum
+This program should add three numbers and print `sum: 60`. Its author left out something, and GCC may or may not notice it. Save it as `ex2.c`, compile it with all warnings, and complete it. `30` should be added as well.
+
+```c file=ex2-starter.c starter
+#include <stdio.h>
+
+int main(void)
+{
+    int sum;
+
+    sum += 10;
+    sum += 20;
+
+    printf("sum: %d\n", sum);
+    return 0;
+}
+```
+
+::: hint
+What does `sum += 10` need to know before it can add anything?
+:::
+
+::: hint
+`sum += 10` means `sum = sum + 10`. The `sum` on the right must have a value.
+:::
+
+::: solution
+```c file=ex2.c
+#include <stdio.h>
+
+int main(void)
+{
+    int sum = 0;
+
+    sum += 10;
+    sum += 20;
+    sum += 30;
+
+    printf("sum: %d\n", sum);
+    return 0;
+}
+```
+
+```output for=ex2.c
+sum: 60
+```
+:::
+:::
+
+::: exercise 3 Three times undefined
+This program leaves the guarantee in three places. Repair them, so that it prints the lines below. Save it as `ex3.c`.
+
+```
+price: 4.50
+hours in 1000 years: 8766000
+average: no data
+```
+
+There are no measurements, so there is no average. The last line should only print the text, without a calculation. A year has 365.25 days on average, so 8766 hours.
+
+```c file=ex3-starter.c starter
+#include <stdio.h>
+
+int main(void)
+{
+    int hours_per_year;
+    int years = 1000;
+    int total = 0;
+    int count = 0;
+
+    printf("price: %d\n", 4.5);
+    printf("hours in 1000 years: %d\n", years * hours_per_year);
+    printf("average: %d\n", total / count);
+    return 0;
+}
+```
+
+::: hint
+GCC warns about two of them. What is the third one?
+:::
+
+::: hint
+What is the value of `count`, and where does it stand in the last calculation?
+:::
+
+::: solution
+```c file=ex3.c
+#include <stdio.h>
+
+int main(void)
+{
+    int hours_per_year = 8766;
+    int years = 1000;
+
+    printf("price: %.2f\n", 4.5);
+    printf("hours in 1000 years: %d\n", years * hours_per_year);
+    printf("average: no data\n");
+    return 0;
+}
+```
+
+```output for=ex3.c
+price: 4.50
+hours in 1000 years: 8766000
+average: no data
+```
+
+The three places: `%d` for a `double`, a variable without a value, and a division by zero. If you removed the calculation but kept `total` and `count`, GCC tells you that they are not used.
+:::
+:::
+
+::: exercise 4 From an empty file
+Write a program `ex4.c` that finds out by calculation how many full days can be counted in *milliseconds* before an `int` overflows. The largest `int` is 2147483647, and a day has 86,400,000 milliseconds. Print:
+
+```
+full days: 24
+left over: 73883647 ms
+```
+
+Your program must not contain an overflow itself. Test it with `-fsanitize=undefined`.
+
+::: hint
+You do not need to multiply at all. Which operator tells you how often one number fits into another?
+:::
+
+::: hint
+Store 2147483647 and 86400000 in two variables. Then use `/` and `%`.
+:::
+
+::: solution
+```c file=ex4.c
+#include <stdio.h>
+
+int main(void)
+{
+    int largest = 2147483647;
+    int ms_per_day = 86400000;
+
+    printf("full days: %d\n", largest / ms_per_day);
+    printf("left over: %d ms\n", largest % ms_per_day);
+    return 0;
+}
+```
+
+```output for=ex4.c
+full days: 24
+left over: 73883647 ms
+```
+
+This is a real problem. A device that counts milliseconds in an `int` gets into trouble after almost 25 days, long after all the tests are over.
+:::
+:::
+
+::: challenge 5 The middle of two large numbers
+What is the middle between 2,000,000,000 and 2,100,000,000? The obvious way is `(low + high) / 2`. Why is that undefined behaviour here? Find another way that never leaves the range of an `int`, and print:
+
+```
+middle: 2050000000
+```
+
+Use two `int` variables, `low` and `high`, and no `double`. [Trace your calculation](01-07-how-to-think-through-a-problem.md) on paper, and note the value of every step.
+
+::: hint
+How large is `low + high`, and how large can an `int` be?
+:::
+
+::: hint
+Begin at `low` and go half of the way to `high`. How long is the whole way?
+:::
+
+::: solution
+```c file=ex5.c
+#include <stdio.h>
+
+int main(void)
+{
+    int low = 2000000000;
+    int high = 2100000000;
+
+    int middle = low + (high - low) / 2;
+
+    printf("middle: %d\n", middle);
+    return 0;
+}
+```
+
+```output for=ex5.c
+middle: 2050000000
+```
+
+The steps are 100,000,000, then 50,000,000, then 2,050,000,000. None of them is too large. The obvious way needs 4,100,000,000 in between. This mistake was hidden for years in well-known library programs that search in sorted lists.
+:::
+:::
+
+## Quiz [Core]
+
+```quiz
+Q: What does "undefined behaviour" mean?
+- [ ] The program crashes :: It may. It may also seem to work. A crash is only one possibility.
+- [ ] The compiler chooses, and writes it in its documentation :: That is "implementation-defined".
+- [x] The standard promises nothing at all about what happens :: Yes. Every result is allowed, including the one you hoped for.
+why: The word is about the missing promise, not about a certain result.
+
+Q: Your program works. With `-O2`, it prints nonsense. What is the most likely reason?
+- [ ] GCC has a bug :: That happens, but very rarely. Look at your own code first.
+- [x] The program has undefined behaviour :: Yes. Different options may lead to different results only if the program left the guarantee, or depended on something unspecified.
+- [ ] `-O2` is meant only for experts :: It is used for most finished programs.
+why: For a correct program, `-O2` changes the speed, not the result.
+
+Q: Which of these is *not* undefined behaviour?
+- [ ] `int x; printf("%d\n", x);` :: The variable has no value.
+- [x] `int x = 5 / 10;` :: Right. By a clear rule, the result is 0.
+- [ ] `int x = 2147483647 + 1;`, with an `int` of 32 bits :: That is an overflow.
+why: A result that surprises you can still be exactly defined.
+
+Q: The sanitizer reports nothing. What do you know?
+- [x] In this run, it did not see any of the problems it can recognise :: Yes, no more than that.
+- [ ] The program has no undefined behaviour :: It may appear with other values, or it may be of a kind that this tool does not see.
+- [ ] The program is correct :: Even a program without undefined behaviour can print the wrong result.
+why: A tool can prove that there *is* a mistake. It cannot prove that there is none.
+```
+
+## Summary [Core]
+
+::: summary
+- Undefined behaviour means that C promises nothing. "It works" proves nothing.
+- Implementation-defined: the compiler chooses and tells you. Unspecified: it chooses and does not tell you.
+- An `int` that gets too large is an overflow, and that is undefined.
+- C does this for speed, and because computers differ. Compilers use it when they optimise.
+- Use all warnings, give every variable a value, and test with the sanitizer.
+
+| Word | In short |
+|---|---|
+| undefined | no guarantee at all |
+| unspecified | one of several ways, you do not know which |
+| implementation-defined | look it up for your compiler |
+| overflow | the result does not fit into the type |
+| `-O2` | make the program faster |
+| `-fsanitize=undefined` | let the program report undefined behaviour while it runs |
+:::
+
+This was the last chapter with new material in Part 2. You can now store, calculate, compare and print, and you know where the edges are. Next comes the wrap-up, with a project of your own.
