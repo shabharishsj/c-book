@@ -1,14 +1,15 @@
 # Progress
 
 ## Next step
-**Clear up Parts 1 to 9.** Read CLEARUP.md and follow it: first its step 0 (the new look of the
-diagrams), then chapter by chapter from 01-01. The next chapter is the first one without a tick there.
+**Clear up Parts 1 to 9.** Read CLEARUP.md and follow it, chapter by chapter. Step 0 (the new look of
+the diagrams) is done. The next chapter is the first one without a tick there.
 
 After that: the missing diagrams of Part 10, and then write 11-01 (GCC stages and warnings).
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10-99 (eight modules).
 
 ## Approvals and feedback
+- 2026-12-30: "Continue the book, do several chapters in a row": the new diagrams and the clear-up of Part 1.
 - 2026-12-30: Diagrams: did not notice the flow diagrams, because they blend into the background. Chose
   "version A, soft colours" (blue questions, red and green ends) and liked the memory block (blue
   stack, orange heap). Any kind of visual representation follows this style.
@@ -55,6 +56,10 @@ The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions
+- 2026-12-30: tools/diagrams.py draws all diagrams. It arranges a flow block by itself (KIT.md, Diagrams), so the 111
+  old blocks stayed as they were, apart from [good]/[bad] marks. Arrows written `-->` (Parts 8, 9) were not understood
+  before, and those diagrams were shown as one long box. Now they are right.
+- 2026-12-30: New block memory-map, used in 07-01, 07-05 and 07-06.
 - 2026-12-30: Parts 2-4 in two passes. Pass 2 (limits, representation, conversions,
   evaluation order, bitwise, floating-point detail, storage durations) is taught after
   functions, so it takes numbers 04-06 to 04-15.

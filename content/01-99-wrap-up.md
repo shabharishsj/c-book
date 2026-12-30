@@ -13,9 +13,10 @@ Before Part 2 begins, use all of that once in a small project of your own, and t
 
 This picture holds most of Part 1:
 
-```flow alt="Plan on paper, write hello.c in the editor, compile with gcc. If there are messages, fix the first one and compile again. If not, run the program and check its output against the plan."
-Plan -> Edit and save -> gcc -> Any message? -no-> Run -> Compare with the plan
-Any message? -yes-> Fix the first one -> gcc
+```flow alt="Plan on paper. Write the code and save it. Compile with gcc. Is there a message? Yes: fix the first one, and go back to compiling. No: run the program. Is the output as planned? No: find the reason, and go back to writing. Yes: finished."
+Plan on paper -> Write the code, save it -> Compile it with `gcc` -> Any message? -no-> Run the program -> Is the output as planned? -yes-> Finished [good]
+Any message? -yes-> Fix the first one -> Compile it with `gcc`
+Is the output as planned? -no-> Find the reason -> Write the code, save it
 ```
 
 Go through the list and be honest. If you hesitate at a line, open that chapter for five minutes.

@@ -606,8 +606,9 @@ The processor carries out the instructions.
 :::
 
 ::: challenge 5 Draw the build
-Print this drawing. It uses the escape sequences from [the first chapter](01-01-your-first-program.md).
-At the end, report a failure with the number 4, because the drawing leaves out some steps.
+Print this drawing, with exactly the same spaces. The second line begins with 13 spaces, and the third one with a single
+space. It uses the escape sequences from [the first chapter](01-01-your-first-program.md). To practise the exit status as
+well, let `main` return the number 4.
 
 ```
 "hello.c" --\

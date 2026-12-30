@@ -46,6 +46,12 @@ Open them in a browser. The colours and sizes are in the <style> of each file.
 - Several chapters in one session are fine. Note the time for the first ones, and tell the reader.
 - Never drop a topic. Verify any new fact in a true story with a web search.
 
+## What the reviews of Part 1 found most often
+- A step that the reader must do, but that nobody names: save, compile, make the folder, go there.
+- A word in a real message that is not explained, or that differs on the reader's computer ("line 3").
+- An exercise that does not say which version the script checks, or gives no reason for what it asks.
+- A story that says "something went wrong" instead of what. Numbered steps with the cause helped most.
+
 ## Traps found in Part 10
 - `--fill` does not refresh outputs marked varying-output: blank them first.
 - After --fill, read the values of each step-through. The debugger can stop in another call.
@@ -63,8 +69,8 @@ array, binary search), 10-08 (the router story), 10-10 (the `%n` attack), 10-05 
 - [x] 01-01-your-first-program (1)
 - [x] 01-02-set-up-your-computer (2)
 - [x] 01-03-the-terminal (1)
-- [ ] 01-04-how-computers-run-programs (2)
-- [ ] 01-05-reading-error-messages (1)
+- [x] 01-04-how-computers-run-programs (2)
+- [x] 01-05-reading-error-messages (1)
 - [ ] 01-06-binary-and-hex (1)
 - [ ] 01-07-how-to-think-through-a-problem (1)
 - [ ] 01-08-the-story-of-c (1)

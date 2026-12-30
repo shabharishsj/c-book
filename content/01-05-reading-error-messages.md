@@ -1,6 +1,6 @@
 # Reading error messages
 
-Somebody typed this program and forgot one character. Can you see which one?
+Somebody typed this program and forgot two characters. Can you see where?
 
 ```c file=cascade.c should-fail
 #include <stdio.h>
@@ -13,8 +13,8 @@ int main(void)
 }
 ```
 
-In fact two characters are missing, and perhaps you found only the first. GCC found them, but look at how
-it says so:
+A `"` is missing at the end of the text in line 5, and a `;` at the end of line 6. That is all. But look at what GCC says
+about it:
 
 ```output for=cascade.c tool=compiler
 cascade.c: In function ‘main’:
@@ -54,9 +54,9 @@ cascade.c:7:14: error: expected ‘;’ before ‘}’ token
 ```
 
 That is a lot of text for two small mistakes. It is full of words such as "pointer", "integer" and "cast", which
-belong to later chapters. You can skip them today, and you will still find both mistakes. Beginners often look at such a page, feel accused, and start
-changing things at random. You will do something better: read three words, fix one thing, and compile
-again. This chapter shows you which three words.
+belong to later chapters. You can skip them today. Beginners often look at such a page, think that they have done everything wrong, and start
+changing things at random. You will do something better: read three things in the first message, fix one mistake, and compile
+again. This chapter shows you which three things.
 
 ::: goals
 - Find the file, the line and the reason in any GCC message
@@ -67,7 +67,7 @@ again. This chapter shows you which three words.
 
 ## The parts of a message [Core]
 
-Start with a short one. Here a semicolon is missing at the end of line 5:
+Start with a short message. Here a semicolon is missing at the end of line 5:
 
 ```c file=semicolon.c should-fail
 #include <stdio.h>
@@ -113,11 +113,14 @@ The words sound strange until you have seen them a few times. These are the ones
 | GCC says | It usually means |
 |---|---|
 | `expected ‘;’ before ...` | a `;` is missing just before this place |
-| `missing terminating " character` | text in quotes has no quote at the end |
+| `missing terminating " character` | text in quotes has no quote at the end (the `^` points to the quote where the text begins) |
 | `implicit declaration of function ...` | GCC has never heard of this function: a misspelt name, or a missing `#include` |
 | `‘...’ undeclared` | GCC has never heard of this name: often a misspelt word |
 | `No such file or directory` | a misspelt file name, or the wrong folder |
 | `expected declaration or statement at end of input` | a `}` is missing |
+
+To *declare* something means to tell the compiler that it exists, and what it is. That is what `#include <stdio.h>` does for
+`printf`. "Implicit declaration" is GCC's way of saying "nobody has declared this".
 
 "Expected" is GCC's favourite word. It means: "I was reading along, and by the rules of C something else should
 have come here." A `token` is one piece of your code, such as a name, a number or a `;`. Names that
@@ -138,7 +141,7 @@ GCC has two main kinds of messages.
 An **error** means: "This is not C that I can translate." GCC makes no program. You have to fix it.
 
 A **warning** means: "I can translate this, but it looks wrong." GCC makes the program anyway. Here is
-one. The writer forgot the word `printf` in line 5:
+one. In line 5, the writer typed only the text, and forgot `printf` and its round brackets:
 
 ```c file=forgot.c broken
 #include <stdio.h>
@@ -164,7 +167,7 @@ There is a program now, and it runs:
 Lift going up.
 ```
 
-One line is missing. For C, a text on its own is a correct statement. It does nothing, and that is
+`Doors closed.` does not appear. For C, a text on its own is a correct statement. It does nothing, and that is
 exactly what the warning says: `statement with no effect`. The words in square brackets,
 `-Wunused-value`, are the name of this warning.
 
@@ -181,7 +184,7 @@ in one second, which line to look at.
 and then a warning is harmless. But if you leave ten harmless ones on the screen, you will not notice the
 eleventh, which is not.
 
-This is also the reason for `-Wall -Wextra -Wpedantic`. Without these options, GCC compiles `forgot.c` in
+GCC gives most warnings only if you ask for them, and that is what `-Wall -Wextra -Wpedantic` is for. Without these options, GCC compiles `forgot.c` in
 silence:
 
 ```console
@@ -250,7 +253,9 @@ Any message? -no-> Run the program [good]
 ```
 
 Try it on the list. The first message is about line 5: `missing terminating " character`. "Terminating" means
-"at the end". (GCC says it twice here, once as a warning and once as an error. It is one problem.) So add the quote, change nothing else, and compile again:
+"at the end". (GCC says it twice here, once as a warning and once as an error. It is one problem.) The `^` points to the quote
+where the text begins. The missing one belongs at the end of the text, between `\n` and the round bracket. Add it there, change nothing else,
+save and compile again. (In the book, the new version has the name `cascade2.c`. You would go on with the same file.)
 
 ```c file=cascade2.c should-fail
 #include <stdio.h>
@@ -275,20 +280,25 @@ cascade2.c:6:31: error: expected ‘;’ before ‘return’
 
 One small message is left, and you know it already. Add the `;`, compile again, and GCC is silent.
 
+Compare this message with the first list. There, GCC wanted a `)` in line 6, and even a second `;` in line 7, where there is one already. Both
+suggestions were wrong. Because of the missing quote, GCC had lost its way, and took line 5 and line 6 for one long, broken statement. If
+you had followed all of its suggestions, you would have made the program worse. That is why you look only at the first message.
+
 Two habits make this method work:
 
-- **Scroll up.** The terminal shows the end of a long list, but the message you need is the first one. If you
-  lose the beginning, type `clear` to empty the window and compile again.
+- **Scroll up.** The terminal shows the end of a long list, but the message you need is the first one. If you cannot
+  see where the list begins, type `clear` to empty the window, and compile again. Then scroll to the very top: the first
+  message is there.
 - **Change one thing at a time.** If you change three things and the message is gone, you do not know which one
   helped, and the other two may be new mistakes.
 
 ## When the line looks right [Core]
 
 Sometimes you look at the line that GCC names, and there is nothing wrong with it. Remember what the line number
-means. **It is the place where GCC noticed the problem, not always the place where you made it.** The mistake is
-at that place or *before* it, hardly ever after it.
+means. **It is the place where GCC noticed the problem, not always the place where you made it.** GCC reads from top to
+bottom. So whatever confused it stands at that place or *before* it.
 
-Here is the clearest example. A closing brace is missing:
+Here is a clear example. A closing brace is missing:
 
 ```c file=brace.c should-fail
 #include <stdio.h>
@@ -306,15 +316,19 @@ brace.c:6:5: error: expected declaration or statement at end of input
       |     ^~~~~~
 ```
 
-GCC names line 6, `return 0;`. That line is perfect. GCC read on, waiting for the `}`, and reached the end
-of the file, "end of input". Only then could it be sure.
+GCC names line 6, `return 0;`. That line is perfect. What happened? In line 4, a `{` was opened. From then on, GCC waited for
+the `}` that belongs to it. It read to the end of the file, the "end of input", and the `}` did not come. Only there could GCC be sure that
+it was missing, so it named the last line that it had read.
+
+The cause is the open `{` in line 4, and you find it by going upwards. Then you decide where its `}` belongs: here, in a new line below
+`return 0;`.
 
 So when a line looks right, go upwards:
 
 ```flow alt="Look at the line that GCC names. Is something wrong there? Yes: fix it. No: look at the end of the line before it. Is a semicolon missing there? Yes: add it. No: go further up and look for a quote, a round bracket or a brace that was opened and never closed."
 Look at the line that GCC names -> Is something wrong there? -yes-> Fix it
 Is something wrong there? -no-> Look at the line before it -> Is a `;` missing at its end? -yes-> Add it
-Is a `;` missing at its end? -no-> Go further up: which `"`, `(` or `{` was never closed?
+Is a `;` missing at its end? -no-> Look further up for a `"`, `(` or `{` that was never closed
 ```
 
 ### When no line is named at all
@@ -339,8 +353,13 @@ collect2: error: ld returned 1 exit status
 
 There is no line number, and no picture of your code. That is because your code was translated without any
 problem: a function may be called `mian`. The trouble came one step later. A tool called the
-**linker** (`ld` in the message) puts the finished program together, and it needs a function called `main` to
-start with. "Undefined reference to `main`" means "somebody asks for `main`, and nobody has it".
+**linker** (`ld` in the message) puts the finished program together. GCC adds a little code that starts `main`, as you saw in the
+last chapter. This code asks for a function called `main`, and there is none. That is what "undefined reference to `main`" means:
+"somebody asks for `main`, and nobody has it". No program was made. You can skip the long names in the message, such as `Scrt1.o` and `_start`: they
+belong to that little code.
+
+(If you misspell `printf`, you get an ordinary message with a line number instead, because GCC already notices it while it
+translates.)
 
 When you see `undefined reference`, look for a misspelt name, not for a missing semicolon. The linker
 gets its own chapter in [Part 9](09-04-symbols-and-linking.md).
@@ -356,7 +375,7 @@ Programmers call a mistake in a program a **bug**. The word is older than comput
 it for a hidden fault in a machine. (A bug is also an insect.)
 
 In September 1947, the Harvard Mark II, a computer as big as a room, did not work properly. Its engineers
-looked for the cause, and found a real insect, a moth, stuck inside one of its switches. They taped it into the
+looked for the cause, and found a real insect, a moth. It was stuck inside one of the many switches that the computer worked with. They taped it into the
 logbook, the book in which they wrote down what happened each day, and wrote beside it: "First actual case of bug
 being found." That was the joke: this time, the bug was a real bug.
 
@@ -417,7 +436,8 @@ last.c:7:14: error: expected ‘;’ before ‘}’ token
 ```
 
 **Why:** the first message is the real one. The rest follow from it, because the text in line 5 never ended
-properly.
+properly. Look at the last message: it wants a `;` in line 7, although there is one. If you add another one there, nothing
+gets better.
 
 **Fixed:** the missing quote in line 5.
 
@@ -429,11 +449,11 @@ properly.
 :::
 
 ::: mistake Running the program although GCC reported an error
-Suppose that you compiled a program called `last` some time ago. It printed `I am the old program.` Then you
-changed the code, and the new version has an error:
+Suppose that you wrote `semicolon.c` some time ago. At that time it printed `I am the old program.`, and you compiled it with the name
+`doors` for the program. Today you changed the text in the file, and lost a `;`:
 
-```console setup="gcc last-old.c -o last"
-$ gcc -std=c17 -Wall -Wextra -Wpedantic semicolon.c -o last
+```console setup="gcc last-old.c -o doors"
+$ gcc -std=c17 -Wall -Wextra -Wpedantic semicolon.c -o doors
 semicolon.c: In function ‘main’:
 semicolon.c:5:30: error: expected ‘;’ before ‘return’
     5 |     printf("Doors closed.\n")
@@ -441,18 +461,18 @@ semicolon.c:5:30: error: expected ‘;’ before ‘return’
       |                              ;
     6 |     return 0;
       |     ~~~~~~                    
-$ ./last
+$ ./doors
 I am the old program.
 ```
 
 **What you see:** the program runs, but it prints something old.
 
-**Why:** GCC made no new program, so `last` is still the one from an earlier, successful compile.
+**Why:** GCC made no new program, so `doors` is still the one from an earlier, successful compile.
 
 **Fixed:** repair the error, compile again and then run.
 
 **How to avoid it:** join the two commands with `&&`, as in [the terminal chapter](01-03-the-terminal.md). Then a failed
-compile stops the line.
+compile, the shell does not run the program.
 :::
 
 ```c file=last-old.c hidden quiet
@@ -469,7 +489,7 @@ Some shorter ones:
 
 - **Deleting the line that GCC complains about.** The message goes away, and so does the work that the line did.
 - **Looking for the mistake in `stdio.h`.** Some messages also show a line from `/usr/include/stdio.h`. That file is
-  fine. GCC only shows you how `printf` was announced there. Look at the line in your own file.
+  fine. GCC only shows you the line in which `printf` is declared. Look at the line in your own file.
 - **Reading the message as blame.** People who have written C for thirty years get these messages every day.
 - **Forgetting to save.** If a message does not change after your repair, look at the line of code that GCC
   prints. If it shows your old text, the file was not saved.
@@ -489,7 +509,7 @@ plan. If the program should print 3 and prints 4, no message will tell you.
 
 Two options help if long lists bother you, or if you tend to overlook warnings.
 
-`-fmax-errors=1` makes GCC stop after the first error:
+`-fmax-errors=1` makes GCC stop after the first error. (Warnings do not count, so one may come before it.)
 
 ```console
 $ gcc -std=c17 -Wall -Wextra -Wpedantic -fmax-errors=1 last.c -o last
@@ -521,14 +541,15 @@ GCC may have new warnings, and then the program no longer builds.
 
 ## What the standard asks for [Expert]
 
-The C standard does not know the words "error" and "warning". It lists rules that a compiler has to check.
+The *C standard* is the document with the rules of C, which `-std=c17` refers to. [The story of C](01-08-the-story-of-c.md) tells more
+about it. It does not use the words "error" and "warning". It lists rules that a compiler has to check.
 If a program breaks one of them, the compiler has to give at least one message, called a **diagnostic**. After that, it
 may refuse the program or accept it.
 
 So whether something is an error or a warning is often the choice of the compiler, and it can change.
 Calling a function that was never declared was only a warning in GCC up to version 13. From version 14 on, it is an
 error. `-Wpedantic` asks GCC to report everything that the standard wants reported. It does
-not find every mistake, because the standard leaves some of them to the programmer.
+not find every mistake. For some mistakes, the standard does not demand a message, and then it is up to you to avoid them.
 
 ## Exercises [Core]
 
@@ -564,7 +585,8 @@ Afterwards undo the mistake.
 When the program is correct again, add a line that prints `Floor 3`.
 
 ::: hint
-You have seen the messages for all three in this chapter or in the first one.
+For the first two, look at `semicolon.c` and `brace.c` in this chapter. For the third one, look at `Printf` in
+[the first chapter](01-01-your-first-program.md).
 :::
 
 ::: hint
@@ -722,7 +744,7 @@ int main(void)
 :::
 
 ::: challenge 5 Be the compiler
-Write a program that prints this message and then reports a failure, as GCC does when it finds an error. The exit
+Write a program `ex5.c` that prints this message and then reports a failure, as GCC does when it finds an error. The exit
 status should be 1, so the last line of `main` is `return 1;`.
 
 ```
@@ -732,7 +754,8 @@ lift.c:5:9: error: missing "quote"
 ```
 
 ::: hint
-Which characters need a backslash? One of them is in the second line, between `Up` and `n`.
+Which characters need a backslash? In the first chapter, you printed a `"` with `\"`, and a `\` with `\\`. One of them is
+in the second line, between `Up` and `n`.
 :::
 
 ::: hint
