@@ -306,9 +306,10 @@ You will see out parameters everywhere in C. `scanf` works the same way: the res
 Code that talks to a sensor often looks like `bool read_temperature(int *result)`. A sensor can be unplugged or too slow to answer, so the function has to report two things: whether the reading worked, and what it was. The caller checks the first before it trusts the second.
 :::
 
-```flow alt="What does the function do with a value of the caller? If it only reads it, hand over the value. If it has to change it, hand over the address."
-does the function change the caller's variable? -no-> hand over the value: f(n)
-does the function change the caller's variable? -yes-> hand over the address: f(&n)
+```flow alt="Does the function have to change a variable of the caller? If it only reads it, hand over the value, f(n). If it changes it: do you already have a pointer to it? If no, hand over its address, f(&n). If yes, hand over the pointer as it is, f(p)."
+Does the function have to change a variable of the caller? -no, it only reads it-> Hand over the value: `f(n)`
+Does the function have to change a variable of the caller? -yes-> Do you already have a pointer to it? -no-> Hand over its address: `f(&n)`
+Do you already have a pointer to it? -yes-> Hand over the pointer as it is: `f(p)`
 ```
 
 ## Mistakes everyone makes [Core]
