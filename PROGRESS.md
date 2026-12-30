@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 13-17 (C and C++ together)**: C with C++, `extern "C"`, where the languages differ (COVERAGE). C++ examples use `g++ -std=c++17`.
+**Write 13-18 (C23 new keywords)**: see COVERAGE. C23 programs use `std=c23 needs="gcc>=14"`.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -119,6 +119,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 13-17, GCC becomes a C++ program, June 2008 to 2013 (read): gcc.gnu.org/legacy-ml/gcc/2008-06/msg00385.html, lwn.net/Articles/339262 (phase 1, 25 June 2009), gcc.gnu.org/gcc-4.8/changes.html. The reason (types that tidy up) is general knowledge.
 - 13-16, inline assembly and the inlining decisions of GCC, Nadav Amit, October 2018 (read): gcc.gnu.org/pipermail/gcc/2018-October/227480.html (quote, 379 functions, macros as repair); gcc.gnu.org/onlinedocs/gcc/Size-of-an-asm.html (newlines and separators are counted, asm inline). That asm inline came with GCC 9: search result, lkml.iu.edu/1909.0/04764.html
 - 13-15, Compiler Explorer, Matt Godbolt, 22 May 2012, renamed 30 April 2014 (only search result, pages refused): xania.org/202206/happy-birthday-ce, blog.jetbrains.com/clion/2017/10/godbolting-your-cpp-code
 - 13-14, the declaration "Double-Checked Locking is Broken" (read, undated): cs.umd.edu/~pugh/java/memoryModel/DoubleCheckedLocking.html
@@ -479,6 +480,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | memory ordering | letters between two towns; a registered parcel is a release | letters get lost, writes only arrive late | 13-14 |
 | assembly | a cook with a few bowls and a storeroom far away | the instructions contain no purpose | 13-15 |
 | inline assembly | a secretary who copies a sentence in a foreign language, with a form: comes out, is needed, is disturbed | the compiler never asks back | 13-16 |
+| name mangling | two offices and one letterbox: first name, or full name with the parameters | a postman might ask, a linker never does | 13-17 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -634,6 +636,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-14 | store buffer, memory order, `_explicit`, relaxed, release, acquire, seq_cst (default), fence, `atomic_signal_fence`, double-checked locking, queue without a lock for two, [Deeper] synchronizes with, happens before |
 | 13-15 | instruction, register, label, calling convention, ABI, link register, `lea`, usual tricks of the compiler, `objdump -d -S`, [Deeper] frame with -O0, [Expert] red zone of the ABI |
 | 13-16 | inline assembly, `__asm__`, template, operand, constraint (`r`, `a` to `d`, `m`, `i`, `=`, `+`, `=&`), clobber, `"cc"`, flags, `"memory"`, `__asm__ volatile`, AT&T notation, `cpuid`, `rdtsc`, `wfi`, `cpsid i`, `primask`, critical section with interrupts, CMSIS, intrinsic, `<cpuid.h>`, [Deeper] `asm inline`, a function in a `.s` file, [Expert] `"=@cco"`, `asm goto`, basic asm |
+| 13-17 | `g++`, overloading, name mangling, `c++filt`, `extern "C"`, `__cplusplus`, `-x c++`, `-Wc++-compat`, rules for the border (types, memory, exceptions), `sizeof 'A'`, `const` outside of functions in C++, [Deeper] callbacks, [Expert] language linkage |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -786,6 +789,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-14 | a mutex contains everything; keep the default order | there is one common order of events | think it through, and be wrong |
 | 13-15 | jump backwards is a loop; reading is for understanding, measuring for deciding | fewer instructions are faster | riddle: a division without a division |
 | 13-16 | GCC only copies the text, and believes the form | the compiler checks or understands the instruction | finished demo: the name of the processor |
+| 13-17 | the linker compares only names; a message with types in brackets means: `extern "C"` is missing | C++ is C with more in it | linker message |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1004,7 +1008,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 13-14-memory-ordering | Memory ordering | reviewed
 - 13-15-reading-assembly | Reading assembly | reviewed
 - 13-16-inline-assembly | Inline assembly | reviewed
-- 13-17-c-and-cpp-together | C and C++ together | todo
+- 13-17-c-and-cpp-together | C and C++ together | reviewed
 - 13-18-c23-new-keywords | C23 new keywords | todo
   - Note: C23 chapters: state the minimum GCC or library version per feature and test it with a probe.
 - 13-19-c23-types | C23 types | todo

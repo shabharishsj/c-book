@@ -597,9 +597,9 @@ Before finishing a chapter, check its text against its lines here and update the
 13-15 | reviewed | reading simple assembly
 13-16 | reviewed | inline assembly
 13-16 | reviewed | operands and clobbers
-13-17 | todo | C with C++
-13-17 | todo | extern "C"
-13-17 | todo | where the languages differ
+13-17 | reviewed | C with C++
+13-17 | reviewed | extern "C"
+13-17 | reviewed | where the languages differ
 13-18 | todo | bool/true/false keywords
 13-18 | todo | nullptr
 13-18 | todo | static_assert keyword
