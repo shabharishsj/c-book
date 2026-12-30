@@ -542,11 +542,11 @@ Before finishing a chapter, check its text against its lines here and update the
 12-05 | reviewed | testing edge cases
 12-06 | reviewed | code coverage
 12-06 | reviewed | fuzzing basics
-12-07 | todo | static analysis
-12-07 | todo | -fanalyzer
-12-07 | todo | clang-tidy
-12-07 | todo | cppcheck
-12-07 | todo | false alarms
+12-07 | reviewed | static analysis
+12-07 | reviewed | -fanalyzer
+12-07 | reviewed | clang-tidy
+12-07 | reviewed | cppcheck
+12-07 | reviewed | false alarms
 12-08 | todo | dynamic analysis
 12-08 | todo | reading sanitizer reports
 12-08 | todo | which tool finds which bug

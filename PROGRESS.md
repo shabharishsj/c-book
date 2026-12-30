@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 12-07 (Static analysis)**. An example file is tried in tools/tmp/p12/i.sh (`struct note`, note_load, note_average): GCC -Wall finds the `=` in an `if`, -fanalyzer the missing check of malloc, cppcheck the stream that is never closed and the division by zero, clang-tidy the same two and also gives a false alarm about strncat. With `const` in the parameter, the typo is already an error. Story still open: the CACM article on Coverity (2010) could not be read (403); perhaps lint, Stephen Johnson, 1978.
+**Write 12-08 (Dynamic analysis)**: reading sanitizer reports, which tool finds which bug. Probe programs in tools/tmp/p12/d/ (bugs.c, guest.c). Story: how Valgrind got its name (Heimdall), FAQ 1.2, read.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 The next thermostat (v8, 12-99: unit tests, logging, a planted-bug hunt) starts from the solution of 11-99 (libraries control and data, app, tests).
@@ -119,6 +119,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 12-07, lint, Stephen Johnson, 1978 (read): en.wikipedia.org/wiki/Lint_(software). Undecidability (Turing 1936, Rice 1953): general knowledge.
 - 12-06, Barton Miller and the storm, autumn 1988 (read): pages.cs.wisc.edu/~bart/fuzz/Foreword1.html
 - 12-05, CrowdStrike and the 21st field, 19 July 2024 (root cause analysis of 6 August 2024 read): crowdstrike.com/wp-content/uploads/2024/08/Channel-File-291-Incident-Root-Cause-Analysis-08.06.2024.pdf; number of computers and flights: en.wikipedia.org/wiki/2024_CrowdStrike-related_IT_outages
 - 12-04, Twitter, passwords in an internal log, 3 May 2018 (read): krebsonsecurity.com/2018/05/twitter-to-all-users-change-your-password-now
@@ -439,6 +440,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | assertion | a fuse in the cellar: the damage stays small and early | nobody wants a fuse that switches off a pacemaker | 12-04 |
 | tests | a net whose threads hang where something usually falls | the net knows only what you believe is right | 12-05 |
 | coverage | a town map with white areas | a line only says that somebody walked there, not that they looked | 12-06 |
+| static analysis | the proof-readers of a publishing house | the tools do not know what the program is for | 12-07 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -575,6 +577,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 12-04 | precondition, postcondition, invariant, `assert(x && "text")`, `assert(!"text")`, log, log level, `log.h` with `log_warn` and others, `LOG_BUILD_LEVEL`, exchangeable clock, `unreachable()` (named), flight recorder |
 | 12-05 | unit test, prepare, act, compare, `check.h` with `CHECK`, `CHECK_INT`, `check_result`, test-driven development, classes and borders, table of cases, mutation testing, separating deciding from doing, fake, `foreach` in CMake, [Deeper] tests with chance, property |
 | 12-06 | code coverage, `--coverage`, `gcov`, `.gcda`, `#####`, branch, `gcov -b`, fuzzing, fuzzer, blind and guided, `-fsanitize-coverage=trace-pc`, pool of inputs, [Deeper] libFuzzer, AFL++, dictionary, corpus, MC/DC |
+| 12-07 | static analysis, `gcc -fanalyzer`, events of a message, CWE, `cppcheck`, `clang-tidy`, `.clang-tidy`, `NOLINTNEXTLINE`, false alarm, linter, `CMAKE_C_CPPCHECK`, dead store, [Deeper] symbolic execution, attributes `malloc(f, 1)`, `nonnull`, `warn_unused_result`, [Expert] sound, MISRA C (name only) |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -708,6 +711,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 12-04 | who can know it, and when: compiler, `assert` or `if` | `assert` checks the input of users; a deleted `printf` is a log | question |
 | 12-05 | test both sides of each border, and the refusals; hard to test means badly divided | green tests mean no mistakes; a message is a check | question |
 | 12-06 | look at what was never carried out; a fuzzer with coverage learns step by step | 100 percent means correct; chance alone is enough | true story |
+| 12-07 | several tools find different things; "no message" is the state to keep | the tool says nothing, so it is right | code to read |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -904,7 +908,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 12-04-assertions-and-logging | Assertions and logging | reviewed
 - 12-05-unit-testing | Unit testing | reviewed
 - 12-06-coverage-and-fuzzing | Coverage and fuzzing | reviewed
-- 12-07-static-analysis | Static analysis | todo
+- 12-07-static-analysis | Static analysis | reviewed
 - 12-08-dynamic-analysis | Dynamic analysis | todo
 - 12-99 Part 12 wrap-up - todo
   - Project: thermostat v8: unit tests, logging and a planted-bug hunt
