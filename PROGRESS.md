@@ -90,7 +90,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   other side disagreed; say "an expert testified")
 - 04-06, Gangnam Style counter, December 2014 (partly a joke by YouTube): techcrunch.com/2014/12/03,
   guinnessworldrecords.com/world-records/381953
-- 04-07 (planned), Boeing 787, 248 days, 2015: federalregister.gov/documents/2015/05/01/2015-10066
+- 04-07, Pac-Man level 256: techraptor.net/content/35-years-pac-man-kill-screen, tcrf.net/Bugs:Pac-Man_(Arcade); Boeing 787, 248 days, 2015: federalregister.gov/documents/2015/05/01/2015-10066
 - 03-07, largest known prime, October 2024: mersenne.org/primes/press/M136279841.html
 - 03-08, Bloch 2006: research.google/blog/extra-extra-read-all-about-it-nearly-all-binary-searches-and-mergesorts-are-broken;
   Rhind papyrus: britishmuseum.org EA10057; Dijkstra 1968 and its title by Wirth: cs.utexas.edu/~EWD (EWD215), en.wikipedia.org/wiki/Considered_harmful
