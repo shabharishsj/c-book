@@ -531,9 +531,9 @@ Before finishing a chapter, check its text against its lines here and update the
 12-02 | reviewed | GDB in depth
 12-02 | reviewed | watchpoints
 12-02 | reviewed | conditional breakpoints
-12-03 | todo | backtraces
-12-03 | todo | core dumps
-12-03 | todo | strace
+12-03 | reviewed | backtraces
+12-03 | reviewed | core dumps
+12-03 | reviewed | strace
 12-04 | todo | runtime vs static assertions
 12-04 | todo | logging
 12-04 | todo | log levels

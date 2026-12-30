@@ -510,7 +510,8 @@ def copy_folder(source, target):
 
 def set_limits():
     """Inherited by every program we start. Memory is not limited: ASan needs a lot."""
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # no core dumps, but a chapter may switch them on with ulimit -c
+    resource.setrlimit(resource.RLIMIT_CORE, (0, resource.getrlimit(resource.RLIMIT_CORE)[1]))
     resource.setrlimit(resource.RLIMIT_FSIZE, (64 << 20, 64 << 20))
 
 

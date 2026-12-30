@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 12-03 (After the crash)**: the draft is written. It needs core dumps in the checks: allow them in tools/booklib.py (soft limit 0, hard limit as it is), then check all.
+**Write 12-04 (Assertions and logging)**: written and checked, the newbie review is next.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 The next thermostat (v8, 12-99: unit tests, logging, a planted-bug hunt) starts from the solution of 11-99 (libraries control and data, app, tests).
@@ -55,6 +55,7 @@ The next thermostat (v8, 12-99: unit tests, logging, a planted-bug hunt) starts 
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions
+- 2026-12-31: tools/booklib.py: core dumps are still off in the checks, but a chapter may switch them on with `ulimit -c` (needed for 12-03). The selftest and all 134 chapters passed.
 - 2026-12-31: check.py records whatever a console block prints, also an error. So read all outputs after --fill, and compare the output of each solution with the text of its exercise. In Part 11, four mistakes were found only in this way.
 - 2026-12-31: Console blocks with CMake need `setup="export CLICOLOR=0"` (otherwise colour codes are recorded). For Ninja, `CMAKE_BUILD_PARALLEL_LEVEL=1` keeps the order of the lines. Examples with Git set GIT_CONFIG_GLOBAL and fixed dates.
 - 2026-12-30: Two wrong statements about C23 corrected. C23 fixed two's complement for *storing*, but (1) converting a value that
@@ -117,6 +118,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 12-03, Raymond Chen, impossible crashes and overclocking, 12 April 2005 (read): devblogs.microsoft.com/oldnewthing/20050412-47/?p=35923
 - 12-02, Dave Baggett and the memory card of Crash Bandicoot, 1996 (read): gamedeveloper.com/programming/my-hardest-bug-ever
 - 12-01, the case of the 500-mile e-mail, Trey Harris, about 1994 to 1997 (read, with its FAQ): ibiblio.org/harris/500milemail.html
 - 11-99, reproducible builds, Debian, 2013 to 2017 (read): en.wikipedia.org/wiki/Reproducible_builds
@@ -428,6 +430,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | staging area and commit | packing a parcel, with a label | the things also stay on your table | 11-11 |
 | debugging | a doctor who asks, guesses and tests before treating | a program can be tried a hundred times, a patient cannot | 12-01 |
 | debugger, second time | a stage with frozen actors, and a guard beside the vase | the rest of the world does not stand still | 12-02 |
+| core dump | the black box of an aeroplane | it holds one single moment, not the last hours | 12-03 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -560,6 +563,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 11-99 | reproducible build, `cmp`, `CMAKE_CROSSCOMPILING`, `message(STATUS)`, `return()` in CMake, `git mv`, `-ffile-prefix-map`, layers as libraries |
 | 12-01 | done, expected, got; a check script; making the input small; bisecting input, code and history; `git bisect run`; guess and prediction; Heisenbug; [Deeper] delta debugging, `cvise` |
 | 12-02 | short forms, `print` with `/x`, `/t` and `@`, `x/8xb`, `ptype`, `info locals`, conditional breakpoint, `tbreak`, `ignore`, `watch`, `watch -l`, `rwatch`, hardware watchpoint, `up`, `down`, `finish`, `until`, `set var`, `dprintf`, `commands`, `-x`, `gdb -p`, debug probe, [Deeper] `record`, `reverse-continue`, `catch` |
+| 12-03 | reading a backtrace, frames that are still open, core dump, `ulimit -c`, `core_pattern`, `gcore`, `backtrace()`, `signal(SIGSEGV, ...)` (first use), `addr2line`, system call, `strace -e trace=`, `-p`, `-c`, fault handler (named), [Deeper] `strace -k`, `inject` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -689,6 +693,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 11-99 | layers as libraries that CMake checks; a setting in a header is `PUBLIC` | a build on my computer will work everywhere | true story |
 | 12-01 | make it small first; a guess must explain everything, and predict something new | read the code until you see it; it works now, so it is repaired | true story |
 | 12-02 | say when to stop, not only where; watch the data | a debugger means stepping line by line | question |
+| 12-03 | follow the wrong value, and repair the cause | number 0 is the culprit; a dump fits to any build of the program | scenario |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -881,7 +886,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 ### Part 12: Debugging, testing and analysis
 - 12-01-a-debugging-method | A debugging method | reviewed
 - 12-02-gdb-in-depth | GDB in depth | reviewed
-- 12-03-after-the-crash | After the crash | todo
+- 12-03-after-the-crash | After the crash | reviewed
 - 12-04-assertions-and-logging | Assertions and logging | todo
 - 12-05-unit-testing | Unit testing | todo
 - 12-06-coverage-and-fuzzing | Coverage and fuzzing | todo
