@@ -221,8 +221,8 @@ Before finishing a chapter, check its text against its lines here and update the
 06-04 | reviewed | array-to-pointer decay in full
 06-04 | reviewed | passing arrays
 06-04 | reviewed | array parameters with static
-06-05 | todo | const correctness
-06-05 | todo | pointer to const vs const pointer
+06-05 | reviewed | const correctness
+06-05 | reviewed | pointer to const vs const pointer
 06-06 | todo | double pointers
 06-06 | todo | arrays of strings with pointers
 06-06 | todo | ragged vs 2D

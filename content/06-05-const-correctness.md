@@ -178,7 +178,7 @@ int main(void)
 
 `count_above` accepts both arrays. `cut_to` accepts only the one that may be changed. With `cut_to(fixed, 3, 100)`, the compiler would warn.
 
-This has a consequence that surprises many people: a missing `const` is *infectious*. Suppose `count_above` had no `const`, although it changes nothing. Then you could not use it for constant tables or for texts in quotes. And no other function that promises `const` could call it. So put the `const` in **from the beginning**, in every function that only reads. Adding it later to a large program is hard work, because one function after the other is affected.
+This has a consequence that surprises many people: a missing `const` is *infectious*. Suppose `count_above` had no `const`, although it changes nothing. Then the compiler would warn each time you hand over a constant table such as `fixed`. And another function that has promised `const` for its own parameter could not hand it on without a warning. So put the `const` in **from the beginning**, in every function that only reads. Adding it later to a large program is hard work, because one function after the other is affected.
 
 This habit, `const` everywhere where nothing is changed, is called **const correctness**.
 
@@ -314,12 +314,12 @@ Some shorter ones:
 - **Leaving `const` out because "it works without it".** It works until somebody hands over a constant table.
 - **`const` in front of simple parameters.** `int f(const int n)` is allowed, but it interests only the author of `f`. In the prototype, it says nothing.
 - **Casting it away to call an old function.** If you know for certain that the function does not write, it is acceptable. Then write a comment that says so.
-- **`const int *p, q;`.** The `const int` holds for both, and the star only for `p`.
+- **`const int *p, q;`.** The `const int` holds for both, and the star only for `p`. So `q` is a constant without a value, and useless. One declaration per line, as always.
 
 ::: wondering
 **Does `const` make a program faster?** With real constants such as `const int limit = 5;`, sometimes a little, as you have seen at the beginning. With `const int *` as a parameter, practically never, because the target may change in other ways. The gain is that people make fewer mistakes.
 
-**Why is `strchr` strange?** The library function gets a `const char *` and hands back a `char *`. So one can lose the `const` without any warning. This is a known weakness from the early days. C23 repairs it.
+**Does the library keep to these rules?** Mostly. One exception is `strchr`, which looks for a character in a text and hands back its address. It gets a `const char *`, but hands back a `char *`. So one can lose the `const` without any warning. This is a known weakness from the early days. C23 repairs it.
 
 **Must I initialise a constant pointer at once?** Yes. You can never do it later.
 :::
@@ -344,6 +344,8 @@ With names that you give to types yourself (`typedef`, in [Part 8](08-03-clean-i
 
 ## Pointers to pointers and const [Expert]
 
+This section uses two stars. Read it after [the next chapter](06-06-pointers-to-pointers.md).
+
 You can add a `const` at the first level: `int *` becomes `const int *`. At the second level, that does not work: `int **` does *not* become `const int **`. Newer versions of GCC report an error, and with good reason. Otherwise, one could remove a `const` without any cast:
 
 ```c
@@ -360,7 +362,7 @@ Further details:
 
 - Writing through a pointer from which `const` was cast away is only undefined if the *original variable* was declared with `const`. If it is a normal variable, it is allowed.
 - With `-Wcast-qual`, GCC warns also about casts that remove a `const`.
-- The `const` of a parameter itself (`int *const p`) is not part of the type of the function. Declaration and definition may differ in it.
+- The `const` of a parameter itself (`int *const p`) does not interest the caller, so it does not count when the compiler compares a prototype with the definition. One of them may have it, and the other one not.
 - String literals have the type `char []` in C, although they must not be changed. With `-Wwrite-strings`, they become `const char []`.
 
 ## Exercises [Core]
@@ -625,10 +627,10 @@ Write a program `ex4.c` with two functions:
 
 `main` has the numbers 4, 8, 15, 16, 2 in a normal array. It looks for the largest one, prints its value and its index (`largest: 16 at index 3`), and exchanges it with the last element. Then it prints the array: `4 8 15 2 16`.
 
-The result of `find_largest` is a `const int *`, and `swap` needs an `int *`. How do you solve this without a cast?
+The result of `find_largest` is a `const int *`, and `swap` needs an `int *`. How do you solve this without a cast that removes the `const`?
 
 ::: hint
-From the address, you get an index by subtraction. What can you do with an index in your own array?
+From the address, you get an index by subtraction. (For that, it does not matter that only one of the two pointers has a `const`.) What can you do with an index in your own array?
 :::
 
 ::: hint
