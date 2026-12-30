@@ -1,6 +1,6 @@
 # Saving data that travels
 
-Somebody sends you a file with one single number in it. It is four bytes long. You open it with your hex dump, and see:
+Somebody sends you a file with one single number in it. It is four bytes long. You open it with a tool that shows bytes in hex, such as the one from [Part 7](07-99-wrap-up.md), and see:
 
 `00 00 03 e8`
 
@@ -26,7 +26,7 @@ int main(void)
 3892510720
 ```
 
-Both have calculated correctly. (On a PC, `memcpy` and `fread` take the first byte as the lowest one. A computer that does it the other way round would print 1000 here.) The bytes in the file do not say in which *order* they are meant to be read. Whoever wrote the file knew it. And if they have not told anybody, the file is a riddle.
+Both have calculated correctly. (`memcpy` and `fread` only copy the bytes. But when the program then uses them as a `uint32_t`, a PC takes the first byte as the lowest one. A computer that does it the other way round would print 1000 here.) The bytes in the file do not say in which *order* they are meant to be read. Whoever wrote the file knew it. And if they have not told anybody, the file is a riddle.
 
 Data that stays in your program can look however it likes. But as soon as it *travels*, to another computer, through a cable, or simply into the future, it needs a written agreement. This is called a **format**.
 
@@ -47,7 +47,7 @@ In [Struct layout](08-06-struct-layout.md), you have seen that a structure looks
 | the size of the types | `long` has 4 or 8 bytes |
 | the gaps in structures | 0, 3 or 7 bytes of padding |
 | what is in the gaps | anything at all |
-| the size and the numbers of an `enum` | after an update, `ERROR_FULL` is a different number |
+| the size and the numbers of an `enum` | somebody inserts a new name in front of `ERROR_FULL`, and now it is a different number |
 
 The remedy is always the same: **do not store memory, but values.** This is called **serialising**: you take each value by itself, and turn it into a fixed sequence of bytes that you have laid down in writing.
 
@@ -55,7 +55,7 @@ There are two orders for this. **Little-endian**: the lowest byte first. This is
 
 ## Writing and reading, byte by byte [Core]
 
-These four small functions are enough for nearly everything. They store numbers in little-endian order, and work on *every* computer:
+These four small functions are enough for nearly everything. (They are so short that they stand in the header file, as [`static inline`](09-06-inline-functions.md).) They store numbers in little-endian order, and work on *every* computer:
 
 ```c file=bytes.h
 #ifndef BYTES_H
@@ -122,7 +122,7 @@ Follow the number 1000 through `put_u32`. In hex, it is `0x000003e8`:
 | `value & 0xff` | `e8` | the mask keeps the lowest 8 bits |
 | `value >> 8 & 0xff` | `03` | `000003e8` moved by two hex digits is `00000003` |
 | `value >> 16 & 0xff` | `00` | only zeros are left |
-| `value >> 24` | `00` | the same |
+| `value >> 24` | `00` | only 8 bits are left, so no mask is needed |
 
 `get_u32` goes the other way. It pushes each byte back to its place and joins them with `|`. The bytes that are shifted are first converted to `uint32_t`, so that there is room for the result. `in[0]` stays where it is, and needs no conversion.
 
@@ -130,7 +130,9 @@ Why does this work everywhere? Because `value >> 8` calculates with the *number*
 
 How your own computer does it is therefore of no importance at all. You need no `#if` for it, and no question "am I little-endian?". Whoever writes such a question into their program has usually chosen the wrong way.
 
-Negative numbers go through the unsigned type: `put_u32(out, (uint32_t)value)`, and back with `(int32_t)get_u32(in)`. For a `double`, copy its bits into a `uint64_t` with `memcpy`, and store that number in eight bytes, in the same way. You will do this in exercise 2.
+Negative numbers go through the unsigned type: `put_u32(out, (uint32_t)value)`, and back with `(int32_t)get_u32(in)`. As you know, -1 becomes the largest number, `ffffffff`, and on the way back, it becomes -1 again.
+
+For a `double`, copy its bits into a `uint64_t` with `memcpy`, and store that number in eight bytes, in the same way. Is this `memcpy` not the mistake from the beginning? No, because both variables are in the *same* computer. It keeps a `double` and a `uint64_t` in the same byte order. So the number is the same everywhere, and only the function that writes its eight bytes decides how it looks in the file. You will do this in exercise 2.
 
 ::: mental-model A letter abroad
 Within your family, you say: "Come at half past six on the third." Everybody knows which month, which part of the day, and where. If you write to a stranger in another country, you write: "2027-02-03, 18:30, Berlin time." You leave nothing open that could be understood in two ways there.
@@ -150,7 +152,7 @@ why: 1000 divided by 256 is 3 everywhere.
 
 ## A format of your own [Core]
 
-A good format is described completely before the first line of code. Here is one for the readings of a thermometer:
+A good format is described completely before the first line of code. Here is one for the readings of a thermometer. It begins with a *head*, which describes the rest. After it come the *records*, one for each reading. (`u16` and `u32` are the usual short names for whole numbers without a sign, with 16 and 32 bits. `i16` has a sign.)
 
 | Place | Size | Content |
 |---|---|---|
@@ -273,7 +275,17 @@ damaged: 5
 cut off: 4
 ```
 
-`encode` and `decode` only work with memory. The file comes in only at the end: `fwrite(bytes, 1, size, file)`. That has two advantages. One can test them without files. And exactly the same bytes can also be sent through a cable.
+The numbers are the places in `enum load_error`, counted from 0. So 0 is `LOAD_OK`, 5 is `LOAD_CHECKSUM`, and 4 is `LOAD_COUNT`: the file that was cut off still has a complete head, but the head says that there should be more.
+
+`encode` and `decode` only work with memory. The file comes in only at the end. For writing, it is `fwrite(bytes, 1, size, file)`. For reading:
+
+```c part
+uint8_t bytes[MAX_BYTES + 1] = {0};     /* one more than the largest good file */
+size_t size = fread(bytes, 1, sizeof bytes, file);
+```
+
+`fread` says how many bytes there really were. If the file is too large, `size` is `MAX_BYTES + 1`, and `decode` refuses it, because this length is never right.
+ That `encode` and `decode` know nothing about files has two advantages. One can test them without files. And exactly the same bytes can also be sent through a cable.
 
 ## Reading with suspicion [Core]
 
@@ -283,7 +295,7 @@ Look at `decode` once more. It reads *nothing* that it has not checked before. T
 2. **Is it our format, and a version that we know?**
 3. **Do the numbers in it fit together?** The number of readings says how long the file must be. Is it really that long? And does it fit into *our* array?
 4. **Is the checksum right?**
-5. Only then use the data. And even then: is a temperature of 3000 degrees possible?
+5. Only then use the data. And even then, ask whether the values make sense. A temperature of 3000 degrees is not possible in a kitchen. (`decode` leaves this to its caller, who knows where the thermometer is.)
 
 The third point is the most important one. "Number of elements: 60000", but the file has only 20 bytes: whoever believes this reads far beyond the end of the buffer. Many security holes in programs that open pictures, fonts or documents are of exactly this kind. You remember Heartbleed from [Arrays](05-02-arrays.md): there, too, a program believed a length that somebody else had written into the message.
 
@@ -299,9 +311,14 @@ Is the checksum right? -no-> Refuse: "damaged" [bad]
 
 ## When the format changes [Core]
 
-In a year, you also want to store the humidity. What about the old files? There are proven ways:
+In a year, you also want to store the humidity. There are two questions. Can the *new* program read *old* files? And can an *old* program, which somebody still uses, read *new* files?
+
+The first one is easy, and you should always do it:
 
 - **Raise the version**, and read both. `if (version == 1) ... else if (version == 2) ...`. What is missing in the old one gets a sensible default value. One always *writes* the newest version.
+
+The second one is possible only if you have thought of it in the first version. Without that, an old program must refuse a new version, and this is all right. These are the ways to prepare for it:
+
 - **Leave something free from the beginning.** A few reserved bytes, which must be 0 at the moment.
 - **Store the size of a record** in the head. Then an old program can skip the new part at the end of each record.
 - **Blocks with a kind and a length.** Whoever does not know a kind skips it. PNG and many network protocols are built like this.
@@ -311,7 +328,7 @@ And one thing you may *never* do: change the meaning of a field without raising 
 **Text formats** have it easier here. `humidity = 45` is one more line, and an old program passes over it. For settings and small amounts of data, text is therefore nearly always the better choice: readable, repairable by hand, without questions about the byte order. What you have to agree on there are the characters (UTF-8), the line ends, and the decimal point.
 
 ::: in-firmware Four bytes that live for ten years
-A device stores its settings in the flash memory. After an update of the firmware, the *new* program finds the data of the *old* one there. If it reads them with its new structure, the volume suddenly becomes 48000. That is why at the front of every such area there is a version, and a checksum at the end. At the start: is the checksum right? Which version is it? If it is older, convert it. If nothing is right, take the default values. The first start of a new device is exactly this last case: the flash memory is full of `ff`.
+A device stores its settings in a memory that keeps its content without power. After an update, the *new* program finds the data of the *old* one there. Suppose that in the new version, there is one more member in front of the volume. If the program reads the old bytes with its new structure, it takes other bytes for the volume, and suddenly the volume is 48000. That is why at the front of every such area there is a version, and a checksum at the end. At the start: is the checksum right? Which version is it? If it is older, convert it. If nothing is right, take the default values. The first start of a new device is exactly this last case: in such a memory, all bytes are `ff` at the beginning.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -372,7 +389,7 @@ refused: the length is wrong
 **How to avoid it:** compare every length with what has *really* arrived, before you use it.
 :::
 
-::: mistake Converting text back differently
+::: mistake Writing a number with too few digits
 ```c file=decimal.c broken
 #include <stdio.h>
 
@@ -403,22 +420,22 @@ int main(void)
 
 **Why:** `%f` writes only six digits after the point. The rest is lost.
 
-**Fixed:** `%.17g` for `double`, and `%.9g` for `float`. With this, every value survives the journey.
+**Fixed:** `%.17g` for `double`, and `%.9g` for `float`. (`%g` counts *all* the digits from the first one that is not 0, and not only those after the point. 17 of them are enough for each `double`.) With this, every value survives the journey.
 
 **How to avoid it:** test the way there *and back*, with awkward values: 0.1, very large ones, very small ones, negative ones.
 :::
 
 Some shorter ones:
 
-- **`fwrite` of a whole structure** for a file that is to travel. The gaps, the order, the sizes: everything of this is private.
+- **`fwrite` of a whole structure** for a file that is to travel. The gaps, the order and the sizes can be different on another computer.
 - **`long` or `int` in the description of a format.** Write "32 bits, without a sign, little-endian".
 - **No version**, "because it is so simple". It is exactly the simple formats that live longest.
-- **Testing only with your own files.** Cut one off in the middle, turn one byte round, take an empty one. A good test tries *every* length from 0 to the full one.
+- **Testing only with your own files.** Cut one off in the middle, change one byte, take an empty one. A good test tries *every* length from 0 to the full one.
 
 ::: wondering
 **Are there ready-made functions for the byte order?** For the network order, `htonl` and `ntohl` (POSIX), and in C23 a header `stdbit.h` with which one can ask for the order. The small functions with shifts are not slower: with `-O2`, the GCC of this book turns the four lines of `put_u32` into one single instruction on a PC.
 
-**Should I invent a format of my own at all?** Often not. For settings: simple text. For tables: CSV. For nested data: JSON. For a lot of data that has to be searched: SQLite. A format of your own is worthwhile for small devices and for protocols.
+**Should I invent a format of my own at all?** Often not. For settings, take simple text. For tables, take CSV (one line for each row, with commas between the values). For data that contains other data, there is the text format JSON. For a lot of data that has to be searched, take a small database such as SQLite. A format of your own is worthwhile for small devices and for protocols.
 
 **What about compressing?** This comes on top, with a library such as zlib. First serialise, and then compress.
 :::
@@ -428,16 +445,16 @@ As soon as a version of your format has gone out to other people, put an example
 :::
 
 ::: fun-fact The war of the eggs
-Why do these words sound so strange, *big-endian* and *little-endian*? They come from the novel *Gulliver's Travels* of 1726. There, two empires wage a bitter war over the question at which end a boiled egg must be opened: at the big one, or at the little one.
+Why do these words sound so strange, *big-endian* and *little-endian*? They come from the novel *Gulliver's Travels* of 1726. There, two countries fight a long war over the question at which end a boiled egg must be opened: at the big one, or at the little one. The reader sees that the question is not worth a war.
 
 On 1 April 1980, the computer scientist Danny Cohen wrote a paper with the title "On Holy Wars and a Plea for Peace". At that time, the makers of computers were quarrelling about whether the first or the last byte of a number should be sent first. Cohen took the story of the eggs, called the two parties "Big-Endians" and "Little-Endians", and showed that both ways have good reasons.
 
-His conclusion was nearly the same as that of the novel: which end one takes is much less important than that everybody takes the *same* one. The date was a joke, but the content was not. The names have remained to this day.
+His conclusion: which end one takes is much less important than that everybody takes the *same* one. On 1 April, people like to publish jokes. But Cohen's question was a serious one. The names have remained to this day.
 :::
 
 ## Skipping what one does not know [Deeper]
 
-This is the pattern for formats that are allowed to grow: a series of blocks, each with a kind, a length and the content. (It is often called TLV: *type, length, value*.)
+This is the pattern for formats that are allowed to grow: a series of blocks, each with a kind, a length and the content. (It is often called TLV: *type, length, value*.) Here, the kind is one byte, and the length has two bytes. In the program, `%.*s` prints a text with a given number of characters: first comes the number, and then the text.
 
 ```c file=blocks.c
 #include <stdbool.h>
@@ -490,15 +507,15 @@ name cella
 ok
 ```
 
-This program does not know any humidity. And yet it reads the new file, because the block says itself how long it is. Look at the comparison `length > size - place - 3`: a *subtraction* on the right side, where it cannot overflow, and not `place + length > size`.
+This program does not know any humidity. And yet it reads the new file, because the block says itself how long it is. Look at the comparison `length > size - place - 3`. `size - place` is what is left, and because of the condition of the loop, this is at least 3. So the subtraction can never go below 0. With `place + 3 + length > size`, on the other hand, a very large length could make the sum so large that it no longer fits into its type, and starts again at 0. Then the check would say "all right".
 
 ## The exact rules [Expert]
 
 - The C standard does not fix the byte order. There can even be mixed forms.
-- `(int16_t)value` for a `uint16_t` above 32767 is implementation-defined. GCC promises the expected result. C23 prescribes two's complement for storing signed numbers, but leaves this conversion implementation-defined.
+- `(int16_t)value` for a `uint16_t` above 32767 is implementation-defined, and so is `(int32_t)value` for a large `uint32_t`. GCC promises the expected result. C23 prescribes two's complement for storing signed numbers, but leaves this conversion implementation-defined.
 - `in[3] << 24` without a cast is dangerous. The `uint8_t` is first promoted to `int`, and from 128 on, the result no longer fits into an `int` of 32 bits. This is undefined. That is why `bytes.h` converts to `uint32_t` *before* shifting. On chips whose `int` has 16 bits, the same happens with `in[1] << 8`.
 - The number of digits with which a `double` survives the way through text is called `DBL_DECIMAL_DIG` (17). `%a` writes it exactly in hexadecimal.
-- `strtod` and `printf` use the decimal point of the current locale. A program that calls `setlocale` can suddenly write commas. See Part 10.
+- In some countries, one writes a comma in place of the decimal point. If a program switches to the habits of a country with the function `setlocale`, `printf` and `strtod` can use a comma, too. Then other programs cannot read the file. See Part 10.
 
 ## Exercises [Core]
 
@@ -562,7 +579,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the network order
-Complete the functions for *big-endian*, also for 64 bits and for negative numbers. Save the program as `ex2.c`.
+Complete the functions for *big-endian* numbers with 64 bits, and with their help those for `double`. (The tests also send a negative number through them.) Save the program as `ex2.c`.
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -927,11 +944,11 @@ int main(void)
 :::
 
 ::: challenge 5 Fault-finding by machine
-Take `encode` and `decode` from the thermometer (`thermo.c`), and attack them automatically. Your program takes a good file with 3 readings, and does the following:
+Take `encode` and `decode` from the thermometer (`thermo.c`), and attack them automatically. Your program takes a good file with the 3 readings (0, 201), (10, 205) and (20, 198), and does the following:
 
 1. It cuts it off at every length from 0 to the full size − 1. How many are accepted? (It must be 0.)
 2. For each byte, it tries out all 255 other values. How many of these damaged files are accepted?
-3. It swaps each pair of neighbouring bytes. If the two are different: how many are accepted?
+3. It swaps two neighbouring bytes: first byte 0 with byte 1, then (in a new copy) byte 1 with byte 2, and so on. If the two are different: how many of these files are accepted?
 
 ```
 cut off: 0 accepted
@@ -939,7 +956,7 @@ one byte changed: 0 accepted
 swapped: ... accepted
 ```
 
-In the third line, you will find a weakness of the checksum. How many are they? Then replace it by a better one, for example this: `sum = sum * 31 + byte`, beginning with 1. How does the third line change?
+In the third line, you will find a weakness of the checksum. How many damaged files does it accept? Then replace it by a better one, for example this: `sum = sum * 31 + byte`, beginning with 1. How does the third line change?
 
 ::: hint
 Work on a copy for each attempt: `memcpy(copy, good, size)`.
@@ -1102,8 +1119,8 @@ why: Files live longer than programs.
 | store a u16 | `out[0] = v & 0xff; out[1] = v >> 8;` |
 | read a u32 | `in[0] \| (uint32_t)in[1] << 8 \| ...` |
 | negative numbers | `(uint16_t)value`, and back `(int16_t)get_u16(in)` |
-| check a length | `if (length > size - place)` |
+| check a length | `if (length > bytes_left)` |
 | test the reader | cut off at every length, change every byte |
 :::
 
-Your programs can store data now, and read it again after years. One last way in which a program gets information is still missing. It is there from the first moment, before a single file is opened: the arguments on the command line, and the environment in which it was started.
+Your programs can store data now, and read it again after years. One more way in which a program gets information is there from the first moment, before a single file is opened: the arguments on the command line. You know them, but real programs do more with them, such as options like `-v`. And there is a second, invisible one: the environment in which the program was started.

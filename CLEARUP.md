@@ -175,6 +175,6 @@ Part 10 has clear text already, and its missing diagrams are done. Go on with 11
 - [x] 09-16-reading-and-writing-files (1)
 - [x] 09-17-buffering (1)
 - [x] 09-18-binary-files-and-positions (1)
-- [ ] 09-19-saving-data-that-travels (1)
+- [x] 09-19-saving-data-that-travels (1)
 - [ ] 09-20-arguments-and-environment (1)
 - [ ] 09-99-wrap-up (2)
