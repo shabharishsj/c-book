@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Review 09-18 and 09-19** with the newbie (both drafted, both pass the check), fix the doubts, then write 09-20 and the Part 9 wrap-up 09-99 (thermostat v5: several files with saved settings, from the solution of 08-99). After that: Recall bank rows for 09-01 to 09-20, analogies and terms for 09-19 and 09-20, browser check of 09-18 to 09-99.
+**Review 09-19** with the newbie (drafted, passes the check), fix the doubts, then write 09-20 and the Part 9 wrap-up 09-99 (thermostat v5: several files with saved settings, from the solution of 08-99). After that: Recall bank rows for 09-01 to 09-20, analogies and terms for 09-19 and 09-20, browser check of 09-18 to 09-99.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat (v5, 09-99) starts from the solution of 08-99. No warm-up; include true stories.
 
@@ -665,7 +665,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Note: Teach errno before files.
 - 09-16-reading-and-writing-files | Reading and writing files | reviewed
 - 09-17-buffering | Buffering | reviewed
-- 09-18-binary-files-and-positions | Binary files and positions | todo
+- 09-18-binary-files-and-positions | Binary files and positions | reviewed
 - 09-19-saving-data-that-travels | Saving data that travels | todo
 - 09-20-arguments-and-environment | Arguments and environment | todo
 - 09-99 Part 9 wrap-up - todo

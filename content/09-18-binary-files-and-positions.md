@@ -37,7 +37,7 @@ But the binary form has an advantage that is not visible here yet: *every* numbe
 - Read and write raw bytes with `fread` and `fwrite`
 - Jump to any place in a file, and find out how large it is
 - Change one record in the middle, without writing the whole file again
-- Replace a file so that nothing is lost, even if the power fails
+- Replace a file so that nothing is lost if something fails in the middle
 :::
 
 ## Raw bytes [Core]
@@ -186,9 +186,9 @@ number 30: -1
 
 In the last lines is the usual way to find out the **size** of a file: jump to the end, and ask where one is.
 
-The mode here is `"w+b"`: create it new, and allow reading as well. For an existing file whose content is to stay, it is `"r+b"`. And between writing and reading on the same stream, there must always be a `fseek` or `fflush`. Here, this happens by itself, because each function begins with a `fseek`.
+The mode here is `"w+b"`: create it new, and allow reading as well. For an existing file whose content is to stay, it is `"r+b"`. And whenever you change between writing and reading on the same stream, in either direction, call `fseek` in between. Here, this happens by itself, because each function begins with a `fseek`.
 
-::: mental-model A cassette and a record
+::: mental-model A cassette and a cinema
 A text file is like a music cassette. If you want to hear the seventh song, you wind forward and listen again and again whether you are there yet. The songs have different lengths, and nobody knows where one begins.
 
 A binary file with records of equal size is like a cinema with numbered seats. Seat 30 is at a fixed place: row 3, first seat. You go straight there.
@@ -304,7 +304,17 @@ int main(void)
 target = 21
 ```
 
-On Linux, `rename` is **atomic**: at each moment, there is either the old file or the new one under this name, never half of it. If you also want to survive a power failure, `fflush` and `fsync` belong between writing and closing, as you know from [Buffering](09-17-buffering.md).
+On Linux, `rename` is **atomic**: at each moment, there is either the old file or the new one under this name, never half of it. (On Windows, `rename` fails if the new name exists already. There, one needs a function of the system.)
+
+This protects against a crash of your *program*. If the computer itself can lose power, the data must also have reached the disk before the renaming. For this, two calls belong directly in front of `fclose` (POSIX, with `#define _POSIX_C_SOURCE 200809L` and `#include <unistd.h>`):
+
+```c part
+if (fflush(file) != 0 || fsync(fileno(file)) != 0) {
+    ok = false;
+}
+```
+
+`fileno` gives the number by which the operating system knows the file. You know the two waiting rooms from [Buffering](09-17-buffering.md).
 
 ```flow alt="Write to a new file with a different name. Did everything work, including fclose? If no, delete the new file, and the old one is still there. If yes, rename it to the old name."
 write to settings.new --> did everything work, also fclose? -yes-> rename to settings
@@ -377,8 +387,8 @@ Some shorter ones:
 - **`fseek(file, index, SEEK_SET)`** in place of `index * sizeof record`. The position is counted in bytes.
 - **Forgetting the `b`.** It works on Linux, and on Windows the picture is broken.
 - **`ftell` for files over 2 GB** on systems on which `long` has only 32 bits. There, one needs `fseeko` and `ftello` (POSIX).
-- **Renaming to another disk.** `rename` then fails with `EXDEV`. One must copy.
-- **`tmpnam`.** Somebody else can take the name before you do. GCC warns about it. Use `tmpfile` or `mkstemp`.
+- **Renaming to another disk.** `rename` then fails (`errno` is `EXDEV`, "other device"). One must copy.
+- **`tmpnam`.** Somebody else can take the name before you do. GCC warns about it. Use `tmpfile`, or if you need a name, `mkstemp` (POSIX), which chooses a name and creates the file in one step.
 
 ::: wondering
 **Can I make a file shorter?** Not with standard C. POSIX has `ftruncate`. Otherwise: write a new one, and rename it.
@@ -399,7 +409,7 @@ The computers were using a new file system, ext4. It was faster than the old one
 
 A big argument followed. Theodore Ts'o, who was developing ext4, explained patiently: the programs had never had a guarantee. They would have to call `fsync` before renaming. The authors of the programs answered: with the old file system, it had always worked!
 
-Both sides moved. The file system got an additional rule which recognises this pattern of programs, and writes the data in time. And many programs learned to save properly: new file, check everything, rename. Now you can do it as well.
+Both sides moved. The file system got an additional rule which recognises this pattern of programs, and writes the data in time. And many programs learned to save properly: new file, check everything, `fsync`, rename. Now you can do it as well.
 :::
 
 ## Large files as an array [Deeper]
@@ -410,7 +420,7 @@ For sorting or searching in large files, there is a trick with the position: a *
 
 ## The exact rules [Expert]
 
-- In a *text* stream, only these positions are allowed for `fseek`: 0, or a value that `ftell` has returned earlier, with `SEEK_SET`. For binary streams, `SEEK_END` need not be supported meaningfully by an implementation (it may append zero bytes at the end).
+- In a *text* stream, only these positions are allowed for `fseek`: 0, or a value that `ftell` has returned earlier, with `SEEK_SET`. For binary streams, `SEEK_END` need not be supported meaningfully by an implementation (a system is allowed to fill up binary files with zeros at the end, and then the size is too large). On Linux, Windows and macOS, the way with `SEEK_END` works.
 - `fgetpos` and `fsetpos` store a position in an `fpos_t`. They also work for files that are too large for a `long`.
 - `fseek` clears the end-of-file indicator, and forgets a character that was put back with `ungetc`. `rewind` additionally clears the error indicator, and does not report whether it worked.
 - What `rename` does if the new name exists already is implementation-defined in C. POSIX fixes the replacement.
@@ -495,7 +505,7 @@ CDIJ 10
 :::
 
 ::: exercise 2 Complete the file detective
-Many formats can be recognised by their first bytes. Complete `detect`. It reads from the *current* beginning of the stream, and puts the finger back to the start afterwards. Save the program as `ex2.c`.
+Many formats can be recognised by their first bytes. Complete `detect`. It gets a stream whose position is at the first byte, and puts the finger back there afterwards. Save the program as `ex2.c`.
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -621,7 +631,7 @@ The Linux tool `file` works in this way, with a list of several thousand formats
 :::
 
 ::: exercise 3 Repair the seats
-A cinema stores for each seat one `int32_t`: 0 means free, otherwise it is the number of the ticket. The program should print `seat 3: 77`, `seat 4: free`, `10 seats`. There are four mistakes. Save it as `ex3.c`.
+A cinema stores for each seat one `int32_t`: 0 means free, otherwise it is the number of the ticket. The program should print `seat 3: 77`, `seat 4: free`, `10 seats`. There are three mistakes that change the output. And a fourth thing is dangerous: if a seat cannot be read, `seat_get` reports "free". It should return -1 then. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdint.h>
@@ -841,7 +851,7 @@ The real `tail` reads backwards in blocks of a few thousand bytes, and not byte 
 ::: challenge 5 A telephone book on the disk
 Write a program that searches in a sorted file with records of equal size, without reading it completely. Each record has 16 bytes for the name (filled up with zeros), and 4 bytes for the number (`int32_t`).
 
-Without an argument, the program creates `phone.tmp` with 1000 entries: `user0000` to `user0999`, with the numbers 5000 to 5999. Then it searches for `user0500`, `user0000`, `user0999` and `nobody`, prints the results and how many records had to be read altogether, and deletes the file.
+Without an argument, the program creates `phone.tmp` with 1000 entries: `user0000` to `user0999`, with the numbers 5000 to 5999. Then it searches for `user0500`, `user0000`, `user0999` and `nobody`, prints the results and whether each search managed with at most 10 reads, and deletes the file.
 
 ```
 user0500: 5500

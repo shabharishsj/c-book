@@ -418,10 +418,10 @@ Before finishing a chapter, check its text against its lines here and update the
 09-17 | reviewed | setvbuf
 09-17 | reviewed | flushing
 09-17 | reviewed | stream orientation
-09-18 | todo | text vs binary files
-09-18 | todo | file position
-09-18 | todo | remove and rename
-09-18 | todo | temporary files
+09-18 | reviewed | text vs binary files
+09-18 | reviewed | file position
+09-18 | reviewed | remove and rename
+09-18 | reviewed | temporary files
 09-19 | todo | serialisation
 09-19 | todo | endianness
 09-19 | todo | file format versions
