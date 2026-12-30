@@ -2,7 +2,7 @@
 
 A thermostat on a wall does something that none of your programs can do so far. It looks at the temperature, and then it does one thing or another. If it is too cold, it switches the heating on. If not, it leaves it off.
 
-Your programs always run from the first line to the last. This chapter gives them their first crossroads, and by the end of Part 3, you will have built a small thermostat yourself.
+Your programs always run from the first line to the last. In this chapter, they learn to choose between two ways. By the end of Part 3, you will have built a small thermostat yourself.
 
 ::: goals
 - Let a program choose between doing something and not doing it
@@ -100,8 +100,8 @@ Done.
 Exactly one of the two blocks runs, never both, and never none. The `else` has no condition of its own. It means "in all other cases".
 
 ```flow alt="Is the temperature below 20? If yes, heating on, then done. If no, heating off, then done."
-temperature < 20? -yes-> Heating on -> Done
-temperature < 20? -no-> Heating off -> Done
+`temperature = 23` -> `temperature < 20`? -yes-> Print "Heating on." -> Print "Done."
+`temperature < 20`? -no-> Print "Heating off." -> Print "Done."
 ```
 
 ::: mental-model A railway switch
@@ -154,7 +154,16 @@ int main(void)
 Cold. Heating on.
 ```
 
-The conditions are tested from top to bottom. **The first one that is true wins, and all the others are skipped.** 18 is less than 20, but it is also less than 26. Only the first of these two blocks runs.
+The conditions are tested from top to bottom:
+
+```flow alt="Is the temperature below 5? Yes: Frost. No: is it below 20? Yes: Cold. No: is it below 26? Yes: Pleasant. No: Hot."
+`temperature < 5`? -yes-> "Frost!"
+`temperature < 5`? -no-> `temperature < 20`? -yes-> "Cold."
+`temperature < 20`? -no-> `temperature < 26`? -yes-> "Pleasant."
+`temperature < 26`? -no-> "Hot."
+```
+
+**The first one that is true wins, and all the others are skipped.** 18 is less than 20, but it is also less than 26. Only the first of these two blocks runs.
 
 This has a useful consequence. When the program arrives at `temperature < 20`, you know already that the temperature is at least 5. Otherwise it would have left earlier. So you do not have to test that again.
 
@@ -237,21 +246,38 @@ no-braces.c:9:9: note: ...this statement, but the latter is misleadingly indente
 This book therefore always writes the braces, even around a single statement. They cost two characters, and they take away a whole class of mistakes.
 
 ::: bug-story Two lines in a row
-You read about Apple's mistake of 2014 at the beginning of [the chapter on layout](02-02-comments-names-and-layout.md). Now you know enough C to understand it. In simplified form, the code looked like this. (`skip_the_rest` stands for a real C statement that jumps to the end.)
+[The chapter on layout](02-02-comments-names-and-layout.md) began with Apple's mistake of 2014: an iPhone did not check properly whether a website is really the bank. Now you know enough C to understand the code. In simplified form, it looked like this. (`jump_to_the_end` stands for a real C statement that does this.)
 
 ```c
-if (something_went_wrong)
-    skip_the_rest;
-    skip_the_rest;
+if (last_test_failed)
+    jump_to_the_end;
+    jump_to_the_end;
+do_the_most_important_test;
 ```
 
-There were no braces. The first `skip_the_rest` belonged to the `if`. The second one did not, so it ran every time, and the last and most important check was never done. With braces, the extra line would have done no harm, because it would have stood inside the block.
+There were no braces. So only the first `jump_to_the_end` belonged to the `if`. The second one ran every time, and the most important test was never done. With braces, the extra line would have done no harm, because it would have stood inside the block:
+
+```c
+if (last_test_failed) {
+    jump_to_the_end;
+    jump_to_the_end;
+}
+do_the_most_important_test;
+```
 :::
 
 ::: in-firmware Two limits are better than one
 A real thermostat does not use the same temperature for switching on and off. Imagine the limit is 20, and it is almost exactly 20 degrees in the room. The measurement jumps between 19.9 and 20.1, and the heating would switch on and off every few seconds. That damages it.
 
-So there are two limits: on below 19, off above 21, and in between nothing changes. This is called *hysteresis*. In C, a variable such as `heating_on` remembers the state, and an `if` changes it only at the two limits:
+So there are two limits: on below 19, off above 21, and in between nothing changes. This is called *hysteresis*:
+
+```flow alt="Is it below 19 degrees? Yes: switch the heating on. No: is it above 21 degrees? Yes: switch it off. No: change nothing. If it was on, it stays on, and if it was off, it stays off."
+Below 19 degrees? -yes-> Switch the heating on
+Below 19 degrees? -no-> Above 21 degrees? -yes-> Switch the heating off
+Above 21 degrees? -no-> Change nothing: on stays on, off stays off
+```
+
+In C, a variable such as `heating_on` remembers the state, and an `if` changes it only at the two limits:
 
 ```c
 if (temperature < 19) {

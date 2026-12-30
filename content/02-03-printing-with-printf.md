@@ -1,6 +1,6 @@
 # Printing with printf
 
-Two receipts, the same three numbers. Which one would you rather read?
+Here are two bills from a café, with the same three prices. Which one would you rather read?
 
 ```c file=receipts.c
 #include <stdio.h>
@@ -127,7 +127,7 @@ why: Read the format string from left to right: `%d`, then `%%`, then `\n`.
 
 ## Width: columns that line up [Core]
 
-Between the `%` and the letter, you can write a number. It is the **width**: the smallest number of places that the value should take. If the value is shorter, `printf` adds
+Between the `%` and the letter, you can write a number. It is the **width**: the smallest number of places that the value should take. (A place is the room for one character on the screen.) If the value is shorter, `printf` adds
 spaces *in front of* it.
 
 The places reserved in this way are called a *field*. In the next program, the `|` signs show where each field begins and ends:
@@ -154,7 +154,7 @@ int main(void)
 |12345|
 ```
 
-Go through the lines one by one. The `-` and the `0` in front of the width are called **flags**. A flag switches on a special behaviour:
+The first line has no width, so the number takes just the two places that it needs. For the other lines, this table shows what happens. The `-` and the `0` in front of the width are called **flags**. A flag switches on a special behaviour:
 
 | Specifier | Effect |
 |---|---|
@@ -168,7 +168,7 @@ If a column does not line up, put a `|` before and after the specifier for a mom
 it works.
 :::
 
-The last line is important. **The width is a minimum. `printf` never cuts a number.** A wrong number would be worse than an ugly column.
+The last line of the program is important. **The width is a minimum. `printf` never cuts a number.** A wrong number would be worse than an ugly column.
 
 Texts have a width as well. Usually you want texts on the left and numbers on the right:
 
@@ -192,7 +192,7 @@ Madrid        667
 La Paz       3640
 ```
 
-The first line uses the same widths as the others, so the headings stand above their columns. (The numbers say how high each city lies above the sea, roughly. Amsterdam lies a
+In each format string, there is a space between `%-10s` and `%6d`. It is ordinary text, so it is printed, too, and it separates the columns. The first line uses the same widths as the others, so the headings stand above their columns. (The numbers say how high each city lies above the sea, roughly. Amsterdam lies a
 little below it.)
 
 A common use of the zero is the time of day. The time five minutes after nine is written `09:05`, not `9:5`:
@@ -218,7 +218,7 @@ int main(void)
 
 ## Precision: digits after the point [Core]
 
-`%f` prints six digits after the decimal point, whether you need them or not. A point and a number in front of the `f` change that. This is the **precision**:
+`%f` prints six digits after the decimal point, whether you need them or not. To change that, write a point and a number in front of the `f`, such as `%.2f`. This is the **precision**, the number of digits after the point:
 
 ```c file=precision.c
 #include <stdio.h>
@@ -242,7 +242,9 @@ int main(void)
 |    3.14|
 ```
 
-Look at the fourth line. 9.96 with one digit after the point becomes 10.0. `printf` *rounds* to the nearest value. It does not cut. The value itself does not change, only the way it is shown.
+With `%.0f`, there are no digits after the point, and then the point itself is left out as well.
+
+Look at the fourth line. 9.96 with one digit after the point becomes 10.0. `printf` *rounds*: 9.96 is nearer to 10.0 than to 9.9. It does not simply cut off the 6. The value itself does not change, only the way it is shown.
 
 The last line uses width and precision together. `%8.2f` means: eight places altogether, two of them after the point. The point takes a place, too.
 
@@ -266,7 +268,7 @@ why: Width is the total number of places. The precision is a part of it.
 
 ## When text and values do not fit [Core]
 
-`printf` believes what the format string says. If you promise a whole number with `%d` and hand over something else, it does not check. In terms of C, the behaviour is undefined: the
+`printf` does not check whether the values fit the letters. If the format string contains a `%d`, it expects a whole number, whatever you really give it. In terms of C, the behaviour is undefined: the
 rules promise nothing at all.
 
 Luckily, GCC checks for you when it compiles, because `-Wall` includes `-Wformat`:
@@ -300,22 +302,24 @@ This program compiles, because it is only a warning. What it prints is not 4, an
 The other direction is wrong as well: `printf("%f\n", 5);` does not print 5.000000. For `%f`, you need `5.0`.
 
 ::: bug-story The network that switched off the Wi-Fi
-Every Wi-Fi network has a name, and its owner can choose any text. In June 2021, a security researcher called his own network `%p%s%s%s%s%n`. Then he connected his
-iPhone to it. From then on, the Wi-Fi of his phone did not work any more, with no network at all. It only came back after he had reset all network settings.
+Every Wi-Fi network has a name, and its owner can choose any text. In June 2021, a man whose job is to look for mistakes in software called his own network `%p%s%s%s%s%n`. Then he connected his
+iPhone to it. From then on, the Wi-Fi of his phone did not work any more, with no network at all.
 
 What had happened in the phone?
 
 1. A program in the phone wanted to write a message that contains the name of the network.
-2. The right way is a gap for the name, with the name as its value: `printf("%s", name)`. Then the name is only text.
-3. But somewhere, the name itself stood in the place of the *format string*, as in `printf(name)`.
-4. So the program looked for gaps in the name, and found six of them. (`%p` and `%n` are specifiers, too.) There were no values for them. The program read
-   whatever stood in memory, and crashed.
+2. A variable can hold a text, too, and you will learn that in Part 5. Suppose that the name of the network is in a variable called `name`. Then the right way is a gap for it: `printf("%s\n", name);`. Whatever the name
+   is, it is only a value.
+3. But the program in the phone used the name itself as the *format string*, as in `printf(name);`.
+4. So it looked for gaps in the name, and found six of them. (`%p` and `%n` are specifiers, too.) There were no values for them. This is the undefined behaviour from above: the program read
+   from places in memory that it must not use, and the operating system of the phone stopped it.
+5. The phone remembers the names of its networks. So the program found the same name again at each new start, and was stopped again. Only when the owner deleted all network settings, the Wi-Fi came back.
 
-Apple repaired it in July 2021. The lesson is a rule for all your programs: a text that comes from outside never belongs in the first place of `printf`. Write `printf("%s\n", name);`, never `printf(name);`.
+Apple, which makes the iPhone, repaired it in July 2021. The lesson is a rule for all your programs: a text that comes from outside, such as a name that somebody has typed, must never be the format string. Write `printf("%s\n", name);`, never `printf(name);`.
 :::
 
 ::: in-firmware Printing is expensive on a small chip
-A complete `printf` needs many kilobytes of machine code, and a chip may have only 32 in total. So firmware often uses a smaller version of it. Some of those leave out `%f`, unless you ask for it, and
+The machine code of a complete `printf` takes up many thousands of bytes, and a small chip may have room for only 32,000 bytes of program. So firmware often uses a smaller version of it. Some of those leave out `%f`, unless you ask for it, and
 you see nothing where the number should be. If the output of a chip is missing its decimal numbers, this is the first thing to check. Often there is no screen either: the text goes over a wire to your
 PC. That is the topic of [the chapter on UART](17-08-uart.md).
 :::
@@ -373,7 +377,8 @@ percent.c:5:18: warning: format ‘%d’ expects a matching ‘int’ argument [
       |                  int
 ```
 
-**Why:** after a `%`, `printf` looks for a letter. A space may stand in between, because it is one of the rarer flags. The next thing that `printf` finds is the `d` of "done". So it wants a whole number, and there is none.
+**Why:** after a `%`, `printf` looks for a letter. A space may stand in between: it is a flag, though a rare one. So `printf` reads the `%`, the space and the `d` of "done" as one specifier, `% d`. That is why the message speaks of `%d`. It wants a
+whole number, and there is none.
 
 **Fixed:**
 
@@ -414,7 +419,7 @@ Tea    3
 Cake  12
 ```
 
-**What you see:** today it looks fine. Change the price of tea to 10, and the column is crooked.
+**What you see:** today it looks fine. But the two numbers are prices, and prices change. If tea costs 10, the column is crooked.
 
 **Why:** the spaces in the text are fixed, but the numbers are not all equally long.
 
@@ -442,7 +447,7 @@ Some shorter ones:
 
 There are three more flags. `+` prints a sign for positive numbers, too. A space leaves room where the sign would be. And `#` writes `0x` in front of a hex number.
 
-A `*` in place of the width takes the width from the values. The precision has a meaning for the other letters as well: for `%d` it is the smallest number of digits, and for `%s` the *largest* number of characters. So a text
+With a `*` in place of the width, `printf` takes the width from the values. It needs two values then: first the width, and then the number. The precision has a meaning for the other letters as well: for `%d` it is the smallest number of digits, and for `%s` the *largest* number of characters. So a text
 can be cut, but only if you ask for it.
 
 ```c file=more-flags.c
@@ -493,15 +498,15 @@ Hello
 6
 ```
 
-The second statement shows something you may not expect: `printf` hands back a number, just as `main` does. It is the number of characters that were printed, here five letters and the new line. Nearly everybody ignores it. If printing
+The line `int count = printf("Hello\n");` does two things. First `printf` prints, as always. Then it hands back a number, which is stored in `count`. So `printf` hands back a number, just as `main` does. It is the number of characters that were printed, here five letters and the new line. Nearly everybody ignores it. If printing
 fails, for example because the disk is full, the number is negative.
 
 ## %x and the sign [Expert]
 
 Strictly speaking, `%x` expects an `unsigned int`, a whole number type without negative values, which you will meet in [Part 4](04-06-integer-types-and-limits.md). Giving it a non-negative `int`, such as 255, works on every common system, and most C
-programmers do it. GCC accepts it silently, unless you add `-Wformat-signedness`. In code that has to be strictly correct, convert the value first.
+programmers do it. GCC accepts it silently, unless you add `-Wformat-signedness`. In code that has to be strictly correct, use a value of the type `unsigned int`.
 
-There are more letters than this chapter shows, for example `%e` and `%g` for very large and very small numbers, `%p` for addresses and `%u` for `unsigned int`. Larger types need extra letters in front, such as `%ld`. Each comes with its type, and
+There are more letters than this chapter shows, for example `%e` and `%g` for very large and very small numbers, `%p` for addresses and `%u` for `unsigned int`. There are also types for larger numbers than `int`, and they need extra letters, such as `%ld`. You will learn each of these letters together with its type, and
 [an appendix](90-03-printf-and-scanf-formats.md) collects them all.
 
 ## Exercises [Core]
@@ -622,7 +627,7 @@ Ice cream     12.25
 :::
 
 ::: exercise 3 Repair the weather report
-This program should print the three lines below. It has four mistakes, and GCC warns about all of them. Save it as `ex3.c`.
+This program should print the three lines below. It has four mistakes in three lines, and GCC gives one warning for each line. Save it as `ex3.c`.
 
 ```
 Temperature: 18.5 degrees
@@ -646,7 +651,8 @@ int main(void)
 ```
 
 ::: hint
-Go from message to message. Which kind of value does each gap get? In the last line, check the order as well.
+Go from message to message. Which kind of value does each gap get? The message about an "unknown conversion type character" means a single `%`: after it comes the `\n`, and `printf` does not know a specifier like that. The last line
+has two mistakes.
 :::
 
 ::: hint

@@ -1,8 +1,17 @@
 # Combining conditions
 
-Was the year 1900 a leap year? Many people say yes, because 1900 can be divided by 4. The spreadsheet program Excel says so, too. It is wrong, and Microsoft knows it.
+A leap year has a 29 February. Was 1900 a leap year? Many people say yes, because 1900 can be divided by 4. The program Excel, which millions of people use for tables with numbers, says so, too. It is wrong, and Microsoft, which makes Excel, knows it.
 
-The full rule has three parts: a year is a leap year if it can be divided by 4, *but not* by 100, *except* if it can also be divided by 400. One simple comparison is not enough for that. You need a way to join several of them, and at the end of this chapter, you will put the whole rule into one line.
+The full rule has three parts:
+
+```flow alt="Can the year be divided by 4? No: not a leap year. Yes: can it be divided by 100? No: a leap year. Yes: can it be divided by 400? Yes: a leap year. No: not a leap year."
+Can the year be divided by 4? -no-> Not a leap year, such as 2026
+Can the year be divided by 4? -yes-> Can it be divided by 100? -no-> A leap year, such as 2024
+Can it be divided by 100? -yes-> Can it be divided by 400? -yes-> A leap year, such as 2000
+Can it be divided by 400? -no-> Not a leap year, such as 1900
+```
+
+One simple comparison is not enough for that. You need a way to join several of them, and at the end of this chapter, you will put the whole rule into one line.
 
 ::: goals
 - Join conditions with "and", "or" and "not"
@@ -107,9 +116,10 @@ If you ask "Is it cold *and* is the window closed?", and it is not cold, you do 
 
 This is called **short-circuit evaluation**, and C guarantees it. The left side always comes first.
 
-```flow alt="Is a true? If no, the result of a and b is 0, and b is not looked at. If yes, b decides."
-a true? -no-> Result 0, b is never looked at
-a true? -yes-> b decides
+```flow alt="How a and b is worked out. Is a true? No: the result is 0, and b is never looked at. Yes: is b true? No: the result is 0. Yes: the result is 1."
+`a && b`: first `a` -> Is `a` true? -no-> Result 0, and `b` is never looked at
+Is `a` true? -yes-> Is `b` true? -no-> Result 0
+Is `b` true? -yes-> Result 1
 ```
 
 It saves time, but that is not the main point. It lets the left side *protect* the right side:
@@ -204,9 +214,13 @@ int main(void)
 Trace it for 1900: the remainder with 4 is 0, so true. The remainder with 100 is 0 as well, so the second part is false, and with it the whole bracket. 1900 % 400 is 300, so the last part is also false. The result is 0. Now try it on paper with 2000, 2024 and 2026.
 
 ::: fun-fact The leap year that never was
-If you type 29 February 1900 into Excel, it accepts this day, although it never existed. The reason is history. In the 1980s, the leading spreadsheet program was Lotus 1-2-3, and it treated 1900 as a leap year. Excel had to work with files from that program, so it copied the behaviour, mistake included.
+If you type 29 February 1900 into Excel, it accepts this day, although it never existed. Why?
 
-Microsoft explains on its website why it has not been repaired: nearly all dates in existing files would shift by one day. A wrong condition can become so old that nobody dares to touch it.
+1. In the 1980s, most people used another program for tables, Lotus 1-2-3. Its programmers had treated 1900 as a leap year.
+2. Then Microsoft made Excel. It wanted people to change to Excel and to take their old files with them. In both programs, a date is stored as a number: the number of days since the beginning of 1900.
+3. If Excel had calculated correctly, it would have shown nearly all dates in the old files one day off. So Microsoft copied the mistake on purpose.
+
+It is still there today. Microsoft explains on its website why: now there are countless Excel files, and a repair would shift their dates by one day.
 :::
 
 ## Choosing a value [Core]
