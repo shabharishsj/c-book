@@ -156,7 +156,7 @@ are all lines usable? -no-> warn, start values for the bad lines
 
 The tests move out of the thermostat. They get a `main` of their own, in the folder `ex1/tests/`. A first test for `storage` can look like this:
 
-```c part
+```c file=first-test.c with="storage.c device.c history.c"
 #include <assert.h>
 #include <stdio.h>
 #include "storage.h"
@@ -177,11 +177,16 @@ int main(void)
 }
 ```
 
+```output for=first-test.c
+All tests passed.
+```
+
 A program can only have one `main`. So name the files that belong to the test program, and leave out `ex1.c`. You are in the folder `ex1`:
 
 ```console setup="mkdir tests; mv tests.c tests/"
 $ gcc -std=c17 -Wall -Wextra -I. tests/tests.c storage.c device.c history.c -o run-tests
 $ ./run-tests
+All tests passed.
 ```
 
 `-I.` says: also look for header files in the current folder. Without it, `tests/tests.c` would not find `storage.h`, because it lies one folder higher.
