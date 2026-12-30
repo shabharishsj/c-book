@@ -165,7 +165,7 @@ int main(void)
 5 1 4 1 3
 ```
 
-Without an array, you could not solve this problem for any number of values. The program has to remember *all* of them until it knows the last one.
+Change `COUNT` to 500, and the program works for 500 numbers, without any other change. With single variables, that would be hopeless, because the program has to remember *all* values until it knows the last one.
 
 ## Initialising [Core]
 
@@ -208,7 +208,7 @@ int main(void)
 
 The size of all, divided by the size of one: that is the number of elements. If you add 17 to the list, everything else adapts by itself. (`size_t` is the unsigned type of `sizeof`, as you know from [Part 4](04-06-integer-types-and-limits.md). That is why `i` has this type here, too.)
 
-Remember one restriction for the next chapter: this works only where the array was *declared*. In a function that you hand the array to, it gives a wrong number.
+One warning in advance: this works only in the function in which the array was declared. If you hand an array to another function, `sizeof` gives a wrong number there. The next chapter shows why.
 
 ```quiz
 Q: `int a[10] = {5};` What does `a[9]` contain?
@@ -234,7 +234,7 @@ int main(void)
         total += a[i];
     }
     printf("The loop has ended.\n");
-    return total > 1000000;
+    return total > 1000000;    /* only so that total is used */
 }
 ```
 
@@ -252,7 +252,7 @@ With the tools of [the last chapter](05-01-find-your-crash.md), it takes a secon
 too-far.c:9:19: runtime error: index 5 out of bounds for type 'int [5]'
 ```
 
-"index 5 out of bounds for type 'int [5]'". It cannot be said more clearly. So from now on, compile everything that uses arrays with `-g -fsanitize=address,undefined`.
+"index 5 out of bounds for type 'int [5]'". It cannot be said more clearly. So from now on, compile everything that uses arrays with `-g -fsanitize=address,undefined`. (This message comes from the part called `undefined`. It knows the size of the array. The part called `address` watches the memory, and finds cases in which the size is not known.)
 
 If an index comes from outside, for example from a user, check it *before* you use it:
 
@@ -335,7 +335,7 @@ int main(void)
         squares[i] = i * i;
     }
     printf("Five squares are stored.\n");
-    return squares[1] - 1;
+    return squares[1] - 1;     /* only so that squares is used */
 }
 ```
 
@@ -377,7 +377,7 @@ The tallest person has number 3.
 
 **What you see:** number 3 with 178 cm, although number 1 has 182 cm.
 
-**Why:** `tallest` contains an *index*, but it is compared with a *height*. 178 is larger than the index 1.
+**Why:** `tallest` contains an *index*, but it is compared with a *height*. Every height is larger than 0, 1 or 2, so the condition is true each time, and the last person always wins.
 
 **Fixed:** `if (heights[i] > heights[tallest])`
 
@@ -442,7 +442,7 @@ If you go on without a name after a designated value, counting goes on from ther
 - The size must be a constant expression above 0. An array of size 0 is an extension of GCC, and `-Wpedantic` warns about it. If the size is a variable, it is a variable-length array, with rules of its own.
 - `{}` as an initialiser, with nothing in it, is allowed only from C23 on. In C17, write `{0}`.
 - The order in which the expressions in an initialiser are worked out is not specified. So do not put anything with a side effect there.
-- The largest possible array is limited by `size_t`, and practically by the place where it lies. A local array of 10 million `int`s is too much for the usual stack of 8 MB, and the program crashes when it enters the function. For large tables, use `static`, or the dynamic memory of Part 7.
+- The largest possible array is limited by `size_t`, and practically by the place where it lies. A local array of 10 million `int`s is too much for the [stack](04-05-recursion.md), the memory for local variables, which usually has 8 MB, and the program crashes when it enters the function. For large tables, use `static`, or the dynamic memory of Part 7.
 - An index can have any integer type. But calculate it in a type that is large enough: with `unsigned int`, `i - 1` for `i = 0` gives a huge number and not -1.
 
 ## Exercises [Core]
@@ -622,7 +622,7 @@ int main(void)
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that counts how often each number was thrown with a dice. It reads numbers from 1 to 6 until something else comes, for example 0. Then it prints a line for each number, with one `*` for each throw:
+Write a program `ex4.c` that counts how often each number was thrown with a dice. It reads numbers from 1 to 6. Anything else, such as 0, 7 or a word, ends the input. Then it prints a line for each number, with one `*` for each throw:
 
 ```
 Throws (0 to end): 3 6 3 1 0

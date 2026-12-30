@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 05-03** (Arrays and functions), after the newbie review of 05-02 (drafted, passes the check).
+**Write 05-04** (Grids), after the newbie review of 05-03 (drafted, passes the check).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 The thermostat project of 05-99 starts from the solution of 04-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 05-03, Walter Bright, C's Biggest Mistake, 2009: digitalmars.com/articles/C-biggest-mistake.html
 - 05-02, Heartbleed, April 2014: heartbleed.com, owasp.org/www-community/vulnerabilities/Heartbleed_Bug, en.wikipedia.org/wiki/Heartbleed
 - 05-01, Deep Space 1 Remote Agent, May 1999: jpl.nasa.gov/news/remote-agent-experiment-meets-all-objectives, ai.jpl.nasa.gov rax-results-isairas99.pdf
 - 04-99, Therac-25, 1985-87: Leveson and Turner 1993, classes.cs.uchicago.edu/archive/2022/spring/33100-1/papers/therac25.pdf
@@ -375,7 +376,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 ### Part 5: Arrays and strings
 - 05-01-find-your-crash | Find your crash | reviewed
   - Note: Before arrays, give a short "find your crash" recipe: -g, sanitizers, GDB basics.
-- 05-02-arrays | Arrays | todo
+- 05-02-arrays | Arrays | reviewed
 - 05-03-arrays-and-functions | Arrays and functions | todo
 - 05-04-grids | Grids | todo
 - 05-05-strings | Strings | todo

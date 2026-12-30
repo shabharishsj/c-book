@@ -182,10 +182,10 @@ Before finishing a chapter, check its text against its lines here and update the
 05-01 | reviewed | recipe before arrays: -g
 05-01 | reviewed | sanitizers, first use
 05-01 | reviewed | GDB basics
-05-02 | todo | 1D arrays
-05-02 | todo | array initialisers
-05-02 | todo | out-of-bounds access
-05-02 | todo | counting elements with sizeof
+05-02 | reviewed | 1D arrays
+05-02 | reviewed | array initialisers
+05-02 | reviewed | out-of-bounds access
+05-02 | reviewed | counting elements with sizeof
 05-03 | todo | array-to-pointer decay, first look
 05-03 | todo | passing an array and its length
 05-03 | todo | sum, find and maximum patterns

@@ -8,5 +8,5 @@ int main(void)
         squares[i] = i * i;
     }
     printf("Five squares are stored.\n");
-    return squares[1] - 1;
+    return squares[1] - 1;     /* only so that squares is used */
 }

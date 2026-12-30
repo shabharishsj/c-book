@@ -67,15 +67,19 @@ So a crash is good news, in a way. The mistake did not remain hidden. But where 
 
 Machine code knows no lines and no names. The option `-g` tells GCC to put a table into the program: this instruction belongs to that line, and this place in memory to that variable. It does not change what the program does. It only makes the file larger. From now on, always compile with `-g` when you are looking for a mistake.
 
-You already know [the sanitizer for undefined behaviour](02-08-when-c-makes-no-promise.md). There is a second one, which watches over the memory. It is called **AddressSanitizer**. You switch on both together:
+You already know [the sanitizer for undefined behaviour](02-08-when-c-makes-no-promise.md). There is a second one, which watches over the memory. It is called **AddressSanitizer**. You switch on both together.
 
-```
-gcc -std=c17 -Wall -Wextra -Wpedantic -g -fsanitize=address,undefined sweets.c -o sweets
-```
+Now the program reports the crash itself. (The additions behind `./sweets` only make sure that you see the first six lines of the report and nothing else.)
 
-Now the program reports the crash itself:
-
-```output for=sweets.c tool=sanitizer match="division by zero[\s\S]*ERROR[\s\S]*#0 .*sweets\.c:5[\s\S]*#1 .*sweets\.c:13" lines=1-9
+```console match="sweets\.c:5:\d+: runtime error: division by zero[\s\S]*#0 .*sweets\.c:5[\s\S]*#1 .*sweets\.c:13"
+$ gcc -std=c17 -Wall -Wextra -Wpedantic -g -fsanitize=address,undefined sweets.c -o sweets
+$ ./sweets 2>&1 >/dev/null | head -n 6
+sweets.c:5:19: runtime error: division by zero
+AddressSanitizer:DEADLYSIGNAL
+=================================================================
+==128898==ERROR: AddressSanitizer: FPE on unknown address 0x5b1ecdfed25e (pc 0x5b1ecdfed25e bp 0x7ffc62191a50 sp 0x7ffc62191a30 T0)
+    #0 0x5b1ecdfed25e in share ~/05-01-find-your-crash/sweets.c:5
+    #1 0x5b1ecdfed28d in main ~/05-01-find-your-crash/sweets.c:13
 ```
 
 Here it is: file `sweets.c`, line 5, "division by zero". Below it, AddressSanitizer begins its own report. (Here you see only the first lines of it. The long numbers with `0x` are addresses, and you can ignore them.) In such a report, look for three things only:

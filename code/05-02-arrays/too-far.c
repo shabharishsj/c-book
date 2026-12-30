@@ -9,5 +9,5 @@ int main(void)
         total += a[i];
     }
     printf("The loop has ended.\n");
-    return total > 1000000;
+    return total > 1000000;    /* only so that total is used */
 }
