@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Review 08-10 and 08-99** (drafted, both pass the check), browser check and tables for Part 8, then write 09-01.
+**Review 08-10 and 08-99** (drafted, both pass the check), then write 09-01.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat (v5, 09-99) starts from the solution of 08-99. No warm-up; include true stories.
 
@@ -183,7 +183,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - Kit: only Edge was tried with pages opened from disk; Firefox, Safari and a screen reader
   were not. QEMU has not run a program yet (needed before Part 16).
 
-- Browser checks of Parts 1 to 7, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
+- Browser checks of Parts 1 to 8, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
   mode and phone width were fine in the built-in browser.
 - 06-14: line endings and encodings on Windows and the MSVC option /utf-8 are described, not run.
 - 01-08: Clang and MSVC are described, not run (not installed).
@@ -273,6 +273,15 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | cache | kitchen cupboard and supermarket | the hardware decides what is in the cupboard | 07-08 |
 | hex dump | a contact sheet of photographs | one must know what to expect | 07-99 |
 | structure | a printed index card, filled in | no notes in the margin | 08-01 |
+| structure as parameter | a card, a photocopy or a note where the card lies | a copied note leads to the same drawer | 08-02 |
+| start values | a form with labels | even a nameless slip lies somewhere and disappears | 08-03 |
+| enum and flags | rotary switch of an oven, row of light switches | `=` presses all others up | 08-04 |
+| union | a box with a label | a wrong label is not noticed | 08-05 |
+| padding | suitcases on a shelf with marks | the compiler never moves them closer | 08-06 |
+| bit-fields | a pill box | the order of the compartments is not written on it | 08-07 |
+| opaque type | a cloakroom with numbers | only protects against honest people | 08-08 |
+| flexible member | a car with a trailer | the trailer cannot be uncoupled | 08-09 |
+| memory pool | a stack of trays in a canteen | the old soup is still on the tray | 08-10 |
 | fixing the first error | following directions through a town; after one wrong turn all later steps look wrong | GCC tries to find its way back | 01-05 |
 | binary | light switches with 8, 4, 2, 1 painted above | memory loses its bits without power; bits do not say what they mean | 01-06 |
 | planning | a drawing before the house | code is easier to change than a house | 01-07, 01-99 |
@@ -357,6 +366,15 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 07-08 | cache, cache line, locality, virtual and physical address, page, `clock()` |
 | 07-99 | hex dump, `fread` (first use) |
 | 08-01 | `struct`, member, tag, dot, array of structures |
+| 08-02 | `->`, struct as copy or address, shallow and deep copy, `struct int_list` with functions |
+| 08-03 | designated initialiser, compound literal, `typedef`, namespace of tags |
+| 08-04 | `enum` type, flag, `1u << n`, `-Wswitch`, table of names, [Deeper] state machine as a table |
+| 08-05 | `union`, tagged union, anonymous member, [Deeper] looking at bits, [Expert] trap representation |
+| 08-06 | padding, `offsetof`, `packed`, AoS and SoA, serialising by hand, ABI (named) |
+| 08-07 | bit-field, unit, memory location |
+| 08-08 | incomplete type, opaque type, handle, linked list, `next` |
+| 08-09 | flexible array member, `container_of`, intrusive list, `#define` with parameters (only used) |
+| 08-10 | memory pool, free list, chunk, pattern filling, [Deeper] handle with generation |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -430,6 +448,15 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 07-07 | read numbers from bytes with memcpy or shifts | it works on my PC, so it is right | broken program |
 | 07-08 | neighbours come along for free | addresses in a program are real | demo |
 | 08-01 | what belongs together goes into one type | two arrays side by side stay together | broken program |
+| 08-02 | structures are copied; pointer on the left: arrow | a copy also copies what a pointer leads to | question |
+| 08-03 | names in start values survive a shuffle | `typedef` creates a new type | broken program |
+| 08-04 | one of several: `==`; one of many flags: `&` | flags count 1, 2, 3, 4 | demo |
+| 08-05 | set label and content together | a union knows which member is valid | question |
+| 08-06 | largest alignment first; size is a multiple of it | `memcmp` compares structures | numbers |
+| 08-07 | not for files, networks, registers | `int x : 1` can be 1 | broken program |
+| 08-08 | remember `next`, then free | `sizeof` works on an announced type | question |
+| 08-09 | request `sizeof *p + n`; back with `offsetof` in bytes | `*b = *a` copies the flexible part | code to read |
+| 08-10 | free blocks remember each other | sanitizers find mistakes in a pool | scenario |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
