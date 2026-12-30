@@ -157,7 +157,7 @@ int main(void)
 Morning star, E
 ```
 
-`planets` is an array of 4 *pointers*. The letters do not lie in it. They lie somewhere else, each text in its own place:
+`planets` is an array of 4 *pointers*. The letters do not lie in it. They lie somewhere else, each text in its own place, in the area for data that live as long as the program (*static*):
 
 ```memory-diagram title="Four addresses, and four texts somewhere else"
 # The array contains only addresses
@@ -242,7 +242,7 @@ You now know two ways to store several texts:
 | | `char list[4][8]` | `const char *list[4]` |
 |---|---|---|
 | contains | the letters themselves | addresses of texts |
-| memory | 4 x 8 = 32 bytes, always | 4 x 8 = 32 bytes for the addresses, and the texts as well |
+| memory | 4 rows of 8 letters: 32 bytes, always | 4 addresses of 8 bytes each, and the texts as well |
 | length of a text | at most 7 letters | as long as you like, each one different |
 | change letters | yes | no, if they are texts in quotes |
 | exchange two entries | copy all letters | exchange two addresses |
@@ -313,10 +313,10 @@ the end is NULL: 1
 
 Everything arrives as text, the 42 as well. How to make numbers out of it safely comes in [Safe input](06-13-safe-input.md), and [Part 9](09-20-arguments-and-environment.md) shows how real programs deal with options.
 
-Now you can understand the story from the beginning. Normally, `argc` is at least 1. But a program that starts another one may hand over an *empty* list. Then `argc` is 0, `argv[0]` is `NULL`, and `argv[1]` lies outside of the array. `pkexec` read it without checking `argc`. So: never touch `argv[i]` without having compared `i` with `argc`.
+Now you can understand the story from the beginning. Normally, `argc` is at least 1. But a program that starts another one may hand over an *empty* list. Then `argc` is 0, `argv[0]` is `NULL`, and `argv[1]` lies outside of the array. Directly behind the array lies the list with the settings of the user, so `argv[1]` was the first setting. `pkexec` read it without checking `argc`, took it for the name of a program, and wrote a corrected version back to the same place. In this way, an attacker could smuggle in a forbidden setting. So: never touch `argv[i]` without having compared `i` with `argc`.
 
 ::: in-firmware Tables of texts in a menu
-A device with a small display often has a menu: `static const char *const menu[] = {"Start", "Settings", "Info"};`. Two `const`: neither the letters nor the addresses change. Because of the second one, the table itself can also stay in the large flash memory. If it is missing, the addresses are copied into the RAM at the start. With hundreds of texts in five languages, that makes several kilobytes.
+A device with a small display often has a menu: `static const char *const menu[] = {"Start", "Settings", "Info"};`. Two `const`: neither the letters nor the addresses change. Because of the second one, the table itself can also stay in the large memory for the program. If it is missing, the addresses are copied into the small working memory when the device starts, since they could change. With hundreds of texts in five languages, that makes several kilobytes.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -395,7 +395,7 @@ Some shorter ones:
 - **`char *names[3];` and then `scanf("%s", names[0])`.** The array contains three wild addresses, and no room for letters.
 - **`planets[1][0] = 'v';`.** The texts in quotes must not be changed. With `const char *`, the compiler notices.
 - **`argv[1]` without a check.** If the user types nothing, it is `NULL`, and with an empty list, it is even further outside.
-- **`*pp++`.** This moves `pp`, not `*pp`. You need `(*pp)++`.
+- **`*pp++`.** The `++` behind the name comes before the star, so this moves `pp` itself. To move the pointer to which `pp` points, you need `(*pp)++`.
 
 ::: wondering
 **Are there three stars?** It is possible, but rare: a function that changes a list of texts of its caller. Four or more are a sign that something should be built differently.
@@ -406,7 +406,7 @@ Some shorter ones:
 :::
 
 ::: tip One star at a time
-If you meet an expression such as `(*list)[i]` or `*list[i]`, write the type next to each step. `list` is a `char **`. `list[i]` is a `char *`. `*list[i]` is a `char`. Each star and each pair of brackets takes away exactly one star from the type.
+If you meet an expression such as `*list[i]`, write the type next to each step. `list` is a `char **`. `list[i]` is a `char *`, the text number `i`. `*list[i]` is a `char`, the first letter of this text. Each star and each pair of brackets takes away exactly one star from the type. With `(*list)[i]`, the star comes first: the first text, and of it, the letter number `i`.
 :::
 
 ::: fun-fact A question of good taste
@@ -453,8 +453,7 @@ This has the same strength and the same weakness as with strings: no number has 
 - The standard names two forms of `main`: `int main(void)` and `int main(int argc, char *argv[])`. Compilers may allow others, such as a third parameter for the environment variables.
 - `argc` may be 0, and `argv[argc]` is always a null pointer. The Linux kernel has made sure since 2022 that a program is never started with an empty list: it puts an empty text in there.
 - The texts in `argv` may be changed, and the parameters `argc` and `argv` themselves as well. The standard guarantees it.
-- A `char **` does not turn into a `const char **` by itself. The reason was in [the last chapter](06-05-const-correctness.md). For `print_all(argv)`, you would need a cast.
-- A `void *` can point to anything, but `void **` can only point to a `void *`. An `int **` does not turn into a `void **` by itself.
+- A `char **` does not turn into a `const char **` by itself. The reason was in [the last chapter](06-05-const-correctness.md). For a function with the parameter `const char *texts[]`, the call with `argv` would need a cast.
 
 ## Exercises [Core]
 

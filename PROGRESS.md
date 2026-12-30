@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 06-07** (Reading declarations), after the newbie review of 06-06 (drafted, passes the check).
+**Write 06-08** (Function pointers), after the newbie review of 06-07 (drafted, passes the check).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 06-99 is a word counter (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 06-07, Ritchie on declarations: read in csapp.cs.cmu.edu/2e/docs/chistory.html (Critique); Stroustrup's "experiment that failed": quoted in dev.to/pauljlucas/musings-on-c-c-declarations-169o
 - 06-06, PwnKit, January 2022: qualys.com/2022/01/25/cve-2021-4034/pwnkit.txt; Torvalds on good taste, TED 2016: github.com/mkirchner/linked-list-good-taste, linuxfoundation.org press release
 - 06-05, Ritchie on noalias, March 1988: astro.princeton.edu/~rhl/dmr-on-noalias.html, tuhs.org/Usenet/comp.std.c/1989-October/001953.html
 - 06-04, sizeof of an array parameter in the Linux kernel, September 2015: lkml.org/lkml/2015/9/3/428, lore.kernel.org/netdev/1441369488.1971.1.camel@sipsolutions.net/T
@@ -416,7 +417,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 06-03-pointer-arithmetic | Pointer arithmetic | reviewed
 - 06-04-arrays-versus-pointers | Arrays versus pointers | reviewed
 - 06-05-const-correctness | Const correctness | reviewed
-- 06-06-pointers-to-pointers | Pointers to pointers | todo
+- 06-06-pointers-to-pointers | Pointers to pointers | reviewed
 - 06-07-reading-declarations | Reading declarations | todo
 - 06-08-function-pointers | Function pointers | todo
 - 06-09-void-pointers | Void pointers | todo

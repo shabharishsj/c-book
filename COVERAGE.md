@@ -223,9 +223,9 @@ Before finishing a chapter, check its text against its lines here and update the
 06-04 | reviewed | array parameters with static
 06-05 | reviewed | const correctness
 06-05 | reviewed | pointer to const vs const pointer
-06-06 | todo | double pointers
-06-06 | todo | arrays of strings with pointers
-06-06 | todo | ragged vs 2D
+06-06 | reviewed | double pointers
+06-06 | reviewed | arrays of strings with pointers
+06-06 | reviewed | ragged vs 2D
 06-07 | todo | reading declarations
 06-07 | todo | pointer to array vs array of pointers
 06-07 | todo | variably modified types
