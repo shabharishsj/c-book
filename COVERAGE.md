@@ -579,8 +579,8 @@ Before finishing a chapter, check its text against its lines here and update the
 13-09 | reviewed | signals
 13-09 | reviewed | sig_atomic_t
 13-09 | reviewed | what a handler may do
-13-10 | todo | setjmp/longjmp
-13-10 | todo | which variables survive
+13-10 | reviewed | setjmp/longjmp
+13-10 | reviewed | which variables survive
 13-11 | todo | C11 threads
 13-11 | todo | data races
 13-11 | todo | mutexes
