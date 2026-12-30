@@ -26,7 +26,8 @@ Open them in a browser. The colours and sizes are in the <style> of each file.
    the router story in 10-08). Make one sample of each and show it before using it in the book.
 
 ## For each chapter
-1. Read it. Clear up what fails the "Clear comes before short" rule in VOICE.md.
+1. Read it. Clear up what fails the "Clear comes before short" rule in VOICE.md. The target is the
+   clearness of Part 10, which the reader approved. VOICE.md names passages to use as a model.
 2. `build.py --reader-view ID`, copy it to tools/tmp/reader-ID.md, and send it to a fresh newbie. In the
    request: first read .claude/agents/newbie.md, then the reader view; list only the terms that
    are taught *before* this chapter (PROGRESS.md, Terms taught).

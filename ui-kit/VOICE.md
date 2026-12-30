@@ -60,6 +60,13 @@ What makes it work:
     cause; a number that appears from nowhere; "it" or "this" with two possible meanings; code
     that uses something explained only later; an exercise without its exact output.
 
+- **Part 10 is the model for clear explanations** (approved 2026-12-30). When unsure, read one of these:
+  - a story with its cause and numbers: 10-07, the opening
+  - a story in numbered steps: 10-06, "Contradictions in the library"; 10-08, the router story
+  - a hard idea in small steps: 10-06, "A list of strings" (pointer to a pointer)
+  - an example with people who want something: 10-05, "When rand is dangerous" (the vouchers)
+  - a calculation worked out: 10-05, "Fair ranges"; 10-04, "Why to the even number?"
+
 ## Habits to keep
 - Speak to "you". Say what to notice after each program.
 - Honest about limits: where an analogy breaks down, what a tool cannot tell you, what may
