@@ -85,7 +85,7 @@ After the promotion, if the two types are still different, the "smaller" one is 
 `int`: the lowest rank -> `long` -> `long long` -> `float` -> `double`: the highest rank
 ```
 
-(Strictly speaking, the word "rank" is used only for the whole number types. But the idea is the same.)
+(Strictly speaking, the word "rank" is used only for the whole number types. But the idea is the same. `float` is a smaller relative of `double`, with only 4 bytes. More about it in [04-13](04-13-how-floating-point-works.md).)
 
 | Expression | Is done with | Result |
 |---|---|---|
@@ -94,14 +94,14 @@ After the promotion, if the two types are still different, the "smaller" one is 
 | `char + char` | `int` (rule 1) | `int` |
 | `long long / float` | `float` | `float` |
 
-You know the second line from [Part 2](02-05-numbers-with-a-decimal-point.md), and the first one from [the light-year exercise](04-06-integer-types-and-limits.md). Now they turn out to be the same rule. Together, the promotion and this step are called the **usual arithmetic conversions**.
+You know the second line from [Part 2](02-05-numbers-with-a-decimal-point.md), and the first one from [the light-year exercise](04-06-integer-types-and-limits.md). Now they turn out to be the same rule. All three rules of this chapter together are called the **usual arithmetic conversions**.
 
-Remember that C looks at **one operator at a time**. In `a * b + c`, first the types of `a` and `b` count, and only then the type of `c`.
+Remember that C looks at **one operator at a time**. In `a * b + c`, first the types of `a` and `b` count, and only then the type of `c`. So if `a` and `b` are `int`s and only `c` is a `long long`, `a * b` is still calculated as an `int` and can overflow. The `long long` comes too late.
 
 ::: mental-model A table for two
-Two people want to talk, but they speak different languages. One of them has to change over. C has a fixed order for that: the one with the "smaller" language always learns the larger one. In a larger language, everything can be said that could be said in the smaller one, so nothing gets lost.
+Two people want to talk, but they speak different languages. One of them has to change over. C has a fixed order for that: the one with the "smaller" language always learns the larger one. In a larger language, everything can be said that could be said in the smaller one, so between whole numbers, nothing gets lost.
 
-**Where this breaks down:** between a signed and an unsigned type of the same size, neither is larger. Each one has words that the other one does not have. C still picks one of them, and here something *can* get lost. That is rule 3.
+**Where this breaks down:** in two places. A very long whole number may be rounded when it becomes a `float` or a `double`, because these keep only a certain number of digits. And between a signed and an unsigned type of the same size, neither is larger. Each one has words that the other one does not have. C still picks one of them, and here something *can* get lost. That is rule 3.
 :::
 
 ## Rule 3: with the same size, unsigned wins [Core]
@@ -143,7 +143,7 @@ minus-five.c:10:23: warning: comparison of integer expressions of different sign
 ```flow alt="temperature < limit: an int with minus 5 and an unsigned int with 10. Both have the same size, so rule 3: the int becomes unsigned. Minus 5 becomes 4294967291. Is 4294967291 less than 10? No. So the program prints Warm enough."
 `temperature < limit`: an `int` with -5, an `unsigned int` with 10 -> Same size, so rule 3: -5 is converted to `unsigned int` -> -5 has become 4,294,967,291 -> `4294967291 < 10` is false -> The program prints "Warm enough." [bad]
 ```
- The last line shows it in the shortest form. `1U` is a 1 of the type `unsigned int`, and -1 is *not* less than that.
+The last line of `minus-five.c` shows it in the shortest form. `1U` is a 1 of the type `unsigned int`, and -1 is *not* less than that.
 
 Here is the complete decision:
 
@@ -162,7 +162,7 @@ frost.c:8:21: warning: comparison of integer expressions of different signedness
       |                     ^
 ```
 
-But it says nothing if you *calculate* with the two. `temperature + limit` is 5, because the sum goes once round the circle and arrives at the right place. But `temperature / limit` is 429,496,729 in place of 0, and that without a word.
+But it says nothing if you *calculate* with the two. `temperature + limit` is 5, because the sum goes once round the circle and arrives at the right place. But `temperature / limit` is 429,496,729 in place of 0, and GCC gives no warning.
 
 ```quiz
 Q: `uint8_t a = 10; uint8_t b = 20;` What is `a - b`?
@@ -186,7 +186,7 @@ In a calculation, the types grow. When the result is *stored*, it may have to sh
 |---|---|---|
 | any whole number | an unsigned type | it goes round the circle, guaranteed |
 | any whole number | a signed type | implementation-defined; GCC keeps the lowest bits, so the result can be negative |
-| `double` | a whole number type | the part after the point is cut off; if the rest does not fit: **undefined** |
+| `double` | a whole number type | the part after the point is cut off; if the whole number that is left does not fit: **undefined** |
 | `long long` | `double` | rounded to the nearest value that a `double` has |
 | any number | `bool` | 0 stays 0, everything else becomes 1 |
 
@@ -213,11 +213,13 @@ int main(void)
 705032704
 ```
 
-300 became 44, and five billion views became 705 million. With our usual options, there is no warning. Such a conversion to a smaller type is called *narrowing*.
+300 became 44: a `uint8_t` has 256 patterns, and 300 - 256 = 44. And five billion views became 705 million. An `int` has 4,294,967,296 patterns, and 5,000,000,000 - 4,294,967,296 = 705,032,704. That is what "keeps the lowest bits" means: the part that needs more bits is gone. With our usual options, there is no warning. Such a conversion to a smaller type is called *narrowing*.
+
+(The last row of the table is different. A `bool` does not keep the lowest bits. It only answers the question "is it 0 or not?")
 
 ### The option that tells you
 
-From this chapter on, there is one more option for your command: **`-Wconversion`**. It warns about conversions in which a value may change. (In C, `-Wsign-conversion` is included in it.)
+From this chapter on, there is one more option for your command: **`-Wconversion`**. It warns about conversions in which a value may change. That includes conversions between signed and unsigned types, because there, too, a value can change.
 
 ```console
 $ gcc -std=c17 -Wall -Wextra -Wpedantic -Wconversion narrow.c -o narrow
@@ -230,11 +232,11 @@ narrow.c:10:19: warning: conversion from ‘long long int’ to ‘int’ may ch
       |                   ^~~~~
 ```
 
-It would be nice if it always hit the mark. But it also reports places that are harmless, because GCC does not know that a value is always small. That is why it is not part of `-Wall`. For each message, there are three possible answers:
+It is not perfect. It does not report every dangerous place, as you will see under "Mistakes". And it also reports places that are harmless, because GCC does not know that a value is always small. That is why it is not part of `-Wall`. For each message, there are three possible answers:
 
 1. **The type is too small.** Choose a larger one. This is the best answer, and often the right one.
 2. **The value could really be too large.** Check it with an `if` before you store it.
-3. **You know that it always fits.** Then say so with a cast: `uint8_t stored = (uint8_t)(reading / 4);`. The cast tells GCC, and also the next reader, that this is on purpose.
+3. **You know that it always fits.** Then say so with a cast. For example, a `reading` that is always from 0 to 1023, divided by 4, is at most 255. So you may write `uint8_t stored = (uint8_t)(reading / 4);`. The cast tells GCC, and also the next reader, that this is on purpose.
 
 Do not use a cast just to make a message go away. A cast does not make a value fit. It only makes GCC silent.
 
@@ -242,10 +244,12 @@ From now on, compile with this command. It is long, but you type it once, and th
 
 `gcc -std=c17 -Wall -Wextra -Wpedantic -Wconversion -Wshadow file.c -o file`
 
+(You know `-Wshadow` from [04-03](04-03-scope-and-lifetime.md): it reports hidden names. When you are searching for a mistake, add the sanitizers as before.)
+
 ::: in-firmware Where it matters every day
 In firmware, small unsigned types are everywhere, and so rule 1 is, too. Two examples that every firmware developer has met:
 
-`uint16_t ms = seconds * 1000;` The product is worked out as an `int` and is right, but from 66 seconds on, it no longer fits into 16 bits.
+`uint16_t ms = seconds * 1000;` On a chip with a 32-bit `int`, the product is worked out as an `int` and is right. But 66 seconds are 66,000 milliseconds, and a `uint16_t` ends at 65,535. So from 66 seconds on, the stored value is wrong.
 
 Suppose that `position` is a `uint8_t` with the value 255. After `uint8_t next = position + 1;`, `next` is 0, because the value went round when it was stored. But the condition `if (position + 1 == 0)` is false: `position + 1` is an `int`, and so 256.
 :::
@@ -255,7 +259,7 @@ In the computer game *Civilization* from 1991, you play against famous leaders f
 
 1. Gandhi's number was 1, the lowest of all.
 2. When a country in the game became a democracy, 2 was subtracted from the number of its leader.
-3. The number was stored in an unsigned type with 8 bits. So 1 - 2 was not -1, but 255.
+3. The number was stored in an unsigned type with 8 bits. The calculation gave -1, but when it was stored, it became 255.
 
 The most peaceful leader became the most dangerous one.
 
@@ -325,7 +329,7 @@ Some shorter ones:
 
 - **`uint8_t sum = a + b;`** The addition is right, and the storing may cut it. Here, even `-Wconversion` is silent. GCC leaves out this case on purpose, because it is so common. So think of it yourself.
 - **`if (sizeof(x) > -1)`.** `sizeof` gives an unsigned value, so -1 becomes the largest number there is, and the condition is false.
-- **`char c = getchar();`** The result is an `int`, and the conversion can turn `EOF` into a normal character.
+- **`char c = getchar();`** You know from [Part 3](03-05-repeating-with-while.md) that `getchar` hands back an `int`, because `EOF` is not a character. When it is stored in a `char`, `EOF` can become the same as a normal character.
 - **Casts everywhere, "to be on the safe side".** They hide the real mistakes. The fewer there are, the more each one means.
 
 ::: wondering
@@ -333,16 +337,16 @@ Some shorter ones:
 
 **Why did C not simply make the signed type win?** Then the large unsigned values would get lost. Some choice had to be made. Other languages, such as Rust and Swift, forbid the mixture altogether.
 
-**Must I learn these rules by heart?** Learn the three sentences: small becomes `int`, smaller becomes larger, and with the same size, unsigned wins. For everything else, there is `-Wconversion`.
+**Must I learn these rules by heart?** Learn the three sentences: small types become `int`, the smaller type is converted to the larger one, and with the same size, unsigned wins. For everything else, there is `-Wconversion`.
 :::
 
 ::: tip Ask sizeof
-If you are not sure in which type a calculation is done, let the program tell you: `printf("%zu\n", sizeof(a * b));`. It does not show the sign, but it shows the size.
+If you are not sure in which type a calculation is done, let the program tell you: `printf("%zu\n", sizeof(a * b));`. If you see 4, the calculation is done with 32 bits, and if you see 8, with 64. It does not show you whether the type is signed. For that, you need the rules.
 :::
 
 ## The rules in detail [Deeper]
 
-The conversion rank of the whole number types, from low to high, is: `bool`, `char` types, `short`, `int`, `long`, `long long`. The signed and the unsigned version of a type have the same rank. An exact type such as `int32_t` has the rank of the type that is behind it.
+The conversion rank of the whole number types, from low to high, is: `bool`, `char` types, `short`, `int`, `long`, `long long`. The signed and the unsigned version of a type have the same rank. An exact type such as `int32_t` is only another name for one of these types, so it has the same rank as that one.
 
 For the promotion, the rule is: if an `int` can hold all the values of the small type, it becomes an `int`, and otherwise an `unsigned int`. On a chip whose `int` has 16 bits, a `uint16_t` therefore becomes an *unsigned* `int`. The same line of code can give different results there.
 
@@ -364,15 +368,13 @@ All types are unsigned, and the result would fit into a `uint32_t`. But by rule 
 
 The same rule applies to the operators for single bits, and there it causes surprises, too. You will meet them in [04-12](04-12-bitwise-basics.md).
 
-A conversion to `bool` is not a narrowing. Every value except 0 becomes 1.
-
 ## Exercises [Core]
 
 Save your answers in `my-work/04-08/`, and check them from there with
 `python3 ../../tools/try.py 04-08 1`. Compile them with `-Wconversion` as well.
 
 ::: exercise 1 Predict, then change
-For each line, first say in which type it is calculated, and then what is printed.
+For each `printf`, first say which type the expression has, and then what is printed.
 
 ```c file=ex1-start.c
 #include <stdint.h>
@@ -401,7 +403,7 @@ int main(void)
 4
 ```
 
-Save it as `ex1.c`, and change the type of *one* variable in its declaration, so that the last line also prints 8. The other lines stay as they are. (One of the format strings has to follow.)
+Save it as `ex1.c`, and change the type of *one* variable in its declaration, so that the last line also prints 8. The other lines stay as they are. (For that, you also have to change the letters in one of the format strings.)
 
 ::: hint
 `sizeof(small + small)` should be 8. Which type does `small` need?
@@ -472,7 +474,7 @@ int main(void)
 ```
 
 ::: hint
-Does `a + b` overflow in the first function? Think of rule 1.
+Does `a + b` overflow in the first function? Think of rule 1. The result of the calculation is an `int`. To hand it back without a message from `-Wconversion`, write a cast to `uint8_t` around the whole expression.
 :::
 
 ::: hint
@@ -604,7 +606,7 @@ For the first three, the lowest 32, 16 and 8 bits remain. 70000 - 65536 is 4464.
 :::
 
 ::: hint
-The letters for reading a `long long` are `%lld`. After the promotion, all four results can be printed with `%d`.
+The letters for reading a `long long` are `%lld`. All four results can be printed with `%d`: the three small types become an `int` by rule 1, and an `int32_t` *is* an `int` on your computer.
 :::
 
 ::: solution
@@ -660,7 +662,7 @@ bool:    1
 ::: challenge 5 A comparison you can trust
 Write a function `bool is_less(int a, unsigned int b)` that gives the *mathematically* right answer for all values, without a warning, also with `-Wconversion`. Test it with `assert` for at least these cases: -5 and 10, 10 and 5, 5 and 5, -1 and 0, `INT_MAX` and `UINT_MAX`, and 0 and 0. Do not use `long long`.
 
-After that, `main` prints a small table that compares your function with the simple comparison `a < b`. Use an explicit cast for the simple one, so that GCC is silent:
+After that, `main` prints a small table that compares your function with the simple comparison `a < b`. For the simple one, write `(unsigned int)a < b`. That is what C does by itself anyway, but with the cast, GCC is silent. Print exactly these three rows:
 
 ```
         a          b  right  simple
@@ -676,7 +678,7 @@ For a negative `a`, the answer is always the same. For all others, the conversio
 :::
 
 ::: hint
-For the table, write a function `void print_row(int a, unsigned int b)`, and [prototypes](04-02-prototypes-and-copies.md) if you like. The format string for a row is `"%9d %10u%7d%8d\n"`.
+For the table, write a function `void print_row(int a, unsigned int b)`, and call it three times. The format string for a row is `"%9d %10u%7d%8d\n"`. For the headline, use the same widths with `%s`: `printf("%9s %10s%7s%8s\n", "a", "b", "right", "simple");`.
 :::
 
 ::: solution
@@ -760,9 +762,9 @@ why: The type of the operands decides, one operator at a time.
 ::: summary
 - C converts values by itself: when storing, calling, returning and calculating.
 - Rule 1: types smaller than `int` become `int` first.
-- Rule 2: the smaller type becomes the larger one.
+- Rule 2: the smaller type is converted to the larger one.
 - Rule 3: with the same size, the signed value becomes unsigned. Negative numbers then become very large.
-- Storing in a smaller type can change the value. `-Wconversion` shows such places.
+- Storing in a smaller type can change the value. `-Wconversion` shows most of these places.
 
 | You write | It is done with |
 |---|---|
