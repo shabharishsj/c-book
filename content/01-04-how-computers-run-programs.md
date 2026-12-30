@@ -60,12 +60,12 @@ and the compiler translates from one to the other.
 
 Here is the whole way, from the text you write to the text you see:
 
-```flow alt="hello.c is translated by gcc into the program file hello, which is loaded into memory and then runs"
-hello.c -> gcc -> hello -> loaded into memory -> running
+```flow alt="hello.c lies in storage. gcc translates it into the file hello, which lies in storage, too. Linux copies hello into memory, the processor carries out its instructions, and Hello! appears on the screen."
+`hello.c` in storage: text for people -> `gcc` translates it -> `hello` in storage: machine code -> Linux copies it into memory -> The processor carries it out -> `Hello!` on the screen
 ```
 
-The first half is called **building** the program. You do it when the source code has changed. The
-second half happens every time you type `./hello`.
+The first three boxes are called **building** the program. You do it when the source code has changed. The
+last three happen every time you type `./hello`.
 
 You can see that the two files are different. The command `wc -c` counts the characters, or more exactly
 the *bytes*, in a file. A byte is the unit for the size of files and memory, and each ordinary letter in
@@ -125,6 +125,10 @@ this:
 2. It lets the processor begin. A little code that GCC added runs first, and that code starts `main`.
 3. Your statements run, from top to bottom.
 4. `main` returns its number. Linux takes back the memory, and gives the exit status to the shell.
+
+```flow alt="You type ./hello. The process begins: Linux gives it memory and loads the file. main starts, the statements run, main returns 0. The process ends: Linux takes the memory back. The shell gets the exit status 0."
+You type `./hello` -> Process begins: gets memory, file is loaded -> `main` starts -> Statements run -> `main` returns 0 -> Process ends: memory is taken back -> The shell gets the 0
+```
 
 From step 1 to step 4, you have a **process**: a program that is running, together with its memory. The
 program is the file. The process is what happens when it runs. In the kitchen, the program is the
@@ -223,13 +227,14 @@ so there is not one for each process. How can everything run at once?
 
 It does not, quite. The operating system lets a process use a core for a very short time, often a few
 thousandths of a second. Then it stops that process, remembers exactly where it was, and lets another
-one continue. This picture shows one core and three processes. The times are made up:
+one continue. This picture shows one core and three processes. "On" means that the process has the core. In
+the gaps, it has to wait. The times are made up:
 
 ```timeline alt="One core switches between three processes: the browser runs, then hello, then the browser, then the clock, then the browser again"
 unit: ms
-browser | 0-4 runs, 6-9 runs, 10-14 runs
-hello | 4-6 runs
-clock | 9-10 runs
+browser | 0-4 on, 6-9 on, 10-14 on
+hello | 4-6 on
+clock | 9-10 on
 ```
 
 At any moment only one of the three has the core. The turns are so short that you do not see them, and it
@@ -246,13 +251,18 @@ comes on, and nobody stops it when it makes a mistake. That is one reason why fi
 care.
 
 ::: bug-story An alarm on the way to the Moon
-On 20 July 1969, the lander of Apollo 11 was a few minutes above the Moon when its computer showed an
-alarm: 1202. It meant that the computer had more jobs than it could handle. A radar was sending it needless
-work.
+On 20 July 1969, two astronauts of Apollo 11 were flying down to the Moon. A computer helped them to steer.
+Like your PC, it had one processor for many jobs, and gave each job a little time.
 
-The programmers had prepared for this. The software restarted itself, and it brought back only the
-important jobs, such as steering the engine. The less important ones were dropped. The alarm came
-several times, the computer kept steering, and the crew landed safely.
+1. A few minutes before the landing, the computer showed an alarm with the number 1202. It meant: "I
+   have more jobs than I can finish in time."
+2. The reason was a radar that was not needed for the landing. It was switched on, and because of a
+   fault in its connection to the computer, meaningless signals kept arriving. The computer spent time on
+   each of them, and this time was missing for the real jobs.
+3. The programmers had thought of such a case years before. In an alarm like this, their software stopped
+   all jobs and started again. But it started only the important ones, such as steering the engine.
+4. The alarm came back several times, and each time the software did the same. The computer kept
+   steering, and the crew landed safely.
 
 A processor has only so much time. Somebody has to decide what gets it first. On your PC, that is the
 operating system. In firmware, it may one day be you.

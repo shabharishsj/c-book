@@ -43,7 +43,7 @@ OPTS = {
     "step-through": RUN_OPTS | {"for", "vars"},
     "memory-diagram": RUN_OPTS | {"for", "title"},
     "find-bug": {"for", "line"}, "reorder": {"for", "lines"},
-    "flow": {"alt"}, "layers": {"alt"}, "timeline": {"alt"},
+    "flow": {"alt", "tree"}, "layers": {"alt"}, "timeline": {"alt"},
     "memory-map": {"alt", "key", "top", "bottom"},
 }
 OUTPUT_TOOLS = {"compiler", "sanitizer", "tsan", "valgrind", "O2"}

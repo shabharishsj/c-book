@@ -1,7 +1,8 @@
 # Your first program
 
-In a few minutes you will have a C program running. It is seven lines long, and by the end of
-this chapter you will know what each line is for. You need no experience at all.
+C is a language for giving instructions to a computer. In a few minutes you will have a C program
+running. It is seven lines long, and by the end of this chapter you will know what each line is for.
+You need no experience at all.
 
 ::: goals
 - Run a real C program
@@ -31,8 +32,8 @@ And here is what it does when it runs:
 Hello!
 ```
 
-It shows one word on the screen. That is a small result, but it is a real program, made the
-same way as the software in a washing machine or a car.
+It shows one word on the screen. That is a small result, but it is a real program. The software in many
+washing machines and cars is written in C, too.
 
 The quickest way to run it yourself is a website that runs C for you:
 
@@ -41,7 +42,8 @@ The quickest way to run it yourself is a website that runs C for you:
 2. Find the **Language** list and check that it says **C**. C++ is a different language.
 3. Delete the example text in the editor.
 4. Type the program above. Leave out the line numbers at the left edge: they are not part of
-   the program.
+   the program. Lines 5 and 6 begin with four spaces. The editor may put them there for you. If not,
+   press the space bar four times. They only make the program easier to read.
 5. Press **Run**.
 
 `Hello!` appears in the lower part of the page. The site may add a line of its own to say that
@@ -83,7 +85,8 @@ code**. People can read it, but the computer's processor cannot. It only underst
 instructions stored as numbers.
 
 So the source code must be translated first. The tool that does this is a **compiler**. It reads
-your source code, checks it, and writes a program that the computer can run.
+your source code, checks it, and writes a program that the computer can run. Doing this is called
+**compiling**.
 
 ```flow alt="You write source code. The compiler translates it into a program. The computer runs the program, and it prints Hello!"
 Source code -> Compiler -> Program -> Hello!
@@ -94,6 +97,11 @@ ran the program that came out. On your own computer you will do these as two sep
 
 This order matters. The compiler reads *all* of your code before *any* of it runs. If it finds
 text that is not correct C, it stops and shows an error message, and there is no program to run.
+
+```flow alt="The compiler reads all of your source code. Did it find a mistake? Yes: you get an error message and no program. No: you get a program, it runs, and prints Hello!"
+Compiler reads all of your code -> Did it find a mistake? -yes-> Error message, no program [bad]
+Did it find a mistake? -no-> Program -> It runs and prints Hello! [good]
+```
 
 ```quiz
 Q: You make a typing mistake in the last line of a program, and the compiler reports an error. What do you see from the lines before it?
@@ -116,9 +124,11 @@ collection of ready-made code called the **standard library**, which is supplied
 compilers. This line asks for the part that handles **input and output**: text coming into a program, for
 example from the keyboard, and text going out of it, for example to the screen.
 
-`#include` means "bring in the contents of this file". The file is `stdio.h`. Its name is short
-for "standard input and output", not "studio", and the `<` and `>` around it say that it comes
-with the compiler. You will learn about such files in [Part 9](09-07-header-files.md).
+`#include` means "bring in the contents of this file". The file is `stdio.h`. It lies on the same
+computer as the compiler, and it describes to the compiler what the input and output part can do. So
+without this line, the compiler does not know what `printf` is. The name is short for "standard input
+and output", not "studio". The `<` and `>` around it say that it comes with the compiler. You will
+learn about such files in [Part 9](09-07-header-files.md).
 
 **Line 3: `int main(void)`**
 
@@ -126,9 +136,14 @@ This line starts a **function**: a group of instructions with a name. This one i
 and that name is special. When your program runs, it begins at `main`. A program can have many
 functions, but it needs one called `main`.
 
-The words around it have meanings too. When `main` finishes, it hands one whole number to the
-system that started your program. `int`, short for "integer", announces that number. Some functions
-also need information before they can start. `(void)` says that this one needs none.
+The words around it have meanings too.
+
+- `int` is short for "integer", which means a whole number, such as 0 or 7. When `main` finishes, it
+  hands one whole number to the system that started your program: Windows, Linux or the website, for
+  example. The number says whether everything went well. The word `int` tells the compiler that such a
+  number will come.
+- `(void)` stands where a function says what information it needs before it can start. `printf`, for
+  example, needs the text that it shall print. `void` means "nothing": `main` needs no information.
 
 Both ideas will make more sense when you write functions of your own in
 [Part 4](04-01-writing-functions.md). Until then, copy this line exactly.
@@ -144,7 +159,8 @@ This is the line that does the visible work. `printf` is a function from the sta
 that shows text on the screen. (Say "print f". The *f* stands for "formatted".) Programmers call
 this **printing**, although no paper is involved.
 
-The text to print goes inside round brackets and double quotes. The quotes show where the text
+The text to print goes inside round brackets and double quotes. The brackets hold the information that
+you give to `printf`. The quotes show where the text
 starts and stops, so they are not printed themselves. The `\n` at the end is not printed as two
 characters either. It means "start a new line", and you will test it in a moment.
 
@@ -160,8 +176,9 @@ statement in this chapter, `printf(...)` and `return 0`, end with a semicolon, `
 sentence ends with a full stop. Later you will meet a few statements that do not.
 
 Look at where there is *no* semicolon: after `#include <stdio.h>`, after `int main(void)`, and
-after the braces. None of those is a finished instruction. `int main(void)` is more like a
-heading, and the braces after it hold the content.
+after the braces. None of those is a step that your running program carries out. `#include` is a
+request to the compiler, and it is finished before your program runs. `int main(void)` is like a heading.
+The braces after it hold the steps that belong to this heading.
 
 | Line | What it is for | Ends with `;`? |
 |---|---|---|
@@ -197,7 +214,8 @@ The statements run from top to bottom, one at a time. Each one finishes before t
 starts. If you moved the coffee line to the top, the coffee would be printed first. The computer
 would not find that strange.
 
-Try it yourself. This program is a countdown, but its lines have been mixed up:
+Try it yourself. These four lines stand between the braces of a program that counts down, but they have
+been mixed up. Move them with the arrows, here on the page. You need not type anything.
 
 ```reorder for=countdown.c lines=5-8
 Put the lines in order, so that the program prints 3, 2, 1 and then Go!
@@ -249,7 +267,13 @@ Three
 
 Many people expect three lines. There are two, because `printf` does not start a new line for
 you. It prints exactly what is between the quotes and stops there. The next `printf` carries on
-from the same spot.
+from the same spot. Follow it one statement at a time:
+
+| After this statement | the screen shows | the next text goes |
+|---|---|---|
+| `printf("One");` | `One` | directly behind `One` |
+| `printf("Two\n");` | `OneTwo` | to the start of line 2 |
+| `printf("Three\n");` | `OneTwo`, and `Three` below it | to the start of line 3 |
 
 So a new line on the screen comes from `\n`, not from a new `printf`. It works in the other
 direction as well. One `printf` can print several lines:
@@ -314,7 +338,7 @@ it began. If you press Enter in the middle of it, the compiler reports an error.
 ask for a new line without breaking your own.
 
 **Do the spaces at the start of the lines matter?** Not to the compiler. They are there for
-people, to show that these lines belong inside `main`. Spaces *between the quotes* do matter:
+people, to show that these lines belong inside `main`. Four spaces are usual. Spaces *between the quotes* do matter:
 they are part of the text, so they are printed.
 :::
 
@@ -323,9 +347,14 @@ they are part of the text, so they are printed.
 You will make these mistakes. So does everyone who writes C, including people who have done it
 for years. The aim is not to avoid them all, but to recognise them quickly.
 
-Some messages below mention the name of a file, such as `no-semicolon.c`. That is the file that
-holds the source code. Two numbers follow it. In `5:23`, the compiler noticed a problem in line 5,
-at character 23 of that line. Where this book leaves out part of a long message, it shows `[...]`.
+Some messages below mention the name of a file, such as `no-semicolon.c`. A compiler reads the source code
+from a file, and each program in this book has one. The website also puts your text into a file. It
+chooses the name itself, for example `main.c`, so you will see that name in your messages.
+
+Two numbers follow the name. In `5:23`, the compiler noticed a problem in line 5, at character 23 of
+that line. The spaces at the beginning count as characters, too. Below that, the message shows your line
+again. The character `^` points to the place, and `~` underlines a word. If there is a `;` below the `^`,
+it is a suggestion: "put a `;` here". Where this book leaves out part of a long message, it shows `[...]`.
 
 ::: mistake A missing semicolon
 ```c file=no-semicolon.c should-fail
@@ -350,9 +379,9 @@ no-semicolon.c:5:23: error: expected ‘;’ before ‘return’
       |     ~~~~~~
 ```
 
-**Why:** without the `;`, the compiler does not know that the instruction is finished. It says
-that it expected a `;` before the word `return`. The number 5 is the line, and the small `^`
-points to the place.
+**Why:** without the `;`, the compiler does not know that the instruction is finished. It reads on, comes
+to the word `return` in line 6, and sees that something is missing. So it says: I expected a `;` before
+`return`. The `^` points behind the round bracket in line 5, and that is where the `;` belongs.
 
 **Fixed:**
 
@@ -360,8 +389,9 @@ points to the place.
     printf("Hello!\n");
 ```
 
-**How to avoid it:** type the `;` as soon as you close the round bracket. When you get this
-message, look at the line it names and also at the line just before.
+**How to avoid it:** type the `;` as soon as you close the round bracket. Some compilers name the *next*
+line, line 6 in this case, because that is where they noticed the problem. So if the named line looks
+right, look at the line before it.
 :::
 
 ::: mistake A capital letter in the wrong place
@@ -437,10 +467,11 @@ Some shorter ones to know about:
 
 - **A missing quote**, as in `printf("Hello!\n);`. The text never ends, so you may get several
   confusing messages for one mistake.
-- **`mian` instead of `main`**. Your program then has no `main`, so it has nowhere to begin.
+- **`mian` instead of `main`**. Your program then has no `main`, so it has nowhere to begin. You get an
+  error message that contains the words "undefined reference to `main`".
 - **`/n` instead of `\n`**. This compiles, and prints the two characters `/n`.
 - **Curly quotes**, like “these”. Word processors insert them. C only accepts the straight kind,
-  `"`, so write your code in a code editor.
+  `"`. So do not write programs in Word or a similar program. The website is fine.
 
 ## Is the last line needed? [Deeper]
 
@@ -460,25 +491,26 @@ popular by a C book: *The C Programming Language* by Brian Kernighan and Dennis 
 ## Other ways to write main [Expert]
 
 The rules of C are written down in a document called the **C standard**. C17 is one version of
-it, and C23 is a newer one.
+it, and C23 is a newer one. The numbers stand for years: 2017 and 2023.
 
 You may see `int main()` in older code, with nothing between the round brackets. It works, but
-in C17 it says less than `int main(void)`: the empty brackets leave open what the function
-needs, while `void` states that it needs nothing. From C23 on, both mean the same.
+in C17 it says less than `int main(void)`. The empty brackets say nothing about what the function
+needs, while `void` says clearly that it needs nothing. From C23 on, both mean the same.
 
-You may also see `void main(void)`. The standard only promises that the forms returning `int`
-work everywhere. Whether another form is accepted depends on the compiler, so on a PC do not
-use it. [A later chapter](04-02-prototypes-and-copies.md) covers all the forms.
+You may also see `void main(void)`. The first `void` says that `main` hands over no number at all. The
+standard only promises that a `main` with `int` in front works everywhere. Whether another form is
+accepted depends on the compiler, so do not use it for the programs in this book. [A later chapter](04-02-prototypes-and-copies.md) covers all the forms.
 
 ## Exercises [Core]
 
 Reading about C feels easy. Writing it is what makes it stay, so please do at least the first
-four. For now, use the website and compare your output with the solution by eye.
+four. For now, use the website. Then click on **Solution** below the exercise, and compare your output
+with the one in the book.
 
 ::: tip After the next chapter
-Once your computer is set up, save your answers in the `my-work` folder of this book, in a
-folder named after the chapter: `my-work/01-01/ex1.c` for exercise 1, `ex2.c` for exercise 2, and
-so on. The book has a small script that can then check them for you.
+You can skip this box for now. The next chapter shows how to save your answers on your own computer. The
+book came with a small program that can then check them for you. That is what the lines at the end of each
+exercise are for.
 :::
 
 ::: exercise 1 Predict, then change
@@ -633,7 +665,7 @@ Without that `\n`, the program compiles but prints `Ready.Steady.` on one line.
 :::
 
 ::: exercise 4 From an empty file
-Close this page or look away from it, and start with an empty editor. Write a program that
+Look away from this page, and start with an empty editor. Write a program that
 prints this sentence, with the quotes:
 
 `My first "real" program works.`

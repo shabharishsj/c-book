@@ -91,7 +91,7 @@ use lines with one right order.
   - A box beside the column cannot have two answers. Ask the questions one after the other.
   - An arrow back to an earlier box becomes a note, "back to: ...". Short labels: 1 to 3 words.
   - Several rows into one box: they come in from the right. Branches without any question are
-    drawn as an indented tree.
+    drawn as an indented tree. The option `tree` indents every step, for folders inside folders.
 - `memory-map`: areas of memory, high addresses first: `stack grows | Stack | note | x = 5; p |
   int x = 5; / int *p;`. That is kind, title, note, values in it (`;` between them), code that
   points to it (` / ` for a new line). Kinds: stack, heap (both also with `grows`), static, free.

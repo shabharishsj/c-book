@@ -388,7 +388,7 @@ class Page:
 
     def flow(self, n):
         rows, kinds = lib.parse_flow(n)
-        return self.diagram(n, "flow", diagrams.Flow(n.line, rows, kinds, inline).html())
+        return self.diagram(n, "flow", diagrams.Flow(n.line, rows, kinds, inline, "tree" in n.opts).html())
 
     def layers(self, n):
         return self.diagram(n, "layers", diagrams.layers(lib.parse_layers(n), inline))

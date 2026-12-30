@@ -1,12 +1,17 @@
 # The terminal
 
-In January 2015, some people who played computer games on Linux lost far more than a game. They had
-moved the folder of a program called Steam. When they started it again, a small file of terminal
-commands inside Steam tried to clean up its own folder. It no longer knew where that folder was, and
-it did not check. So it deleted their personal files instead.
+In January 2015, a few people who played computer games on Linux lost far more than a game. They used
+Steam, a program for buying and starting games. Steam keeps all its files in one folder, and these
+people had moved that folder to another place.
 
-The command that did the damage was a normal one. It was given the wrong place. In a terminal, *where*
-matters as much as *what*, and this chapter teaches you both.
+When they started Steam again, something went wrong, and Steam tried to repair itself. For that, it first
+wanted to delete the old files in its own folder. A small list of terminal commands did this work. But
+because the folder had been moved, the commands no longer knew where it was. They did not check. They
+deleted in the wrong place, and there lay the personal files of these people: photos, letters,
+everything.
+
+The command that did the damage was a normal one. It was only given the wrong place. In a terminal,
+*where* matters as much as *what*, and this chapter teaches you both.
 
 ::: goals
 - Read a command: its name, its options and what it works on
@@ -58,19 +63,16 @@ the top, go into `home`, then into `ubuntu`, then into `c-book`.
 Folders contain files and other folders, so together they form a tree. This is a small part of the
 tree on Ada's Ubuntu computer. The top is written as a single `/`:
 
+```flow tree alt="The top folder contains home and usr. home contains ada, with Ada's own files. ada contains c-book. c-book contains html, tools and my-work. my-work contains 01-01 and 01-02. usr contains bin, with many installed commands such as gcc."
+`/` -> `home` -> `ada`: Ada's own files -> `c-book` -> `html`
+`c-book` -> `tools`
+`c-book` -> `my-work` -> `01-01`
+`my-work` -> `01-02`
+`/` -> `usr` -> `bin`: installed commands, such as `gcc`
 ```
-/
-|-- home
-|   `-- ada                 Ada's own files
-|       `-- c-book
-|           |-- html
-|           |-- tools
-|           `-- my-work
-|               |-- 01-01
-|               `-- 01-02
-`-- usr
-    `-- bin                 many installed commands, such as gcc
-```
+
+A line that goes to the right means "contains". So `c-book` contains three folders, and one of them,
+`my-work`, contains two more.
 
 ::: mental-model Standing in a building
 Think of each folder as a room, and of the working directory as the room where you are standing. `pwd`
@@ -258,11 +260,27 @@ Three habits keep you safe:
 3. **Read the line again** before you press Enter, above all when it contains `*`.
 
 ::: bug-story An empty name
-The commands from the start of this chapter looked roughly like "delete everything in *folder*/". The
-name of the folder was meant to be filled in while they ran. After people had moved Steam, the name came out
-empty, and what was left was "delete everything in /", the top of the tree. The files of the
-system survived, because on Linux you need `sudo` to delete those. Your own files have no such
+Now you can understand what happened to the Steam players. The command in Steam was written roughly like
+this: `rm -rf FOLDER/*`. While it ran, the path of Steam's folder was put in the place of `FOLDER`. The
+`*` stands for "everything in it".
+
+| | The path that was filled in | The command that ran | It deleted |
+|---|---|---|---|
+| normally | `/home/ada/steam` | `rm -rf /home/ada/steam/*` | the files of Steam |
+| after moving the folder | nothing | `rm -rf /*` | everything, from the top of the tree |
+
+The commands could not find the moved folder, so the path was empty. Only the `/` and the `*` were
+left, and `/` alone is the top of the tree.
+
+The files of Linux itself survived, because you need `sudo` to delete those. Your own files have no such
 protection: a command that you start may delete whatever you may delete.
+
+What was missing was one question before the `rm`:
+
+```flow alt="Is the path empty? Yes: stop and delete nothing. No: delete the files in the folder."
+Look for Steam's folder -> Is the path empty? -yes-> Stop, delete nothing
+Is the path empty? -no-> `rm -rf` in that folder
+```
 
 Valve, the company behind Steam, said that it would add checks. The lesson goes beyond the terminal:
 before you do something that cannot be undone, check the value you are about to use. You will do the
@@ -351,8 +369,8 @@ Printer ready.
 ```
 
 ```flow alt="GCC finishes. If its exit status is 0, the program runs. If not, the shell stops and the program does not run."
-gcc -> Exit status 0? -yes-> ./ready runs
-Exit status 0? -no-> ./ready is skipped
+`gcc` makes the program -> Exit status 0? -yes-> `./ready` runs [good]
+Exit status 0? -no-> `./ready` is skipped [bad]
 ```
 
 GCC is a program as well, so it has an exit status: 0 if it made your program, and another number if

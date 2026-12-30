@@ -244,9 +244,9 @@ it succeeds. So a later message can also be a real, separate mistake.
 
 You cannot know which later messages are real. You do not need to. Use this method:
 
-```flow alt="Compile. Is there a message? If yes, fix only the first one and compile again. If no, run the program."
-Compile -> Any message? -yes-> Fix the first one -> Compile again
-Any message? -no-> Run the program
+```flow alt="Compile. Is there a message? If yes, go to the first one, fix only this one, and go back to compiling. If no, run the program."
+Compile -> Any message? -yes-> Go to the first one -> Fix only this one -> Compile
+Any message? -no-> Run the program [good]
 ```
 
 Try it on the list. The first message is about line 5: `missing terminating " character`. "Terminating" means
@@ -309,8 +309,13 @@ brace.c:6:5: error: expected declaration or statement at end of input
 GCC names line 6, `return 0;`. That line is perfect. GCC read on, waiting for the `}`, and reached the end
 of the file, "end of input". Only then could it be sure.
 
-So when a line looks right, go upwards. Check the end of the line before it, and then look for a quote, a
-round bracket `(` or a brace `{` that was opened and never closed.
+So when a line looks right, go upwards:
+
+```flow alt="Look at the line that GCC names. Is something wrong there? Yes: fix it. No: look at the end of the line before it. Is a semicolon missing there? Yes: add it. No: go further up and look for a quote, a round bracket or a brace that was opened and never closed."
+Look at the line that GCC names -> Is something wrong there? -yes-> Fix it
+Is something wrong there? -no-> Look at the line before it -> Is a `;` missing at its end? -yes-> Add it
+Is a `;` missing at its end? -no-> Go further up: which `"`, `(` or `{` was never closed?
+```
 
 ### When no line is named at all
 
@@ -347,12 +352,15 @@ else has those. Thousands of people have had the same message before you.
 :::
 
 ::: fun-fact The bug in the logbook
-In September 1947, the engineers of the Harvard Mark II, a computer as big as a room, looked for the cause of a
-fault. They found a moth inside one of its switches. They taped it into the logbook and wrote beside it:
-"First actual case of bug being found."
+Programmers call a mistake in a program a **bug**. The word is older than computers: engineers had long used
+it for a hidden fault in a machine. (A bug is also an insect.)
 
-It was a joke. Engineers had used the word *bug* for a hidden fault long before. The page still exists and
-belongs to the Smithsonian museum. The engineers did one thing that is worth copying: they wrote down what
+In September 1947, the Harvard Mark II, a computer as big as a room, did not work properly. Its engineers
+looked for the cause, and found a real insect, a moth, stuck inside one of its switches. They taped it into the
+logbook, the book in which they wrote down what happened each day, and wrote beside it: "First actual case of bug
+being found." That was the joke: this time, the bug was a real bug.
+
+The page with the moth still exists. It belongs to the Smithsonian museum in Washington. The engineers did one thing that is worth copying: they wrote down what
 they found.
 :::
 

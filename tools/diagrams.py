@@ -16,8 +16,8 @@ def cell(kind, column, first, last, inside=""):
 
 
 class Flow:
-    def __init__(self, line, rows, kinds, inline):
-        self.line, self.kinds, self.inline = line, kinds, inline
+    def __init__(self, line, rows, kinds, inline, indent=False):
+        self.line, self.kinds, self.inline, self.indent = line, kinds, inline, indent
         self.nodes, self.exits = [], {}
         for row in rows:
             for i, (label, text) in enumerate(row):
@@ -32,7 +32,7 @@ class Flow:
     def html(self):
         asks = any(n.endswith("?") for n in self.nodes)
         forks = any(len(out) > 1 for out in self.exits.values())
-        if forks and not asks and len(self.roots) == 1:
+        if self.indent or forks and not asks and len(self.roots) == 1:
             self.drawn = set()
             return f'<div class="tree">{self.tree(self.roots[0])}</div>'
         return self.chart()
@@ -47,17 +47,17 @@ class Flow:
         return "still" if text in self.roots or not self.exits[text] else ""
 
     def box(self, text):
-        return f'<span class="node {self.kind(text)}">{self.inline(text)}</span>'
+        return f'<span class="node {self.kind(text)}"><span>{self.inline(text)}</span></span>'
 
     def jump(self, text, words):
         """A small note instead of a line that would cross half of the diagram."""
-        return f'<span class="node jump"><i>{words}</i> {self.inline(text)}</span>'
+        return f'<span class="node jump"><span><i>{words}</i> {self.inline(text)}</span></span>'
 
     # ---- a tree: every branch is indented under its box
 
     def tree(self, text):
         out, self.drawn = self.box(text), self.drawn | {text}
-        while len(self.exits[text]) == 1:
+        while len(self.exits[text]) == 1 and not self.indent:
             text = self.exits[text][0][1]
             out += '<div class="down"></div>'
             if text in self.drawn and self.exits[text]:

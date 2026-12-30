@@ -1,10 +1,17 @@
 # Binary and hex
 
 How far can you count on the fingers of one hand? Five, if every raised finger counts as one. But there is
-a way to count to 31 on one hand, and to 1023 on two. You only have to let each finger stand for a
-different number.
+a way to count to 31 on one hand. Let each finger stand for a different number: the thumb for 1, and the next
+fingers for 2, 4, 8 and 16. To show a number, raise the fingers that add up to it:
 
-A computer counts in that second way. It has no fingers, but it has billions of tiny parts that are either
+| You raise | You show |
+|---|---|
+| the thumb | 1 |
+| the thumb and the next finger | 1 + 2 = 3 |
+| the thumb and the middle finger | 1 + 4 = 5 |
+| all five | 1 + 2 + 4 + 8 + 16 = 31 |
+
+A computer counts in this second way. It has no fingers, but it has billions of tiny parts that are either
 on or off. In this chapter you will learn to read its numbers, and to write them in a short form that
 programmers use every day.
 
@@ -64,7 +71,8 @@ And the painted numbers are only an agreement. The same eight bits can also stan
 a picture. The bits themselves do not say what they mean.
 :::
 
-Now do it with your hand. Let your thumb be 1, and the fingers after it 2, 4, 8 and 16. All five together make 31.
+The hand from the beginning of this chapter is a row of five such switches. A raised finger is a 1, and all five
+together, `11111`, make 31.
 
 ```quiz
 Q: The binary number `1010` is which decimal number?
@@ -76,7 +84,13 @@ why: Write 8, 4, 2, 1 above the digits, and add the ones that have a 1 below the
 
 ## Writing binary [Core]
 
-To go the other way, start with the largest place and ask the same question each time: does it still fit?
+To go the other way, start with the largest place and ask the same question for each place: does it fit into
+what is left?
+
+```flow alt="Take the largest place. Does it fit into what is left? Yes: write 1 and subtract it. No: write 0. Then take the next smaller place and ask again, until the last place is done."
+Take the largest place -> Does it fit into what is left? -yes-> Write `1`, and subtract the place -> Take the next smaller place
+Does it fit into what is left? -no-> Write `0` -> Take the next smaller place -> Does it fit into what is left?
+```
 
 Take 13 again, and the places 8, 4, 2 and 1:
 
@@ -170,9 +184,13 @@ calculating.
 
 From binary to hex, split the bits into groups of four, starting at the right, and look up each group:
 
-```flow alt="10110101 is split into 1011 and 0101. 1011 is b and 0101 is 5, so the result is b5"
-10110101 -> 1011 and 0101 -> b and 5 -> b5
+```layers alt="The byte 10110101 in two groups of four bits. The left group 1011 is 8 + 2 + 1 = 11, which is the hex digit b. The right group 0101 is 4 + 1 = 5, which is the hex digit 5. Together: b5."
+The bits, in two groups | `1011` | `0101`
+Each group as a number | 8 + 2 + 1 = 11 | 4 + 1 = 5
+Each number as a hex digit | `b` | `5`
 ```
+
+So `10110101` is `b5` in hex.
 
 From hex to binary, go back: write four bits for each digit. `3c` is `0011` and `1100`, so `00111100`.
 
@@ -242,9 +260,9 @@ others are one or two steps away, and after a few weeks you will know them all.
 :::
 
 ::: fun-fact Older than computers
-Gottfried Wilhelm Leibniz, a German scholar, worked on binary numbers in 1679, and explained them in a paper that he sent to
-the academy in Paris in 1703. He had no computer to use them in. He liked that all numbers
-can be made from only 0 and 1.
+Gottfried Wilhelm Leibniz, a German scholar, worked on binary numbers in 1679. In 1703, the academy of sciences in Paris
+received his paper about them. There were no computers yet, so he could not use these numbers for anything practical. He
+liked them because all numbers can be made from only 0 and 1.
 
 The words are much younger. *Bit* was suggested by John Tukey, and it appeared in a famous paper by
 Claude Shannon in 1948. *Byte* came from Werner Buchholz at IBM in 1956. He spelt it with a `y` on purpose, so that nobody
