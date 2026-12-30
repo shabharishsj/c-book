@@ -1,0 +1,1095 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linked list - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="14-03" data-slug="14-03-linked-list">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 14: Data structures <i>/</i> <b>Linked list</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 14-03</p>
+<h1>Linked list</h1>
+<p>In 1998, the language Java got a collection of ready-made ways of storing data. Joshua Bloch designed and wrote large parts of it. One of these ways was a list with the name <code class="whole">LinkedList</code>: each element lies somewhere in memory, and knows where its neighbours are. Millions of programmers learned at school that this is the right list whenever one often inserts something in the middle.</p>
+<p>In April 2015, somebody on Twitter wondered who really uses this <code class="whole">LinkedList</code>. Bloch himself answered: &quot;Does anyone actually use LinkedList? I wrote it, and I never use it.&quot;</p>
+<p>He did not give a reason there. How can that be? Inserting into a linked list is O(1), and into an array O(n). So the list should win. This chapter shows how a linked list is built, why it is still slower most of the time, and the few places where nothing else will do.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Build a linked list, go through it, and free it</li>
+<li>Insert and remove at each place, without special cases</li>
+<li>Say what each operation really costs</li>
+<li>Decide between an array and a list</li>
+</ul>
+</section>
+
+<h2 id="nodes-that-know-their-successor">Nodes that know their successor</h2>
+<p>You met the idea in <a href="08-08-hiding-the-details.html">Hiding the details</a>. Each element lies in a piece of memory of its own, together with the address of the next one. Such a piece is called a <strong>node</strong>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="2">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="3">    <span class="t-key">struct</span> node *next;          <span class="t-com">/* NULL in the last one */</span>
+</span><span class="ln" data-n="4">};
+</span></code></pre></figure>
+<p>The list itself is only a pointer to the first node, the <strong>head</strong>. An empty list is a null pointer.</p>
+
+<figure class="activity memory"><figcaption class="act-head">A list with three nodes</figcaption><div class="stage" data-stage="0"><p class="stage-cap">The nodes may lie anywhere in memory, in any order</p><div class="mem"><table class="stack"><caption>main</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="2" data-to="4"><th scope="row">head</th><td class="addr">1000</td><td class="val">5200 <span class="to">→ first.value</span></td></tr></tbody></table><table class="stack"><caption>first</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="4"><th scope="row">value</th><td class="addr">5200</td><td class="val">10</td></tr><tr data-id="5" data-to="7"><th scope="row">next</th><td class="addr">5208</td><td class="val">4080 <span class="to">→ second.value</span></td></tr></tbody></table><table class="stack"><caption>second</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="7"><th scope="row">value</th><td class="addr">4080</td><td class="val">20</td></tr><tr data-id="8" data-to="10"><th scope="row">next</th><td class="addr">4088</td><td class="val">6320 <span class="to">→ third.value</span></td></tr></tbody></table><table class="stack"><caption>third</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="10"><th scope="row">value</th><td class="addr">6320</td><td class="val">30</td></tr><tr data-id="11"><th scope="row">next</th><td class="addr">6328</td><td class="val">NULL</td></tr></tbody></table></div></div><p class="note">The addresses are made up, to keep them short.</p></figure>
+<p>Look at the addresses. 5200, 4080, 6320: there is no order in them. The order of the list is only in the arrows.</p>
+
+<h3 id="in-front-the-simplest-insertion">In front: the simplest insertion</h3>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">front.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="7">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* Puts a new node in front. false if there is no memory. */</span>
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">push_front</span>(<span class="t-key">struct</span> node **head, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">struct</span> node *n = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *n);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (n == NULL) {
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    n-&gt;value = value;
+</span><span class="ln" data-n="19">    n-&gt;next = *head;
+</span><span class="ln" data-n="20">    *head = n;
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">free_all</span>(<span class="t-key">struct</span> node **head)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">while</span> (*head != NULL) {
+</span><span class="ln" data-n="27">        <span class="t-key">struct</span> node *next = (*head)-&gt;next;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">        <span class="t-fn">free</span>(*head);
+</span><span class="ln" data-n="30">        *head = next;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">struct</span> node *head = NULL;
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt;= <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="39">        <span class="t-key">if</span> (!<span class="t-fn">push_front</span>(&amp;head, i * <span class="t-num">10</span>)) {
+</span><span class="ln" data-n="40">            <span class="t-fn">free_all</span>(&amp;head);
+</span><span class="ln" data-n="41">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="42">        }
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> node *n = head; n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="45">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, n-&gt;value);
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="48">    <span class="t-fn">free_all</span>(&amp;head);
+</span><span class="ln" data-n="49">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="50">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion front.c -o front</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion front.c -o front">Copy</button></div><div class="cmd"><code>./front</code><button type="button" class="copy" data-copy="./front">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>40 30 20 10</samp></pre></figure></div></div></div>
+<p>The numbers come out in the opposite order, because each one was put in front of the others.</p>
+<p>The function has to change <code class="whole">head</code>, a variable of <code class="whole">main</code>. <code class="whole">head</code> is a pointer, so the function needs the address of a pointer: <code class="whole">struct node **</code>. You know this from <a href="06-06-pointers-to-pointers.html">Pointers to pointers</a>. Now look at the two lines in the middle, and at their order:</p>
+<ol>
+<li><code class="whole">n-&gt;next = *head;</code> The new node points to the old first one.</li>
+<li><code class="whole">*head = n;</code> The list now begins with the new node.</li>
+</ol>
+<p>The other way round, the old address would already be overwritten in the first step, and the rest of the list would be lost for ever.</p>
+<p><code class="whole">free_all</code> also has an order that matters. First remember <code class="whole">next</code>, then free. After <code class="whole">free</code>, one must not look into the node any more.</p>
+
+<h2 id="inserting-and-removing-in-the-middle">Inserting and removing in the middle</h2>
+<p>To insert something <em>after</em> a node, two assignments are enough. No other node is touched:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">new_node-&gt;next = n-&gt;next;
+</span><span class="ln" data-n="2">n-&gt;next = new_node;
+</span></code></pre></figure>
+<p>Removing is harder. If the node <code class="whole">x</code> is to go, the node <em>before</em> it must get a new <code class="whole">next</code>. But a node does not know who stands before it. And if <code class="whole">x</code> is the first one, there is no node before it: then <code class="whole">head</code> has to change. Many people therefore write two cases, and one of them often contains a mistake.</p>
+<p>There is a way without any special case. Do not walk with a pointer to the <em>nodes</em>, but with a pointer to the <em>arrow</em> that you may have to change. The first arrow is <code class="whole">head</code>, and all the others are the <code class="whole">next</code> of some node. For the program, there is no difference between them, because each one is a variable of the type <code class="whole">struct node *</code>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">remove.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="7">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* Inserts so that the list stays sorted. */</span>
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">insert_sorted</span>(<span class="t-key">struct</span> node **head, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">struct</span> node **arrow = head;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">while</span> (*arrow != NULL &amp;&amp; (*arrow)-&gt;value &lt; value) {
+</span><span class="ln" data-n="16">        arrow = &amp;(*arrow)-&gt;next;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">struct</span> node *n = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *n);
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (n == NULL) {
+</span><span class="ln" data-n="22">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    n-&gt;value = value;
+</span><span class="ln" data-n="25">    n-&gt;next = *arrow;
+</span><span class="ln" data-n="26">    *arrow = n;
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-com">/* Removes the first node with this value. false if there is none. */</span>
+</span><span class="ln" data-n="31"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">remove_value</span>(<span class="t-key">struct</span> node **head, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">struct</span> node **arrow = head;
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-key">while</span> (*arrow != NULL &amp;&amp; (*arrow)-&gt;value != value) {
+</span><span class="ln" data-n="36">        arrow = &amp;(*arrow)-&gt;next;
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    <span class="t-key">if</span> (*arrow == NULL) {
+</span><span class="ln" data-n="39">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-key">struct</span> node *gone = *arrow;
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">    *arrow = gone-&gt;next;
+</span><span class="ln" data-n="45">    <span class="t-fn">free</span>(gone);
+</span><span class="ln" data-n="46">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="47">}
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *head)
+</span><span class="ln" data-n="50">{
+</span><span class="ln" data-n="51">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> node *n = head; n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="52">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, n-&gt;value);
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="55">}
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="58">{
+</span><span class="ln" data-n="59">    <span class="t-key">const</span> <span class="t-key">int</span> values[] = {<span class="t-num">30</span>, <span class="t-num">10</span>, <span class="t-num">20</span>, <span class="t-num">40</span>};
+</span><span class="ln" data-n="60">    <span class="t-key">struct</span> node *head = NULL;
+</span><span class="ln" data-n="61"> 
+</span><span class="ln" data-n="62">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="63">        <span class="t-key">if</span> (!<span class="t-fn">insert_sorted</span>(&amp;head, values[i])) {
+</span><span class="ln" data-n="64">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="65">        }
+</span><span class="ln" data-n="66">    }
+</span><span class="ln" data-n="67">    <span class="t-fn">show</span>(head);
+</span><span class="ln" data-n="68">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">remove_value</span>(&amp;head, <span class="t-num">10</span>));
+</span><span class="ln" data-n="69">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">remove_value</span>(&amp;head, <span class="t-num">30</span>));
+</span><span class="ln" data-n="70">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">remove_value</span>(&amp;head, <span class="t-num">99</span>));
+</span><span class="ln" data-n="71">    <span class="t-fn">show</span>(head);
+</span><span class="ln" data-n="72">    <span class="t-key">while</span> (head != NULL) {
+</span><span class="ln" data-n="73">        <span class="t-fn">remove_value</span>(&amp;head, head-&gt;value);
+</span><span class="ln" data-n="74">    }
+</span><span class="ln" data-n="75">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="76">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion remove.c -o remove</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion remove.c -o remove">Copy</button></div><div class="cmd"><code>./remove</code><button type="button" class="copy" data-copy="./remove">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>10 20 30 40
+1
+1
+0
+20 40</samp></pre></figure></div></div></div>
+<p>The 10 was the first one, the 30 was in the middle. The function treats both in the same way.</p>
+<p>The most important line is <code class="whole">arrow = &amp;(*arrow)-&gt;next;</code>. Read it from the inside outwards: <code class="whole">*arrow</code> is the node at which the arrow ends. <code class="whole">(*arrow)-&gt;next</code> is the pointer in this node, so the next arrow. And <code class="whole">&amp;</code> takes its <em>address</em>, the place where this pointer is stored. So <code class="whole">arrow</code> moves on to the next arrow, and not to the next node.</p>
+<p>Take <code class="whole">remove_value</code> apart, with the list 10, 20, 30, 40 and the value 30:</p>
+<table>
+<thead>
+<tr>
+  <th>Moment</th>
+  <th><code class="whole">arrow</code> contains the address of</th>
+  <th><code class="whole">*arrow</code> points to</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>at the beginning</td>
+  <td><code class="whole">head</code></td>
+  <td>10</td>
+</tr>
+<tr>
+  <td>after one round</td>
+  <td>the <code class="whole">next</code> in 10</td>
+  <td>20</td>
+</tr>
+<tr>
+  <td>after two rounds</td>
+  <td>the <code class="whole">next</code> in 20</td>
+  <td>30, so stop</td>
+</tr>
+<tr>
+  <td><code class="whole">*arrow = gone-&gt;next;</code></td>
+  <td>the <code class="whole">next</code> in 20</td>
+  <td>40</td>
+</tr>
+</tbody>
+</table>
+<p>In the last line, the arrow that started in 20 is bent: it now jumps over 30 and ends at 40. If the <em>first</em> node had to go, <code class="whole">arrow</code> would still be the address of <code class="whole">head</code>, and <code class="whole">head</code> would be bent. That is the whole trick.</p>
+<p><code class="whole">insert_sorted</code> walks in the same way. It stops at the first arrow that leads to a value that is not smaller, or at the last arrow, which is <code class="whole">NULL</code>. There, the new node is put in between: it takes over the old end of the arrow (<code class="whole">n-&gt;next = *arrow</code>), and then the arrow is bent to the new node (<code class="whole">*arrow = n</code>). (At the end of <code class="whole">main</code>, the first node is removed again and again, until the list is empty.)</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A treasure hunt</span></p><p>A linked list is a treasure hunt with notes. On each note, there is a number and the place of the next note. In your hand, you have the place of the first one.</p>
+<p>To insert a note, you write a new one and change the text of a single other one. All the others stay where they are. But if you want the tenth note, you have to go to nine others first.</p>
+<p><code class="whole">arrow</code> is the <em>line on the paper</em> on which the next place is written, and not the note itself. The very first line is in your hand.</p>
+<p><strong>Where this breaks down:</strong> a note that has been thrown away can still be found in the bin and read. If you follow an arrow to a node that has been freed, anything can happen.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the type of <code class="whole">arrow = &amp;(*arrow)-&gt;next</code>, and why?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">struct node *</code>, the next node</span><span class="fb" hidden>That would be <code class="whole">(*arrow)-&gt;next</code>, without the <code class="whole">&amp;</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span><code class="whole">struct node **</code>, the address of the pointer that leads to the next node</span><span class="fb" hidden>Yes. So one can change this pointer later.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">int *</code>, the next value</span><span class="fb" hidden>The value does not occur in it.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>One remembers the place where the address is stored, and not only the address.</p></details></fieldset>
+
+<h2 id="the-end-of-the-list">The end of the list</h2>
+<p>Appending <em>behind</em> the last node is O(n) if one has to walk there each time. So one remembers a second arrow: the place where the next node has to be entered. This gives a small structure:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">queue-like.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="7">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">struct</span> list {
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> node *head;
+</span><span class="ln" data-n="12">    <span class="t-key">struct</span> node **end;          <span class="t-com">/* the arrow that is NULL: head, or the last next */</span>
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">list_begin</span>(<span class="t-key">struct</span> list *l)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    l-&gt;head = NULL;
+</span><span class="ln" data-n="18">    l-&gt;end = &amp;l-&gt;head;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">append</span>(<span class="t-key">struct</span> list *l, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">struct</span> node *n = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *n);
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">if</span> (n == NULL) {
+</span><span class="ln" data-n="26">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    n-&gt;value = value;
+</span><span class="ln" data-n="29">    n-&gt;next = NULL;
+</span><span class="ln" data-n="30">    *l-&gt;end = n;
+</span><span class="ln" data-n="31">    l-&gt;end = &amp;n-&gt;next;
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">free_all</span>(<span class="t-key">struct</span> list *l)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">struct</span> node *n = l-&gt;head;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-key">while</span> (n != NULL) {
+</span><span class="ln" data-n="40">        <span class="t-key">struct</span> node *next = n-&gt;next;
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">        <span class="t-fn">free</span>(n);
+</span><span class="ln" data-n="43">        n = next;
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-fn">list_begin</span>(l);
+</span><span class="ln" data-n="46">}
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="49">{
+</span><span class="ln" data-n="50">    <span class="t-key">struct</span> list l;
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52">    <span class="t-fn">list_begin</span>(&amp;l);
+</span><span class="ln" data-n="53">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt;= <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="54">        <span class="t-key">if</span> (!<span class="t-fn">append</span>(&amp;l, i)) {
+</span><span class="ln" data-n="55">            <span class="t-fn">free_all</span>(&amp;l);
+</span><span class="ln" data-n="56">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="57">        }
+</span><span class="ln" data-n="58">    }
+</span><span class="ln" data-n="59">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> node *n = l.head; n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="60">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, n-&gt;value);
+</span><span class="ln" data-n="61">    }
+</span><span class="ln" data-n="62">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="63">    <span class="t-fn">free_all</span>(&amp;l);
+</span><span class="ln" data-n="64">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="65">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion queue-like.c -o queue-like</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion queue-like.c -o queue-like">Copy</button></div><div class="cmd"><code>./queue-like</code><button type="button" class="copy" data-copy="./queue-like">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 2 3 4 5</samp></pre></figure></div></div></div>
+<p><code class="whole">end</code> is always the address of the one arrow that is still <code class="whole">NULL</code>:</p>
+<table>
+<thead>
+<tr>
+  <th>After</th>
+  <th>the arrow that is <code class="whole">NULL</code></th>
+  <th><code class="whole">end</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">list_begin</code></td>
+  <td><code class="whole">head</code></td>
+  <td>address of <code class="whole">head</code></td>
+</tr>
+<tr>
+  <td>the first <code class="whole">append</code></td>
+  <td><code class="whole">next</code> in node 1</td>
+  <td>address of this <code class="whole">next</code></td>
+</tr>
+<tr>
+  <td>the second <code class="whole">append</code></td>
+  <td><code class="whole">next</code> in node 2</td>
+  <td>address of this <code class="whole">next</code></td>
+</tr>
+</tbody>
+</table>
+<p><code class="whole">*l-&gt;end = n;</code> writes the address of the new node into this arrow. <code class="whole">l-&gt;end = &amp;n-&gt;next;</code> then remembers the new last arrow. Again, there is no special case for the empty list.</p>
+<p>Two warnings. If the <em>last</em> node is removed, <code class="whole">end</code> has to be set to the arrow before it, otherwise it points into freed memory. And in an empty list, <code class="whole">end</code> points into the structure itself. So one must not copy such a structure with <code class="whole">struct list copy = l;</code>: in the copy, <code class="whole">end</code> would still point to the <code class="whole">head</code> of the original.</p>
+
+<h2 id="what-does-it-really-cost">What does it really cost?</h2>
+<table>
+<thead>
+<tr>
+  <th>Operation</th>
+  <th>Linked list</th>
+  <th>Dynamic array</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>insert or remove at the front</td>
+  <td>O(1)</td>
+  <td>O(n)</td>
+</tr>
+<tr>
+  <td>append at the end</td>
+  <td>O(1) with <code class="whole">end</code></td>
+  <td>amortised O(1)</td>
+</tr>
+<tr>
+  <td>insert at an arrow that you <em>already have</em></td>
+  <td>O(1)</td>
+  <td>O(n)</td>
+</tr>
+<tr>
+  <td>get to element number i</td>
+  <td>O(n)</td>
+  <td>O(1)</td>
+</tr>
+<tr>
+  <td>search a value</td>
+  <td>O(n)</td>
+  <td>O(n), or O(log n) if sorted</td>
+</tr>
+<tr>
+  <td>memory for one <code class="whole">int</code> (64-bit PC)</td>
+  <td>about 32 bytes</td>
+  <td>4 bytes, at most 8 with empty places</td>
+</tr>
+</tbody>
+</table>
+<p>Look at the third line. &quot;Insert in the middle is O(1)&quot; is only true if you <em>are</em> already in the middle. Mostly, you must first find the place, and that is O(n) in both cases. In the array, moving the rest comes on top. In the list, there is the walking.</p>
+<p>And walking through a list is slower than walking through an array. This program adds up a million numbers, once from an array and once from a list whose nodes lie mixed up in memory:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">walk.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;time.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { N = <span class="t-num">1000000</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="9">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">double</span> <span class="t-fn">ms_since</span>(clock_t start)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">1000.0</span> * (<span class="t-key">double</span>)(<span class="t-fn">clock</span>() - start) / CLOCKS_PER_SEC;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">int</span> *array = <span class="t-fn">malloc</span>(N * <span class="t-key">sizeof</span> *array);
+</span><span class="ln" data-n="20">    <span class="t-key">struct</span> node *nodes = <span class="t-fn">malloc</span>(N * <span class="t-key">sizeof</span> *nodes);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (array == NULL || nodes == NULL) {
+</span><span class="ln" data-n="23">        <span class="t-fn">free</span>(array);
+</span><span class="ln" data-n="24">        <span class="t-fn">free</span>(nodes);
+</span><span class="ln" data-n="25">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; N; i++) {
+</span><span class="ln" data-n="28">        <span class="t-com">/* 7919 and N have no common divisor, so each place comes once */</span>
+</span><span class="ln" data-n="29">        <span class="t-key">int</span> here = (<span class="t-key">int</span>)((<span class="t-key">long</span> <span class="t-key">long</span>)i * <span class="t-num">7919</span> % N);
+</span><span class="ln" data-n="30">        <span class="t-key">int</span> next = (<span class="t-key">int</span>)((<span class="t-key">long</span> <span class="t-key">long</span>)(i + <span class="t-num">1</span>) * <span class="t-num">7919</span> % N);
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">        array[i] = <span class="t-num">1</span>;
+</span><span class="ln" data-n="33">        nodes[here].value = <span class="t-num">1</span>;
+</span><span class="ln" data-n="34">        nodes[here].next = i + <span class="t-num">1</span> &lt; N ? &amp;nodes[next] : NULL;
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-key">long</span> <span class="t-key">long</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="38">    clock_t start = <span class="t-fn">clock</span>();
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; N; i++) {
+</span><span class="ln" data-n="41">        sum += array[i];
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-fn">printf</span>(<span class="t-str">&quot;array: %6.2f ms\n&quot;</span>, <span class="t-fn">ms_since</span>(start));
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45">    start = <span class="t-fn">clock</span>();
+</span><span class="ln" data-n="46">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> node *n = &amp;nodes[<span class="t-num">0</span>]; n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="47">        sum += n-&gt;value;
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-fn">printf</span>(<span class="t-str">&quot;list:  %6.2f ms\n&quot;</span>, <span class="t-fn">ms_since</span>(start));
+</span><span class="ln" data-n="50">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%lld\n&quot;</span>, sum);
+</span><span class="ln" data-n="51">    <span class="t-fn">free</span>(array);
+</span><span class="ln" data-n="52">    <span class="t-fn">free</span>(nodes);
+</span><span class="ln" data-n="53">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="54">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion walk.c -o walk</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion walk.c -o walk">Copy</button></div><div class="cmd"><code>./walk</code><button type="button" class="copy" data-copy="./walk">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp>array:   0.71 ms
+list:    5.02 ms
+2000000</samp></pre></figure></div></div></div>
+<p>Both are O(n), and both add a million numbers. Your numbers will be different, but the array wins clearly, because of the cache. The elements of an array lie next to each other, so the processor fetches the next ones in advance. With a list, it learns the address of the next node only when the current one has arrived. (If many nodes come from <code class="whole">malloc</code> one directly after the other, they often lie nearly in order, and the difference is smaller. After many insertions and removals, they are mixed up as in this test.)</p>
+<p>Now Bloch's answer can be understood. For most programs, finding the place in the list costs more time than one saves by not having to move the other elements.</p>
+
+<h3 id="when-is-a-list-the-right-choice">When is a list the right choice?</h3>
+<ul>
+<li><strong>If the elements must not move</strong>, because other parts of the program keep their addresses.</li>
+<li><strong>If you already have the node in your hand</strong>, and want to take it out of the list. (For this, one needs a list with arrows in both directions. This is the next chapter.)</li>
+<li><strong>If there must never be a long pause.</strong> An array has to copy everything now and then. A list never does.</li>
+<li><strong>If there is no heap.</strong> The nodes can be static variables or come from a pool, so no <code class="whole">malloc</code> is needed. For this reason, lists are more frequent in operating systems and firmware than anywhere else.</li>
+</ul>
+
+<figure class="diagram flow" role="img" aria-label="Do addresses of elements have to stay valid, or is a pause for copying forbidden? If no, take a dynamic array. If yes, take a linked list."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node ask"><span>Must elements stay at their place in memory?</span></span></div><div class="at" style="grid-area:1/3/2/4"><span class="node good"><span>Linked list</span></span></div><div class="right" style="grid-area:1/2/2/3"><b>yes</b></div><div class="down" style="grid-area:2/1/3/2"><b>no</b></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Would a pause for copying be a problem?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node good"><span>Dynamic array</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>no</b></div><div class="down" style="grid-area:4/1/5/2"><b>yes</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node good"><span>Linked list</span></span></div></div></div></figure>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The free list, once more</span></p><p>You have already used a linked list for firmware: the memory pool from <a href="08-10-memory-pools.html">Memory pools</a>. There, the free blocks form a list, and <code class="whole">next</code> lies in the free blocks themselves. Fetching and giving back happen only at the front. So both are O(1), and there is no walking at all. This is the ideal case for a list.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Reading next after the free</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">after-free.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="5">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">struct</span> node *second = <span class="t-fn">calloc</span>(<span class="t-num">1</span>, <span class="t-key">sizeof</span> *second);
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> node *head = <span class="t-fn">calloc</span>(<span class="t-num">1</span>, <span class="t-key">sizeof</span> *head);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (second == NULL || head == NULL) {
+</span><span class="ln" data-n="14">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    head-&gt;next = second;
+</span><span class="ln" data-n="17">    <span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (<span class="t-key">struct</span> node *n = head; n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="19">        <span class="t-fn">free</span>(n);
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic after-free.c -o after-free</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic after-free.c -o after-free">Copy</button></div><div class="cmd"><code>./after-free</code><button type="button" class="copy" data-copy="./after-free">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>after-free.c: In function ‘main’:
+after-free.c:18:46: warning: pointer ‘n’ used after ‘free’ [-Wuse-after-free]
+   18 |     for (struct node *n = head; n != NULL; n = n-&gt;next) {
+      |                                            ~~^~~~~~~~~
+after-free.c:19:9: note: call to ‘free’ here
+   19 |         free(n);
+      |         ^~~~~~~</samp></pre></figure><figure class="term"><figcaption>Sanitizer report</figcaption><pre tabindex="0"><samp>[...]
+==564==ERROR: AddressSanitizer: heap-use-after-free on address 0x76647ade0038 at pc 0x60efd4f443ba bp 0x7ffd7d44e6a0 sp 0x7ffd7d44e690
+READ of size 8 at 0x76647ade0038 thread T0
+[...]</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> in this simple case, GCC already warns. If the <code class="whole">free</code> is in another function, there is no warning. Then you often see nothing at all, and one day a crash.</p>
+<p><strong>Why:</strong> <code class="whole">n = n-&gt;next</code> is carried out <em>after</em> <code class="whole">free(n)</code>. The node no longer belongs to you.</p>
+<p><strong>How to avoid it:</strong> always the same three steps: remember <code class="whole">next</code>, free the node, go on with what you have remembered.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Losing the rest of the list</span></p><figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">*head = n;                      <span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="2">n-&gt;next = *head;
+</span></code></pre></figure>
+<p><strong>What you see:</strong> the list has one element, and the program runs for ever when it walks through it. Valgrind reports lost memory.</p>
+<p><strong>Why:</strong> after the first line, <code class="whole">*head</code> is already the new node. So <code class="whole">n-&gt;next</code> points to <code class="whole">n</code> itself.</p>
+<p><strong>How to avoid it:</strong> first connect the new node with the old list, and only then change the old arrow. If in doubt, draw it.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>Handing over <code class="whole">head</code> in place of <code class="whole">&amp;head</code>.</strong> The function then changes only its copy, and <code class="whole">main</code> does not notice the new first node.</li>
+<li><strong>Forgetting <code class="whole">n-&gt;next = NULL</code></strong> for a last node from <code class="whole">malloc</code>. The walk goes on into nowhere.</li>
+<li><strong>Counting the length each time.</strong> <code class="whole">length(list)</code> is O(n). If you need it often, store a count.</li>
+<li><strong>A <code class="whole">for</code> loop that removes nodes.</strong> After a removal, something else already stands at this place. Exercise 3 is about that.</li>
+</ul>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Draw boxes and arrows</span></p><p>For every operation on a list, draw the boxes before and after it. Then number the arrows in the order in which they have to be changed. Nobody who writes list code does this in their head without mistakes.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why is a node with an <code class="whole">int</code> 32 bytes large?</strong> The structure needs 16: 4 for the <code class="whole">int</code>, 4 for padding, 8 for the pointer. The heap adds its own notes and rounds up. If the values are large structures, this hardly matters.</p>
+<p><strong>Can I use one <code class="whole">malloc</code> for many nodes?</strong> Yes, as in <code class="whole">walk.c</code>. The nodes then lie in an array, and <code class="whole">next</code> could even be an index. This is good for the cache, and freeing is one single call. But then you have to manage yourself which places are free.</p>
+<p><strong>Is a list with 100,000 nodes a problem for recursion?</strong> A function that calls itself for the rest of the list needs one frame on the stack for each node. So use loops for lists.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="turning-a-list-round">Turning a list round</h2><span class="tag">Deeper</span></summary><p>This is a favourite question in job interviews, and a good exercise with arrows. Each <code class="whole">next</code> should point to the node <em>before</em> it. One walks through the list once, takes off one node after the other, and puts each in front of a second list, <code class="whole">done</code>. No new nodes are created:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">reverse.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="5">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">struct</span> node *<span class="t-fn">reverse</span>(<span class="t-key">struct</span> node *head)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">struct</span> node *done = NULL;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">while</span> (head != NULL) {
+</span><span class="ln" data-n="13">        <span class="t-key">struct</span> node *next = head-&gt;next;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">        head-&gt;next = done;
+</span><span class="ln" data-n="16">        done = head;
+</span><span class="ln" data-n="17">        head = next;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> done;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">struct</span> node c = {<span class="t-num">3</span>, NULL};
+</span><span class="ln" data-n="25">    <span class="t-key">struct</span> node b = {<span class="t-num">2</span>, &amp;c};
+</span><span class="ln" data-n="26">    <span class="t-key">struct</span> node a = {<span class="t-num">1</span>, &amp;b};
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> node *n = <span class="t-fn">reverse</span>(&amp;a); n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="29">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, n-&gt;value);
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion reverse.c -o reverse</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion reverse.c -o reverse">Copy</button></div><div class="cmd"><code>./reverse</code><button type="button" class="copy" data-copy="./reverse">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3 2 1</samp></pre></figure></div></div></div>
+<section class="activity steps"><p class="act-head">Step through <span class="file">reverse.c</span></p><p class="note">The marked line is about to run. The values were recorded from a real run.</p><div class="steps-grid"><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="5">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">struct</span> node *<span class="t-fn">reverse</span>(<span class="t-key">struct</span> node *head)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">struct</span> node *done = NULL;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">while</span> (head != NULL) {
+</span><span class="ln" data-n="13">        <span class="t-key">struct</span> node *next = head-&gt;next;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">        head-&gt;next = done;
+</span><span class="ln" data-n="16">        done = head;
+</span><span class="ln" data-n="17">        head = next;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> done;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">struct</span> node c = {<span class="t-num">3</span>, NULL};
+</span><span class="ln" data-n="25">    <span class="t-key">struct</span> node b = {<span class="t-num">2</span>, &amp;c};
+</span><span class="ln" data-n="26">    <span class="t-key">struct</span> node a = {<span class="t-num">1</span>, &amp;b};
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> node *n = <span class="t-fn">reverse</span>(&amp;a); n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="29">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, n-&gt;value);
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">}
+</span></code></pre><div class="steps-side"><table><thead><tr><th>Line</th><th><code>head-&gt;value</code></th><th><code>done</code></th><th>What happens</th></tr></thead><tbody><tr data-line="17"><td>17</td><td>1</td><td>0x7fffffffe550</td><td>the first node is taken off</td></tr><tr data-line="17"><td>17</td><td>2</td><td>0x7fffffffe540</td><td>then the second one</td></tr><tr data-line="17"><td>17</td><td>3</td><td>0x7fffffffe530</td><td>and the third one</td></tr></tbody></table></div></div></section>
+<p>(The addresses are those of <code class="whole">a</code>, <code class="whole">b</code> and <code class="whole">c</code>. Each time the loop comes to its end, one more node has been taken over into <code class="whole">done</code>.) No memory is needed for it, and each node is touched once. (The nodes are ordinary variables here. A list does not care where its nodes come from.)</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="a-circle-in-the-list">A circle in the list</h2><span class="tag">Expert</span></summary><p>If, by mistake, a <code class="whole">next</code> points back to an earlier node, each walk runs for ever. How do you find out, without storing all nodes that you have seen? With two pointers of different speed: one goes one node in each step, and the other one two. If there is no circle, the fast one reaches <code class="whole">NULL</code>. If there is one, both are caught in it. In the circle, the fast one is somewhere behind the slow one, and in each step, it catches up by one node. So they must meet. This needs O(n) time and O(1) memory. It is known as Floyd's method, or &quot;tortoise and hare&quot;.</p>
+<p>Such a circle arises, for example, when a node is inserted in front although it is already in the list: its <code class="whole">next</code> then points to the old first node, and an arrow further behind leads back to it.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/14-03/</code>, and check them from there with
+<code>python3 ../../tools/try.py 14-03 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then insert in the right place</span></h3><p>What does this program print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="5">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">struct</span> node c = {<span class="t-num">30</span>, NULL};
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> node b = {<span class="t-num">20</span>, &amp;c};
+</span><span class="ln" data-n="12">    <span class="t-key">struct</span> node a = {<span class="t-num">10</span>, &amp;b};
+</span><span class="ln" data-n="13">    <span class="t-key">struct</span> node x = {<span class="t-num">99</span>, NULL};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    x.next = b.next;
+</span><span class="ln" data-n="16">    b.next = &amp;x;
+</span><span class="ln" data-n="17">    a.next = a.next-&gt;next;
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> node *n = &amp;a; n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="19">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, n-&gt;value);
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>10 99 30</samp></pre></figure></details></section></div></div></div>
+<p>Now change the three assignments so that the program prints <code class="whole">10 99 20 30</code>. You need only two of them. Save it as <code class="whole">ex1.c</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Draw four boxes. After the first two lines, the list is 10, 20, 99, 30. What does the third line jump over?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="5">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">struct</span> node c = {<span class="t-num">30</span>, NULL};
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> node b = {<span class="t-num">20</span>, &amp;c};
+</span><span class="ln" data-n="12">    <span class="t-key">struct</span> node a = {<span class="t-num">10</span>, &amp;b};
+</span><span class="ln" data-n="13">    <span class="t-key">struct</span> node x = {<span class="t-num">99</span>, NULL};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    x.next = a.next;
+</span><span class="ln" data-n="16">    a.next = &amp;x;
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> node *n = &amp;a; n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="18">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, n-&gt;value);
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>10 99 20 30</samp></pre></figure></div></div></div>
+<p>In the first program, <code class="whole">a.next-&gt;next</code> is what comes after 20, so the 99. The 20 is skipped.</p>
+</details><p>Save your program as <code>my-work/14-03/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-03 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-03 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-03#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Count and find</span></h3><p>Complete the two functions. <code class="whole">count</code> returns the number of nodes. <code class="whole">find_last</code> returns the <em>last</em> node with the value, or <code class="whole">NULL</code>. Save it as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="5">    <span class="t-key">char</span> name;
+</span><span class="ln" data-n="6">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">count</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *head)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="12">    (<span class="t-key">void</span>)head;
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> node *<span class="t-fn">find_last</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *head, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="19">    (<span class="t-key">void</span>)head;
+</span><span class="ln" data-n="20">    (<span class="t-key">void</span>)value;
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">struct</span> node d = {<span class="t-num">7</span>, <span class="t-str">&#x27;d&#x27;</span>, NULL};
+</span><span class="ln" data-n="27">    <span class="t-key">struct</span> node c = {<span class="t-num">5</span>, <span class="t-str">&#x27;c&#x27;</span>, &amp;d};
+</span><span class="ln" data-n="28">    <span class="t-key">struct</span> node b = {<span class="t-num">7</span>, <span class="t-str">&#x27;b&#x27;</span>, &amp;c};
+</span><span class="ln" data-n="29">    <span class="t-key">struct</span> node a = {<span class="t-num">5</span>, <span class="t-str">&#x27;a&#x27;</span>, &amp;b};
+</span><span class="ln" data-n="30">    <span class="t-key">const</span> <span class="t-key">struct</span> node *five = <span class="t-fn">find_last</span>(&amp;a, <span class="t-num">5</span>);
+</span><span class="ln" data-n="31">    <span class="t-key">const</span> <span class="t-key">struct</span> node *eight = <span class="t-fn">find_last</span>(&amp;a, <span class="t-num">8</span>);
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, <span class="t-fn">count</span>(&amp;a), <span class="t-fn">count</span>(NULL));
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%c %s\n&quot;</span>, five != NULL ? five-&gt;name : <span class="t-str">&#x27;-&#x27;</span>, eight == NULL ? <span class="t-str">&quot;none&quot;</span> : <span class="t-str">&quot;found&quot;</span>);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>It should print <code class="whole">4 0</code> and <code class="whole">c none</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Both need the same <code class="whole">for</code> loop. For the last one, remember each node that fits, and go on.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="5">    <span class="t-key">char</span> name;
+</span><span class="ln" data-n="6">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">count</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *head)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> node *n = head; n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="14">        number++;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> number;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> node *<span class="t-fn">find_last</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *head, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">const</span> <span class="t-key">struct</span> node *found = NULL;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> node *n = head; n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="24">        <span class="t-key">if</span> (n-&gt;value == value) {
+</span><span class="ln" data-n="25">            found = n;
+</span><span class="ln" data-n="26">        }
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> found;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">struct</span> node d = {<span class="t-num">7</span>, <span class="t-str">&#x27;d&#x27;</span>, NULL};
+</span><span class="ln" data-n="34">    <span class="t-key">struct</span> node c = {<span class="t-num">5</span>, <span class="t-str">&#x27;c&#x27;</span>, &amp;d};
+</span><span class="ln" data-n="35">    <span class="t-key">struct</span> node b = {<span class="t-num">7</span>, <span class="t-str">&#x27;b&#x27;</span>, &amp;c};
+</span><span class="ln" data-n="36">    <span class="t-key">struct</span> node a = {<span class="t-num">5</span>, <span class="t-str">&#x27;a&#x27;</span>, &amp;b};
+</span><span class="ln" data-n="37">    <span class="t-key">const</span> <span class="t-key">struct</span> node *five = <span class="t-fn">find_last</span>(&amp;a, <span class="t-num">5</span>);
+</span><span class="ln" data-n="38">    <span class="t-key">const</span> <span class="t-key">struct</span> node *eight = <span class="t-fn">find_last</span>(&amp;a, <span class="t-num">8</span>);
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, <span class="t-fn">count</span>(&amp;a), <span class="t-fn">count</span>(NULL));
+</span><span class="ln" data-n="41">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%c %s\n&quot;</span>, five != NULL ? five-&gt;name : <span class="t-str">&#x27;-&#x27;</span>, eight == NULL ? <span class="t-str">&quot;none&quot;</span> : <span class="t-str">&quot;found&quot;</span>);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>4 0
+c none</samp></pre></figure></div></div></div>
+<p>Both work with an empty list without any special case, because the condition of the loop is checked before the first round.</p>
+</details><p>Save your program as <code>my-work/14-03/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-03 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-03 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-03#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Remove them all</span></h3><p><code class="whole">remove_all</code> should remove <em>every</em> node with the value. But sometimes it leaves one. Repair it. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="5">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">remove_all</span>(<span class="t-key">struct</span> node **head, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">struct</span> node **arrow = head; *arrow != NULL; arrow = &amp;(*arrow)-&gt;next) {
+</span><span class="ln" data-n="11">        <span class="t-key">if</span> ((*arrow)-&gt;value == value) {
+</span><span class="ln" data-n="12">            *arrow = (*arrow)-&gt;next;
+</span><span class="ln" data-n="13">            <span class="t-key">if</span> (*arrow == NULL) {
+</span><span class="ln" data-n="14">                <span class="t-key">return</span>;
+</span><span class="ln" data-n="15">            }
+</span><span class="ln" data-n="16">        }
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">struct</span> node e = {<span class="t-num">7</span>, NULL};
+</span><span class="ln" data-n="23">    <span class="t-key">struct</span> node d = {<span class="t-num">4</span>, &amp;e};
+</span><span class="ln" data-n="24">    <span class="t-key">struct</span> node c = {<span class="t-num">7</span>, &amp;d};
+</span><span class="ln" data-n="25">    <span class="t-key">struct</span> node b = {<span class="t-num">7</span>, &amp;c};
+</span><span class="ln" data-n="26">    <span class="t-key">struct</span> node a = {<span class="t-num">7</span>, &amp;b};
+</span><span class="ln" data-n="27">    <span class="t-key">struct</span> node *head = &amp;a;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-fn">remove_all</span>(&amp;head, <span class="t-num">7</span>);
+</span><span class="ln" data-n="30">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> node *n = head; n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="31">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, n-&gt;value);
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<p>It should print <code class="whole">4 </code>. (The nodes are ordinary variables, so nothing is freed.)</p>
+
+<details class="hint"><summary>Hint</summary><p>After a removal, <code class="whole">*arrow</code> already points to the next node. What does the <code class="whole">for</code> do then?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="5">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">remove_all</span>(<span class="t-key">struct</span> node **head, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">struct</span> node **arrow = head;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">while</span> (*arrow != NULL) {
+</span><span class="ln" data-n="13">        <span class="t-key">if</span> ((*arrow)-&gt;value == value) {
+</span><span class="ln" data-n="14">            *arrow = (*arrow)-&gt;next;
+</span><span class="ln" data-n="15">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="16">            arrow = &amp;(*arrow)-&gt;next;
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">struct</span> node e = {<span class="t-num">7</span>, NULL};
+</span><span class="ln" data-n="24">    <span class="t-key">struct</span> node d = {<span class="t-num">4</span>, &amp;e};
+</span><span class="ln" data-n="25">    <span class="t-key">struct</span> node c = {<span class="t-num">7</span>, &amp;d};
+</span><span class="ln" data-n="26">    <span class="t-key">struct</span> node b = {<span class="t-num">7</span>, &amp;c};
+</span><span class="ln" data-n="27">    <span class="t-key">struct</span> node a = {<span class="t-num">7</span>, &amp;b};
+</span><span class="ln" data-n="28">    <span class="t-key">struct</span> node *head = &amp;a;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-fn">remove_all</span>(&amp;head, <span class="t-num">7</span>);
+</span><span class="ln" data-n="31">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> node *n = head; n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="32">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, n-&gt;value);
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>4</samp></pre></figure></div></div></div>
+<p>Either remove, <em>or</em> go on, but never both in one round. It is the same mistake as in the array of the last chapter, where <code class="whole">i++</code> skipped an element after a removal. The special case for <code class="whole">NULL</code> is no longer needed either.</p>
+</details><p>Save your program as <code>my-work/14-03/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-03 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-03 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-03#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write <code class="whole">ex4.c</code>, which reads words from the input (at most 30 characters each) and stores them in a linked list in <em>alphabetical</em> order, each word only once with its number of occurrences. At the end, it prints them. For the input <code>the cat and the dog and the bird</code>, it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">and 2
+</span><span class="ln" data-n="2">bird 1
+</span><span class="ln" data-n="3">cat 1
+</span><span class="ln" data-n="4">dog 1
+</span><span class="ln" data-n="5">the 3
+</span></code></pre></figure>
+<p>Free all nodes at the end. If there is no memory, print <code class="whole">no memory</code> and end with 1.</p>
+
+<details class="hint"><summary>Hint</summary><p>One walk with <code class="whole">arrow</code>, until the word at <code class="whole">*arrow</code> is not smaller any more. Then there are two possibilities: it is equal, or a new node belongs in front of it.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The word can lie directly in the node, as <code class="whole">char word[31]</code>. Then each node needs only one <code class="whole">malloc</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> word[<span class="t-num">31</span>];
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> times;
+</span><span class="ln" data-n="9">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">count_word</span>(<span class="t-key">struct</span> node **head, <span class="t-key">const</span> <span class="t-key">char</span> *word)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">struct</span> node **arrow = head;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">while</span> (*arrow != NULL &amp;&amp; <span class="t-fn">strcmp</span>((*arrow)-&gt;word, word) &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="17">        arrow = &amp;(*arrow)-&gt;next;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (*arrow != NULL &amp;&amp; <span class="t-fn">strcmp</span>((*arrow)-&gt;word, word) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="20">        (*arrow)-&gt;times++;
+</span><span class="ln" data-n="21">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">struct</span> node *n = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *n);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (n == NULL) {
+</span><span class="ln" data-n="27">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-fn">strcpy</span>(n-&gt;word, word);
+</span><span class="ln" data-n="30">    n-&gt;times = <span class="t-num">1</span>;
+</span><span class="ln" data-n="31">    n-&gt;next = *arrow;
+</span><span class="ln" data-n="32">    *arrow = n;
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-key">struct</span> node *head = NULL;
+</span><span class="ln" data-n="39">    <span class="t-key">char</span> word[<span class="t-num">31</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="40">    <span class="t-key">int</span> status = <span class="t-num">0</span>;
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-key">while</span> (status == <span class="t-num">0</span> &amp;&amp; <span class="t-fn">scanf</span>(<span class="t-str">&quot;%30s&quot;</span>, word) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="43">        <span class="t-key">if</span> (!<span class="t-fn">count_word</span>(&amp;head, word)) {
+</span><span class="ln" data-n="44">            <span class="t-fn">printf</span>(<span class="t-str">&quot;no memory\n&quot;</span>);
+</span><span class="ln" data-n="45">            status = <span class="t-num">1</span>;
+</span><span class="ln" data-n="46">        }
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48">    <span class="t-key">while</span> (head != NULL) {
+</span><span class="ln" data-n="49">        <span class="t-key">struct</span> node *next = head-&gt;next;
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51">        <span class="t-key">if</span> (status == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="52">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s %d\n&quot;</span>, head-&gt;word, head-&gt;times);
+</span><span class="ln" data-n="53">        }
+</span><span class="ln" data-n="54">        <span class="t-fn">free</span>(head);
+</span><span class="ln" data-n="55">        head = next;
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">    <span class="t-key">return</span> status;
+</span><span class="ln" data-n="58">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>the cat and the dog and the bird
+and 2
+bird 1
+cat 1
+dog 1
+the 3</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>b a c a
+a 2
+b 1
+c 1</samp></pre></figure></div></div></div>
+<p>For a book with 10,000 different words, this would be slow: each word walks through half of the list. So it is O(n · m) for n words, m of them different. With a hash table, you will do it in O(n) in a few chapters.</p>
+</details><p>Save your program as <code>my-work/14-03/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-03 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-03 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-03#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Merging two sorted lists</span></h3><p>You know merging from arrays. With lists, it needs no additional memory at all: only the arrows are bent. Write <code class="whole">ex5.c</code>. It reads a number n and n sorted numbers, then a number m and m sorted numbers. It builds two linked lists, merges them into one with the function</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* Joins two sorted lists into one. No node is created or freed. */</span>
+</span><span class="ln" data-n="2"><span class="t-key">static</span> <span class="t-key">struct</span> node *<span class="t-fn">merge</span>(<span class="t-key">struct</span> node *a, <span class="t-key">struct</span> node *b);
+</span></code></pre></figure>
+<p>and prints it, followed by the number of nodes. For equal numbers, the one from the first list comes first. For the input <code class="whole">3  1 5 9   4  2 5 6 20</code>, it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">1 2 5 5 6 9 20 (7)
+</span></code></pre></figure>
+<p>If a number is missing, end with 1 (and free everything).</p>
+
+<details class="hint"><summary>Hint</summary><p>Begin with <code>struct node *result = NULL;</code> and <code>struct node **end = &amp;result;</code>. In each round, <code class="whole">*end</code> gets the smaller one of the two first nodes.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>When one of the lists is empty, the <em>whole rest</em> of the other one can be attached with a single assignment.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="7">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* Joins two sorted lists into one. No node is created or freed. */</span>
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">struct</span> node *<span class="t-fn">merge</span>(<span class="t-key">struct</span> node *a, <span class="t-key">struct</span> node *b)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">struct</span> node *result = NULL;
+</span><span class="ln" data-n="14">    <span class="t-key">struct</span> node **end = &amp;result;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">while</span> (a != NULL &amp;&amp; b != NULL) {
+</span><span class="ln" data-n="17">        <span class="t-key">struct</span> node **smaller = b-&gt;value &lt; a-&gt;value ? &amp;b : &amp;a;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">        *end = *smaller;
+</span><span class="ln" data-n="20">        end = &amp;(*end)-&gt;next;
+</span><span class="ln" data-n="21">        *smaller = *end;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    *end = a != NULL ? a : b;
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">free_all</span>(<span class="t-key">struct</span> node *n)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">while</span> (n != NULL) {
+</span><span class="ln" data-n="30">        <span class="t-key">struct</span> node *next = n-&gt;next;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">        <span class="t-fn">free</span>(n);
+</span><span class="ln" data-n="33">        n = next;
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-com">/* Reads a count and so many numbers. What was read is in *head in any case. */</span>
+</span><span class="ln" data-n="38"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">read_list</span>(<span class="t-key">struct</span> node **head)
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-key">if</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%d&quot;</span>, &amp;count) != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="43">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="46">        <span class="t-key">int</span> value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="47">        <span class="t-key">struct</span> node *n = <span class="t-fn">scanf</span>(<span class="t-str">&quot;%d&quot;</span>, &amp;value) == <span class="t-num">1</span> ? <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *n) : NULL;
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">        <span class="t-key">if</span> (n == NULL) {
+</span><span class="ln" data-n="50">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="51">        }
+</span><span class="ln" data-n="52">        n-&gt;value = value;
+</span><span class="ln" data-n="53">        n-&gt;next = NULL;
+</span><span class="ln" data-n="54">        *head = n;
+</span><span class="ln" data-n="55">        head = &amp;n-&gt;next;
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="58">}
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="61">{
+</span><span class="ln" data-n="62">    <span class="t-key">struct</span> node *a = NULL;
+</span><span class="ln" data-n="63">    <span class="t-key">struct</span> node *b = NULL;
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65">    <span class="t-key">if</span> (!<span class="t-fn">read_list</span>(&amp;a) || !<span class="t-fn">read_list</span>(&amp;b)) {
+</span><span class="ln" data-n="66">        <span class="t-fn">free_all</span>(a);
+</span><span class="ln" data-n="67">        <span class="t-fn">free_all</span>(b);
+</span><span class="ln" data-n="68">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="69">    }
+</span><span class="ln" data-n="70"> 
+</span><span class="ln" data-n="71">    <span class="t-key">struct</span> node *all = <span class="t-fn">merge</span>(a, b);
+</span><span class="ln" data-n="72">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="73"> 
+</span><span class="ln" data-n="74">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> node *n = all; n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="75">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, n-&gt;value);
+</span><span class="ln" data-n="76">        count++;
+</span><span class="ln" data-n="77">    }
+</span><span class="ln" data-n="78">    <span class="t-fn">printf</span>(<span class="t-str">&quot;(%d)\n&quot;</span>, count);
+</span><span class="ln" data-n="79">    <span class="t-fn">free_all</span>(all);
+</span><span class="ln" data-n="80">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="81">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3  1 5 9   4  2 5 6 20
+1 2 5 5 6 9 20 (7)</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0  2 3 4
+3 4 (2)</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>2 1</samp></pre></figure></div></div></div>
+<p><code class="whole">smaller</code> is the address of the variable <code class="whole">a</code> or <code class="whole">b</code>. So the three lines in the loop hold for both. After <code class="whole">end = &amp;(*end)-&gt;next;</code>, <code class="whole">*end</code> is still the old successor of the node, and with it, the list from which the node was taken goes on. This function is the heart of a merge sort for lists.</p>
+</details><p>Save your program as <code>my-work/14-03/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-03 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-03 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-03#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does <code class="whole">push_front</code> need a <code class="whole">struct node **</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Because the nodes lie on the heap</span><span class="fb" hidden>This has nothing to do with it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>Because it has to change the variable <code class="whole">head</code> of the caller</span><span class="fb" hidden>Yes. <code class="whole">head</code> is a pointer, and to change it, one needs its address.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Because a list has two ends</span><span class="fb" hidden>One star more has nothing to do with the end.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>To change an <code class="whole">int</code>, one hands over an <code class="whole">int *</code>. To change a pointer, one hands over a pointer to it.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>How do you get to the 500th element of a linked list?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">list[499]</code></span><span class="fb" hidden>The nodes do not lie next to each other.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>With a binary search</span><span class="fb" hidden>For this, one would have to jump into the middle.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>By walking through the 499 before it</span><span class="fb" hidden>Yes. So it is O(n).</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Each node knows only the next one.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>In which order do you free a list?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">free(n); n = n-&gt;next;</code></span><span class="fb" hidden>Then you read freed memory.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span><code>next = n-&gt;next; free(n); n = next;</code></span><span class="fb" hidden>Yes. First remember, then free.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">free(head);</code> is enough</span><span class="fb" hidden>This frees only the first node.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>After <code class="whole">free</code>, one must not look into the node any more.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Both the array and the list are walked through in O(n). Why is the array much faster?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q6"> <span>Its elements lie next to each other, so the cache helps</span><span class="fb" hidden>Yes. In a list, each step may lead to a completely different place.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>An array has fewer elements</span><span class="fb" hidden>Both have the same number.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">for</code> loops are faster than <code class="whole">while</code> loops</span><span class="fb" hidden>They become the same machine code.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Big-O does not contain the constant factor, and here it is large.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>When is a linked list better than a dynamic array?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span>always if something is inserted in the middle</span><span class="fb" hidden>Finding the place is O(n) in the list, too, and slower.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span>if one needs element number i often</span><span class="fb" hidden>That is the strength of the array.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span>if other parts of the program keep addresses of elements</span><span class="fb" hidden>Yes. A node never moves.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Elements that stay in their place are the greatest advantage of a list.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A linked list consists of nodes. Each one contains a value and the address of the next one.</li>
+<li>First connect the new node, then change the old arrow. First remember <code class="whole">next</code>, then free.</li>
+<li>With a pointer to the <em>arrow</em> (<code class="whole">struct node **</code>), the first node is no special case.</li>
+<li>Inserting is O(1), but only if you already have the place. Finding it is O(n).</li>
+<li>An array is usually faster. A list is right if elements must not move, or if there must be no pause.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>walk through</td>
+  <td><code>for (n = head; n != NULL; n = n-&gt;next)</code></td>
+</tr>
+<tr>
+  <td>insert in front</td>
+  <td><code>n-&gt;next = *head; *head = n;</code></td>
+</tr>
+<tr>
+  <td>find the arrow to a node</td>
+  <td><code>arrow = &amp;head; while (*arrow != NULL &amp;&amp; ...) arrow = &amp;(*arrow)-&gt;next;</code></td>
+</tr>
+<tr>
+  <td>remove at the arrow</td>
+  <td><code>gone = *arrow; *arrow = gone-&gt;next; free(gone);</code></td>
+</tr>
+<tr>
+  <td>append</td>
+  <td><code>*end = n; end = &amp;n-&gt;next;</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Removing needs a walk, because a node does not know who stands before it. If it knew, one could take out any node at once. The next chapter gives each node a second arrow. And it shows the trick with which the Linux kernel hangs one and the same thing into several lists.</p>
+
+<label class="tick read"><input type="checkbox" data-read="14-03-linked-list"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="14-02-dynamic-array.html"><small>Previous</small>Dynamic array</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
