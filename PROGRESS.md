@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 06-13** (Safe input), after the newbie review of 06-12 (drafted, passes the check).
+**Write 06-14** (Unicode and UTF-8), after the newbie review of 06-13 (drafted, passes the check).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 06-99 is a word counter (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 06-13, Mizuho and J-Com, 8 December 2005: cbsnews.com/news/stock-trade-typo-costs-firm-225m, nbcnews.com wbna10394551
 - 06-12, genes and Excel, 2016 and 2020: theregister.com/2020/08/06/excel_gene_names, pubmed.ncbi.nlm.nih.gov/27552985; Annex K: open-std.org/jtc1/sc22/wg14/www/docs/n1967.htm and n2336.pdf
 - 06-11, memcpy and the Flash sound, autumn 2010: bugzilla.redhat.com/show_bug.cgi?id=638477
 - 06-10, GTA Online loading times, February 2021: nee.lv/2021/02/28/How-I-cut-GTA-Online-loading-times-by-70, mattkeeter.com/blog/2021-03-01-happen
@@ -428,7 +429,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 06-09-void-pointers | Void pointers | reviewed
 - 06-10-string-functions | String functions | reviewed
 - 06-11-memory-functions | Memory functions | reviewed
-- 06-12-building-and-splitting-strings | Building and splitting strings | todo
+- 06-12-building-and-splitting-strings | Building and splitting strings | reviewed
 - 06-13-safe-input | Safe input | todo
   - Note: fgets + strtol come after pointers. Only a first look at errno.
 - 06-14-unicode-and-utf-8 | Unicode and UTF-8 | todo

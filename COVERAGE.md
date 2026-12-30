@@ -243,11 +243,11 @@ Before finishing a chapter, check its text against its lines here and update the
 06-11 | reviewed | memset
 06-11 | reviewed | memcmp
 06-11 | reviewed | first look at restrict
-06-12 | todo | sprintf vs snprintf
-06-12 | todo | sscanf
-06-12 | todo | strtok hazards
-06-12 | todo | POSIX string functions
-06-12 | todo | box: Annex K and Microsoft string functions, and why rarely available
+06-12 | reviewed | sprintf vs snprintf
+06-12 | reviewed | sscanf
+06-12 | reviewed | strtok hazards
+06-12 | reviewed | POSIX string functions
+06-12 | reviewed | box: Annex K and Microsoft string functions, and why rarely available
 06-13 | todo | safe input with fgets and strtol
 06-13 | todo | errno, first look
 06-13 | todo | a reusable read_int

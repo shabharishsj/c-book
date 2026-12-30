@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Safe input - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="06-13" data-slug="06-13-safe-input">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 6: Pointers, then text <i>/</i> <b>Safe input</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 06-13</p>
+<h1>Safe input</h1>
+<p>How many wrong answers are there to the question &quot;How old are you?&quot; Try to think of some before you read on. <code class="whole">forty</code>. Nothing at all, only the Enter key. <code class="whole">4o</code>, with a letter in place of the zero. <code class="whole">-3</code>. <code class="whole">99999999999999</code>. <code class="whole">42 years</code>. <code class="whole">42.5</code>. Ctrl+D. A text with 5000 letters, because a cat is sleeping on the keyboard.</p>
+<p><code class="whole">scanf(&quot;%d&quot;, &amp;age)</code> cannot cope with most of them. It takes <code class="whole">42.5</code> for 42 and leaves <code class="whole">.5</code> for the next question. With <code class="whole">forty</code>, it leaves everything lying there. For the number that is too large, the behaviour is even undefined.</p>
+<p>In this chapter, you build one function, <code class="whole">read_int</code>, which gets along with <em>all</em> of these. It has about forty lines, and you will use it in every program from now on. For it, you need two tools: <code class="whole">fgets</code>, which reads a whole line and never writes too far, and <code class="whole">strtol</code>, which turns a text into a number and tells you exactly where it stopped.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Read a line with <code class="whole">fgets</code>, and deal with lines that are too long</li>
+<li>Turn a text into a number with <code class="whole">strtol</code>, and recognise all errors</li>
+<li>Know what <code class="whole">errno</code> is, and how to use it correctly</li>
+<li>Have a reusable function <code class="whole">read_int</code></li>
+</ul>
+</section>
+
+<h2 id="first-the-line-then-its-content">First the line, then its content</h2>
+<p>The most important idea of this chapter is a separation:</p>
+<ol>
+<li>Read <strong>a whole line</strong> as a text. After that, nothing is left over, whatever was typed.</li>
+<li>Take the text apart <strong>in memory</strong>. There, you can look at it as often as you like, and nobody has to wait.</li>
+</ol>
+
+<figure class="diagram flow" role="img" aria-label="Ask. Read a whole line with fgets. End of input? Then give up. Turn the text into a number with strtol. Is it a number, nothing else, and in the range? If yes, finished. If no, say what is wrong and ask again."><div aria-hidden="true"><div class="flow-row"><span class="node">ask</span><span class="arrow"><b>→</b></span><span class="node">read a whole line</span><span class="arrow"><b>→</b></span><span class="node ask">end of the input?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">give up</span></div><div class="flow-row"><span class="node ask">end of the input?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node ask">only a number, and in the range?</span></div><div class="flow-row"><span class="node ask">only a number, and in the range?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">finished</span></div><div class="flow-row"><span class="node ask">only a number, and in the range?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">say what is wrong</span><span class="arrow"><b>→</b></span><span class="node">ask</span></div></div></figure>
+<p>With <code class="whole">scanf</code>, both happen at once, and that is where the trouble comes from: if something goes wrong in the middle, one half has been read, and the other half has not.</p>
+
+<h2 id="fgets-a-whole-line-with-a-limit">fgets: a whole line, with a limit</h2>
+<p><code class="whole">fgets(line, size, stdin)</code> reads characters until a line is finished, but at most <code class="whole">size - 1</code>, and then sets an end mark. <code class="whole">stdin</code> stands for the <em>standard input</em>, so normally the keyboard. (With another word there, you will later read from files.)</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">line.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> line[<span class="t-num">80</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Name: &quot;</span>);
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) == NULL) {
+</span><span class="ln" data-n="10">        <span class="t-fn">printf</span>(<span class="t-str">&quot;No input.\n&quot;</span>);
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    line[<span class="t-fn">strcspn</span>(line, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Hello, %s!\n&quot;</span>, line);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic line.c -o line</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic line.c -o line">Copy</button></div><div class="cmd"><code>./line</code><button type="button" class="copy" data-copy="./line">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Name: Ada Lovelace
+Hello, Ada Lovelace!</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>Name: No input.</samp></pre></figure></div></div></div>
+<p>There are three things to know about it:</p>
+<ul>
+<li><strong>The new line is stored as well</strong>, if there was room for it. The line with <a href="06-10-string-functions.html"><code class="whole">strcspn</code></a> removes it.</li>
+<li><strong><code class="whole">NULL</code> means: there is nothing more.</strong> This is the end of the input, for example after Ctrl+D, or an error.</li>
+<li><strong>An empty line is not the end.</strong> If the user only presses Enter, <code class="whole">line</code> contains <code class="whole">&quot;\n&quot;</code>.</li>
+</ul>
+<p>At last, you can read names with spaces, too.</p>
+
+<h3 id="lines-that-are-too-long">Lines that are too long</h3>
+<p>If a line has more characters than fit, <code class="whole">fgets</code> takes the first part. The rest stays in the queue, and the next <code class="whole">fgets</code> would take it for a new line. How do you notice this? <em>There is no new line in the array.</em> Then throw away the rest:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">long-line.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* Reads one line without its new line. Hands back false at the end of the input.</span>
+</span><span class="ln" data-n="6"><span class="t-com">   The rest of a line that is too long is thrown away, and *cut becomes true. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">bool</span> <span class="t-fn">read_line</span>(<span class="t-key">char</span> *line, size_t size, <span class="t-key">bool</span> *cut)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    *cut = <span class="t-key">false</span>;
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (<span class="t-fn">fgets</span>(line, (<span class="t-key">int</span>)size, stdin) == NULL) {
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">char</span> *end = <span class="t-fn">strchr</span>(line, <span class="t-str">&#x27;\n&#x27;</span>);
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (end != NULL) {
+</span><span class="ln" data-n="17">        *end = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">int</span> c = <span class="t-fn">getchar</span>();
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">while</span> (c != <span class="t-str">&#x27;\n&#x27;</span> &amp;&amp; c != EOF) {
+</span><span class="ln" data-n="24">        *cut = <span class="t-key">true</span>;
+</span><span class="ln" data-n="25">        c = <span class="t-fn">getchar</span>();
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">char</span> line[<span class="t-num">8</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="33">    <span class="t-key">bool</span> cut = <span class="t-key">false</span>;
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-key">while</span> (<span class="t-fn">read_line</span>(line, <span class="t-key">sizeof</span> line, &amp;cut)) {
+</span><span class="ln" data-n="36">        <span class="t-fn">printf</span>(<span class="t-str">&quot;[%s]%s\n&quot;</span>, line, cut ? <span class="t-str">&quot; (cut off)&quot;</span> : <span class="t-str">&quot;&quot;</span>);
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic long-line.c -o long-line</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic long-line.c -o long-line">Copy</button></div><div class="cmd"><code>./long-line</code><button type="button" class="copy" data-copy="./long-line">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>abcdefghijkl
+[abcdefg] (cut off)
+xyz
+[xyz]</samp></pre></figure></div></div></div>
+<p>The last line of a file may also lack its new line, without being too long. That is why <code class="whole">cut</code> becomes <code class="whole">true</code> only if there really was another character.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The secretary</span></p><p><code class="whole">scanf</code> is like a clerk who tears single words off your letter and gives you back the rest. If the first word does not fit, the clerk stands there with the letter, and you do not know what is still in it. <code class="whole">fgets</code> is like a secretary who takes the <em>whole</em> letter from you, puts it on the desk and then reads it calmly. If it is nonsense, it goes into the bin as a whole, and you may write a new one.</p>
+<p><strong>Where this breaks down:</strong> a secretary takes letters of any length. <code class="whole">fgets</code> has a desk of a certain size. What hangs over the edge, you have to clear away yourself.</p>
+</section>
+
+<h2 id="strtol-a-text-becomes-a-number">strtol: a text becomes a number</h2>
+<p><code class="whole">strtol(text, &amp;end, 10)</code> (&quot;string to long&quot;) reads a whole number at the beginning of the text and hands it back as a <code class="whole">long</code>. The 10 stands for the decimal system. The interesting part is the second argument: the function stores there the <em>address of the first character that no longer belongs to the number</em>.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">strtol.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">char</span> *texts[] = {<span class="t-str">&quot;42&quot;</span>, <span class="t-str">&quot;  -7&quot;</span>, <span class="t-str">&quot;42 years&quot;</span>, <span class="t-str">&quot;4o&quot;</span>, <span class="t-str">&quot;forty&quot;</span>, <span class="t-str">&quot;&quot;</span>};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> texts / <span class="t-key">sizeof</span> texts[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="9">        <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="10">        <span class="t-key">long</span> n = <span class="t-fn">strtol</span>(texts[i], &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%-9s value %3ld, read %td, rest [%s]\n&quot;</span>, texts[i], n, end - texts[i], end);
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic strtol.c -o strtol</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic strtol.c -o strtol">Copy</button></div><div class="cmd"><code>./strtol</code><button type="button" class="copy" data-copy="./strtol">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>42        value  42, read 2, rest []
+  -7      value  -7, read 4, rest []
+42 years  value  42, read 2, rest [ years]
+4o        value   4, read 1, rest [o]
+forty     value   0, read 0, rest [forty]
+          value   0, read 0, rest []</samp></pre></figure></div></div></div>
+<p>From <code class="whole">end</code>, you can see everything:</p>
+<table>
+<thead>
+<tr>
+  <th>Case</th>
+  <th>How to recognise it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>no number at all</td>
+  <td><code class="whole">end == text</code>: not a single character was used</td>
+</tr>
+<tr>
+  <td>something follows the number</td>
+  <td><code class="whole">*end != '\0'</code></td>
+</tr>
+<tr>
+  <td>all is well</td>
+  <td><code>end != text &amp;&amp; *end == '\0'</code></td>
+</tr>
+</tbody>
+</table>
+<p>(It is the principle &quot;<a href="06-06-pointers-to-pointers.html">fetch, work, store</a>&quot;: <code class="whole">strtol</code> needs the address of your pointer, so a <code class="whole">char **</code>.)</p>
+<p>There is an older function, <code class="whole">atoi(text)</code>. It does the same without <code class="whole">end</code>. For <code class="whole">&quot;forty&quot;</code>, it hands back 0, and for <code class="whole">&quot;0&quot;</code>, too. You cannot tell them apart. So do not use it.</p>
+
+<h3 id="too-large-errno">Too large: errno</h3>
+<p>What does <code class="whole">strtol</code> do with <code class="whole">99999999999999999999</code>? The number does not fit into a <code class="whole">long</code>. It hands back the largest possible value, <code class="whole">LONG_MAX</code>. But this could also have been typed as a real number. In order to tell them apart, there is a second messenger: <strong><code class="whole">errno</code></strong>.</p>
+<p><code class="whole">errno</code> comes from the header <code class="whole">errno.h</code>. It is a kind of global variable in which functions of the library leave a number if something goes wrong. For &quot;outside of the range&quot;, the number is called <code class="whole">ERANGE</code>.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">errno.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    errno = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">long</span> n = <span class="t-fn">strtol</span>(<span class="t-str">&quot;99999999999999999999&quot;</span>, NULL, <span class="t-num">10</span>);
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;largest value: %d, ERANGE: %d\n&quot;</span>, n == LONG_MAX, errno == ERANGE);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    n = <span class="t-fn">strtol</span>(<span class="t-str">&quot;5&quot;</span>, NULL, <span class="t-num">10</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;value %ld, errno still ERANGE: %d\n&quot;</span>, n, errno == ERANGE);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic errno.c -o errno</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic errno.c -o errno">Copy</button></div><div class="cmd"><code>./errno</code><button type="button" class="copy" data-copy="./errno">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>largest value: 1, ERANGE: 1
+value 5, errno still ERANGE: 1</samp></pre></figure></div></div></div>
+<p>The second line shows the trap. After a call that <em>succeeds</em>, <code class="whole">errno</code> is <strong>not</strong> set back. The old number is still there. So the rule is:</p>
+<ol>
+<li>Directly <strong>before</strong> the call: <code class="whole">errno = 0;</code></li>
+<li>Directly <strong>after</strong> the call: look at it. Other functions in between could change it.</li>
+</ol>
+<p>And look at <code class="whole">errno</code> only if a function promises in its description to use it. More about it comes in <span class="soon" title="This chapter is not written yet">Part 9</span>.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>long n = strtol(&quot;12abc&quot;, &amp;end, 10);</code> What do you know afterwards?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">n</code> is 0, because the text is not a number</span><span class="fb" hidden><code class="whole">strtol</code> takes what it can get. The beginning is a number.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">errno</code> is <code class="whole">ERANGE</code></span><span class="fb" hidden>This is only for values that are too large or too small.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span><code class="whole">n</code> is 12, and <code class="whole">end</code> points to the <code class="whole">a</code></span><span class="fb" hidden>Yes. Whether this counts as an error, you decide.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">end</code> tells you how far the number went.</p></details></fieldset>
+
+<h2 id="the-function-read_int">The function read_int</h2>
+<p>Now we put everything together. The function asks until the answer is right. It hands back <code class="whole">false</code> only if there is no more input at all:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">read-int.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">bool</span> <span class="t-fn">read_line</span>(<span class="t-key">char</span> *line, size_t size, <span class="t-key">bool</span> *cut)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    *cut = <span class="t-key">false</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (<span class="t-fn">fgets</span>(line, (<span class="t-key">int</span>)size, stdin) == NULL) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">char</span> *end = <span class="t-fn">strchr</span>(line, <span class="t-str">&#x27;\n&#x27;</span>);
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (end != NULL) {
+</span><span class="ln" data-n="18">        *end = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="19">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> c = <span class="t-fn">getchar</span>();
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">while</span> (c != <span class="t-str">&#x27;\n&#x27;</span> &amp;&amp; c != EOF) {
+</span><span class="ln" data-n="25">        *cut = <span class="t-key">true</span>;
+</span><span class="ln" data-n="26">        c = <span class="t-fn">getchar</span>();
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-com">/* Is text a whole number from low to high, with nothing but spaces around it? */</span>
+</span><span class="ln" data-n="32"><span class="t-key">bool</span> <span class="t-fn">parse_int</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> low, <span class="t-key">int</span> high, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    errno = <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">    <span class="t-key">long</span> n = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> (end == text || errno == ERANGE) {
+</span><span class="ln" data-n="40">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-key">while</span> (<span class="t-fn">isspace</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*end)) {
+</span><span class="ln" data-n="43">        end++;
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-key">if</span> (*end != <span class="t-str">&#x27;\0&#x27;</span> || n &lt; low || n &gt; high) {
+</span><span class="ln" data-n="46">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48">    *result = (<span class="t-key">int</span>)n;
+</span><span class="ln" data-n="49">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="50">}
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52"><span class="t-com">/* Asks until the answer is right. Hands back false at the end of the input. */</span>
+</span><span class="ln" data-n="53"><span class="t-key">bool</span> <span class="t-fn">read_int</span>(<span class="t-key">const</span> <span class="t-key">char</span> *question, <span class="t-key">int</span> low, <span class="t-key">int</span> high, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="54">{
+</span><span class="ln" data-n="55">    <span class="t-key">char</span> line[<span class="t-num">64</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="56">    <span class="t-key">bool</span> cut = <span class="t-key">false</span>;
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="59">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s (%d to %d): &quot;</span>, question, low, high);
+</span><span class="ln" data-n="60">        <span class="t-key">if</span> (!<span class="t-fn">read_line</span>(line, <span class="t-key">sizeof</span> line, &amp;cut)) {
+</span><span class="ln" data-n="61">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="62">        }
+</span><span class="ln" data-n="63">        <span class="t-key">if</span> (!cut &amp;&amp; <span class="t-fn">parse_int</span>(line, low, high, result)) {
+</span><span class="ln" data-n="64">            <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="65">        }
+</span><span class="ln" data-n="66">        <span class="t-fn">printf</span>(<span class="t-str">&quot;Please type a whole number.\n&quot;</span>);
+</span><span class="ln" data-n="67">    }
+</span><span class="ln" data-n="68">}
+</span><span class="ln" data-n="69"> 
+</span><span class="ln" data-n="70"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="71">{
+</span><span class="ln" data-n="72">    <span class="t-key">int</span> age = <span class="t-num">0</span>;
+</span><span class="ln" data-n="73"> 
+</span><span class="ln" data-n="74">    <span class="t-key">if</span> (!<span class="t-fn">read_int</span>(<span class="t-str">&quot;Your age&quot;</span>, <span class="t-num">0</span>, <span class="t-num">125</span>, &amp;age)) {
+</span><span class="ln" data-n="75">        <span class="t-fn">printf</span>(<span class="t-str">&quot;\nNo input.\n&quot;</span>);
+</span><span class="ln" data-n="76">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="77">    }
+</span><span class="ln" data-n="78">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Next year, you will be %d.\n&quot;</span>, age + <span class="t-num">1</span>);
+</span><span class="ln" data-n="79">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="80">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic read-int.c -o read-int</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic read-int.c -o read-int">Copy</button></div><div class="cmd"><code>./read-int</code><button type="button" class="copy" data-copy="./read-int">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Your age (0 to 125): forty
+Please type a whole number.
+Your age (0 to 125):
+Please type a whole number.
+Your age (0 to 125): 42 years
+Please type a whole number.
+Your age (0 to 125): 99999999999999999999
+Please type a whole number.
+Your age (0 to 125): 130
+Please type a whole number.
+Your age (0 to 125):   42
+Next year, you will be 43.</samp></pre></figure></div></div></div>
+<p>Take a moment to look at the division of work:</p>
+<table>
+<thead>
+<tr>
+  <th>Function</th>
+  <th>Knows about</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">read_line</code></td>
+  <td>the keyboard, and nothing about numbers</td>
+</tr>
+<tr>
+  <td><code class="whole">parse_int</code></td>
+  <td>texts and numbers, and nothing about the keyboard. So it can be tested with <code class="whole">assert</code>.</td>
+</tr>
+<tr>
+  <td><code class="whole">read_int</code></td>
+  <td>the conversation with the user</td>
+</tr>
+</tbody>
+</table>
+<p>This is the separation that you know from <a href="04-99-wrap-up.html">the thermostat</a>. You will use <code class="whole">parse_int</code> again when a number comes from a file, or from the arguments of the program.</p>
+<p>The conversion <code class="whole">(int)n</code> at the end is safe, because <code class="whole">n</code> lies between <code class="whole">low</code> and <code class="whole">high</code>, and both are <code class="whole">int</code>s.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Commands from outside</span></p><p>A device that takes commands over a cable or by radio is exposed to every kind of nonsense: interference on the line, half messages, a technician who types too fast, and people who <em>want</em> to make it crash. The rules are the same as here: a buffer with a fixed limit, throw away the rest of lines that are too long, check everything, and only then act. Many of the known attacks on cameras, routers and cars began with a line that was longer than somebody had imagined.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Mixing scanf and fgets</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">mix.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> age = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> name[<span class="t-num">20</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Age: &quot;</span>);
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%d&quot;</span>, &amp;age) != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Name: &quot;</span>);
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (<span class="t-fn">fgets</span>(name, <span class="t-key">sizeof</span> name, stdin) == NULL) {
+</span><span class="ln" data-n="14">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;[%s] is %d\n&quot;</span>, name, age);
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic mix.c -o mix</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic mix.c -o mix">Copy</button></div><div class="cmd"><code>./mix</code><button type="button" class="copy" data-copy="./mix">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Age: 42
+Name: [
+] is 42</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> the program does not wait for the name.</p>
+<p><strong>Why:</strong> <code class="whole">scanf</code> read the 42, but not the new line behind it. <code class="whole">fgets</code> finds this new line at once, and takes it for an empty line.</p>
+<p><strong>Fixed:</strong> read <em>everything</em> with <code class="whole">fgets</code>.</p>
+<p><strong>How to avoid it:</strong> one program, one way of reading. Do not mix the two.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Taking only the number seriously</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">only-number.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">char</span> *input = <span class="t-str">&quot;1.500&quot;</span>;    <span class="t-com">/* somebody means one thousand five hundred */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">long</span> amount = <span class="t-fn">strtol</span>(input, NULL, <span class="t-num">10</span>);
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Paying %ld\n&quot;</span>, amount);
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic only-number.c -o only-number</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic only-number.c -o only-number">Copy</button></div><div class="cmd"><code>./only-number</code><button type="button" class="copy" data-copy="./only-number">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Paying 1</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> 1 in place of 1500, and no message.</p>
+<p><strong>Why:</strong> with <code class="whole">NULL</code> as the second argument, you give up the information that something was left over.</p>
+<p><strong>Fixed:</strong> hand over <code class="whole">&amp;end</code>, and check <code class="whole">*end</code>.</p>
+<p><strong>How to avoid it:</strong> never use <code class="whole">strtol</code> without <code class="whole">end</code> for input from people. If in doubt, ask again. Do not guess.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code class="whole">feof(stdin)</code> as the condition of a loop.</strong> The end is known only <em>after</em> a failed attempt to read. So test the result of <code class="whole">fgets</code>, and nothing else.</li>
+<li><strong>Forgetting the new line at the end.</strong> <code class="whole">strcmp(line, &quot;quit&quot;)</code> is never 0 if <code class="whole">line</code> contains <code class="whole">&quot;quit\n&quot;</code>.</li>
+<li><strong><code class="whole">errno</code> without setting it to 0 before.</strong> Then you see an error of long ago.</li>
+<li><strong><code class="whole">gets</code>.</strong> It has no limit, and it no longer exists since C11. In old texts, you still find it.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why does the parameter <code class="whole">size</code> of <code class="whole">fgets</code> have the type <code class="whole">int</code>?</strong> For historical reasons. For normal sizes, the cast is harmless.</p>
+<p><strong>What does <code class="whole">strtol</code> do with other bases?</strong> With 16, it reads hex, and also accepts <code class="whole">0x</code> in front. With 0, it looks at the beginning by itself: <code class="whole">0x</code> means hex, and a leading <code class="whole">0</code> means octal. So for people, always write 10.</p>
+<p><strong>How do I read a <code class="whole">double</code>?</strong> With <code class="whole">strtod(text, &amp;end)</code>. It works in the same way, without the base. Remember that it also accepts <code class="whole">nan</code> and <code class="whole">inf</code>. That is exercise 4.</p>
+<p><strong>Must I copy these functions into each program?</strong> For now, yes. In <span class="soon" title="This chapter is not written yet">Part 9</span>, you learn how to put them into a file of their own and use them from everywhere.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Test with a file of nonsense</span></p><p>Write all the wrong inputs that you can think of into a text file, one per line, and let your program read it with <code class="whole">./prog &lt; nonsense.txt</code>. Then you do not have to type them again after each change. This is how the recordings in this book were made, too.</p>
+</section>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">One share for 610,000 yen</span></p><p>On 8 December 2005, an employee of the Japanese bank Mizuho was to sell <em>one</em> share of the company J-Com for <em>610,000 yen</em>. What was typed in: sell <em>610,000</em> shares for <em>1 yen</em> each. The two numbers were in the wrong fields.</p>
+<p>That was many times more shares than existed at all. But the systems accepted the order. The bank tried several times to take it back, and that failed as well. Within a short time, others bought what they could get. In the end, it cost the bank at least 27 billion yen, more than 200 million dollars.</p>
+<p>Both inputs were whole numbers. <code class="whole">strtol</code> would not have had anything to say against them. So checking the <em>form</em> is only the first half. The second half is the question whether the value <em>makes sense</em>: more shares than exist? A price of one yen? That is why <code class="whole">read_int</code> has the parameters <code class="whole">low</code> and <code class="whole">high</code>. Do not simply put in <code class="whole">INT_MIN</code> and <code class="whole">INT_MAX</code>.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="reading-lines-of-any-length">Reading lines of any length</h2><span class="tag">Deeper</span></summary><p>With a fixed array, there is always a limit. On Unix systems, there is the function <code class="whole">getline</code>, which makes the memory larger by itself when it is needed. It belongs to POSIX, and not to standard C. It uses dynamic memory, so you will understand it after <span class="soon" title="This chapter is not written yet">Part 7</span>, and there you will also write something similar yourself.</p>
+<p>For answers of a person, a fixed limit is even an advantage. Nobody needs 5000 characters for an age. If more comes, something is wrong, and it is right to refuse it.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="details-about-strtol-and-errno">Details about strtol and errno</h2><span class="tag">Expert</span></summary><ul>
+<li><code class="whole">strtol</code> skips spaces, tabs and new lines at the beginning, and accepts a sign. If you do not want that, look at the first character yourself.</li>
+<li><code class="whole">strtoul</code>, the version for unsigned numbers, also accepts a minus sign. <code class="whole">strtoul(&quot;-1&quot;, ...)</code> gives the largest value, without any error. For unsigned values, it is better to use <code class="whole">strtol</code> or <code class="whole">strtoll</code> with a range check.</li>
+<li>If <code class="whole">end</code> is <code class="whole">text</code>, the standard leaves it open whether <code class="whole">errno</code> is set. (POSIX allows <code class="whole">EINVAL</code>.)</li>
+<li><code class="whole">long</code> has 64 bits on Linux and only 32 on Windows. For a comparison with <code class="whole">int</code> limits, both are enough, as long as <code class="whole">errno</code> is checked as well. For larger ranges, use <code class="whole">strtoll</code>.</li>
+<li><code class="whole">errno</code> is not a normal variable, but a macro. In a program with several threads, each one has an <code class="whole">errno</code> of its own.</li>
+<li>If <code class="whole">size</code> is 1, <code class="whole">fgets</code> reads nothing and only sets an end mark. If the input contains a character with the value 0, it is stored like any other, and <code class="whole">strlen</code> then sees only the part in front of it.</li>
+<li>If the program reads from a terminal, the <em>terminal</em> collects the line first. So the Backspace key works before your program sees anything at all. On Linux, such a line can have at most 4095 characters.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/06-13/</code>, and check them from there with
+<code>python3 ../../tools/try.py 06-13 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>What does this program print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">char</span> *text = <span class="t-str">&quot; 15,20;x&quot;</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">long</span> a = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld [%s]\n&quot;</span>, a, end);
+</span><span class="ln" data-n="11">    <span class="t-key">long</span> b = <span class="t-fn">strtol</span>(end + <span class="t-num">1</span>, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld [%s]\n&quot;</span>, b, end);
+</span><span class="ln" data-n="13">    <span class="t-key">long</span> c = <span class="t-fn">strtol</span>(end + <span class="t-num">1</span>, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld [%s]\n&quot;</span>, c, end);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>15 [,20;x]
+20 [;x]
+0 [x]</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>, and change only the text, so that the last line is <code class="whole">-3 []</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>What does <code class="whole">strtol</code> hand back, and where does <code class="whole">end</code> point, if there is no number at all?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Behind the <code class="whole">;</code> must stand a number, and behind it nothing more.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">char</span> *text = <span class="t-str">&quot; 15,20;-3&quot;</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">long</span> a = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld [%s]\n&quot;</span>, a, end);
+</span><span class="ln" data-n="11">    <span class="t-key">long</span> b = <span class="t-fn">strtol</span>(end + <span class="t-num">1</span>, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld [%s]\n&quot;</span>, b, end);
+</span><span class="ln" data-n="13">    <span class="t-key">long</span> c = <span class="t-fn">strtol</span>(end + <span class="t-num">1</span>, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld [%s]\n&quot;</span>, c, end);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>15 [,20;-3]
+20 [;-3]
+-3 []</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/06-13/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 06-13 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 06-13 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="06-13#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the yes or no</span></h3><p><code class="whole">parse_yes_no</code> should accept <code class="whole">y</code>, <code class="whole">yes</code>, <code class="whole">n</code> and <code class="whole">no</code>, no matter whether in capital or small letters, and store the answer. Everything else is refused. Save the program as <code class="whole">ex2.c</code>, and complete the function.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">bool</span> <span class="t-fn">parse_yes_no</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">bool</span> *answer)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">bool</span> answer = <span class="t-key">false</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-fn">assert</span>(<span class="t-fn">parse_yes_no</span>(<span class="t-str">&quot;yes&quot;</span>, &amp;answer) &amp;&amp; answer);
+</span><span class="ln" data-n="17">    <span class="t-fn">assert</span>(<span class="t-fn">parse_yes_no</span>(<span class="t-str">&quot;N&quot;</span>, &amp;answer) &amp;&amp; !answer);
+</span><span class="ln" data-n="18">    <span class="t-fn">assert</span>(<span class="t-fn">parse_yes_no</span>(<span class="t-str">&quot;Y&quot;</span>, &amp;answer) &amp;&amp; answer);
+</span><span class="ln" data-n="19">    <span class="t-fn">assert</span>(<span class="t-fn">parse_yes_no</span>(<span class="t-str">&quot;No&quot;</span>, &amp;answer) &amp;&amp; !answer);
+</span><span class="ln" data-n="20">    <span class="t-fn">assert</span>(!<span class="t-fn">parse_yes_no</span>(<span class="t-str">&quot;yesterday&quot;</span>, &amp;answer));
+</span><span class="ln" data-n="21">    <span class="t-fn">assert</span>(!<span class="t-fn">parse_yes_no</span>(<span class="t-str">&quot;&quot;</span>, &amp;answer));
+</span><span class="ln" data-n="22">    <span class="t-fn">assert</span>(!<span class="t-fn">parse_yes_no</span>(<span class="t-str">&quot;maybe&quot;</span>, &amp;answer));
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Make a copy in small letters first. How long may the text be at most, so that it can be right at all?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>If <code class="whole">strlen(text) &gt; 3</code>, refuse at once. Then an array of 4 places is enough for the copy, and the rest are four calls of <code class="whole">strcmp</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">bool</span> <span class="t-fn">parse_yes_no</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">bool</span> *answer)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> small[<span class="t-num">4</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="10">    size_t length = <span class="t-fn">strlen</span>(text);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (length &gt;= <span class="t-key">sizeof</span> small) {
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; length; i++) {
+</span><span class="ln" data-n="16">        small[i] = (<span class="t-key">char</span>)<span class="t-fn">tolower</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)text[i]);
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(small, <span class="t-str">&quot;y&quot;</span>) == <span class="t-num">0</span> || <span class="t-fn">strcmp</span>(small, <span class="t-str">&quot;yes&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="20">        *answer = <span class="t-key">true</span>;
+</span><span class="ln" data-n="21">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(small, <span class="t-str">&quot;n&quot;</span>) == <span class="t-num">0</span> || <span class="t-fn">strcmp</span>(small, <span class="t-str">&quot;no&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="24">        *answer = <span class="t-key">false</span>;
+</span><span class="ln" data-n="25">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">bool</span> answer = <span class="t-key">false</span>;
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">    <span class="t-fn">assert</span>(<span class="t-fn">parse_yes_no</span>(<span class="t-str">&quot;yes&quot;</span>, &amp;answer) &amp;&amp; answer);
+</span><span class="ln" data-n="35">    <span class="t-fn">assert</span>(<span class="t-fn">parse_yes_no</span>(<span class="t-str">&quot;N&quot;</span>, &amp;answer) &amp;&amp; !answer);
+</span><span class="ln" data-n="36">    <span class="t-fn">assert</span>(<span class="t-fn">parse_yes_no</span>(<span class="t-str">&quot;Y&quot;</span>, &amp;answer) &amp;&amp; answer);
+</span><span class="ln" data-n="37">    <span class="t-fn">assert</span>(<span class="t-fn">parse_yes_no</span>(<span class="t-str">&quot;No&quot;</span>, &amp;answer) &amp;&amp; !answer);
+</span><span class="ln" data-n="38">    <span class="t-fn">assert</span>(!<span class="t-fn">parse_yes_no</span>(<span class="t-str">&quot;yesterday&quot;</span>, &amp;answer));
+</span><span class="ln" data-n="39">    <span class="t-fn">assert</span>(!<span class="t-fn">parse_yes_no</span>(<span class="t-str">&quot;&quot;</span>, &amp;answer));
+</span><span class="ln" data-n="40">    <span class="t-fn">assert</span>(!<span class="t-fn">parse_yes_no</span>(<span class="t-str">&quot;maybe&quot;</span>, &amp;answer));
+</span><span class="ln" data-n="41">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>All tests passed.</samp></pre></figure></div></div></div>
+<p>The function has two answers: &quot;did I understand it?&quot; as the result, and &quot;yes or no?&quot; through the pointer.</p>
+</details><p>Save your program as <code>my-work/06-13/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 06-13 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 06-13 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="06-13#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the sum</span></h3><p>This program should add up whole numbers, one per line, until an empty line or the end of the input comes. Lines that are not a number are reported and ignored. For the input <code class="whole">5</code>, <code class="whole">x7</code>, <code class="whole">10</code>, <code class="whole">3 apples</code>, an empty line, it should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">5
+</span><span class="ln" data-n="2">x7
+</span><span class="ln" data-n="3">not a number: x7
+</span><span class="ln" data-n="4">10
+</span><span class="ln" data-n="5">3 apples
+</span><span class="ln" data-n="6">not a number: 3 apples
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">sum 15
+</span></code></pre></figure>
+<p>(What the user types is included.) There are four mistakes. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> line[<span class="t-num">40</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">long</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL &amp;&amp; <span class="t-fn">strcmp</span>(line, <span class="t-str">&quot;&quot;</span>) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="12">        <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">        <span class="t-key">long</span> n = <span class="t-fn">strtol</span>(line, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="15">        <span class="t-key">if</span> (end == line &amp;&amp; *end != <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; errno == ERANGE) {
+</span><span class="ln" data-n="16">            <span class="t-fn">printf</span>(<span class="t-str">&quot;not a number: %s\n&quot;</span>, line);
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">        sum += n;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;sum %ld\n&quot;</span>, sum);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>What does <code class="whole">line</code> contain if the user presses only Enter? One additional line right after reading solves two of the problems.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>When is the line <em>not</em> a number: if all three conditions are true, or if one of them is? What must happen before <code class="whole">strtol</code>, so that <code class="whole">errno</code> says something? And when may <code class="whole">n</code> be added?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> line[<span class="t-num">40</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">long</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="12">        <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">        line[<span class="t-fn">strcspn</span>(line, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="15">        <span class="t-key">if</span> (line[<span class="t-num">0</span>] == <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="16">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">        errno = <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">        <span class="t-key">long</span> n = <span class="t-fn">strtol</span>(line, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">        <span class="t-key">if</span> (end == line || *end != <span class="t-str">&#x27;\0&#x27;</span> || errno == ERANGE) {
+</span><span class="ln" data-n="23">            <span class="t-fn">printf</span>(<span class="t-str">&quot;not a number: %s\n&quot;</span>, line);
+</span><span class="ln" data-n="24">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="25">            sum += n;
+</span><span class="ln" data-n="26">        }
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;sum %ld\n&quot;</span>, sum);
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5
+x7
+not a number: x7
+10
+3 apples
+not a number: 3 apples
+
+sum 15</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1
+2
+sum 3</samp></pre></figure></div></div></div>
+<p>(With many very large numbers, the sum itself could overflow. If you want to be exact, check it as in <a href="04-09-safe-conversions.html">Safe conversions</a>.)</p>
+</details><p>Save your program as <code>my-work/06-13/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 06-13 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 06-13 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="06-13#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write the sister of <code class="whole">parse_int</code>:</p>
+<p><code>bool parse_double(const char *text, double low, double high, double *result)</code></p>
+<p>It uses <code class="whole">strtod(text, &amp;end)</code>. It must also refuse <code class="whole">nan</code> and <code class="whole">inf</code>, and numbers with something behind them. Spaces around the number are allowed. Test it with <code class="whole">assert</code> for at least eight cases. Then the program asks for a temperature from -50 to 60, <em>once</em>, and prints it in Fahrenheit with one digit after the point:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">Celsius: 21.5
+</span><span class="ln" data-n="2">70.7 F
+</span></code></pre></figure>
+<p>If the input is not usable, it prints <code class="whole">Not usable.</code> and returns 1. The formula is <code class="whole">c * 9 / 5 + 32</code>. Save it as <code class="whole">ex4.c</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>If you ask for the <em>allowed</em> range, <code class="whole">n &gt;= low &amp;&amp; n &lt;= high</code>, <code class="whole">nan</code> and <code class="whole">inf</code> are refused all by themselves.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Take <code class="whole">read_line</code> from this chapter, and refuse the line if <code class="whole">cut</code> is <code class="whole">true</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">bool</span> <span class="t-fn">read_line</span>(<span class="t-key">char</span> *line, size_t size, <span class="t-key">bool</span> *cut)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    *cut = <span class="t-key">false</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (<span class="t-fn">fgets</span>(line, (<span class="t-key">int</span>)size, stdin) == NULL) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">char</span> *end = <span class="t-fn">strchr</span>(line, <span class="t-str">&#x27;\n&#x27;</span>);
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (end != NULL) {
+</span><span class="ln" data-n="18">        *end = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="19">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> c = <span class="t-fn">getchar</span>();
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">while</span> (c != <span class="t-str">&#x27;\n&#x27;</span> &amp;&amp; c != EOF) {
+</span><span class="ln" data-n="25">        *cut = <span class="t-key">true</span>;
+</span><span class="ln" data-n="26">        c = <span class="t-fn">getchar</span>();
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">bool</span> <span class="t-fn">parse_double</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">double</span> low, <span class="t-key">double</span> high, <span class="t-key">double</span> *result)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="34">    <span class="t-key">double</span> n = <span class="t-fn">strtod</span>(text, &amp;end);
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-key">if</span> (end == text) {
+</span><span class="ln" data-n="37">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-key">while</span> (<span class="t-fn">isspace</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*end)) {
+</span><span class="ln" data-n="40">        end++;
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-key">if</span> (*end != <span class="t-str">&#x27;\0&#x27;</span> || !(n &gt;= low &amp;&amp; n &lt;= high)) {
+</span><span class="ln" data-n="43">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    *result = n;
+</span><span class="ln" data-n="46">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="47">}
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">test_parse_double</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="50">{
+</span><span class="ln" data-n="51">    <span class="t-key">double</span> x = <span class="t-num">0.0</span>;
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53">    <span class="t-fn">assert</span>(<span class="t-fn">parse_double</span>(<span class="t-str">&quot;1.5&quot;</span>, <span class="t-num">0.0</span>, <span class="t-num">2.0</span>, &amp;x) &amp;&amp; x == <span class="t-num">1.5</span>);
+</span><span class="ln" data-n="54">    <span class="t-fn">assert</span>(<span class="t-fn">parse_double</span>(<span class="t-str">&quot;  -2 &quot;</span>, -<span class="t-num">5.0</span>, <span class="t-num">5.0</span>, &amp;x) &amp;&amp; x == -<span class="t-num">2.0</span>);
+</span><span class="ln" data-n="55">    <span class="t-fn">assert</span>(<span class="t-fn">parse_double</span>(<span class="t-str">&quot;1e1&quot;</span>, <span class="t-num">0.0</span>, <span class="t-num">10.0</span>, &amp;x) &amp;&amp; x == <span class="t-num">10.0</span>);
+</span><span class="ln" data-n="56">    <span class="t-fn">assert</span>(!<span class="t-fn">parse_double</span>(<span class="t-str">&quot;&quot;</span>, <span class="t-num">0.0</span>, <span class="t-num">1.0</span>, &amp;x));
+</span><span class="ln" data-n="57">    <span class="t-fn">assert</span>(!<span class="t-fn">parse_double</span>(<span class="t-str">&quot;abc&quot;</span>, <span class="t-num">0.0</span>, <span class="t-num">1.0</span>, &amp;x));
+</span><span class="ln" data-n="58">    <span class="t-fn">assert</span>(!<span class="t-fn">parse_double</span>(<span class="t-str">&quot;1.5x&quot;</span>, <span class="t-num">0.0</span>, <span class="t-num">2.0</span>, &amp;x));
+</span><span class="ln" data-n="59">    <span class="t-fn">assert</span>(!<span class="t-fn">parse_double</span>(<span class="t-str">&quot;3&quot;</span>, <span class="t-num">0.0</span>, <span class="t-num">2.0</span>, &amp;x));
+</span><span class="ln" data-n="60">    <span class="t-fn">assert</span>(!<span class="t-fn">parse_double</span>(<span class="t-str">&quot;nan&quot;</span>, <span class="t-num">0.0</span>, <span class="t-num">2.0</span>, &amp;x));
+</span><span class="ln" data-n="61">    <span class="t-fn">assert</span>(!<span class="t-fn">parse_double</span>(<span class="t-str">&quot;inf&quot;</span>, <span class="t-num">0.0</span>, <span class="t-num">2.0</span>, &amp;x));
+</span><span class="ln" data-n="62">}
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="65">{
+</span><span class="ln" data-n="66">    <span class="t-key">char</span> line[<span class="t-num">64</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="67">    <span class="t-key">bool</span> cut = <span class="t-key">false</span>;
+</span><span class="ln" data-n="68">    <span class="t-key">double</span> celsius = <span class="t-num">0.0</span>;
+</span><span class="ln" data-n="69"> 
+</span><span class="ln" data-n="70">    <span class="t-fn">test_parse_double</span>();
+</span><span class="ln" data-n="71"> 
+</span><span class="ln" data-n="72">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Celsius: &quot;</span>);
+</span><span class="ln" data-n="73">    <span class="t-key">if</span> (!<span class="t-fn">read_line</span>(line, <span class="t-key">sizeof</span> line, &amp;cut) || cut
+</span><span class="ln" data-n="74">        || !<span class="t-fn">parse_double</span>(line, -<span class="t-num">50.0</span>, <span class="t-num">60.0</span>, &amp;celsius)) {
+</span><span class="ln" data-n="75">        <span class="t-fn">printf</span>(<span class="t-str">&quot;Not usable.\n&quot;</span>);
+</span><span class="ln" data-n="76">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="77">    }
+</span><span class="ln" data-n="78">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.1f F\n&quot;</span>, celsius * <span class="t-num">9.0</span> / <span class="t-num">5.0</span> + <span class="t-num">32.0</span>);
+</span><span class="ln" data-n="79">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="80">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Celsius: 21.5
+70.7 F</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>Celsius: 21,5
+Not usable.</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>Celsius: 100
+Not usable.</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/06-13/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 06-13 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 06-13 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="06-13#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The unbreakable calculator</span></h3><p>Write a program that calculates lines such as <code class="whole">12 + 30</code>, until the input ends or an empty line comes. Allowed are <code class="whole">+</code>, <code class="whole">-</code>, <code class="whole">*</code> and <code class="whole">/</code> with two whole numbers of the type <code class="whole">int</code>. There may be any number of spaces, or none at all. There is no prompt. For each line, exactly one answer comes:</p>
+<ul>
+<li>the result, if everything is right</li>
+<li><code class="whole">overflow</code>, if the result does not fit into an <code class="whole">int</code></li>
+<li><code class="whole">division by zero</code></li>
+<li><code class="whole">cannot read this</code>, for everything else, also for numbers that do not fit into an <code class="whole">int</code></li>
+</ul>
+<p>Nothing that a user can type may make it crash or show a wrong result. Think of <code class="whole">-2147483648 / -1</code>, of <code class="whole">5 5</code>, of <code class="whole">1 + 2 + 3</code>, and of a line with 1000 characters.</p>
+
+<details class="hint"><summary>Hint</summary><p>Go through the line with <code class="whole">strtol</code> and <code class="whole">end</code>: first number, skip spaces, sign, second number, skip spaces, end mark. Write a helper <code>bool take_int(const char **position, int *value)</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Calculate in <code class="whole">long long</code>, and check afterwards whether the result fits. Even the product of two <code class="whole">int</code>s always fits into a <code class="whole">long long</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">read_line</span>(<span class="t-key">char</span> *line, size_t size, <span class="t-key">bool</span> *cut)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    *cut = <span class="t-key">false</span>;
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (<span class="t-fn">fgets</span>(line, (<span class="t-key">int</span>)size, stdin) == NULL) {
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">char</span> *end = <span class="t-fn">strchr</span>(line, <span class="t-str">&#x27;\n&#x27;</span>);
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (end != NULL) {
+</span><span class="ln" data-n="19">        *end = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="20">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">int</span> c = <span class="t-fn">getchar</span>();
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">while</span> (c != <span class="t-str">&#x27;\n&#x27;</span> &amp;&amp; c != EOF) {
+</span><span class="ln" data-n="26">        *cut = <span class="t-key">true</span>;
+</span><span class="ln" data-n="27">        c = <span class="t-fn">getchar</span>();
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">skip_spaces</span>(<span class="t-key">const</span> <span class="t-key">char</span> **position)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-key">while</span> (<span class="t-fn">isspace</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)**position)) {
+</span><span class="ln" data-n="35">        *position += <span class="t-num">1</span>;
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-com">/* Reads an int at *position, and moves behind it and the spaces that follow. */</span>
+</span><span class="ln" data-n="40"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">take_int</span>(<span class="t-key">const</span> <span class="t-key">char</span> **position, <span class="t-key">int</span> *value)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">    errno = <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">    <span class="t-key">long</span> n = <span class="t-fn">strtol</span>(*position, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47">    <span class="t-key">if</span> (end == *position || errno == ERANGE || n &lt; INT_MIN || n &gt; INT_MAX) {
+</span><span class="ln" data-n="48">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="49">    }
+</span><span class="ln" data-n="50">    *value = (<span class="t-key">int</span>)n;
+</span><span class="ln" data-n="51">    *position = end;
+</span><span class="ln" data-n="52">    <span class="t-fn">skip_spaces</span>(position);
+</span><span class="ln" data-n="53">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="54">}
+</span><span class="ln" data-n="55"> 
+</span><span class="ln" data-n="56"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">calculate</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line)
+</span><span class="ln" data-n="57">{
+</span><span class="ln" data-n="58">    <span class="t-key">const</span> <span class="t-key">char</span> *p = line;
+</span><span class="ln" data-n="59">    <span class="t-key">int</span> a = <span class="t-num">0</span>;
+</span><span class="ln" data-n="60">    <span class="t-key">int</span> b = <span class="t-num">0</span>;
+</span><span class="ln" data-n="61">    <span class="t-key">long</span> <span class="t-key">long</span> result = <span class="t-num">0</span>;
+</span><span class="ln" data-n="62"> 
+</span><span class="ln" data-n="63">    <span class="t-key">if</span> (!<span class="t-fn">take_int</span>(&amp;p, &amp;a) || *p == <span class="t-str">&#x27;\0&#x27;</span> || <span class="t-fn">strchr</span>(<span class="t-str">&quot;+-*/&quot;</span>, *p) == NULL) {
+</span><span class="ln" data-n="64">        <span class="t-fn">printf</span>(<span class="t-str">&quot;cannot read this\n&quot;</span>);
+</span><span class="ln" data-n="65">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="66">    }
+</span><span class="ln" data-n="67"> 
+</span><span class="ln" data-n="68">    <span class="t-key">char</span> sign = *p;
+</span><span class="ln" data-n="69"> 
+</span><span class="ln" data-n="70">    p++;
+</span><span class="ln" data-n="71">    <span class="t-key">if</span> (!<span class="t-fn">take_int</span>(&amp;p, &amp;b) || *p != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="72">        <span class="t-fn">printf</span>(<span class="t-str">&quot;cannot read this\n&quot;</span>);
+</span><span class="ln" data-n="73">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="74">    }
+</span><span class="ln" data-n="75">    <span class="t-key">if</span> (sign == <span class="t-str">&#x27;/&#x27;</span> &amp;&amp; b == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="76">        <span class="t-fn">printf</span>(<span class="t-str">&quot;division by zero\n&quot;</span>);
+</span><span class="ln" data-n="77">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="78">    }
+</span><span class="ln" data-n="79"> 
+</span><span class="ln" data-n="80">    <span class="t-key">switch</span> (sign) {
+</span><span class="ln" data-n="81">    <span class="t-key">case</span> <span class="t-str">&#x27;+&#x27;</span>:
+</span><span class="ln" data-n="82">        result = (<span class="t-key">long</span> <span class="t-key">long</span>)a + b;
+</span><span class="ln" data-n="83">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="84">    <span class="t-key">case</span> <span class="t-str">&#x27;-&#x27;</span>:
+</span><span class="ln" data-n="85">        result = (<span class="t-key">long</span> <span class="t-key">long</span>)a - b;
+</span><span class="ln" data-n="86">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="87">    <span class="t-key">case</span> <span class="t-str">&#x27;*&#x27;</span>:
+</span><span class="ln" data-n="88">        result = (<span class="t-key">long</span> <span class="t-key">long</span>)a * b;
+</span><span class="ln" data-n="89">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="90">    <span class="t-key">default</span>:
+</span><span class="ln" data-n="91">        result = (<span class="t-key">long</span> <span class="t-key">long</span>)a / b;
+</span><span class="ln" data-n="92">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="93">    }
+</span><span class="ln" data-n="94"> 
+</span><span class="ln" data-n="95">    <span class="t-key">if</span> (result &lt; INT_MIN || result &gt; INT_MAX) {
+</span><span class="ln" data-n="96">        <span class="t-fn">printf</span>(<span class="t-str">&quot;overflow\n&quot;</span>);
+</span><span class="ln" data-n="97">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="98">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%lld\n&quot;</span>, result);
+</span><span class="ln" data-n="99">    }
+</span><span class="ln" data-n="100">}
+</span><span class="ln" data-n="101"> 
+</span><span class="ln" data-n="102"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="103">{
+</span><span class="ln" data-n="104">    <span class="t-key">char</span> line[<span class="t-num">100</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="105">    <span class="t-key">bool</span> cut = <span class="t-key">false</span>;
+</span><span class="ln" data-n="106"> 
+</span><span class="ln" data-n="107">    <span class="t-key">while</span> (<span class="t-fn">read_line</span>(line, <span class="t-key">sizeof</span> line, &amp;cut) &amp;&amp; line[<span class="t-num">0</span>] != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="108">        <span class="t-key">if</span> (cut) {
+</span><span class="ln" data-n="109">            <span class="t-fn">printf</span>(<span class="t-str">&quot;cannot read this\n&quot;</span>);
+</span><span class="ln" data-n="110">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="111">            <span class="t-fn">calculate</span>(line);
+</span><span class="ln" data-n="112">        }
+</span><span class="ln" data-n="113">    }
+</span><span class="ln" data-n="114">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="115">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>12 + 30
+42
+7*-6
+-42
+1/0
+division by zero
+2147483647 + 1
+overflow
+-2147483648 / -1
+overflow
+5 5
+cannot read this
+1 + 2 + 3
+cannot read this
+99999999999 + 1
+cannot read this
+9 / 2
+4</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>  3   -   -4
+7
+5-3
+2
++
+cannot read this
+1 +
+cannot read this</samp></pre></figure></div></div></div>
+<p><code class="whole">strchr(&quot;+-*/&quot;, c)</code> is a short way to ask &quot;is it one of these?&quot; But watch out: for the end mark, <code class="whole">strchr</code> finds something as well. That is why <code class="whole">*p == '\0'</code> is checked before.</p>
+</details><p>Save your program as <code>my-work/06-13/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 06-13 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 06-13 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="06-13#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">fgets(line, 10, stdin)</code> reads a line with 25 characters. What happens?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The array overflows</span><span class="fb" hidden>The limit prevents exactly this.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>The first 9 characters are in <code class="whole">line</code>, and the rest is still waiting</span><span class="fb" hidden>Yes. If you do nothing, the next <code class="whole">fgets</code> reads on there.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">NULL</code> is handed back</span><span class="fb" hidden>This is only for the end of the input, or an error.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>You notice it because there is no new line in the array.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does one set <code class="whole">errno = 0</code> before <code class="whole">strtol</code>?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>Because a function that succeeds does not reset it, and an old error could still be in there</span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Otherwise, <code class="whole">strtol</code> does not work</span><span class="fb" hidden>It works, but you cannot interpret <code class="whole">errno</code> correctly.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Because <code class="whole">errno</code> contains something random at the start</span><span class="fb" hidden>At the start of the program, it is 0.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Set it before, look at it directly after.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is wrong with <code class="whole">atoi</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It is slower than <code class="whole">strtol</code></span><span class="fb" hidden>Speed is not the problem.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>One cannot tell an error from the number 0</span><span class="fb" hidden>Yes. And with numbers that are too large, the behaviour is undefined.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It works only with positive numbers</span><span class="fb" hidden>It understands a minus sign.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A function that cannot report an error is not suitable for input.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why is <code class="whole">parse_int</code> a function of its own, and not a part of <code class="whole">read_int</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Because a function may have at most 20 lines</span><span class="fb" hidden>There is no such rule in C.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>It can be tested without a keyboard, and used for texts from files as well</span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Because <code class="whole">strtol</code> cannot be used in a loop</span><span class="fb" hidden>It can.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Decisions apart from input and output, as always.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>First read a whole line with <code class="whole">fgets</code>, then take it apart in memory.</li>
+<li><code class="whole">fgets</code> never writes too far. It stores the new line, and hands back <code class="whole">NULL</code> at the end of the input.</li>
+<li><code class="whole">strtol</code> with <code class="whole">&amp;end</code> tells you whether there was a number, and what came after it.</li>
+<li>Set <code class="whole">errno</code> to 0 before the call, and look at it directly after. <code class="whole">ERANGE</code> means: does not fit.</li>
+<li><code class="whole">read_line</code>, <code class="whole">parse_int</code> and <code class="whole">read_int</code> belong in your toolbox.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>read a line</td>
+  <td><code>if (fgets(line, sizeof line, stdin) == NULL) ...</code></td>
+</tr>
+<tr>
+  <td>remove the new line</td>
+  <td><code>line[strcspn(line, &quot;\n&quot;)] = '\0';</code></td>
+</tr>
+<tr>
+  <td>text to number</td>
+  <td><code>errno = 0; long n = strtol(text, &amp;end, 10);</code></td>
+</tr>
+<tr>
+  <td>was there a number?</td>
+  <td><code class="whole">end != text</code></td>
+</tr>
+<tr>
+  <td>nothing behind it?</td>
+  <td><code class="whole">*end == '\0'</code></td>
+</tr>
+<tr>
+  <td>ask until it is right</td>
+  <td><code>read_int(&quot;Age&quot;, 0, 125, &amp;age)</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Now <code class="whole">Ada</code> is no problem any more. But what if somebody is called <code class="whole">Zoë</code> or <code class="whole">李</code>? Then <code class="whole">strlen</code> suddenly counts more letters than you see. The next chapter explains why, and how all the writings of the world fit into an array of <code class="whole">char</code>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="06-13-safe-input"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="06-12-building-and-splitting-strings.html"><small>Previous</small>Building and splitting strings</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

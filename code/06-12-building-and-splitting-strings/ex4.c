@@ -13,7 +13,11 @@ bool next_field(const char **position, char separator, char *field, size_t size)
     const char *end = strchr(start, separator);
     size_t length = end != NULL ? (size_t)(end - start) : strlen(start);
 
-    snprintf(field, size, "%.*s", (int)length, start);
+    if (length < size) {
+        snprintf(field, size, "%.*s", (int)length, start);
+    } else {
+        field[0] = '\0';    /* too long */
+    }
     *position = end != NULL ? end + 1 : NULL;
     return true;
 }

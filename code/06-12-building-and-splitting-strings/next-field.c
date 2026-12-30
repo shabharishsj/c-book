@@ -3,7 +3,8 @@
 #include <string.h>
 
 /* Copies the next field from *position to field, and moves *position behind it.
-   Hands back false if there is no field left. Fields that are too long are cut. */
+   Hands back false if there is no field left. A field that is too long becomes
+   empty: half a number would look like a real one. */
 bool next_field(const char **position, char separator, char *field, size_t size)
 {
     const char *start = *position;
@@ -15,7 +16,11 @@ bool next_field(const char **position, char separator, char *field, size_t size)
     const char *end = strchr(start, separator);
     size_t length = end != NULL ? (size_t)(end - start) : strlen(start);
 
-    snprintf(field, size, "%.*s", (int)length, start);
+    if (length < size) {
+        snprintf(field, size, "%.*s", (int)length, start);
+    } else {
+        field[0] = '\0';    /* too long */
+    }
     *position = end != NULL ? end + 1 : NULL;
     return true;
 }

@@ -31,7 +31,7 @@ int main(void)
 kitchen: 20.5 C, 43 % humidity
 ```
 
-`snprintf` is `printf`, only that it writes into an array. `sscanf` is `scanf`, only that it reads from a text. You already know nearly everything about them. What is new are the few things that can go wrong.
+`snprintf` is `printf`, only that it writes into an array. `sscanf` is `scanf`, only that it reads from a text. So you already know nearly everything about them. (`%15[^;]` is new. It reads up to 15 characters, but only as far as the next semicolon. More about it soon.) What is new are the few things that can go wrong.
 
 ::: goals
 - Put texts together with `snprintf`, and notice when they do not fit
@@ -120,7 +120,7 @@ int main(void)
 `line + used` is the place of the end mark, and `sizeof line - used` is what is left. The check must stand *before* the addition. Otherwise, `used` could become larger than the array, and the next subtraction would give a gigantic number.
 
 ::: mental-model Writing on a strip of paper
-`snprintf` writes on a strip of paper that has a certain length. If the text is too long, it writes as much as fits, puts a neat full stop at the end, and calls to you: "I would have needed 11 places!" It does not write on the table.
+`snprintf` writes on a strip of paper that has a certain length. If the text is too long, it writes as much as fits, sets the end mark, and calls to you: "I would have needed 11 places!" It does not write on the table.
 
 **Where this breaks down:** a cut-off sentence is noticed by everybody. A cut-off file name or amount of money looks quite normal. If you do not listen to the call, nobody notices that something is missing.
 :::
@@ -243,7 +243,8 @@ For quick experiments with your own texts, it is fine. For data, a function with
 #include <string.h>
 
 /* Copies the next field from *position to field, and moves *position behind it.
-   Hands back false if there is no field left. Fields that are too long are cut. */
+   Hands back false if there is no field left. A field that is too long becomes
+   empty: half a number would look like a real one. */
 bool next_field(const char **position, char separator, char *field, size_t size)
 {
     const char *start = *position;
@@ -255,7 +256,11 @@ bool next_field(const char **position, char separator, char *field, size_t size)
     const char *end = strchr(start, separator);
     size_t length = end != NULL ? (size_t)(end - start) : strlen(start);
 
-    snprintf(field, size, "%.*s", (int)length, start);
+    if (length < size) {
+        snprintf(field, size, "%.*s", (int)length, start);
+    } else {
+        field[0] = '\0';    /* too long */
+    }
     *position = end != NULL ? end + 1 : NULL;
     return true;
 }
@@ -335,7 +340,7 @@ b is 2
 1
 ```
 
-Two splits, one inside the other: with `strtok`, this would not work. But remember that your program then no longer runs everywhere. On Windows with Microsoft's compiler, these functions are missing or have other names.
+`strtok_r` needs a third argument: the address of a pointer of *yours*, in which it remembers the place. (Its value at the start does not matter.) Otherwise, it works like `strtok`: first the text, then `NULL` for "go on". Here, there are two splits, one inside the other, each with a pointer of its own. With `strtok`, this would not work. But remember that your program then no longer runs everywhere. On Windows with Microsoft's compiler, these functions are missing or have other names.
 
 ## Mistakes everyone makes [Core]
 
@@ -367,11 +372,11 @@ self.c:5:10: note: destination object referenced by ‘restrict’-qualified arg
       |          ^~~~
 ```
 
-**What you see:** a warning about overlapping. What is in `line` afterwards depends on the library.
+**What you see:** a warning about overlapping. (You can ignore the word `restrict` in it, and the first message as well.) What is in `line` afterwards depends on the library.
 
 **Why:** `snprintf` begins to write while it still has to read. Source and target overlap, and the behaviour is undefined.
 
-**Fixed:** append from the end: `snprintf(line + used, sizeof line - used, "-%s", "def");`
+**Fixed:** append from the end: `size_t used = strlen(line);` and then `snprintf(line + used, sizeof line - used, "-%s", "def");`
 
 **How to avoid it:** the target must not appear among the arguments.
 :::
@@ -408,7 +413,7 @@ Some shorter ones:
 
 - **Not checking the result of `sscanf`.** Then you calculate with the old values.
 - **`printf(text)` with a text from outside.** If there is a `%` in it, `printf` takes it for a format. Always write `printf("%s", text)`. The same goes for `snprintf`.
-- **`%d` for the size.** `snprintf` hands back an `int`, and `sizeof` is a `size_t`. First check for a negative value, then convert.
+- **`if (n >= sizeof s)` without a cast.** `n` is an `int`, and `sizeof` is unsigned. A negative `n` would become a gigantic number. So first ask for `n < 0`, and then convert: `(size_t)n >= sizeof s`.
 - **Expecting `strtok` to find words such as `"and"`.** The second argument is a *set* of single characters, and not a text.
 
 ::: wondering
@@ -416,7 +421,7 @@ Some shorter ones:
 
 **Is there a function that turns an `int` into a text?** Not in the standard. `itoa` exists only in some libraries. `snprintf(s, sizeof s, "%d", n)` is the usual way.
 
-**What about commas inside a field, as in `"Smith, John";42`?** Real CSV files have rules for quotation marks. For them, you need a small state machine, or a library.
+**What about a separator inside a field, as in `"Smith; John";42`?** Files with tables, often called CSV files, have rules for quotation marks. For them, `next_field` is not enough. You have to go through the text character by character and remember whether you are inside of quotation marks, or use a library.
 :::
 
 ::: tip First the line, then the content
@@ -446,7 +451,6 @@ More details:
 - With `%n`, `snprintf` and `printf` *write* the number of characters so far into a variable. Together with a format from outside, attackers can use it to change memory. Some systems switch it off.
 - The precision in `%.*s` is an `int`. For lengths above `INT_MAX`, that does not work.
 - `sscanf` calls `strlen` on the whole text in many libraries. If you read a long text piece by piece with it, you get the problem of [GTA Online](06-10-string-functions.md).
-- For `strtok`, it is unspecified whether other library functions call it. In practice, they do not.
 - With `-Wformat=2`, GCC warns about formats that are not literals.
 
 ## Exercises [Core]
@@ -702,7 +706,11 @@ bool next_field(const char **position, char separator, char *field, size_t size)
     const char *end = strchr(start, separator);
     size_t length = end != NULL ? (size_t)(end - start) : strlen(start);
 
-    snprintf(field, size, "%.*s", (int)length, start);
+    if (length < size) {
+        snprintf(field, size, "%.*s", (int)length, start);
+    } else {
+        field[0] = '\0';    /* too long */
+    }
     *position = end != NULL ? end + 1 : NULL;
     return true;
 }
