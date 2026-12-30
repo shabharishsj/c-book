@@ -31,6 +31,7 @@ plain_codespan = markdown.renderer.codespan
 
 def codespan(text):
     """Short code in a sentence stays on one line. Longer code may wrap, for phones."""
+    text = text.replace("\\|", "|")               # a | inside a table has to be written \|
     html = plain_codespan(text)
     return html.replace("<code>", '<code class="whole">', 1) if len(text) <= 24 else html
 

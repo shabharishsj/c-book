@@ -440,6 +440,7 @@ A story about a real bug.
 | Table | Works |
 |---|---|
 | a | `b` |
+| or | `c \|\| d` |
 
 ## A longer look [Deeper]
 

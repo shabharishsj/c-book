@@ -78,6 +78,7 @@ class Tools(unittest.TestCase):
         self.assertEqual(status, 0, text)
         page = (lib.TMP / "html/00-01-kit-sample.html").read_text()
         self.assertIn("Hello, &lt;C&gt; &amp; &quot;you&quot;!", page)
+        self.assertIn("c || d", page)
         self.assertNotRegex(page, r"https?://|\{\{|<script type=.module")
         ids = re.findall(r'\sid="([^"]+)"', page)
         self.assertEqual(len(ids), len(set(ids)))

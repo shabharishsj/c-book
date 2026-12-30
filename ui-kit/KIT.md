@@ -12,6 +12,7 @@ After a change to tools/ or ui-kit/: `wsl -- python3 tools/selftest.py`, then ch
   `\n` is a new line. Unknown options are errors.
 - Link to a chapter with `[text](06-02-the-swap-example.md)`. No link appears until it exists.
 - Raw HTML is shown as text, never used.
+- In a table, write a `|` as `\|`, also inside code. The page shows it without the backslash.
 
 ## Boxes: `::: name Optional title` ... `:::`
 mental-model, tip, fun-fact, mistake, under-the-hood, in-firmware, bug-story, wondering,
