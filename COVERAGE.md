@@ -641,8 +641,8 @@ Before finishing a chapter, check its text against its lines here and update the
 13-99 | reviewed | part project and mixed revision quiz
 
 ## Part 14: Data structures
-14-01 | todo | Big-O
-14-01 | todo | measuring vs reasoning
+14-01 | reviewed | Big-O
+14-01 | reviewed | measuring vs reasoning
 14-02 | todo | dynamic array
 14-02 | todo | growth factor
 14-03 | todo | linked list
