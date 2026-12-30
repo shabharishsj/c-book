@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 15-01 (System calls and file descriptors)**, the first chapter of Part 15. Part 14 is complete.
+**Write 15-02 (When reads come up short)**.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -122,6 +122,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 15-01, Ken Thompson and `creat`: general knowledge (Kernighan and Pike, The Unix Programming Environment, 1984).
 - 14-99, Alaska Airlines flight 1282, January 2024, the overwritten voice recorder (read): en.wikipedia.org/wiki/Alaska_Airlines_Flight_1282
 - 14-12, the seven bridges of Königsberg, Euler, 1736 (read): en.wikipedia.org/wiki/Seven_Bridges_of_K%C3%B6nigsberg. Dijkstra and the café in Amsterdam, 1956: general knowledge (his interview of 2001).
 - 14-11, TimSort and the proof that failed, Stijn de Gouw, February 2015 (read, and search result): cwi.nl/en/news/java-bug-fixed-formal-methods-cwi, ir.cwi.nl/pub/23712. qsort of glibc, October 2023 and January 2024 (search result): inbox.sourceware.org/glibc-cvs
@@ -529,6 +530,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | sorting | cards in the hand, piles of exam papers | with paper, pushing in is free | 14-11 |
 | graph search | chalk marks in a labyrinth | nobody really walks, the program jumps between junctions | 14-12 |
 | event ring of the thermostat | messages for somebody who has time later | the ring refuses new messages if it is full | 14-99 |
+| system call | the counter in the archive | nobody comes, it is the same processor | 15-01 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -705,6 +707,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 14-11 | insertion sort, merge sort, quicksort, pivot, introsort, stable in full, median against spikes, [Deeper] counting sort, radix sort, quickselect (exercise) |
 | 14-12 | graph, node, edge, neighbour, directed, weight, adjacency matrix, adjacency list, breadth-first, depth-first, connected component, three states, topological sorting in full, [Deeper] Dijkstra's algorithm, [Expert] union-find |
 | 14-99 | thermostat 9: module `ring` (arithmetic only), events in place of return values, flight recorder `recent`; top k with table and heap |
+| 15-01 | kernel, system call in full, POSIX, file descriptor, `open`, `read`, `write`, `close`, `ssize_t`, `O_` flags, lowest free number, `/dev/null`, `ulimit -n`, `/proc/PID/fd`, `man 2`, [Deeper] `lseek`, `dup`, `unlink`, [Expert] raw system call, vDSO |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -878,6 +881,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 14-11 | no method is best for all data; take qsort unless you can name a reason | qsort is stable | contest: three methods, three kinds of data |
 | 14-12 | mark when found; queue for shortest ways, recursion for circles and orders | "visited twice" means a circle | true story: the bridges of Königsberg |
 | 14-99 | a module can do only the arithmetic and leave the data to the caller | overwriting is always right when a ring is full | scene: the machine that stopped on Saturday |
+| 15-01 | read returns how much is valid; -1 and errno; lowest free number | `write` waits its turn behind `printf` | demo: two lines change places |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1124,7 +1128,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Project: thermostat v9: ring buffer
 
 ### Part 15: System programming basics (Linux)
-- 15-01-system-calls-and-file-descriptors | System calls and file descriptors | todo
+- 15-01-system-calls-and-file-descriptors | System calls and file descriptors | reviewed
 - 15-02-when-reads-come-up-short | When reads come up short | todo
 - 15-03-files-and-folders-on-linux | Files and folders on Linux | todo
 - 15-04-processes | Processes | todo

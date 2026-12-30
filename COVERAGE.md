@@ -670,8 +670,8 @@ Before finishing a chapter, check its text against its lines here and update the
 14-99 | reviewed | part project and mixed revision quiz
 
 ## Part 15: System programming basics (Linux)
-15-01 | todo | system calls and errno
-15-01 | todo | file descriptors: open, read, write, close
+15-01 | reviewed | system calls and errno
+15-01 | reviewed | file descriptors: open, read, write, close
 15-02 | todo | partial reads
 15-02 | todo | EINTR
 15-02 | todo | read_all and write_all
