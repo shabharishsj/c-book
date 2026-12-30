@@ -1,11 +1,18 @@
 # Progress
 
 ## Next step
-**Write 11-01** (GCC stages and warnings), the first chapter of Part 11.
-From 04-08 on, chapters also show -Wconversion and -Wshadow.
-The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10-99, which has eight modules. No warm-up; include true stories.
+**Clear up Parts 1 to 9.** Read CLEARUP.md and follow it: first its step 0 (the new look of the
+diagrams), then chapter by chapter from 01-01. The next chapter is the first one without a tick there.
+
+After that: the missing diagrams of Part 10, and then write 11-01 (GCC stages and warnings).
+From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
+The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10-99 (eight modules).
 
 ## Approvals and feedback
+- 2026-12-30: Diagrams: did not notice the flow diagrams, because they blend into the background. Chose
+  "version A, soft colours" (blue questions, red and green ends) and liked the memory block (blue
+  stack, orange heap). This replaces "do not add more colour" for diagrams only. Samples: ui-kit/samples/.
+- 2026-12-30: Asked to review all earlier chapters one by one, and to redo their diagrams: CLEARUP.md.
 - 2026-12-30: Reviewing took too long. The newbie now separates STUCK (always fix) from SMALL (fix if quick),
   and the writer checks the draft with the list in VOICE.md first.
 - 2026-12-30: Wants to understand rather than read compressed text. The rule is in ui-kit/VOICE.md.

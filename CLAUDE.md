@@ -32,6 +32,7 @@ write .md section by section -> check --fill -> newbie review -> senior fixes ->
 content/ source | code/ extracted C | html/ website | ui-kit/ design, KIT.md, VOICE.md
 tools/ scripts, sample/, tmp/ (ignored), .venv/ (ignored) | my-work/ reader's files
 PROGRESS.md outline, next step, decisions | COVERAGE.md topic checklist
+CLEARUP.md the clear-up of Parts 1 to 9: steps, traps, checklist
 
 ## Commands
 Tools run inside WSL (Ubuntu); git runs on Windows. Formats and options: ui-kit/KIT.md.
