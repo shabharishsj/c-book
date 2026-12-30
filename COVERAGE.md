@@ -591,8 +591,8 @@ Before finishing a chapter, check its text against its lines here and update the
 13-12 | reviewed | deadlock
 13-13 | reviewed | atomics
 13-13 | reviewed | compare-exchange
-13-14 | todo | fences
-13-14 | todo | memory ordering basics
+13-14 | reviewed | fences
+13-14 | reviewed | memory ordering basics
 13-15 | todo | calling conventions and ABI
 13-15 | todo | reading simple assembly
 13-16 | todo | inline assembly
