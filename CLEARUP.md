@@ -47,8 +47,8 @@ Open them in a browser. The colours and sizes are in the <style> of each file.
 - Never drop a topic. Verify any new fact in a true story with a web search.
 
 ## State of the work
-Parts 1 and 2 are finished. Already improved by the writer, but **not yet reviewed by the newbie**: 03-01 to 03-99
-and 04-01 to 04-05 (diagrams and stories). For these, begin with step 2 of "For each chapter".
+Parts 1, 2 and 3 are finished. Already improved by the writer, but **not yet reviewed by the newbie**: 04-01 to 04-15
+and 05-01 to 05-04 (diagrams and stories). For these, begin with step 2 of "For each chapter".
 
 ## What the reviews of Part 1 found most often
 - A step that the reader must do, but that nobody names: save, compile, make the folder, go there.
@@ -96,7 +96,7 @@ array, binary search), 10-08 (the router story), 10-10 (the `%n` attack), 10-05 
 - [x] 03-06-counting-with-for (1)
 - [x] 03-07-nested-loops-break-continue (1)
 - [x] 03-08-loops-you-can-trust (1)
-- [ ] 03-99-wrap-up (1)
+- [x] 03-99-wrap-up (1)
 - [ ] 04-01-writing-functions (1)
 - [ ] 04-02-prototypes-and-copies (1)
 - [ ] 04-03-scope-and-lifetime (1)

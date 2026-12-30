@@ -55,12 +55,13 @@ Goodbye.
 ### The rules
 
 - At the start, the room has 18.0 degrees, the target is 20.0, and the heating is off.
-- In each minute, the thermostat first looks at the room. More than half a degree *below* the target: heating on. More than half a degree *above* it: heating off. In between, nothing changes. This is the hysteresis that you know from [the chapter on `if`](03-01-making-decisions-with-if.md).
+- In each minute, the thermostat first looks at the room. More than half a degree *below* the target: heating on. More than half a degree *above* it: heating off. In between, the heating stays as it is. This is the hysteresis that you know from [the chapter on `if`](03-01-making-decisions-with-if.md).
 - After that, the room changes: 0.2 degrees up if the heating is on, and 0.1 degrees down if it is off. It never gets colder than 5.0 degrees.
-- A message appears only when the heating is *switched*, not in every minute.
+- A message appears only when the heating is *switched*, not in every minute. It contains the minute and the temperature at the moment of the decision, before the room changes: `minute 14: heating off at 20.6`. With each `w`, the minutes begin at 1 again.
+- At the end of `w`, the program prints the status line, as with `s`. The command `t` prints nothing if all went well.
 - The target must be from 5 to 30 degrees, and the waiting time from 1 to 600 minutes. Otherwise the program prints `Not possible.`, and nothing changes.
 - An unknown command gives `Unknown command.`
-- After each command, the rest of the line is thrown away.
+- After each command, when it is completely finished, the rest of the line is thrown away.
 
 ```flow alt="In each minute: is it too cold? Heating on. Too warm? Heating off. Then the room gets warmer or colder, and the next minute begins."
 A new minute begins -> More than 0.5 below the target? -yes-> Heating on -> The room gets warmer or colder -> A new minute begins
@@ -71,13 +72,13 @@ More than 0.5 above the target? -no-> Change nothing -> The room gets warmer or 
 ::: tip Count in tenths
 0.1 cannot be stored exactly in a `double`, as you know from [Part 2](02-05-numbers-with-a-decimal-point.md), and after 600 minutes the errors would add up. So store all temperatures as whole numbers of *tenths* of a degree: 18.0 degrees are 180. Then every calculation is exact. The software inside real devices does the same.
 
-To print 206 as `20.6`, you need `/ 10` and `% 10`.
+To print 206 as `20.6`, print two numbers with a point between them: `printf("%d.%d", room / 10, room % 10);`. And half a degree is 5 tenths.
 :::
 
 ::: mental-model The conductor and the orchestra
-The outer loop is like a conductor who waits for the next piece on the programme. The `switch` picks the right group of musicians. They play their part to the end, and then everybody looks at the conductor again.
+The outer loop is like the conductor of an orchestra. The conductor waits for a sign from the user, and the `switch` shows which group of musicians has to play. They play their part to the end, and then everybody looks at the conductor again.
 
-**Where this breaks down:** an orchestra can play several parts at once. Your program does one thing at a time. While it waits for 600 minutes, it hears no other command. In Part 19, you will see how a device does several things "at once".
+**Where this breaks down:** an orchestra can play several parts at once. Your program does one thing at a time. While it calculates the 600 minutes, it cannot take another command. (Here, that is over in no time, because the minutes are only simulated. In a real device, it would matter.) In Part 19, you will see how a device does several things "at once".
 :::
 
 ### Step by step
@@ -92,7 +93,7 @@ Do not write everything at once. After each step, compile, run and look.
 
 ::: project 1 The thermostat
 Write the program so that it behaves exactly as described above. Save it as `my-work/03-99/ex1.c`, and check it with
-`python3 ../../tools/try.py 03-99 1`. The questions are `Target (5-30): ` and `Minutes (1-600): `. If there is no more input, for example after Ctrl+D, `scanf` does not hand back 1. Then the program prints `Goodbye.` and ends, as with `q`.
+`python3 ../../tools/try.py 03-99 1`. The questions are `Target (5-30): ` and `Minutes (1-600): `. If `scanf` cannot read a *command*, there is no more input, for example after Ctrl+D. (A single character can always be read, as long as there is one.) Then the program prints `Goodbye.` and ends, as with `q`. If it cannot read a *number* for the target or the minutes, the user has typed something else, and the program prints `Not possible.` and goes on.
 
 ::: hint
 Four variables live through the whole program: the room, the target, whether the heating is on, and whether the loop goes on. They must be declared before the loop.
@@ -103,11 +104,11 @@ Four variables live through the whole program: the room, the target, whether the
 :::
 
 ::: hint
-"Nothing is switched unless something changes": test `room < target - 5 && !heating`. Then the message appears only in the minute in which it is switched on.
+When should the message "heating on" appear? Only if it is too cold *and* the heating is still off: `if (room < target - 5 && !heating)`. In this block, print the message and set `heating` to `true`. Switching off works in the same way.
 :::
 
 ::: hint
-For the target, ask "did it work, and is it in the range?" with `&&`, and put the error message into the `else`. Rounding to tenths: `(int)(wish * 10 + 0.5)`.
+Read the target into a `double`, for example `wish`. Ask "did it work, and is it in the range?" with `&&`, and put the error message into the `else`. Then turn it into tenths, with rounding: `(int)(wish * 10 + 0.5)`. And to print the word "on" or "off": `heating ? "on" : "off"` for a `%s`.
 :::
 
 ::: solution
@@ -259,35 +260,37 @@ Try these, and decide for each whether your program behaves sensibly:
 |---|---|
 | `x`, `hello`, `S` | one message each |
 | `t`, then `warm` | `Not possible.`, and the old target stays |
-| `t`, then `20.55` | rounded to 20.6 |
-| `t`, then `5` and `30` | both are allowed |
-| `w`, then `0`, `601`, `-3` | `Not possible.` |
-| `w 30` on one line | works, too. Why? |
+| `t`, then `20.55`, then `s` | the target was rounded to 20.6 |
+| `t`, then `5`; and once more `t`, then `30` | both are allowed |
+| `w`, then `0`; the same with `601` and `-3` | `Not possible.` |
+| `w 30` on one line | works, too: the `30` waits in the queue until the program asks for it |
 | Ctrl+D | the program ends |
 
 ### Save this version
 
-Every later version of the thermostat builds on the one before. If yours does not work, do not worry: from now on, each project begins with a working program that you can copy, so you can join at any time. The solution of this project is that program for version 2.
+Every later version of the thermostat builds on the one before. If yours does not work, do not worry: you can always copy the solution from this page and go on with that. The next project will begin with it. So you can join at any time.
 
 ### Make it yours
 
 - A command `h` that prints the list of commands again.
-- Colder nights: during the command `w`, let the room cool down by 0.2 degrees in place of 0.1. What does the hysteresis do now?
-- Count how many minutes the heating was on in total, and show it in the status. That is what your bill depends on.
+- Colder nights: during the command `w`, let the room cool down by 0.2 degrees in place of 0.1. Does the heating switch more often now, or less often?
+- Count how many minutes the heating was on in total, and show it in the status. In a real house, the costs depend on it.
 
 You will notice something unpleasant while you do this. The line that prints the status stands in the program *twice*. If you change one of them, you must not forget the other. In Part 4, functions solve exactly this problem.
 
 ::: in-firmware Too many times on and off
-Why do real thermostats need the half degree above and below? In a refrigerator, a pump called a compressor makes the cold. If it is switched on again immediately after it was switched off, it has to start against high pressure, and that can destroy it. For this reason, many refrigerators and air conditioners contain a rule such as "stay off for at least three
-minutes".
+Why do real thermostats need the half degree above and below? Think of a refrigerator. A pump makes the cold in it. It is switched on when it gets too warm, and off when it is cold enough.
 
-With one single limit in place of two, a perfectly correct program would destroy the device within weeks. Whether software is good is not only decided on the screen.
+Suppose that there were only one limit, for example 5 degrees. At 5.1, the pump goes on. A few seconds later, it is 4.9 degrees, and it goes off. Then it is 5.1 again, and so on, hundreds of times in an hour. But starting is the hardest moment for such a pump. If it has to start again directly after it was stopped, it can break. With two limits, for example 4 and 6 degrees, it runs
+for some minutes and rests for some minutes. Many refrigerators have a second protection as well: once the pump is off, it stays off for at least three minutes.
+
+So a program can calculate everything correctly, and still destroy the device. That is why you have to know the device for which you write.
 :::
 
 ## One more repair [Core]
 
 ::: exercise 2 The broken guessing game
-This program gives the user five tries to find the number 7. It should print `Yes!` for a right guess and stop, and after five wrong ones `The number was 7.` It has five mistakes from all over Part 3. GCC finds only some of them. Save it as `ex2.c`.
+This program gives the user five tries to find the number 7. It should print `Yes!` for a right guess and stop, and after five wrong ones `The number was 7.` It has five mistakes from all over Part 3. GCC finds only some of them. Save it as `my-work/03-99/ex2.c`, and check it with `python3 ../../tools/try.py 03-99 2`.
 
 ```
 Try 1: 3
