@@ -57,8 +57,8 @@ Now the delay loop is clear. It prints nothing. That it *takes time* is not obse
 
 ```flow alt="The compiler wants to change something. Is the output the same on the abstract machine for every input without undefined behaviour? If yes, it may do it. If no, it must not."
 is the observable behaviour still the same? -yes-> allowed
-is the observable behaviour still the same? -no-> does this happen only with undefined behaviour? -yes-> allowed
-does this happen only with undefined behaviour? -no-> forbidden
+is the observable behaviour still the same? -no-> is it different only in runs with undefined behaviour? -yes-> allowed
+is it different only in runs with undefined behaviour? -no-> forbidden
 ```
 
 ::: mental-model The menu and the kitchen
@@ -107,6 +107,8 @@ sum:
 ```
 
 No loop. The compiler has run it through in its head and written down the result.
+
+(In `grep -A3`, the 3 is the number of lines *after* the hit that are shown as well. And a division by a fixed number becomes a multiplication by a large number and a shift: `x / 10` is about `x * 6554 >> 16` for small `x`.)
 
 What do you learn from it for your own style? **Write clearly, and leave the small tricks to the compiler.** `x << 3` in place of `x * 8` makes nothing faster, only harder to read. A variable with a good name costs nothing: it disappears. What the compiler *cannot* do is to replace your bad method with a good one. It will never make a binary search out of a linear one.
 
@@ -194,7 +196,7 @@ $ gcc -std=c17 -O2 -S -o - password.c | grep -c memset
 
 With `-O0`, `memset` is called. With `-O2`, the word does not appear any more. (`grep -c` counts the lines.) The password remains in memory, until something else happens to be written over it.
 
-For this purpose, there is `explicit_bzero` in Linux and `memset_explicit` in C23: functions whose effect the compiler must not remove.
+For this purpose, there is `explicit_bzero` in Linux and `memset_explicit` in C23: functions for which there is an exception to the contract: the compiler must not remove them, even if nobody reads the memory after that.
 
 ### 3. Waiting for something that changes from outside
 
@@ -236,8 +238,19 @@ With `-O0`, it rings. With `-O2`, it hangs, and `timeout` ends it after three se
 
 The remedy is a promise in the other direction. With **`volatile`**, you say to the compiler: "This variable can change without your seeing it. So really do each access, exactly as it is written."
 
+So the line `static int done;` becomes:
+
 ```c part
 static volatile sig_atomic_t done;
+```
+
+Let us try it:
+
+```console continue
+$ sed 's/static int done;/static volatile sig_atomic_t done;/' alarm.c > alarm2.c
+$ gcc -std=gnu17 -O2 alarm2.c -o alarm2 && timeout 3 ./alarm2; echo "result $?"
+ring!
+result 0
 ```
 
 (`sig_atomic_t` is an integer type that is written in one piece.) `volatile` is important in firmware, because the registers of the hardware change by themselves. It is *not* suitable for making threads work together. More about it in [Volatile](13-07-volatile.md).
@@ -298,7 +311,7 @@ If you debug a program with `-O2`, the debugger jumps back and forth between the
 But the finished program should be tested as it is delivered. So always run your tests **with both**. If they give different results, then there is nearly always undefined behaviour in your program, and only very rarely a mistake in the compiler. The tools of this book do exactly this with every example.
 
 ::: in-firmware Small, and yet not too clever
-Firmware is mostly translated with `-Os`, because the flash memory is small. And in firmware, all the four cases come up at the same time: waiting loops for a display, variables that are changed by an interrupt, registers that have to be written twice in a row, buffers that a different part of the chip reads. That is why the rumour persists there that "optimisation breaks programs". Mostly, a `volatile` was missing. With it, one can optimise without fear.
+Firmware is mostly translated with `-Os`, because the flash memory is small. And there, the cases from above come up every day: waiting loops for a slow display, variables that are changed from outside by a button or a timer, and memory cells of the hardware that have to be written although nobody in the program reads them. That is why the rumour persists there that "optimisation breaks programs". Mostly, a `volatile` was missing. With it, one can optimise without fear.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -427,7 +440,7 @@ first:
 	ret
 ```
 
-The check for `NULL` has disappeared. The chain of thought: in the first line, `*p` is read. If `p` were `NULL`, this would be undefined. So it is not `NULL`. So the check is unnecessary.
+`mov eax, DWORD PTR [rdi]` means: read the `int` at the address `p`. After that comes `ret` at once. There is no comparison and no jump. The check for `NULL` has disappeared. The chain of thought: in the first line, `*p` is read. If `p` were `NULL`, this would be undefined. So it is not `NULL`. So the check is unnecessary.
 
 In 2009, exactly such a check, in the wrong order, opened a hole in the Linux kernel. You met it in [When C makes no promise](02-08-when-c-makes-no-promise.md). Since then, the kernel has been translated with `-fno-delete-null-pointer-checks`.
 
@@ -439,7 +452,7 @@ Such options change the contract: `-fwrapv` makes the overflow of `int` defined 
 - If an execution of the program contains undefined behaviour, the standard makes no demands on it at all. According to the common reading, this also applies to what comes *before* the undefined operation. (For output that has already been given, C23 has clarified that it stays.)
 - Accesses to a `volatile` variable happen strictly according to the rules of the abstract machine. What exactly "access" means is implementation-defined.
 - Reordering across functions is possible only if the compiler knows their content. A call of an unknown function is a barrier for everything that this function could see. With `-flto` (link-time optimisation), it also looks into other files.
-- An infinite loop without any side effect, whose condition is not a constant, may be assumed to end. `while (1) { }` is exempt from this.
+- An infinite loop without any side effect, whose condition is not a constant, may be assumed to end. So the compiler could even remove such a loop completely. `while (1) { }` is exempt from this. For C, GCC does not make use of this permission by default. That is why the program with the alarm really hangs.
 - With several threads, "observable" also includes the rules of the memory model. See Part 15.
 
 ## Exercises [Core]
@@ -473,7 +486,7 @@ int main(void)
 5 42
 ```
 
-Save it as `ex1.c`. Remove everything that does not belong to the observable behaviour. Three statements remain (one of them is `return 0;`).
+Save it as `ex1.c`. Remove everything that does not belong to the observable behaviour. In the end, only three statements should be left: a declaration of `b`, the `printf` (you may put a number directly into it), and `return 0;`.
 
 ::: hint
 Go backwards from `printf`: which values does it need?
@@ -844,7 +857,7 @@ b = c + 1
 print b
 ```
 
-You may assume that there is exactly one space between the parts, and that no variable is used before it has a value.
+You may assume that there is exactly one space between the parts, that no variable is used before it has a value, and that no sum is too large for a `long`.
 
 ::: hint
 A structure `struct operand { bool is_name; char name; long value; }`, and for a line: the kind (read, print, assign), the target, the number of operands, and two operands.

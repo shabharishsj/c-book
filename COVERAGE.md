@@ -339,11 +339,11 @@ Before finishing a chapter, check its text against its lines here and update the
 09-01 | reviewed | why errors and warnings appear
 09-01 | reviewed | what a compiler cannot catch
 09-01 | reviewed | one line of C through every step
-09-02 | todo | optimisation
-09-02 | todo | the abstract machine
-09-02 | todo | observable behaviour
-09-02 | todo | the as-if rule
-09-02 | todo | removed or reordered: delay loops, dead stores, overflow checks
+09-02 | reviewed | optimisation
+09-02 | reviewed | the abstract machine
+09-02 | reviewed | observable behaviour
+09-02 | reviewed | the as-if rule
+09-02 | reviewed | removed or reordered: delay loops, dead stores, overflow checks
 09-03 | todo | preprocess, compile, assemble, link, load, run
 09-03 | todo | the real file after each stage (.i, .s, .o, executable)
 09-03 | todo | translation phases and units

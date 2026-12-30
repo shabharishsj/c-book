@@ -71,7 +71,7 @@ delay:
 </ul>
 <p>Now the delay loop is clear. It prints nothing. That it <em>takes time</em> is not observable in the sense of the contract. So the empty function is a perfect translation.</p>
 
-<figure class="diagram flow" role="img" aria-label="The compiler wants to change something. Is the output the same on the abstract machine for every input without undefined behaviour? If yes, it may do it. If no, it must not."><div aria-hidden="true"><div class="flow-row"><span class="node ask">is the observable behaviour still the same?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">allowed</span></div><div class="flow-row"><span class="node ask">is the observable behaviour still the same?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node ask">does this happen only with undefined behaviour?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">allowed</span></div><div class="flow-row"><span class="node ask">does this happen only with undefined behaviour?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">forbidden</span></div></div></figure>
+<figure class="diagram flow" role="img" aria-label="The compiler wants to change something. Is the output the same on the abstract machine for every input without undefined behaviour? If yes, it may do it. If no, it must not."><div aria-hidden="true"><div class="flow-row"><span class="node ask">is the observable behaviour still the same?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">allowed</span></div><div class="flow-row"><span class="node ask">is the observable behaviour still the same?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node ask">is it different only in runs with undefined behaviour?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">allowed</span></div><div class="flow-row"><span class="node ask">is it different only in runs with undefined behaviour?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">forbidden</span></div></div></figure>
 
 <section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The menu and the kitchen</span></p><p>You order a menu: soup, main course, dessert. The menu says what comes to your table, and in which order. How the kitchen does it is up to the cook. They may prepare the dessert first, cook the potatoes for ten guests at once, or leave out washing a pan that nobody needs any more.</p>
 <p>You will never notice, as long as what you ordered arrives. If you have to know what is happening in the kitchen, you must order it explicitly.</p>
@@ -141,6 +141,7 @@ sum:
 	mov	eax, 5050
 	ret</samp></pre></figure>
 <p>No loop. The compiler has run it through in its head and written down the result.</p>
+<p>(In <code class="whole">grep -A3</code>, the 3 is the number of lines <em>after</em> the hit that are shown as well. And a division by a fixed number becomes a multiplication by a large number and a shift: <code class="whole">x / 10</code> is about <code class="whole">x * 6554 &gt;&gt; 16</code> for small <code class="whole">x</code>.)</p>
 <p>What do you learn from it for your own style? <strong>Write clearly, and leave the small tricks to the compiler.</strong> <code class="whole">x &lt;&lt; 3</code> in place of <code class="whole">x * 8</code> makes nothing faster, only harder to read. A variable with a good name costs nothing: it disappears. What the compiler <em>cannot</em> do is to replace your bad method with a good one. It will never make a binary search out of a linear one.</p>
 <p>Does it bring much? Here is a sum over ten million numbers, a hundred times:</p>
 
@@ -213,7 +214,7 @@ sum:
 <kbd>$ gcc -std=c17 -O2 -S -o - password.c | grep -c memset</kbd>
 0</samp></pre></figure>
 <p>With <code class="whole">-O0</code>, <code class="whole">memset</code> is called. With <code class="whole">-O2</code>, the word does not appear any more. (<code class="whole">grep -c</code> counts the lines.) The password remains in memory, until something else happens to be written over it.</p>
-<p>For this purpose, there is <code class="whole">explicit_bzero</code> in Linux and <code class="whole">memset_explicit</code> in C23: functions whose effect the compiler must not remove.</p>
+<p>For this purpose, there is <code class="whole">explicit_bzero</code> in Linux and <code class="whole">memset_explicit</code> in C23: functions for which there is an exception to the contract: the compiler must not remove them, even if nobody reads the memory after that.</p>
 
 <h3 id="3-waiting-for-something-that-changes-from-outside"><ol start="3">
 <li>Waiting for something that changes from outside</li>
@@ -249,9 +250,16 @@ result 0
 result 124</samp></pre></figure>
 <p>With <code class="whole">-O0</code>, it rings. With <code class="whole">-O2</code>, it hangs, and <code class="whole">timeout</code> ends it after three seconds (result 124). Why? The compiler looks at the loop: nothing <em>in</em> it changes <code class="whole">done</code>. So it is enough to look once. And if it was 0 then, it stays 0 for ever.</p>
 <p>The remedy is a promise in the other direction. With <strong><code class="whole">volatile</code></strong>, you say to the compiler: &quot;This variable can change without your seeing it. So really do each access, exactly as it is written.&quot;</p>
+<p>So the line <code class="whole">static int done;</code> becomes:</p>
 
 <figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> <span class="t-key">volatile</span> sig_atomic_t done;
 </span></code></pre></figure>
+<p>Let us try it:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ sed &#x27;s/static int done;/static volatile sig_atomic_t done;/&#x27; alarm.c &gt; alarm2.c</kbd>
+<kbd>$ gcc -std=gnu17 -O2 alarm2.c -o alarm2 &amp;&amp; timeout 3 ./alarm2; echo &quot;result $?&quot;</kbd>
+ring!
+result 0</samp></pre></figure>
 <p>(<code class="whole">sig_atomic_t</code> is an integer type that is written in one piece.) <code class="whole">volatile</code> is important in firmware, because the registers of the hardware change by themselves. It is <em>not</em> suitable for making threads work together. More about it in <span class="soon" title="This chapter is not written yet">Volatile</span>.</p>
 
 <h3 id="4-checks-that-can-never-be-true"><ol start="4">
@@ -322,7 +330,7 @@ result 124</samp></pre></figure>
 <p>If you debug a program with <code class="whole">-O2</code>, the debugger jumps back and forth between the lines, and often says <code class="whole">&lt;optimized out&gt;</code>: the variable does not exist at this place any more. That is why one debugs with <code class="whole">-O0</code> or <code class="whole">-Og</code>.</p>
 <p>But the finished program should be tested as it is delivered. So always run your tests <strong>with both</strong>. If they give different results, then there is nearly always undefined behaviour in your program, and only very rarely a mistake in the compiler. The tools of this book do exactly this with every example.</p>
 
-<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Small, and yet not too clever</span></p><p>Firmware is mostly translated with <code class="whole">-Os</code>, because the flash memory is small. And in firmware, all the four cases come up at the same time: waiting loops for a display, variables that are changed by an interrupt, registers that have to be written twice in a row, buffers that a different part of the chip reads. That is why the rumour persists there that &quot;optimisation breaks programs&quot;. Mostly, a <code class="whole">volatile</code> was missing. With it, one can optimise without fear.</p>
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Small, and yet not too clever</span></p><p>Firmware is mostly translated with <code class="whole">-Os</code>, because the flash memory is small. And there, the cases from above come up every day: waiting loops for a slow display, variables that are changed from outside by a button or a timer, and memory cells of the hardware that have to be written although nobody in the program reads them. That is why the rumour persists there that &quot;optimisation breaks programs&quot;. Mostly, a <code class="whole">volatile</code> was missing. With it, one can optimise without fear.</p>
 </section>
 
 <h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
@@ -416,7 +424,7 @@ first:
 	endbr64
 	mov	eax, DWORD PTR [rdi]
 	ret</samp></pre></figure>
-<p>The check for <code class="whole">NULL</code> has disappeared. The chain of thought: in the first line, <code class="whole">*p</code> is read. If <code class="whole">p</code> were <code class="whole">NULL</code>, this would be undefined. So it is not <code class="whole">NULL</code>. So the check is unnecessary.</p>
+<p><code class="whole">mov eax, DWORD PTR [rdi]</code> means: read the <code class="whole">int</code> at the address <code class="whole">p</code>. After that comes <code class="whole">ret</code> at once. There is no comparison and no jump. The check for <code class="whole">NULL</code> has disappeared. The chain of thought: in the first line, <code class="whole">*p</code> is read. If <code class="whole">p</code> were <code class="whole">NULL</code>, this would be undefined. So it is not <code class="whole">NULL</code>. So the check is unnecessary.</p>
 <p>In 2009, exactly such a check, in the wrong order, opened a hole in the Linux kernel. You met it in <a href="02-08-when-c-makes-no-promise.html">When C makes no promise</a>. Since then, the kernel has been translated with <code>-fno-delete-null-pointer-checks</code>.</p>
 <p>Such options change the contract: <code class="whole">-fwrapv</code> makes the overflow of <code class="whole">int</code> defined (it wraps round), and <code class="whole">-fno-strict-aliasing</code> switches off the assumption about types. Large old projects use them. For your own code, it is better to keep to the normal contract, because it is the only one that holds everywhere.</p>
 </details>
@@ -425,7 +433,7 @@ first:
 <li>If an execution of the program contains undefined behaviour, the standard makes no demands on it at all. According to the common reading, this also applies to what comes <em>before</em> the undefined operation. (For output that has already been given, C23 has clarified that it stays.)</li>
 <li>Accesses to a <code class="whole">volatile</code> variable happen strictly according to the rules of the abstract machine. What exactly &quot;access&quot; means is implementation-defined.</li>
 <li>Reordering across functions is possible only if the compiler knows their content. A call of an unknown function is a barrier for everything that this function could see. With <code class="whole">-flto</code> (link-time optimisation), it also looks into other files.</li>
-<li>An infinite loop without any side effect, whose condition is not a constant, may be assumed to end. <code class="whole">while (1) { }</code> is exempt from this.</li>
+<li>An infinite loop without any side effect, whose condition is not a constant, may be assumed to end. So the compiler could even remove such a loop completely. <code class="whole">while (1) { }</code> is exempt from this. For C, GCC does not make use of this permission by default. That is why the program with the alarm really hangs.</li>
 <li>With several threads, &quot;observable&quot; also includes the rules of the memory model. See Part 15.</li>
 </ul>
 </details>
@@ -452,7 +460,7 @@ first:
 </span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
 </span><span class="ln" data-n="16">}
 </span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5 42</samp></pre></figure></details></section></div></div></div>
-<p>Save it as <code class="whole">ex1.c</code>. Remove everything that does not belong to the observable behaviour. Three statements remain (one of them is <code class="whole">return 0;</code>).</p>
+<p>Save it as <code class="whole">ex1.c</code>. Remove everything that does not belong to the observable behaviour. In the end, only three statements should be left: a declaration of <code class="whole">b</code>, the <code class="whole">printf</code> (you may put a number directly into it), and <code class="whole">return 0;</code>.</p>
 
 <details class="hint"><summary>Hint</summary><p>Go backwards from <code class="whole">printf</code>: which values does it need?</p>
 </details>
@@ -759,7 +767,7 @@ print x</samp></pre></figure></div></div></div>
 </span><span class="ln" data-n="3">b = c + 1
 </span><span class="ln" data-n="4">print b
 </span></code></pre></figure>
-<p>You may assume that there is exactly one space between the parts, and that no variable is used before it has a value.</p>
+<p>You may assume that there is exactly one space between the parts, that no variable is used before it has a value, and that no sum is too large for a <code class="whole">long</code>.</p>
 
 <details class="hint"><summary>Hint</summary><p>A structure <code>struct operand { bool is_name; char name; long value; }</code>, and for a line: the kind (read, print, assign), the target, the number of operands, and two operands.</p>
 </details>
@@ -1001,7 +1009,7 @@ print c</samp></pre></figure></div></div></div>
 <p>Now you know what happens between the source text and the assembly. But <code class="whole">gcc hello.c -o hello</code> does even more. Where does <code class="whole">printf</code> come from? What is in an <code class="whole">.o</code> file? And why are there mistakes that appear only when the compiler has long been finished? In the next chapter, you take the whole path apart, and look at the file after every single step.</p>
 
 <label class="tick read"><input type="checkbox" data-read="09-02-what-the-optimiser-may-do"> I have finished reading this chapter</label>
-<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="09-01-how-a-compiler-works.html"><small>Previous</small>How a compiler works</a></nav>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="09-01-how-a-compiler-works.html"><small>Previous</small>How a compiler works</a><a class="next" href="09-03-how-the-build-works.html"><small>Next</small>How the build works</a></nav>
 </main>
 <aside id="rail" aria-label="Your progress and this page">
 <section class="progress-card"></section>
