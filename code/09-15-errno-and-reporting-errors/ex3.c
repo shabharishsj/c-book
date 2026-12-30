@@ -13,6 +13,6 @@ int main(void)
             failed++;
         }
     }
-    printf("3 files: %d not deleted\n", failed);
+    printf("3 files: %d not found\n", failed);
     return failed == 0 ? 0 : 1;
 }

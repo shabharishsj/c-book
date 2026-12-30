@@ -24,9 +24,11 @@ error number 2: No such file or directory
 error number 20: Not a directory
 ```
 
-(The second name cannot exist: `/dev/null` is not a folder, so nothing can lie in it. And in this line, `errno` is read once more by `strerror`. That is all right here, because both arguments want the same number.) `remove` returned -1 both times. From this alone, nobody could tell why. The reason has come by a second way: through a mysterious variable with the name `errno`, which you have never declared, and which somebody has filled behind your back.
+(`/dev/null` is a special file of the system. It is not a folder, so there can be no file `x` in it.)
 
-You met it for a moment in [Safe input](06-13-safe-input.md), with `strtol`. In the coming chapters, in which you open and read files, something can go wrong in every single line. So now is the right time to look at the whole matter: how do functions of the library report errors, how do you read this properly, and how do you do it in your own functions?
+`remove` hands back 0 if everything went well, and another number if not. From this alone, nobody could tell *why* it failed. The reason is somewhere else: in a variable with the name `errno`. You have never declared it. It belongs to the C library, and `remove` has stored a number there.
+
+You met `errno` for a moment in [Safe input](06-13-safe-input.md), with `strtol`. In the coming chapters, in which you open and read files, something can go wrong in every single line. So now is the right time to look at the whole matter: how do functions of the library report errors, how do you read this properly, and how do you do it in your own functions?
 
 ::: goals
 - Read `errno` at the right moment, and only then
@@ -35,14 +37,14 @@ You met it for a moment in [Safe input](06-13-safe-input.md), with `strtol`. In 
 - Clean up properly when something fails in the middle
 :::
 
-## Two channels [Core]
+## Two pieces of information [Core]
 
-Most functions of the library report an error in two parts:
+Most functions of the library give you two pieces of information about an error:
 
 1. **That** something went wrong, is said by the **return value**.
 2. **What** went wrong, is said by **`errno`**.
 
-The first channel is different for each function, and one has to look it up:
+How the return value says it is different for each function, and one has to look it up:
 
 | Function | Failure |
 |---|---|
@@ -50,7 +52,7 @@ The first channel is different for each function, and one has to look it up:
 | `remove`, `fclose` | not 0 |
 | `printf` | a negative number |
 | `scanf` | fewer values than expected, or `EOF` |
-| `strtol` | a special case: see below |
+| `strtol` | a special case: see rule 3 |
 
 The second one is always the same: a whole number in `errno`. The header file `errno.h` contains names for the numbers:
 
@@ -67,7 +69,7 @@ The second one is always the same: a whole number in `errno`. The header file `e
 | `EIO` | an error of the device ("input/output") |
 | `EINTR` | interrupted (by a signal, see [Part 13](13-09-signals.md)) |
 
-The C standard only fixes three of them: `EDOM`, `ERANGE` and `EILSEQ`. The others come from POSIX, and exist on every Unix system. The *numbers* can be different everywhere. So always compare with the name: `if (errno == ENOENT)`.
+The C standard itself knows only three names: `ERANGE`, `EDOM` (an argument for which a mathematical function has no result) and `EILSEQ` (a wrong character code). The others come from POSIX, and exist on every Unix system. The *numbers* can be different everywhere. So always compare with the name: `if (errno == ENOENT)`.
 
 ## The three rules [Core]
 
@@ -77,7 +79,7 @@ The C standard only fixes three of them: `EDOM`, `ERANGE` and `EILSEQ`. The othe
 
 **Rule 2: Look at once.** The next call of any function can overwrite it, even a `printf`. If you need it later, store it: `int error = errno;`.
 
-**Rule 3: If the return value is ambiguous, set `errno = 0` before the call.** This is so for `strtol`: 0 or `LONG_MAX` can be an error or a real result. Only here does one ask `errno` directly.
+**Rule 3: If the return value alone does not say whether there was an error, set `errno = 0` before the call.** This is the exception to rule 1. The best example is `strtol`. If the number in the text is too large, it hands back `LONG_MAX`, and if it is too small, `LONG_MIN`. But these could also be real results. So one sets `errno` to 0, calls `strtol`, and then asks: `if (errno == ERANGE)`. (If there is no number in the text at all, `errno` does not help reliably. The end pointer says this, as you know.)
 
 ```c file=rules.c broken
 #include <errno.h>
@@ -104,14 +106,14 @@ Hello
 printf has failed? No such file or directory, but 6 characters were written
 ```
 
-`printf` was successful. But in `errno` is still the old reason from `remove`. Whoever asks only `errno` sees ghosts.
+`printf` was successful. But in `errno` is still the old reason from `remove`. Whoever asks only `errno` finds errors that do not exist.
 
 ::: mental-model The note on the fridge
 In a shared flat, there is a note on the fridge. Whoever breaks something writes on it what it was. Nobody ever wipes the note clean.
 
 If you hear a crash in the kitchen (the return value), you go to the fridge and read what has happened. This works, if you go *at once*. If you come an hour later, somebody else may have written something new on it. And if you read the note without having heard a crash, then you are upset about a cup that was broken last week.
 
-**Where this breaks down:** in a flat, several people see the same note. If a program does several things at the same time (with *threads*, see Part 15), each of them has a note of its own. That is a good thing.
+**Where this breaks down:** in a flat, several people see the same note. If a program does several things at the same time (with [threads](13-11-threads.md)), each of them has a note of its own. That is a good thing.
 :::
 
 ```quiz
@@ -124,7 +126,7 @@ why: First the return value, and only for a failure `errno`.
 
 ## For people: perror and strerror [Core]
 
-**`strerror(number)`** gives the text for an error number. **`perror("text")`** prints your text, a colon, the reason and a new line, on `stderr`:
+**`strerror(number)`** gives the text for an error number. **`perror("text")`** prints your text, a colon, the reason and a new line, on `stderr`. The next program prints the same error in both ways, so that you can compare them. (It stores `errno` first, because `perror` could change it. This is rule 2.)
 
 ```c file=perror.c exit=1
 #include <errno.h>
@@ -151,7 +153,7 @@ old-letters.txt: No such file or directory
 cannot delete "old-letters.txt": No such file or directory
 ```
 
-`perror` is quickly written. The second way needs more letters, but says more. A good error message answers three questions:
+`perror` is quickly written, but it can only print a fixed text in front of the reason. With `fprintf` and `strerror`, you can build the whole sentence yourself, with the name of the file in it. A good error message answers three questions:
 
 1. **What** were you trying to do? ("cannot delete")
 2. **With what?** (the name of the file)
@@ -163,7 +165,7 @@ And they belong on **`stderr`**, not on `stdout`. If somebody writes `./program 
 
 ## Your own functions [Core]
 
-How do you report errors from your own functions? There are four usual ways:
+How do you report errors from your own functions? There are four usual ways. Here are the first three:
 
 ```c file=styles.c
 #include <errno.h>
@@ -231,13 +233,13 @@ tank is full
 set_speed: Invalid argument
 ```
 
-The fourth way: `NULL` for functions that hand back a pointer.
+The fourth way is for functions that hand back a pointer: they return `NULL` if there is no result, as `malloc` does.
 
 | Situation | Choose |
 |---|---|
 | only one possible reason, or the caller does not care about it | `bool` |
 | several reasons, and the caller reacts differently to them | an enum with `..._OK` as 0 |
-| it is a thin layer over functions of the library | `-1` and `errno` |
+| your function mainly calls functions of the library that set `errno` | `-1`, and leave their reason in `errno` |
 | the result is a pointer | `NULL` |
 
 More important than the choice is that you do it **in the same way everywhere** in a project. And that it is written in the header file.
@@ -323,10 +325,10 @@ Rain: ok
 
 Pay attention to one detail: before clearing up, `errno` is *stored*, and afterwards restored. Otherwise, a function in the clean-up could overwrite the real reason, and the user would read something completely wrong. (`free` keeps `errno` in newer versions of the library. But you cannot rely on this everywhere.)
 
-The rule for this kind of functions: **all or nothing.** Either everything has worked, or everything is as it was before.
+The rule for this kind of functions: **all or nothing.** Either everything has worked, or nothing is left over: no memory that somebody would have to free, and no half-finished structure.
 
 ::: in-firmware Nobody reads stderr
-A device in a cellar has no screen. "Print an error" does not work there. So one asks: what should the device *do*? There are three levels. *Try again*, for example if a sensor does not answer: three times, with a pause. *Continue with less*: use the last good value, and switch on a warning light. *A safe state*: heating off, valve closed, and wait. In addition, every error is counted in a table in the memory. When a technician comes one day, they read it out. In contrast to the PC, the worst decision there is to simply stop, without anybody noticing.
+A device in a cellar has no screen. "Print an error" does not work there. So one asks: what should the device *do*? There are three levels. *Try again*, for example if a sensor does not answer: three times, with a pause. *Continue with less*: use the last good value, and switch on a warning light. *A safe state*: heating off, valve closed, and wait. In addition, every error is counted in a table in the memory. When a technician comes one day, they read it out. On such a device, one thing must not happen: that the program simply stops, and nobody notices it.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -394,7 +396,7 @@ total 281
 
 **What you see:** 281. In the middle one, somebody typed the letter O in place of zeros, twice. `strtol` stopped at the 1.
 
-**Why:** the comment even promises "0 if it is not a number", and not even this is true. But above all, nobody *can* notice the error: the function has no way of saying it.
+It should have been 380. **Why:** the comment promises 0 for something that is not a number, but the function handed back 1. And even with 0, the total would be wrong, and nobody *could* notice it. The function has no way of saying that something was wrong.
 
 **Fixed:** `bool parse_price(const char *text, int *price)` with a check of the end pointer.
 
@@ -406,11 +408,11 @@ Some shorter ones:
 - **`if (errno)` in place of a check of the return value.** Rule 1.
 - **`printf("Error!")`** without the reason and without the name of the file. This only helps the person who never sees it.
 - **Forgetting `return 1` after the message.** The program goes on as if nothing had happened.
-- **Printing the message on every floor.** Then the user reads five messages for one error. One place prints, the others hand on.
-- **`errno` as an error number for your own reasons**, for example `errno = 1000`. `strerror` then says "Unknown error 1000".
+- **Printing the message in every function on the way up.** Then the user reads five messages for one error. One function prints, and the others only report to their caller.
+- **Inventing your own numbers for `errno`**, for example `errno = 1000`. `strerror` then says "Unknown error 1000". Use the names from `errno.h`, such as `EINVAL`, or an enum of your own.
 
 ::: wondering
-**Is `errno` a variable?** It behaves like one. In truth, it is mostly a macro that calls a function and gives you the `errno` of the current thread. That is why you must never declare it yourself. Always `#include <errno.h>`.
+**Is `errno` a variable?** You can use it like one. In truth, it is mostly a macro. A program can do several things at the same time, in so-called *threads*, and each thread needs an `errno` of its own. The macro finds the right one. That is why you must never declare it yourself. Always `#include <errno.h>`.
 
 **In which language does `strerror` answer?** In English, unless the program calls `setlocale`. See Part 10.
 
@@ -422,13 +424,18 @@ If you only find a number in a log, for example `error 28`, then the tool `errno
 :::
 
 ::: bug-story Not a typewriter
-For many years, users of Unix systems received the strangest of all error messages. They tried to print a file, or to send a mail, and the computer answered: "Not a typewriter".
+For many years, users of Unix systems sometimes received a very strange error message. They wanted to do something quite normal with a file, and the computer answered: "Not a typewriter".
 
-The message was genuine. Its name is `ENOTTY`, "no TTY". TTY stands for *teletype*, and it comes from the time when a terminal really was a kind of electric typewriter. If somebody used a command on a file that only makes sense for a terminal, there was this error. (Teletype was the name of a company. That is probably why the message said "typewriter".)
+The message really exists. The name of its number is `ENOTTY`, "not a TTY". TTY stands for *teletype*, and it comes from the time when a terminal was a kind of electric typewriter. If a program wants to know something from a file that only a terminal can answer, for example "how fast are you?", it gets this error.
 
-But why did it appear with a mail? Because somebody had broken rule 1. When a program wrote its first output, the library quietly checked: am I writing to a terminal? If not, `errno` was `ENOTTY` after that. This was no error at all, but only a side effect of a question. Later, something went wrong, the program looked at `errno` at the wrong moment, and read the old note on the fridge.
+But why did it appear when nobody had asked for a terminal? It happened in four steps:
 
-Today, it is called "Inappropriate ioctl for device", and the library restores `errno` after the question. But the number still exists, and in old programs, the typewriter still turns up from time to time.
+1. A program writes its first output into a file. The library quietly checks: is this a terminal? (It writes to a terminal in a different way than to a file. You will see this in [Buffering](09-17-buffering.md).)
+2. The answer is no. This is quite normal. But `errno` is now `ENOTTY`, as a side effect of the question.
+3. Later, the program finds a problem of its own, for example a wrong line in the input. No function of the library has failed, and so nobody writes a new number into `errno`.
+4. The program prints its message with `perror` all the same. This breaks rule 1. `perror` reads the old note on the fridge: "Not a typewriter".
+
+Today, the text on Linux is "Inappropriate ioctl for device". (`ioctl` is the system call with which one asks a device such questions.) And the usual C library on Linux now restores `errno` after its check. But the number still exists, and the mistake with `perror` is still made.
 :::
 
 ## Error texts of your own [Deeper]
@@ -475,10 +482,10 @@ Large libraries nearly all do it like this: `sqlite3_errstr`, `curl_easy_strerro
 
 ## The exact rules [Expert]
 
-- `errno` is a modifiable lvalue of the type `int` with thread storage duration. Its value at the start of the program is 0 (in the first thread).
+- `errno` has the type `int`, you may assign to it, and each thread has its own. Its value at the start of the program is 0 (in the first thread).
 - No function of the standard library ever sets `errno` to 0. A function whose description does not mention `errno` may change it at will, even if there is no error.
 - `strerror` may hand back a pointer to a `static` buffer that the next call overwrites. For several threads, there is `strerror_r` (POSIX) and `strerror_s` (C11, optional).
-- Mathematical functions report errors by `errno` or by floating-point exceptions, or by both. `math_errhandling` says which. For `sqrt(-1.0)`, `errno` is `EDOM` with glibc.
+- Not every system sets `errno` for mathematical functions. The macro `math_errhandling` from `math.h` says whether it does. With the C library of Linux, `errno` is `EDOM` after `sqrt(-1.0)`.
 - `perror` with `NULL` or an empty text prints only the reason.
 - That `malloc` sets `errno` to `ENOMEM` is guaranteed by POSIX, and not by the C standard. The same holds for `fopen`.
 
@@ -555,7 +562,7 @@ b is fine: 42
 :::
 
 ::: exercise 2 Complete the reader
-Complete `parse_price`. It should tell five cases apart. A price is a whole number from 0 to 100000, and nothing else may be in the text. Save the program as `ex2.c`.
+Complete `parse_price`. It should tell five cases apart. A price is a whole number from 0 to 100000, and nothing may stand behind it. (Spaces and a `+` in front are accepted by `strtol`, and that is all right here.) Check the cases in the order of the enum, so "-5x" gives `PRICE_GARBAGE`. Save the program as `ex2.c`.
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -597,7 +604,7 @@ int main(void)
 ```
 
 ::: hint
-`errno = 0;`, then `strtol` with an end pointer.
+Use `strtol` with an end pointer. Where does the end pointer point if there were no digits?
 :::
 
 ::: hint
@@ -669,15 +676,15 @@ If the limits are narrower than those of `long`, the check of the limits also ca
 :::
 
 ::: exercise 3 Repair the clean-up
-This program wants to delete three files that do not exist, and to report the reason for each. It should print the three lines below on the screen, and return 1. There are four mistakes: in how a failure is recognised (two), in where the messages go, and in what the program returns. The last line is not an error message, but the normal result. Save it as `ex3.c`.
+This program wants to delete three files. `a.tmp` and `b.tmp` do not exist, and this should be reported. `/tmp/.` is the folder `/tmp` itself. It exists, but it cannot be deleted, and this should not be reported. So the program should print the three lines below on the screen, and return 1. There are four mistakes: in how a failure is recognised (two), in where the messages go, and in what the program returns. The last line is not an error message, but the normal result. Save it as `ex3.c`.
 
 ```
 cannot delete "a.tmp": No such file or directory
 cannot delete "b.tmp": No such file or directory
-3 files: 2 not deleted
+3 files: 2 not found
 ```
 
-(`/tmp/.` cannot be deleted either, but this is to be passed over silently: only `ENOENT` is reported.)
+(Only files with the reason `ENOENT` are reported and counted.)
 
 ```c file=ex3-starter.c starter
 #include <errno.h>
@@ -698,7 +705,7 @@ int main(void)
             failed++;
         }
     }
-    printf("3 files: %d not deleted\n", failed);
+    printf("3 files: %d not found\n", failed);
     return 0;
 }
 ```
@@ -728,7 +735,7 @@ int main(void)
             failed++;
         }
     }
-    printf("3 files: %d not deleted\n", failed);
+    printf("3 files: %d not found\n", failed);
     return failed == 0 ? 0 : 1;
 }
 ```
@@ -736,7 +743,7 @@ int main(void)
 ```output for=ex3.c
 cannot delete "a.tmp": No such file or directory
 cannot delete "b.tmp": No such file or directory
-3 files: 2 not deleted
+3 files: 2 not found
 ```
 
 The four: the return value of `remove` was not looked at, `=` in place of `==`, messages on `stdout`, and always 0 as the result.
@@ -832,10 +839,10 @@ Usage: ex4 number ...
 ::: challenge 5 Try again, continue, or give up
 A program asks a sensor that does not always answer. We simulate it with a text: `./ex5 "OK 21,TIMEOUT,TIMEOUT,OK 22,BROKEN,OK 23"`. Each part, separated by commas, is the answer to *one* question.
 
-The program wants to have three readings. Its rules:
+The program makes three readings. For each reading, it asks the sensor up to three times. Its rules:
 
 - `OK n`: a reading. Print it.
-- `TIMEOUT`: ask again. But after three timeouts in a row, give up this reading, and use the last good one: `reading 2: 21 (old)`. If there is no old one: `reading 2: none`.
+- `TIMEOUT`: ask again. But after the third timeout for the same reading, give up this reading, and use the last good value: `reading 2: 21 (old)`. If there is no old one: `reading 2: none`. Then go on with the next reading.
 - `BROKEN`: there is no point in trying again. Print `sensor is broken` on `stderr`, and end with 1.
 - If there are no more answers, this counts like `BROKEN`.
 
@@ -847,7 +854,7 @@ reading 2: 22
 sensor is broken
 ```
 
-Divide it into a function `enum sensor_result sensor_ask(struct sensor *s, int *value)`, which gets only the next answer, a function that tries again, and `main`, which decides what is to be done.
+Divide it into three functions. `enum sensor_result sensor_ask(struct sensor *s, int *value)` asks once, and says with an enum whether the answer was good, a timeout or "broken". A second function calls it again after a timeout. And `main` decides what is to be done.
 
 ::: hint
 The structure of the sensor contains a pointer to the place in the text at which the next answer begins.

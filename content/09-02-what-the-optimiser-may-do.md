@@ -470,7 +470,7 @@ Such options change the contract: `-fwrapv` makes the overflow of `int` defined 
 - Accesses to a `volatile` variable happen strictly according to the rules of the abstract machine. What exactly "access" means is implementation-defined.
 - If the compiler does not know the content of a function, for example because it is in another file, it must assume that this function reads and changes every variable that it can reach. So such variables must have their right values in memory before the call. With the option `-flto` (link-time optimisation), GCC looks into the other files of the program as well.
 - A compiler may assume that a loop ends one day if it does nothing observable and its condition is not a constant. So it could even remove the waiting loop in `alarm.c` completely, and the program would print `ring!` at once. For C, GCC does not do this. It keeps the loop, and that is why the program hangs. (`while (1) { }` has a constant as its condition, and must never be removed.)
-- With several threads, "observable" also includes the rules of the memory model. See Part 15.
+- With several threads, "observable" also includes the rules of the memory model. See [Threads](13-11-threads.md).
 
 ## Exercises [Core]
 
