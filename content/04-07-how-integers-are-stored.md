@@ -213,7 +213,7 @@ Many devices count milliseconds since they were switched on in a `uint32_t`. Aft
 
 `if (now - start >= 1000)`
 
-Suppose that `start` is 4,294,967,290 and `now` is 994, because the counter has gone round in between. Then `now - start` is 1000, exactly right, because the subtraction wraps around as well. The comparison `now >= start + 1000` looks similar, but it goes wrong at the turn. This is one of the most important small tricks in firmware, and you will meet it again in [Part 17](17-03-timers.md).
+Suppose that `start` is 4,294,967,290 and `now` is 994, because the counter has gone round in between. Then `now - start` is 1000, exactly right, because the subtraction wraps around as well. The comparison `now >= start + 1000` looks similar, but it goes wrong near the turn. Only 3 milliseconds after the start, `now` is 4,294,967,293. But `start + 1000` has already wrapped around to 994. So the condition is true, and the 1000 milliseconds seem to be over at once. This is one of the most important small tricks in firmware, and you will meet it again in [Part 17](17-03-timers.md).
 :::
 
 ## Is char signed? [Core]
@@ -239,7 +239,9 @@ char goes from -128 to 127
 -56
 ```
 
-With GCC on an ordinary PC, a `char` is signed, and with GCC for Arm it is unsigned. The option `-funsigned-char` shows you the other case:
+With GCC on an ordinary PC, a `char` is signed, and with GCC for Arm it is unsigned. (Arm is the family of processors in phones, in newer Macs and in most small chips.) The number 200 does not fit into a signed `char`. GCC keeps the eight bits, and read as signed, they mean 200 - 256 = -56.
+
+The option `-funsigned-char` shows you the other case:
 
 ```console
 $ gcc -std=c17 -Wall -Wextra -Wpedantic -funsigned-char char-sign.c -o char-sign
@@ -316,7 +318,7 @@ absolute.c:6:23: runtime error: negation of -2147483648 cannot be represented in
 
 **Fixed:** decide what should happen in this case. Often an `assert(n > INT_MIN);` is right.
 
-**How to avoid it:** think of the one extra number on the negative side whenever you change a sign or divide by -1.
+**How to avoid it:** think of the one extra number on the negative side whenever you change a sign. (Dividing by -1 changes the sign as well.)
 :::
 
 Some shorter ones:
@@ -338,7 +340,7 @@ If you want to understand something about bits, do it with `int8_t` and `uint8_t
 :::
 
 ::: fun-fact A game that ended in a mess
-In the arcade game Pac-Man from 1980, the number of the level is stored in 8 bits. After level 255, players who had come that far saw a screen whose right half was full of random letters and signs. The program that draws the fruit at the bottom of the screen calculates with the number of the level plus 1. With 255 in a counter that starts at 0, the result wraps around to 0, and then it draws far too
+In the arcade game Pac-Man from 1980, the number of the level is stored in 8 bits. After level 255, players who had come that far saw a screen whose right half was full of random letters and signs. The program that draws the fruit at the bottom of the screen calculates with the number of the level plus 1. With 255 in a counter that starts at 0, the result wraps around to 0. The loop that draws the fruit subtracts 1 first and asks for 0 afterwards, so it goes round once more and draws far too
 much.
 
 It was never repaired. To reach this screen with the highest possible number of points became the goal of the best players.
@@ -363,9 +365,9 @@ The types with exact sizes, such as `int32_t`, have no padding, and they use two
 
 If you convert a negative number into an unsigned type, the result is defined exactly: add or subtract "largest value plus one" until it fits. For two's complement, that means that the bits stay as they are. In the other direction, from unsigned to signed, the result is implementation-defined if the number does not fit. GCC documents that it also keeps the bits. C23 makes this the rule for all.
 
-`INT_MIN / -1` is undefined for the same reason as `-INT_MIN`. On processors of the x86 family, it even stops the program with the same signal as a division by zero. `INT_MIN % -1` is undefined as well, although the result would be 0.
+`INT_MIN / -1` is undefined for the same reason as `-INT_MIN`. On the usual processors of PCs, it even stops the program with the same message as a division by zero. `INT_MIN % -1` is undefined as well, although the result would be 0.
 
-With `<stdckdint.h>`, C23 has functions that calculate and tell you whether there was an overflow. GCC offers the same as extensions, `__builtin_add_overflow` and others. They are in [Part 13](13-21-c23-library.md).
+With `<stdckdint.h>`, C23 has functions that calculate and tell you whether there was an overflow. GCC has had such functions of its own for a long time, `__builtin_add_overflow` and others. They are in [Part 13](13-21-c23-library.md).
 
 ## Exercises [Core]
 

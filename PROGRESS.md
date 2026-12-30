@@ -1,7 +1,8 @@
 # Progress
 
 ## Next step
-**Write 04-08** (Integer conversions), after the newbie review of 04-07 (drafted, passes the check).
+**Write 04-10** (Order in expressions), after the newbie reviews of 04-08 and 04-09 (drafted, pass the check).
+From 04-08 on, chapters also show -Wconversion and -Wshadow.
 The thermostat project of 04-99 starts from the solution of 03-99. No warm-up; include true stories.
 
 ## Approvals and feedback
@@ -82,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 04-09, Ariane 5 flight 501, 4 June 1996: inquiry board report, csapp.cs.cmu.edu/2e/docs/ariane5rep.html
 - 04-08, the myth of Nuclear Gandhi: en.wikipedia.org/wiki/Nuclear_Gandhi, kotaku.com (civilization-creator-shoots-down-our-memories-of-a-nuke)
 - 04-05, Tower of Hanoi, Lucas 1883: mathshistory.st-andrews.ac.uk/Extras/Hanoi, cs.wm.edu/~pkstoc/toh.html
 - 04-04, Turing, Checking a large routine, June 1949: toccata.lri.fr/gallery/checking_a_large_routine.en.html, arxiv.org/pdf/1904.03917
@@ -301,7 +303,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 04-05-recursion | Recursion | reviewed
 - 04-06-integer-types-and-limits | Integer types and limits | reviewed
   - Note: Pass 2 starts here, after functions: limits, representation, conversions, evaluation order, bitwise, floating-point detail, storage durations.
-- 04-07-how-integers-are-stored | How integers are stored | todo
+- 04-07-how-integers-are-stored | How integers are stored | reviewed
 - 04-08-integer-conversions | Integer conversions | todo
   - Note: From here on, also show -Wconversion and -Wshadow.
 - 04-09-safe-conversions | Safe conversions | todo

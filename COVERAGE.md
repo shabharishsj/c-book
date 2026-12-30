@@ -131,11 +131,11 @@ Before finishing a chapter, check its text against its lines here and update the
 04-06 | reviewed | sizeof
 04-06 | reviewed | literals with suffixes
 04-06 | reviewed | matching printf formats
-04-07 | todo | width, precision, padding
-04-07 | todo | signed and unsigned ranges
-04-07 | todo | two's complement
-04-07 | todo | unsigned wraparound vs signed overflow
-04-07 | todo | char signedness
+04-07 | reviewed | width, precision, padding
+04-07 | reviewed | signed and unsigned ranges
+04-07 | reviewed | two's complement
+04-07 | reviewed | unsigned wraparound vs signed overflow
+04-07 | reviewed | char signedness
 04-08 | todo | implicit conversions
 04-08 | todo | casts
 04-08 | todo | integer promotion
