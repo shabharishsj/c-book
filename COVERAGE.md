@@ -374,11 +374,11 @@ Before finishing a chapter, check its text against its lines here and update the
 09-07 | reviewed | include guards and #pragma once
 09-07 | reviewed | what belongs in .h and .c
 09-07 | reviewed | a 3-file example step by step
-09-08 | todo | static and inline functions in headers
-09-08 | todo | circular includes
-09-08 | todo | forward declarations
-09-08 | todo | self-contained headers
-09-08 | todo | standard headers vs libraries (why math.h may still need -lm)
+09-08 | reviewed | static and inline functions in headers
+09-08 | reviewed | circular includes
+09-08 | reviewed | forward declarations
+09-08 | reviewed | self-contained headers
+09-08 | reviewed | standard headers vs libraries (why math.h may still need -lm)
 09-09 | todo | full linkage: internal, external, none
 09-09 | todo | static and extern across files
 09-09 | todo | extern variables in headers

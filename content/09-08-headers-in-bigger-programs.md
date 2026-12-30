@@ -206,7 +206,7 @@ sensor-bad.h:1:1: note: ‘bool’ is defined in header ‘<stdbool.h>’; this 
 [...]
 ```
 
-The same three `#include` lines, only in a different order. Once it works, and once it does not. The header file uses `bool` and `uint16_t`, but does not say where they come from. It relies on somebody having included them before.
+The same three `#include` lines, only in a different order. The first file can be translated, and the second one cannot. The header file uses `bool` and `uint16_t`, but does not say where they come from. It relies on somebody having included them before.
 
 A good header file is **self-contained**: it includes everything that it needs itself. Then the order does not matter, and nobody has to know any secret. There are two ways to make sure of it:
 
@@ -221,7 +221,7 @@ $ gcc -std=c17 -fsyntax-only -x c room.h && echo "room.h is fine"
 room.h is fine
 ```
 
-(`-fsyntax-only` checks, but produces nothing. `-x c` says: "treat this as C, whatever its name is.")
+(`2>&1 | grep error` shows only the lines with "error". `-fsyntax-only` checks, but produces nothing. `-x c` says: "treat this as C, whatever its name is.")
 
 And the opposite: do not include *too much* either. If `tank.h` includes `stdio.h` only because `tank.c` needs `printf`, then the line belongs into `tank.c`. The question for each `#include` in a header file is: "Does this *header* need it, or only the implementation?"
 
@@ -388,7 +388,7 @@ Some shorter ones:
 :::
 
 ::: tip Draw the arrows
-Take a sheet of paper, write down all header files, and draw an arrow for each `#include "..."`. If all arrows point downwards, everything is fine. If one points upwards, or if there is a circle, you have found the place where something is not cut well. For many files, `gcc -MM *.c` gives you the list.
+Take a sheet of paper, write down all header files, and draw an arrow for each `#include "..."`. If all arrows point downwards, everything is fine. If one points upwards, or if there is a circle, you have found the place where something is not cut well. For many files, `gcc -MM *.c` gives you a list with one line per `.c` file: first the object file, and behind the colon everything that it depends on.
 :::
 
 ::: bug-story 2,297 changes against the tangle
@@ -396,7 +396,7 @@ The Linux kernel has more than ten thousand header files, and they had been grow
 
 On 2 January 2022, Ingo Molnar, one of the most experienced kernel developers, sent a message to the mailing list. He had been working on it for more than a year. The subject spoke of the "dependency hell", and the message was the first of a series of 2,297 changes. He had taken the header files apart: replaced `#include` with forward declarations, moved functions from headers into `.c` files, split large files. More than half of all files in the kernel were touched.
 
-The result: depending on the configuration, the kernel could be built 50 to 80 percent more often in the same time. The program itself did not calculate anything faster or differently. Only the shop windows had been tidied up.
+The result: depending on the configuration, building the kernel became 50 to 80 percent faster. The finished kernel did nothing differently. Only its header files had been tidied up.
 
 The series was too large to be taken over just like that, and it was discussed for a long time. But the message had arrived. You need not wait thirty years.
 :::
@@ -507,7 +507,7 @@ With a circle, the result depends on who begins. That is exactly the reason why 
 :::
 
 ::: exercise 2 Complete with as little as possible
-`order.h` (an order in a shop) is missing its beginning. Write in what is needed, but no `#include` of `customer.h` or `product.h`, because pointers are enough here. Work in the folder `ex2`.
+`order.h` (an order in a shop) is missing its beginning. Write in what is needed, but no `#include` of `customer.h` or `product.h`, because pointers are enough here. Work in the folder `ex2`, and call the files `order.h`, `customer.h`, `product.h`, `order.c` and `main.c`, without the `ex2-` that this book puts in front of them.
 
 `order.h` so far:
 
@@ -625,7 +625,7 @@ If somebody adds a telephone number to the customer tomorrow, not every file tha
 :::
 
 ::: exercise 3 Break the circle
-A tree has a bird, and a bird sits on a tree. The program should print `robin sits on oak`, and `oak has robin`. Repair the two header files, without swapping anything in `main.c`. There is one more mistake that has nothing to do with the circle. Work in the folder `ex3`.
+A tree has a bird, and a bird sits on a tree. The program should print `robin sits on oak`, and `oak has robin`. Break the circle, without swapping the two `#include` lines in `main.c`. Then two more things are wrong: a function is in a place where it does not belong (you may create a new file `bird.c` for it), and somebody uses `printf` without the right header. Work in the folder `ex3`, and call the files `bird.h`, `tree.h` and `main.c`.
 
 ```c file=ex3-bird-starter.h
 #ifndef BIRD_H
@@ -910,7 +910,7 @@ In the last example, `main.h` leads into the circle, but is not part of it. That
 :::
 
 ::: challenge 5 Who must be translated again?
-Extend the idea: the first line of the input names a header file that has changed. After it come lines as in exercise 4, but now also with `.c` files. Print all the `.c` files that have to be translated again, because they include the changed file directly or by a detour, in the order of the input. In the last line, print their number.
+Extend the idea: the first line of the input names a header file that has changed. After it come lines as in exercise 4, but now also with `.c` files. Print all the `.c` files that have to be translated again, because they include the changed file directly or by a detour, in the order of the input. In the last line, print their number and the number of all `.c` files.
 
 ```
 fixed.h

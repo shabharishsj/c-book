@@ -442,7 +442,7 @@ On 5 April 2021, the Supreme Court of the USA ended the dispute with six votes t
 If you want to know which files a source file brings in, `-H` shows them, with one dot for each level:
 
 ```console continue varying-output match="tank\.h"
-$ gcc -std=c17 -H -fsyntax-only main.c 2>&1 | grep -E '^\.{1,2} ' | head -n 8
+$ gcc -std=c17 -H -fsyntax-only main.c 2>&1 | grep -E '/?(stdio|tank|stdbool|types)\.h$'
 . /usr/include/stdio.h
 . tank.h
 .. /usr/include/x86_64-linux-gnu/bits/floatn.h
