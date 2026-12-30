@@ -154,7 +154,7 @@ Part 10 has clear text already, and its missing diagrams are done. Go on with 11
 - [x] 08-06-struct-layout (1)
 - [x] 08-07-bit-fields (1)
 - [x] 08-08-hiding-the-details (3)
-- [ ] 08-09-flexible-members-and-container-of (2)
+- [x] 08-09-flexible-members-and-container-of (2)
 - [ ] 08-10-memory-pools (2)
 - [ ] 08-99-wrap-up (1)
 - [ ] 09-01-how-a-compiler-works (2)

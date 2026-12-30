@@ -35,9 +35,9 @@ int main(void)
 sizeof: 8
 ```
 
-`char text[];`, an array *without a size*. `sizeof` says that the structure has 8 bytes, so only `length`. And yet, 27 letters are in it.
+`char text[];`, an array *without a size*. `sizeof` says that the structure has 8 bytes, so only `length`. And yet, `m->text` contains 27 characters. They lie directly behind the 8 bytes, in the same piece of memory, because the program has requested so much more. (The `+ 1` is for the end mark.)
 
-This is not a trick with an overflow, but a part of the standard. It is the first of two techniques in this chapter. Both have to do with the question of where something lies *relative to something else*, and both are used in the Linux kernel at thousands of places.
+This is not a trick with an overflow, but a part of the standard. It is the first of two techniques in this chapter. The second one goes from a member back to the structure in which it lies. Both are used in the Linux kernel at thousands of places.
 
 ::: goals
 - Write a structure whose last member has any length
@@ -54,7 +54,7 @@ Three rules belong to it:
 
 1. It must be the *last* member, and there must be at least one other one before it.
 2. `sizeof` does not count it.
-3. So one always requests `sizeof *m` **plus** the elements: `malloc(sizeof *m + count * sizeof m->items[0])`.
+3. So one always requests `sizeof *m` **plus** the elements. For an array `int items[];` with `count` elements, this is `malloc(sizeof *m + count * sizeof m->items[0])`. For a text, do not forget the end mark: `malloc(sizeof *m + length + 1)`.
 
 The structure has to remember itself how many elements there are. Hence the member `length`, `count` or `size` that is in front of nearly every flexible array.
 
@@ -66,10 +66,10 @@ What is it good for? With `char *text`, you could do the same thing:
 | `malloc` and `free` | two each, in the right order | one each |
 | in memory | in two places | one behind the other, good for the cache |
 | changing the length | `realloc` only for the text | `realloc` for everything, and the address of the structure can change |
-| on the stack, in an array | possible | not sensible |
+| as a normal variable, or as the element of an array | possible | no: there would be no room for the text |
 | copy with `=` | copies the address | copies *nothing* of the text |
 
-So a flexible member is good for things that are created once with a fixed length, and are then handed around as a whole: messages, packets, lines, entries of a cache.
+So a flexible member is good for things that are created once with a fixed length, and are then handed around as a whole: messages, lines of a file, or packets for a network.
 
 ```memory-diagram title="One piece with everything in it"
 # struct message with a flexible array
@@ -129,7 +129,7 @@ int main(void)
 ```
 
 ::: mental-model A trailer
-A structure is a car. A flexible array is the trailer coupling at the back: it is a part of the car, but a trailer is not included. When you rent the car, you say how long a trailer you need, and get both together as one vehicle.
+A structure is a car, and the flexible array is a trailer behind it. The description of the car says only: "a trailer goes here, at the back". When you rent the car, you say how long the trailer should be, and get both together.
 
 The papers of the car (`sizeof`) only state the length of the car. Whoever looks for a parking space must add the trailer.
 
@@ -148,7 +148,7 @@ why: The papers of the car do not count the trailer.
 
 And now the opposite direction. You have the address of a *member*, and want to have the structure in which it lies. How can one get into this situation?
 
-Imagine a list. In [the last chapter](08-08-hiding-the-details.md), each element had a value and a `next`. For a list of persons, one of rooms and one of messages, you would have to write all the functions three times. The kernel solves it differently: it puts a tiny element, which consists of only a `next`, *into* the structures.
+Imagine a list. In [the last chapter](08-08-hiding-the-details.md), each element had an `int` as its value, and a `next`. For a list of persons, one of rooms and one of messages, the type of the value is different each time. So you would have to write all the functions three times. (With a `void *` as the value, one would be enough. But then each element needs a `malloc` of its own, in addition to the person.) The kernel solves it differently: it puts a tiny structure that consists of only a `next` *into* each person. Let us call it the **hook**, because the person hangs on it in the list:
 
 ```c part
 struct link {
@@ -162,7 +162,7 @@ struct person {
 };
 ```
 
-(In `struct link link;`, the first `link` is the name of the type, and the second one that of the member. They are in separate lists of names, so they do not disturb each other. In `offsetof(struct person, link)`, the *member* is meant.)
+(In `struct link link;`, the first `link` is the name of the type, and the second one that of the member. The compiler keeps the tags and the members apart, so the same word may be used for both. In `offsetof(struct person, link)`, the *member* is meant.)
 
 The functions of the list know only `struct link`. They do not care where it is built in. But if you go through the list, you get the addresses of *hooks*, and want to have *persons*.
 
@@ -171,7 +171,7 @@ You know everything that you need for the solution. The hook lies at a fixed dis
 ```layers alt="A person at address 1000. The name lies at 1000, the age at 1008, the hook link at 1016. The hook lies 16 bytes behind the beginning. So 1016 minus 16 is 1000, the address of the person."
 Member | `name` | `age` | `link`
 Address | 1000 | 1008 | 1016
-Behind the beginning | 0 | 8 | 16
+Distance from the beginning | 0 | 8 | 16
 You have | | | the address of the hook, 1016
 You want | the address of the person: 1016 - 16 = 1000 | |
 ```
@@ -222,7 +222,7 @@ This is the whole magic. So that one need not write such a function for each typ
     ((type *)((char *)(pointer) - offsetof(type, member)))
 ```
 
-You do not know such a `#define` with parameters yet. It comes in detail in [Macros](09-10-macros.md). Here, it is enough to know: it is a pattern into which the compiler inserts your three details before translating. `container_of(hook, struct person, link)` becomes exactly the calculation from above. A function could not do it, because one cannot hand over a *type* to a function.
+You do not know such a `#define` with parameters yet. It comes in detail in [Macros](09-10-macros.md). Here, it is enough to know: it is a pattern into which the compiler inserts your three details before translating. (The `\` at the end of the first line says that the pattern goes on in the next line. Behind it, there must not be a space.) `container_of(hook, struct person, link)` becomes exactly the calculation from above. A function could not do it, because one cannot hand over a *type* to a function.
 
 Read it like this: "`hook` points to the member `link` of a `struct person`. Give me the person."
 
@@ -299,17 +299,19 @@ room 7
 2 people, 1 room
 ```
 
-Did you notice that there is no `malloc`? The list needs no memory of its own, because the hook is already in every person. This is called an **intrusive** list: it penetrates into the types that hang in it. With two hooks, a person can even be in two lists at the same time.
+Did you notice that there is no `malloc`? The list needs no memory of its own, because the hook is already in every person. This is called an **intrusive** list, because a part of the list, the hook, is inside the types that hang in it. With two hooks, a person can even be in two lists at the same time.
 
 The price: the compiler cannot check whether a hook really belongs to a person. If you say `struct room` while a person is hanging there, you get rubbish.
 
-```flow alt="Where does the list element come from? If the type is yours, and it should be in one list or a few: a hook in the structure and container_of. If the type is foreign or should be in any number of lists: separate nodes with a pointer."
-Is the type your own, and will a thing hang in only a few lists? -yes-> Put a hook into the structure, and use `container_of`
-Is the type your own, and will a thing hang in only a few lists? -no-> Use separate list elements, each with a pointer to the thing
+```flow alt="Can you change the type, and will a thing be in only a few lists? Then put a hook into the structure and use container_of. If not, use separate list elements with a pointer to the thing."
+Can you add a member to the type, and will a thing hang in only a few lists? -yes-> Put a hook into the structure, and use `container_of`
+Can you add a member to the type, and will a thing hang in only a few lists? -no-> Use separate list elements, each with a pointer to the thing
 ```
 
 ::: in-firmware Without a heap, but with lists
-In firmware, intrusive lists are popular because they need no `malloc`: a list of timers, of waiting tasks, or of buttons to be checked. Each driver brings its own hook with it, in a `static` variable. In Zephyr, a modern operating system for microcontrollers, the macro is called `CONTAINER_OF`, and is used in practically every driver: a timer calls your function with the address of the *timer*, and with `CONTAINER_OF`, you get from it to *your* structure in which this timer lies.
+In programs for small devices, intrusive lists are popular because they need no `malloc`. For example, there is a list of all buttons that have to be checked again and again. Each button is a `static` structure, and its hook is already in it.
+
+`container_of` is useful there even without a list. Zephyr, an operating system for small chips, has *timers*: you say "call this function in 5 seconds". When the time has come, your function gets only the address of the timer. But the timer is a member of a structure of your own, for example of an alarm clock. So with the macro, which is called `CONTAINER_OF` there, you get from the timer to your alarm clock. (Exercise 3 is about this.)
 :::
 
 ## Mistakes everyone makes [Core]
@@ -367,7 +369,7 @@ WRITE of size 6 at 0x76cf2b7e0014 thread T0
 [...]
 ```
 
-**What you see:** it works. GCC warns, and the sanitizer reports a write access behind the block. (The names with `__builtin_` in the warning are the compiler's own versions of `strcpy` and `printf`. It has chosen faster ones.)
+**What you see:** it works. GCC warns, and the sanitizer reports a write access behind the block. (In the warnings, you find `memcpy` and `puts` in place of `strcpy` and `printf`. GCC has replaced them, because it knows the length of the text, and these are faster. `__builtin_` means that they are its own versions.)
 
 **Why:** `sizeof *m` is 4, only the `length`. The six characters are written behind the memory that belongs to you.
 
@@ -412,7 +414,7 @@ int main(void)
 
 **Why:** `*b = *a` copies `sizeof` bytes, and the text does not belong to them.
 
-**Fixed:** `memcpy(b, a, sizeof *a + a->length + 1);`
+**Fixed:** `memcpy(b, a, sizeof *a + a->length + 1);`. For that, `b` must have at least as much memory as `a`, as here.
 
 **How to avoid it:** never assign a structure with a flexible member, and never pass it as a copy. Always work with pointers to it.
 :::
@@ -420,7 +422,7 @@ int main(void)
 Some shorter ones:
 
 - **Calculating without `(char *)`**: `l - offsetof(...)`. With a `struct link *`, C calculates in steps of 8 bytes. You land somewhere completely different.
-- **Naming the wrong member in `container_of`.** If a structure has two hooks, each list needs its own one.
+- **Naming the wrong member in `container_of`.** Suppose that a structure has two hooks, `all` and `lent`, for two lists. If you go through the list of the `lent` hooks and write `container_of(l, struct book, all)`, the wrong distance is subtracted, and you get a wrong address. The compiler does not notice it.
 - **`container_of(NULL, ...)`** does not give `NULL`, but some impossible address (except if the hook is the first member). First check whether the hook is `NULL`.
 - **Freeing the hook in place of the structure.** `free` needs the address that came from `malloc`, so that of the person.
 - **`char text[1];` at the end**, as in very old programs. See the story below.
@@ -428,21 +430,24 @@ Some shorter ones:
 ::: wondering
 **Is `container_of` part of the standard?** No, but `offsetof` is. Every project defines the macro for itself.
 
-**Is it still allowed according to the rules of C?** Going from a member back to the beginning of the structure is a pattern on which very much code relies, and no compiler causes problems with it. Whether the wording of the standard covers it in every detail is disputed among experts.
+**Is it still allowed according to the rules of C?** You may use it. Very much code relies on it, and the compilers know this. (Experts discuss one detail: the standard describes calculating with pointers within an array, and says little about going from a member to the whole structure around it.)
 
 **What if the hook is the first member?** Then its address is the same as that of the structure, and a simple cast is enough. Many programs do it like that. `container_of` works at every place.
 :::
 
 ::: tip Let GCC guard the array
-Newer compilers know an additional note with which one links an array to its counter. In the round brackets stands the name of the member with the number of elements: `int items[] __attribute__((counted_by(count)));` (GCC from version 15 on, and new versions of Clang). Then the sanitizer can also find an access beyond the end of a flexible array. It is an extension, but a useful one.
+The compiler does not know how many elements a flexible array has. With newer versions (GCC from version 15 on, and Clang), you can tell it which member contains the number. Write this behind the array: `int items[] __attribute__((counted_by(count)));`. Here, `count` is the name of the member with the number. Then the option `-fsanitize=undefined` can also report an index that is too large. This is an addition of the compilers and not standard C, but a useful one.
 :::
 
 ::: bug-story The one that was too much
-Before C99, there was no flexible array member. So programmers helped themselves: they wrote `char text[1];` at the end, or, with an extension of GCC, `char text[0];`, and requested more memory than the structure had. Everybody did this, and there were hundreds of such places in the Linux kernel.
+Before C99, there was no flexible array member. But programmers needed exactly this: a structure with a text or a list of any length at its end. So they helped themselves: they wrote `char text[1];` at the end, or, with an extension of GCC, `char text[0];`, and requested more memory than the structure had. Everybody did this, and there were hundreds of such places in the Linux kernel.
 
-The trouble with it: the compiler believes what is written there. `[1]` means *one* element. So it can neither warn about real overflows, nor distinguish them from this trick. And `sizeof` counts the one element as well, so that there was always one too many in the calculation, and sometimes this was corrected and sometimes not.
+This has two disadvantages:
 
-From 2020 on, Gustavo Silva, Kees Cook and others began to replace all these places one by one, with a simple `[]`. A single one of these changes affected many files at once. The work took years. Only when the old trick was gone could the kernel be translated with stricter checks, with which the compiler recognises real overflows.
+1. The compiler could warn when a program writes beyond the end of an array. That is one of the most dangerous mistakes of all. But with this trick, it was done *on purpose* in hundreds of places. So the check had to stay switched off for such arrays, and real mistakes were not found, either.
+2. With `[1]`, `sizeof` counts the one element as well. So for 10 elements, one must request `sizeof` plus 9. Some programmers thought of it, and others did not. When somebody changed such a place, it was easy to be wrong by one.
+
+From 2020 on, Gustavo Silva, Kees Cook and others began to replace all these places one by one, with a simple `[]`. For each one, they had to look at every place at which the size was calculated. The work took years. Only when the old trick was gone could the kernel be translated with stricter checks, with which the compiler recognises real overflows.
 :::
 
 ## A second look at the size [Deeper]
@@ -472,7 +477,7 @@ int main(void)
 sizeof 8, data at 5
 ```
 
-The array uses the padding at the end. So with `sizeof(struct packet) + n`, you request up to three bytes too many. That is harmless. But if you *send* the packet, the length is `offsetof(struct packet, data) + n`, otherwise three strange bytes would go with it.
+The array uses the padding at the end. So with `sizeof(struct packet) + n`, you request up to three bytes too many. That is harmless. But suppose that you write the packet into a file, byte by byte. Then its real length is `offsetof(struct packet, data) + n`. With `sizeof`, you would write three more bytes that lie behind the data, and nobody knows what is in them.
 
 For `malloc`, stay with `sizeof(struct packet) + n`. The few bytes too many are worth the simple formula.
 
@@ -480,10 +485,10 @@ For `malloc`, stay with `sizeof(struct packet) + n`. The few bytes too many are 
 
 - A structure with a flexible array member may not itself be the element of an array, and not the member of another structure. GCC allows some of it as an extension, and warns with `-Wpedantic`.
 - As a local variable without extra memory, such a structure is allowed, but accessing the array is undefined. For `static` variables, GCC allows start values for the array, `static struct row r = {3, {1, 2, 3}};`, and then provides the memory for it. This is an extension.
-- If the array is used, it behaves as though it had as many elements as fit into the memory of the object, without the structure becoming larger than it.
+- You may use as many elements of the array as fit completely into the memory that you have requested.
 - `[0]` is not allowed in standard C. `[1]` with an access beyond it is undefined behaviour.
 - `offsetof` with a member of a nested structure is allowed: `offsetof(struct person, link.next)`.
-- The version of `container_of` in the Linux kernel additionally checks whether the type of the pointer matches the member. For this, it uses extensions of GCC. In C23, `typeof` is part of the standard.
+- The version of `container_of` in the Linux kernel additionally checks whether the pointer really has the type of the member. For this, it uses `typeof(x)`, "the type of x". For a long time, this was an addition of GCC, and since C23, it belongs to the standard.
 
 ## Exercises [Core]
 
@@ -578,7 +583,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the packet
-Complete `packet_new`, which copies the data into the packet, and `packet_sum`, which adds up all bytes. Save the program as `ex2.c`.
+Complete `packet_new`, which copies the data into the packet, and `packet_sum`, which adds up all bytes of the data. Save the program as `ex2.c`.
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -699,7 +704,7 @@ All tests passed.
 :::
 
 ::: exercise 3 Repair the alarm clocks
-The function `alarm_ring` only gets the address of a timer, and should print to which alarm it belongs: `kitchen: eggs!`. It has three mistakes. Save it as `ex3.c`.
+The function `alarm_ring` only gets the address of a timer, and should print to which alarm it belongs: `kitchen: eggs!`. The program has three mistakes, two in `alarm_ring` and one in `main`. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stddef.h>
@@ -810,7 +815,7 @@ one
 3 lines, 11 characters
 ```
 
-(The first three lines are typed.) A line has at most 255 characters. The newline does not belong to the text. Give all the memory back in the end.
+(The first three lines are typed, and then Ctrl+D for the end of the input.) A line has at most 255 characters. The newline does not belong to the text. Give all the memory back in the end.
 
 ::: hint
 Pushing at the front turns the order round by itself.
@@ -1064,7 +1069,7 @@ why: The hook is already in the thing itself.
 | copy | `memcpy(b, a, sizeof *a + a->n + 1)` |
 | back to the whole | `container_of(l, struct person, link)` |
 | hook in a structure | `struct link link;` |
-| send exactly | `offsetof(struct m, text) + n` bytes |
+| exact number of bytes, for a file | `offsetof(struct m, text) + n` |
 :::
 
 You now have a list that needs no memory of its own. What if one hangs *free pieces of memory* in it? Then fetching one is a single step: take the first from the list. And giving one back is one step as well. No searching, no fragmentation, and always the same speed. This is called a memory pool, and you build it in the next chapter.
