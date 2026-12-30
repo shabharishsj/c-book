@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 06-99** (Part 6 wrap-up, word counter), after the newbie review of 06-15 (drafted, passes the check).
+**Finish 06-99** (Part 6 wrap-up): newbie review, browser check, Part 6 rows in the tables below. Then write 07-01.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 06-99 is a word counter (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 06-99, Bentley, Knuth and McIlroy, 1986: cs61.seas.harvard.edu/site/pdf/p471-bentley.pdf, franklinchen.com/blog/2011/12/08/revisiting-knuth-and-mcilroys-word-count-programs
 - 06-15, Notepad and "this app can break": en.wikipedia.org/wiki/Bush_hid_the_facts, devblogs.microsoft.com/oldnewthing/20070417-00/?p=27223
 - 06-13, Mizuho and J-Com, 8 December 2005: cbsnews.com/news/stock-trade-typo-costs-firm-225m, nbcnews.com wbna10394551
 - 06-12, genes and Excel, 2016 and 2020: theregister.com/2020/08/06/excel_gene_names, pubmed.ncbi.nlm.nih.gov/27552985; Annex K: open-std.org/jtc1/sc22/wg14/www/docs/n1967.htm and n2336.pdf
@@ -436,7 +437,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 06-13-safe-input | Safe input | reviewed
   - Note: fgets + strtol come after pointers. Only a first look at errno.
 - 06-14-unicode-and-utf-8 | Unicode and UTF-8 | reviewed
-- 06-15-wide-characters | Wide characters | todo
+- 06-15-wide-characters | Wide characters | reviewed
 - 06-99 Part 6 wrap-up - todo
   - Project: word counter (stand-alone tool)
 

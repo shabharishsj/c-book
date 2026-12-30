@@ -2,23 +2,31 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <wchar.h>
 #include <wctype.h>
+
+enum { MAX = 64 };
 
 /* Writes text with a capital first letter into to. */
 bool capitalise(char *to, size_t size, const char *text)
 {
-    wchar_t wide[64] = L"";
-    size_t n = mbstowcs(wide, text, 64);
+    wchar_t wide[MAX] = L"";
+    char narrow[MAX * 4] = "";    /* at most 4 bytes for each character */
+    size_t n = mbstowcs(wide, text, MAX);
 
-    if (n == (size_t)-1 || n == 64) {
+    if (n == (size_t)-1 || n == MAX) {
         return false;    /* not valid, or too long */
     }
     wide[0] = (wchar_t)towupper((wint_t)wide[0]);
 
-    size_t written = wcstombs(to, wide, size);
+    size_t written = wcstombs(narrow, wide, sizeof narrow);
 
-    return written != (size_t)-1 && written < size;
+    if (written == (size_t)-1 || written >= size) {
+        return false;    /* does not fit into to */
+    }
+    strcpy(to, narrow);
+    return true;
 }
 
 int main(void)

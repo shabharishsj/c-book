@@ -255,9 +255,9 @@ Before finishing a chapter, check its text against its lines here and update the
 06-14 | reviewed | Unicode
 06-14 | reviewed | UTF-8
 06-14 | reviewed | Linux vs Windows text
-06-15 | todo | wide characters
-06-15 | todo | uchar.h
-06-15 | todo | character conversion
+06-15 | reviewed | wide characters
+06-15 | reviewed | uchar.h
+06-15 | reviewed | character conversion
 06-99 | todo | part project and mixed revision quiz
 
 ## Part 7: Memory
