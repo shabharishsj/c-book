@@ -471,4 +471,4 @@ why: To get the number 4, you need `'3' - '0' + 1`.
 | a number with one digit after the point | `room / 10`, `room % 10` |
 :::
 
-`main` is now almost 90 lines long, and some lines stand in it twice. It is time to divide the work. In Part 4, you write functions of your own.
+`main` is now more than 80 lines long, and some lines stand in it twice. It is time to divide the work. In Part 4, you write functions of your own.

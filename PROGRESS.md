@@ -1,9 +1,9 @@
 # Progress
 
 ## Next step
-**Write 03-03** (Reading input with scanf), after the newbie review of 03-01 and 03-02, which are
-drafted and pass the check. No warm-up. True stories planned: AT&T outage 1990 (`break` in a `switch`)
-for 03-04, Zune 30 on 31 December 2008 for 03-05, Ariane 5 for 04-08.
+**Finish the reviews of 03-08 and 03-99** (drafted, checks pass), then a browser check of Part 3, then
+**write 04-01** (Writing functions). The thermostat project of 04-99 starts from the solution of 03-99.
+No warm-up; include true stories.
 
 ## Approvals and feedback
 - 2026-12-30: "Keep performing your work until we hit the usage limit": several chapters in a row are
@@ -155,6 +155,14 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | undefined behaviour | the guarantee on a drill used as a hammer | in C you often do not notice | 02-08 |
 | `if` and `else` | a railway switch | a condition is worked out again each time | 03-01 |
 | `&&` and `\|\|` | two doors in a row, two doors side by side | an expression can do something, a door cannot | 03-02 |
+| `scanf` and `&` | tell somebody the number of the locker, not what is in it | a wrong number is not noticed | 03-03 |
+| waiting input | a queue in front of a ticket office | - | 03-03 |
+| `switch` | a lift with labelled floors; `break` is the exit door | the program does not notice the next floor | 03-04 |
+| `while` | walking round the block with a coin for each round | a program does not get tired | 03-05 |
+| `for` and its limits | numbered seats in a row | in a loop you must think about both ends | 03-06 |
+| nested loops | hour hand and minute hand | the outer counter stands still | 03-07 |
+| loop invariant | pouring water between two buckets | a wrong body can lose a value | 03-08 |
+| command loop | a conductor and the orchestra | one thing at a time | 03-99 |
 | fixing the first error | following directions through a town; after one wrong turn all later steps look wrong | GCC tries to find its way back | 01-05 |
 | binary | light switches with 8, 4, 2, 1 painted above | memory loses its bits without power; bits do not say what they mean | 01-06 |
 | planning | a drawing before the house | code is easier to change than a house | 01-07, 01-99 |
@@ -182,6 +190,14 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 02-06 | `char`, character constant, ASCII, `'\t'`, `'\''`, `'\0'`, digit minus `'0'`, [Deeper] all escapes, `\x41`, `\101`, [Expert] signed or unsigned `char` |
 | 02-07 | comparison operators, true, false, `bool`, `stdbool.h`, header, [Expert] `_Bool` |
 | 02-08 | undefined, unspecified, implementation-defined, overflow, optimising, `-O2`, sanitizer, [Deeper] constraint, [Expert] `-fwrapv` |
+| 03-01 | condition, block, `if`, `else`, `else if`, hysteresis, [Deeper] expression statement, compound statement, null statement, dangling else |
+| 03-02 | logical operators, `&& \|\| !`, short circuit, guard, De Morgan's law, conditional operator, plausibility check, `-Wlogical-op` |
+| 03-03 | `scanf`, `&` (place, address), checking the result, `EOF`, Ctrl+D, white space, `%lf`, `" %c"`, leftover input, [Deeper] `echo ... \| ./prog`, `<` |
+| 03-04 | `switch`, `case`, label, `default`, fall-through, state machine (named), [Deeper] `/* fall through */`, block after a label |
+| 03-05 | loop, body, iteration, start/condition/step, `while`, `do ... while`, `getchar`, input validation loop, endless loop, watchdog (named), `head -n 4` |
+| 03-06 | `for`, head of a loop, `i`, factorial, [Deeper] `for (;;)`, two counters |
+| 03-07 | nested loops, outer and inner loop, `break` in loops, `continue`, prime number, `timeout 1` |
+| 03-08 | loop invariant, timeout, [Deeper] `goto`, label, spaghetti code, [Expert] loop unrolling, Duff's device |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -202,6 +218,14 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 02-06 | a character is a number; `'7' - '0'` is 7 | `'7'` is 7 | question |
 | 02-07 | 0 is false, everything else is true; `==` asks, `=` changes | GCC always warns about `=` | real bug |
 | 02-08 | undefined means no promise at all | "it works, so it is right" | broken program |
+| 03-01 | the first true condition wins; braces always | indentation decides; `else` can have a condition | demo |
+| 03-02 | `&&` stops early and protects the right side | `c == 'y' \|\| 'Y'` works | question |
+| 03-03 | check the result of `scanf`; it needs the place | the variable is 0 after a wrong input | demo |
+| 03-04 | without `break`, the next case runs | `break` ends the `if` | real bug |
+| 03-05 | start, condition, step; throw away the rest of the line | the loop stops in the middle of the body | question |
+| 03-06 | last - first + 1; `< n` from 0, `<= n` from 1 | from 10 to 20 are 10 numbers | true story |
+| 03-07 | iterations multiply; `break` ends one loop | `break` ends all loops | demo |
+| 03-08 | what is always true at the top of the loop? | many tests prove a loop | question |
 | 06-02 (pilot) | pass an address to let a function change your variable | swapping the pointers swaps the values | broken program |
 
 ## Saved quiz questions
