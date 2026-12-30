@@ -176,7 +176,7 @@ why: C copies every argument, as always.
 With this, each piece goes through a life with clear stations. Nearly all mistakes consist of doing something that is not allowed in the present state:
 
 ```flow alt="Memory is free. malloc makes it yours, but without a value. Writing gives it a value, and then it may be read. free gives it back, and it belongs to the heap again."
-belongs to the heap -> malloc -> yours, without a value -> write -> yours, with a value -> free -> belongs to the heap
+The memory belongs to the heap -> You call `malloc` -> It is yours, but it has no value yet: you may only write -> You write to it -> It is yours, with a value: you may read and write [good] -> You call `free` -> The memory belongs to the heap
 ```
 
 | State | Read | Write | `free` |
@@ -365,7 +365,13 @@ If you write a `malloc`, write the matching `free` immediately, before you fill 
 ::: bug-story The rover that kept starting again
 On 21 January 2004, the rover *Spirit*, which had landed on Mars less than three weeks before, suddenly stopped answering. For two days, hardly anything came from it. Then the team on Earth understood: the computer started, crashed, started again, crashed again, about once an hour, day and night. The batteries were running down.
 
-The cause was not a broken part. In the permanent memory of the rover, thousands of files had accumulated, many of them still from the flight. When starting, the software wanted to read the list of all files into the working memory. There was not enough room for it. The request for memory failed, the program gave up, and the computer started again. And then it did the same.
+The cause was not a broken part:
+
+1. In the permanent memory of the rover, there were thousands of files, many of them still from the flight to Mars.
+2. When the computer started, the software read the list of all files into the working memory. The more files there were, the more memory this list needed.
+3. One day, there was not enough room for it. The request for memory failed.
+4. The program had only one answer to that: start the computer again.
+5. After the start, it read the list of all files. The files were still there, so the memory was too small again. And so on, without an end.
 
 The engineers managed to start it in a mode that did not touch the files at all. Then they deleted what was not needed. Spirit was supposed to work for 90 days. It worked for more than six years.
 
