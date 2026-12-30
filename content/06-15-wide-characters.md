@@ -2,7 +2,16 @@
 
 For many years, one could play a trick on friends who used Windows. Open the program Notepad, type exactly these words, save the file, close it, and open it again: `this app can break`. In place of the sentence, there were nine Chinese characters.
 
-Nothing was broken. The file contained the right 18 bytes. But no file says in which encoding it was written. So Notepad guessed, and here it guessed wrongly. It took each *two* bytes for one character: `t` is `74` and `h` is `68`, and together they became the character with the number 6874. (Windows puts the lower byte first, as your processor does.) You can do the same:
+Nothing was broken. The file contained the right 18 bytes. But no file says in which encoding it was written. So Notepad guessed, and here it guessed wrongly. It took each *two* bytes for one character: `t` is `74` and `h` is `68`, and together they became the character with the number 6874. (Windows puts the lower byte first, as your processor does.)
+
+```layers alt="The first six bytes: 74, 68, 69, 73, 20, 61. In ASCII, they are t, h, i, s, a space and a. Notepad took them in pairs: 74 and 68 became 6874, 69 and 73 became 7369, and 20 and 61 became 6120, one Chinese character each."
+Bytes in the file | 74 68 | 69 73 | 20 61
+In ASCII | t h | i s | space a
+Taken as pairs | 6874 | 7369 | 6120
+Shown as | 桴 | 獩 | 愠
+```
+
+You can do the same:
 
 ```c file=notepad.c
 #include <locale.h>
@@ -75,6 +84,14 @@ int main(void)
 narrow: 4 elements of 1 byte
 wide:   3 elements of 4 bytes
 Zoë, third character: ë
+```
+
+This is the same name in both forms:
+
+```layers alt="Zoë in UTF-8: the bytes 5a, 6f, c3 and ab, four elements. As wchar_t on Linux: 5a, 6f and eb, three elements of 4 bytes each."
+Letters | Z | o | ë
+`char` (UTF-8) | 5a | 6f | c3 ab: two elements
+`wchar_t` on Linux | 0000005a | 0000006f | 000000eb: one element
 ```
 
 `wcslen` counts 3, and `wide[2]` is a whole `ë`. (For a single character, `%lc` expects the type `wint_t`. That is the reason for the cast. It is for wide characters what `int` is for `getchar`.) That is the advantage. The price: four times as much memory for English texts.
@@ -232,8 +249,8 @@ word 3 cannot be converted
 Limits need special care here. With `mbstowcs`, a result that is equal to the room means: the text was cut off, and the end mark is missing. With `wcstombs`, it is worse. If a character with 2 bytes no longer fits into the last place, the function stops *before* it, and hands back a smaller number. You cannot tell from it that something is missing. So `capitalise` first converts into an array that is certainly large enough, and only then compares with the room in `to`.
 
 ```flow alt="UTF-8 text comes in. mbstowcs makes wide characters out of it. The program changes them. wcstombs makes UTF-8 out of them again. In case of invalid bytes, the conversion fails."
-UTF-8 from outside -> mbstowcs: valid? -yes-> change wide characters -> wcstombs -> UTF-8 to the outside [good]
-mbstowcs: valid? -no-> report an error [bad]
+A text in UTF-8 comes in -> Can `mbstowcs` turn it into wide characters? -yes-> Change the wide characters, for example with `towupper` -> `wcstombs` turns them into UTF-8 again -> The text goes out in UTF-8 [good]
+Can `mbstowcs` turn it into wide characters? -no-> The bytes are not valid: report an error [bad]
 ```
 
 ```quiz
