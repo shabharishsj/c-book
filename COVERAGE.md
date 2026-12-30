@@ -571,9 +571,9 @@ Before finishing a chapter, check its text against its lines here and update the
 13-06 | reviewed | advanced bitwise work
 13-06 | reviewed | fields, counts and rotations
 13-06 | reviewed | power-of-two tricks
-13-07 | todo | volatile
-13-07 | todo | const volatile
-13-07 | todo | what volatile does not do
+13-07 | reviewed | volatile
+13-07 | reviewed | const volatile
+13-07 | reviewed | what volatile does not do
 13-08 | todo | restrict in full
 13-08 | todo | inline linkage rules
 13-09 | todo | signals

@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Volatile - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="13-07" data-slug="13-07-volatile">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 13: Advanced C <i>/</i> <b>Volatile</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 13-07</p>
+<h1>Volatile</h1>
+<p>A chip is connected to a computer by a cable. To send a character, the program on the chip writes it to a certain address, the <em>data register</em>. This looks like memory, but behind the address there is no memory. There is a piece of hardware, the <em>UART</em>, which takes the character and sends it over the cable. This function should send &quot;Hi&quot;:</p>
+
+<figure class="code"><figcaption><span class="file">send.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> uart {                       <span class="t-com">/* the registers of the serial interface */</span>
+</span><span class="ln" data-n="4">    uint32_t status;
+</span><span class="ln" data-n="5">    uint32_t data;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">send_hi</span>(<span class="t-key">struct</span> uart *u)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    u-&gt;data = <span class="t-str">&#x27;H&#x27;</span>;
+</span><span class="ln" data-n="11">    u-&gt;data = <span class="t-str">&#x27;i&#x27;</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre></figure>
+<p>On the other side, only an &quot;i&quot; arrives. Always. The cable is all right, and so is the chip. The machine code shows what has happened. (The <code class="whole">H</code> has the number 72, and the <code class="whole">i</code> has 105.)</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -O2 -mcpu=cortex-m3 -mthumb -S -o - send.c | sed -n &#x27;/^send_hi:/,/bx/p&#x27; | grep -v &#x27;@&#x27;</kbd>
+send_hi:
+	movs	r3, #105
+	str	r3, [r0, #4]
+	bx	lr</samp></pre></figure>
+<p>There is only one <code class="whole">str</code>, &quot;store&quot;. (<code class="whole">[r0, #4]</code> is the address in <code class="whole">r0</code> plus 4 bytes: the member <code class="whole">data</code>.) The 72 does not appear at all. The compiler has thought: &quot;Somebody writes twice into the same variable, one directly after the other. Nobody reads it in between. So the first write is superfluous.&quot; For an ordinary variable, this is right, and it makes programs faster. But this is no ordinary variable.</p>
+<p>With the word <strong><code class="whole">volatile</code></strong>, you tell the compiler that somebody else is looking.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say exactly what <code class="whole">volatile</code> promises</li>
+<li>Know the places where it is needed, and those where it only does harm</li>
+<li>Read and write <code class="whole">const volatile</code> and pointers to volatile things</li>
+<li>Say why <code class="whole">volatile</code> is not enough for sharing data</li>
+</ul>
+</section>
+
+<h2 id="what-it-promises">What it promises</h2>
+
+<figure class="code"><figcaption><span class="file">send-volatile.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> uart {
+</span><span class="ln" data-n="4">    <span class="t-key">volatile</span> uint32_t status;
+</span><span class="ln" data-n="5">    <span class="t-key">volatile</span> uint32_t data;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">send_hi</span>(<span class="t-key">struct</span> uart *u)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    u-&gt;data = <span class="t-str">&#x27;H&#x27;</span>;
+</span><span class="ln" data-n="11">    u-&gt;data = <span class="t-str">&#x27;i&#x27;</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -O2 -mcpu=cortex-m3 -mthumb -S -o - send-volatile.c | sed -n &#x27;/^send_hi:/,/bx/p&#x27; | grep -v &#x27;@&#x27;</kbd>
+send_hi:
+	movs	r2, #72
+	movs	r3, #105
+	str	r2, [r0, #4]
+	str	r3, [r0, #4]
+	bx	lr</samp></pre></figure>
+<p>Now there are two <code class="whole">str</code>, first the 72, and then the 105, and &quot;Hi&quot; arrives. (We assume here that the UART can take the characters so quickly. A real driver first asks in the register <code class="whole">status</code> whether there is room.) <code class="whole">volatile</code> means:</p>
+<ol>
+<li><strong>Each access in the program becomes an access in the machine code.</strong> None is left out, and none is added.</li>
+<li><strong>Their order remains</strong>, among all accesses to <em>volatile</em> things.</li>
+</ol>
+<p>That is all. It says nothing about ordinary variables, nothing about speed, and nothing about other threads. We come back to this.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A telephone call and a note</span></p><p>An ordinary variable is a note on your own desk. If you write &quot;5&quot; on it, and directly afterwards &quot;7&quot;, nobody can ever find out that there was a 5. So you may save yourself the first one. You may also remember what is on the note, instead of looking each time.</p>
+<p>A volatile variable is a telephone. If you say &quot;Hello&quot; and then &quot;Goodbye&quot;, you must really say both, and in this order. Somebody is listening. And if you want to know what the other one is saying <em>now</em>, you must listen again. What they said a minute ago does not help.</p>
+<p><strong>Where this breaks down:</strong> on the telephone, you notice whether the other one has understood you. A write into a register is gone, and you get no answer, unless you read another register for it.</p>
+</section>
+
+<h2 id="three-places-where-you-need-it">Three places where you need it</h2>
+<table>
+<thead>
+<tr>
+  <th>Who else looks?</th>
+  <th>Example</th>
+  <th>What the compiler would do without <code class="whole">volatile</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><strong>hardware</strong></td>
+  <td>registers of a chip</td>
+  <td>leave out writes, remember old values</td>
+</tr>
+<tr>
+  <td><strong>a function that interrupts the program</strong></td>
+  <td>a signal handler on Linux, an interrupt on a chip</td>
+  <td>read a flag once, and then never again</td>
+</tr>
+<tr>
+  <td><strong><code class="whole">longjmp</code></strong>, a jump out of several functions at once</td>
+  <td>see <span class="soon" title="This chapter is not written yet">Long jumps</span></td>
+  <td>keep the new value of a variable only inside the processor, where the jump loses it</td>
+</tr>
+</tbody>
+</table>
+<p>An <em>interrupt</em> is a signal from the hardware, such as &quot;a key was pressed&quot;. The processor then stops the program in the middle, carries out a certain function, and goes on where it was.</p>
+<p>(The word <em>register</em> has two meanings, unfortunately. The registers of the hardware have an address, and are what this chapter is about. The registers of the processor, such as <code class="whole">r0</code> and <code class="whole">r3</code>, are its few places for calculating. They have no address.)</p>
+<p>The first case, the hardware, also exists for reading. This loop waits until the hardware sets a bit:</p>
+
+<figure class="code"><figcaption><span class="file">wait.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">void</span> <span class="t-fn">wait_plain</span>(<span class="t-key">const</span> uint32_t *status)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">while</span> ((*status &amp; <span class="t-num">1U</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="6">    }
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">void</span> <span class="t-fn">wait_volatile</span>(<span class="t-key">const</span> <span class="t-key">volatile</span> uint32_t *status)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">while</span> ((*status &amp; <span class="t-num">1U</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -O2 -mcpu=cortex-m3 -mthumb -S -o - wait.c | sed -n &#x27;/^wait_/,/size/p&#x27; | grep -v &#x27;@\|size&#x27;</kbd>
+wait_plain:
+	ldr	r3, [r0]
+	lsls	r3, r3, #31
+	bpl	.L3
+	bx	lr
+.L3:
+	b	.L3
+wait_volatile:
+.L6:
+	ldr	r3, [r0]
+	lsls	r3, r3, #31
+	bpl	.L6
+	bx	lr</samp></pre></figure>
+<p>You need not know each instruction. <code class="whole">ldr</code> means &quot;load from memory&quot;, and <code class="whole">b...</code> are jumps. Look where the jumps lead. In <code class="whole">wait_volatile</code>, the loop goes back to the label in front of the <code class="whole">ldr</code>, so it reads anew each time. In <code class="whole">wait_plain</code>, the value is loaded once. If the bit is not set then, the program arrives at an instruction that jumps to <em>itself</em>, for ever.</p>
+<p>The second case you know from <a href="09-02-what-the-optimiser-may-do.html">What the optimiser may do</a>: the alarm that nobody hears. For a flag that a signal handler sets, the right type is <code class="whole">volatile sig_atomic_t</code>. <span class="soon" title="This chapter is not written yet">Signals</span> come soon.</p>
+
+<h3 id="const-volatile-is-this-not-a-contradiction">const volatile: is this not a contradiction?</h3>
+<p>No. The two words speak about different sides:</p>
+<ul>
+<li><code class="whole">const</code>: <em>I</em> must not change it.</li>
+<li><code class="whole">volatile</code>: <em>somebody else</em> may change it.</li>
+</ul>
+<p>A clock register is just that. The hardware counts it up, and the program may only read it:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">extern</span> <span class="t-key">const</span> <span class="t-key">volatile</span> uint32_t ticks;
+</span></code></pre></figure>
+<p>If you write <code class="whole">ticks = 0;</code>, you get an error. And if you read it twice, it is really read twice.</p>
+
+<h3 id="at-which-place-does-the-word-stand">At which place does the word stand?</h3>
+<p>With pointers, it is the same as with <code class="whole">const</code>: read from the right to the left.</p>
+<table>
+<thead>
+<tr>
+  <th>Declaration</th>
+  <th>Means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">volatile uint32_t *p</code></td>
+  <td>an ordinary pointer to something volatile. <strong>This is what you nearly always need.</strong></td>
+</tr>
+<tr>
+  <td><code class="whole">uint32_t *volatile p</code></td>
+  <td>a volatile pointer to something ordinary: <em>the address itself</em> can change at any time</td>
+</tr>
+<tr>
+  <td><code>const volatile uint32_t *p</code></td>
+  <td>a pointer to a register that one may only read</td>
+</tr>
+<tr>
+  <td><code>volatile uint32_t *const p</code></td>
+  <td>a pointer that always leads to the same register</td>
+</tr>
+</tbody>
+</table>
+<p>A register at a fixed address is therefore often written like this:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#define</span> STATUS (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40004400</span>)
+</span></code></pre></figure>
+<p>(Which register has which address, the manufacturer decides. It is in the data sheet of the chip.) After this, <code class="whole">STATUS</code> can be used like a variable. With the cast, the number becomes an address, and the <code class="whole">*</code> in front goes to the content.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">volatile int x;</code> How many times does <code class="whole">x = x + x;</code> access <code class="whole">x</code> in memory?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>once</span><span class="fb" hidden>Only a compiler that ignores <code class="whole">volatile</code> would do that.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>twice</span><span class="fb" hidden><code class="whole">x</code> stands there three times.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>three times: two reads, one write</span><span class="fb" hidden>Yes. Each <code class="whole">x</code> in the program is one access.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>What you write is what happens. So count.</p></details></fieldset>
+
+<h2 id="what-it-does-not-do">What it does not do</h2>
+<p><code class="whole">volatile</code> has a reputation as a magic word for everything that has to do with &quot;at the same time&quot;. This is wrong, and dangerous.</p>
+
+<h3 id="it-does-not-keep-steps-together">It does not keep steps together</h3>
+
+<figure class="code"><figcaption><span class="file">count.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">volatile</span> <span class="t-key">int</span> visitors;
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">void</span> <span class="t-fn">one_more</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    visitors++;
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -O2 -mcpu=cortex-m3 -mthumb -S -o - count.c | sed -n &#x27;/^one_more:/,/bx/p&#x27; | grep -v &#x27;@&#x27;</kbd>
+one_more:
+	ldr	r2, .L3
+	ldr	r3, [r2]
+	adds	r3, r3, #1
+	str	r3, [r2]
+	bx	lr</samp></pre></figure>
+<p><code class="whole">visitors++</code> consists of three steps: load, add, store. If an interrupt comes between them, and also executes <code class="whole">visitors++</code>, both have loaded the same number, and one visitor is lost:</p>
+
+<figure class="diagram timeline" role="img" aria-label="The main program loads 7. Then an interrupt loads 7, adds 1 and stores 8. After that, the main program goes on with its 7, adds 1, and stores 8 as well. One visitor is missing."><div aria-hidden="true"><div class="lane"><b>main</b><div class="track"><span class="bar" style="left:0.00%;width:22.22%">load</span><span class="bar" style="left:66.67%;width:33.33%">add and store</span></div></div><div class="lane"><b>interrupt</b><div class="track"><span class="bar" style="left:22.22%;width:44.44%">load and add and store</span></div></div><div class="lane ticks"><b>Time (step)</b><div class="track"><span style="left:0.00%">0</span><span style="left:22.22%">2</span><span style="left:66.67%">6</span><span style="left:100.00%">9</span></div></div></div></figure>
+<p>Two visitors have come, and the number has only grown by one. <code class="whole">volatile</code> has even <em>guaranteed</em> that all four accesses (two times load, two times store) really happen. What is missing is that the three steps stay together, so that nobody can come in between. This is called <em>atomic</em>. On a chip, one can switch off the interrupt for a moment. And C has special variables for it, the <span class="soon" title="This chapter is not written yet">atomics</span>.</p>
+
+<h3 id="it-does-not-protect-the-ordinary-variables-around-it">It does not protect the ordinary variables around it</h3>
+<p>A program often puts data somewhere, and then sets a flag: &quot;ready&quot;. An interrupt looks at the flag, and takes the data. Is it enough if the flag is volatile?</p>
+
+<figure class="code"><figcaption><span class="file">publish.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3">uint32_t place[<span class="t-num">2</span>];              <span class="t-com">/* the present message, and the next one */</span>
+</span><span class="ln" data-n="4"><span class="t-key">volatile</span> <span class="t-key">int</span> ready;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">void</span> <span class="t-fn">publish</span>(uint32_t x)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    place[<span class="t-num">0</span>] = x;
+</span><span class="ln" data-n="9">    ready = <span class="t-num">1</span>;                  <span class="t-com">/* place[0] may be taken now */</span>
+</span><span class="ln" data-n="10">    place[<span class="t-num">1</span>] = x;               <span class="t-com">/* and only then the next one */</span>
+</span><span class="ln" data-n="11">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -O2 -mcpu=cortex-m3 -mthumb -S -o - publish.c | sed -n &#x27;/^publish:/,/bx/p&#x27; | grep -v &#x27;@&#x27;</kbd>
+publish:
+	movs	r2, #1
+	ldr	r3, .L3
+	strd	r0, r0, [r3]
+	str	r2, [r3, #8]
+	bx	lr</samp></pre></figure>
+<p><code class="whole">strd</code> (&quot;store double&quot;) writes to both places with one instruction, and only after that comes the <code class="whole">str</code> for <code class="whole">ready</code>. So the write to <code class="whole">place[1]</code> has moved in front of the flag, although it stands behind it in the program. The compiler may do that: only the order of the <em>volatile</em> accesses among each other is fixed. In the same way, the write to <code class="whole">place[0]</code> could move behind the flag. Then the interrupt would take old data, although <code class="whole">ready</code> is 1.</p>
+<p>And if two parts of a program run at the same time, as <em>threads</em>, there is even more: large processors rearrange accesses themselves. <code class="whole">volatile</code> has no influence on this. What helps there is the subject of <span class="soon" title="This chapter is not written yet">Threads</span> and the chapters after it.</p>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">Thirteen compilers</span></p><p>In 2008, Eric Eide and John Regehr from the University of Utah wanted to know whether compilers really keep the promise of <code class="whole">volatile</code>. They used a program that generates random C programs, with many volatile variables. Then they counted how often each of these variables was read and written while the program ran. With and without optimisation, the numbers had to be the same, because each access has to happen.</p>
+<p>They examined thirteen compilers, among them nine versions of GCC. For some of them, they read the machine code by hand instead. The result: <em>each</em> of the thirteen translated some accesses wrongly. Some were missing, and others were too many.</p>
+<p>So the authors looked for a way to protect oneself. They put each volatile access into a small function of its own that the compiler could not look into. Then it does not see that it could save something, and leaves the call alone. With this, 96 percent of the programs that had been translated wrongly became right. And the makers of the compilers repaired some of the mistakes that had been found.</p>
+<p>Two things remain. If something depends on an access, look at the machine code. And random programs, as in <a href="12-06-coverage-and-fuzzing.html">Coverage and fuzzing</a>, are among the best tests that exist, for compilers as well.</p>
+</section>
+
+<h2 id="where-it-does-harm">Where it does harm</h2>
+<p>If <code class="whole">volatile</code> is needed so often in firmware, why not simply write it everywhere? Because each access to such a variable really goes to memory, even if the processor has the value already. In a loop that runs a million times, this costs much time. And worse: it hides mistakes. If a program only works with <code class="whole">volatile</code>, although none of the three cases from above is involved, there is probably undefined behaviour somewhere else.</p>
+
+<figure class="diagram flow" role="img" aria-label="Does hardware, an interrupt or a signal handler access this variable? Yes: volatile, and think about n++ and the order. No: do several threads access it? Yes: a mutex or atomics, not volatile. No: is it a local variable that must survive a longjmp? Yes: volatile. No: leave it out."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node ask"><span>Does hardware, an interrupt or a signal handler access it, too?</span></span></div><div class="at" style="grid-area:1/3/2/4"><span class="node good"><span><code class="whole">volatile</code>, and think about <code class="whole">n++</code> and the order</span></span></div><div class="right" style="grid-area:1/2/2/3"><b>yes</b></div><div class="down" style="grid-area:2/1/3/2"><b>no</b></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Do several <em>threads</em> access it?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node bad"><span>A mutex or atomics. Not <code class="whole">volatile</code>!</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>yes</b></div><div class="down" style="grid-area:4/1/5/2"><b>no</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Must it survive a <code class="whole">longjmp</code>?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node good"><span><code class="whole">volatile</code></span></span></div><div class="right" style="grid-area:5/2/6/3"><b>yes</b></div><div class="down" style="grid-area:6/1/7/2"><b>no</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node still"><span>Leave it out</span></span></div></div></div></figure>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Copy once, then calculate</span></p><p>If you need a volatile value several times, copy it into a local variable first:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">uint32_t now = ticks;           <span class="t-com">/* exactly one access */</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">if</span> (now &gt;= <span class="t-num">100</span> &amp;&amp; now &lt; <span class="t-num">200</span>) {
+</span><span class="ln" data-n="4">    <span class="t-com">/* ... */</span>
+</span><span class="ln" data-n="5">}
+</span></code></pre></figure>
+<p>This is faster. And above all, it is right: with <code class="whole">ticks</code> at both places, the two halves of the condition could see two <em>different</em> times.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Reading can change something</span></p><p>With some registers, reading alone has an effect. A typical status register says &quot;a character has arrived&quot;, and is reset by being read. Or a data register delivers the <em>next</em> character with each read. There, one superfluous access is just as bad as one that is missing.</p>
+<p>So in a driver, each access counts. Write each one deliberately, on a line of its own, and read the value into a variable. Also be careful in the debugger: if it shows such a register in a window, it reads it, too, and your program then misses a character.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The volatile is lost on the way</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">lost.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t level = <span class="t-num">5</span>;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> uint32_t <span class="t-fn">twice</span>(uint32_t *p)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> *p + *p;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)<span class="t-fn">twice</span>(&amp;level));
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic lost.c -o lost</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic lost.c -o lost">Copy</button></div><div class="cmd"><code>./lost</code><button type="button" class="copy" data-copy="./lost">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>lost.c: In function ‘main’:
+lost.c:13:40: warning: passing argument 1 of ‘twice’ discards ‘volatile’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+   13 |     printf(&quot;%u\n&quot;, (unsigned int)twice(&amp;level));
+      |                                        ^~~~~~
+lost.c:6:33: note: expected ‘uint32_t *’ {aka ‘unsigned int *’} but argument is of type ‘volatile uint32_t *’ {aka ‘volatile unsigned int *’}
+    6 | static uint32_t twice(uint32_t *p)
+      |                       ~~~~~~~~~~^</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> a warning, &quot;discards 'volatile' qualifier&quot;. Many people then write a cast, <code class="whole">(uint32_t *)&amp;level</code>, and the warning is gone.</p>
+<p><strong>Why:</strong> in <code class="whole">twice</code>, the compiler knows nothing about <code class="whole">volatile</code>. It may read only once, and double the value. If <code class="whole">level</code> is a register that changes, the result is a different one. Accessing a volatile variable through an ordinary pointer is undefined behaviour.</p>
+<p><strong>Fixed:</strong> the parameter becomes <code>const volatile uint32_t *p</code>.</p>
+<p><strong>How to avoid it:</strong> the same rule as with <code class="whole">const</code>: never cast it away.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">A waiting loop with volatile</span></p><figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">for</span> (<span class="t-key">volatile</span> <span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">100000</span>; i++) {
+</span><span class="ln" data-n="2">}
+</span></code></pre></figure>
+<p>A display needs a short pause after it has been switched on. Without <code class="whole">volatile</code>, the compiler removes such an empty loop.</p>
+<p><strong>What you see:</strong> now the program waits, and everything seems fine. Then the device gets a chip that is four times faster. It waits for only a quarter of the time, and the display remains dark.</p>
+<p><strong>Why:</strong> <code class="whole">volatile</code> guarantees the <em>accesses</em>, and not the <em>time</em>.</p>
+<p><strong>How to avoid it:</strong> use a timer, on the PC <code class="whole">nanosleep</code>. For very short times on a chip, take the function of the manufacturer, which knows the clock speed.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code class="whole">volatile</code> for a variable that two threads use.</strong> This is undefined, with or without <code class="whole">volatile</code>.</li>
+<li><strong>Only the flag is volatile, but not the data.</strong> For an interrupt on a small chip, make both volatile, or use a barrier (see the section &quot;The barrier for the compiler&quot;).</li>
+<li><strong><code class="whole">volatile struct uart *u</code> and also <code class="whole">volatile</code> at each member.</strong> Once is enough. Most manufacturers write it at the members.</li>
+<li><strong><code class="whole">memcpy</code> from a volatile area.</strong> Its parameters are not volatile, so the promise is lost. Copy in a loop of your own.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Does <code class="whole">volatile</code> have something to do with &quot;volatile memory&quot;, the kind that loses its content without power?</strong> No. It is the same English word for something that does not last, but these are two different things.</p>
+<p><strong>In Java, <code class="whole">volatile</code> helps with threads. Why not in C?</strong> The word has another meaning there. In Java, such an access also fixes the order of all others. In C, <code class="whole">_Atomic</code> does this.</p>
+<p><strong>Does it switch off optimising for the whole function?</strong> No, only for the accesses to this variable. Everything around it is still optimised.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="the-barrier-for-the-compiler">The barrier for the compiler</h2><span class="tag">Deeper</span></summary><p>Sometimes the data is ordinary, and only the order at <em>one</em> place matters. For this, GCC knows an instruction that generates no machine code at all:</p>
+
+<figure class="code"><figcaption><span class="file">barrier.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> <span class="t-fn">COMPILER_BARRIER</span>() __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;&quot;</span> : : : <span class="t-str">&quot;memory&quot;</span>)
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">uint32_t place[<span class="t-num">2</span>];
+</span><span class="ln" data-n="6"><span class="t-key">volatile</span> <span class="t-key">int</span> ready;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">publish</span>(uint32_t x)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    place[<span class="t-num">0</span>] = x;
+</span><span class="ln" data-n="11">    <span class="t-fn">COMPILER_BARRIER</span>();
+</span><span class="ln" data-n="12">    ready = <span class="t-num">1</span>;
+</span><span class="ln" data-n="13">    <span class="t-fn">COMPILER_BARRIER</span>();
+</span><span class="ln" data-n="14">    place[<span class="t-num">1</span>] = x;
+</span><span class="ln" data-n="15">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -O2 -mcpu=cortex-m3 -mthumb -S -o - barrier.c | sed -n &#x27;/^publish:/,/bx/p&#x27; | grep -v &#x27;@&#x27; | grep str</kbd>
+	str	r0, [r3]
+	str	r2, [r3, #8]
+	str	r0, [r3, #4]</samp></pre></figure>
+<p>Now there are three <code class="whole">str</code>, in the order of the program. The line says to the compiler: &quot;At this point, I have done something unknown with the whole memory.&quot; So before it, everything must be stored, and after it, everything must be loaded anew. For an interrupt on a small chip with <em>one</em> processor, this is enough. With several processors, one needs more. (<span class="soon" title="This chapter is not written yet">Inline assembly</span> explains the form, and <span class="soon" title="This chapter is not written yet">Memory ordering</span> the rest.)</p>
+<p>The Linux kernel hardly uses <code class="whole">volatile</code> for variables. Instead, it makes the single <em>access</em> volatile, where it is needed, with macros such as <code class="whole">READ_ONCE(x)</code>. In the simplest form, this is <code>(*(const volatile int *)&amp;(x))</code>. So one sees at each place that something special is happening.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li>Accesses to volatile objects belong to the <em>observable behaviour</em> (5.1.2.3): they must take place strictly according to the rules of the abstract machine. What exactly counts as an access is implementation-defined.</li>
+<li>If an object <em>defined</em> as volatile is accessed through an lvalue without <code class="whole">volatile</code>, the behaviour is undefined (6.7.3).</li>
+<li>Whether an access happens in one single step depends on the size and the processor. A <code class="whole">volatile uint64_t</code> on a Cortex-M3 takes two. An interrupt can come between them.</li>
+<li>For a bit-field in a volatile structure, the compiler has to read and write a whole unit. How wide it is, the ABI says. For registers with side effects, this is a reason against bit-fields.</li>
+<li>An expression statement such as <code class="whole">*status;</code> reads the register in C, and throws the value away. This is a usual way of resetting one. Write <code class="whole">(void)*status;</code> to show that it is on purpose.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/13-07/</code>, and check them from there with
+<code>python3 ../../tools/try.py 13-07 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then read only once</span></h3><p>Here, a function plays a register that is reset by reading. What does the program print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { RECEIVED = <span class="t-num">1</span>, ERROR = <span class="t-num">2</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> hardware = RECEIVED | ERROR;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* Plays a status register: reading resets it to 0. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">read_status</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">unsigned</span> <span class="t-key">int</span> value = hardware;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    hardware = <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> value;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> ((<span class="t-fn">read_status</span>() &amp; RECEIVED) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="19">        <span class="t-fn">printf</span>(<span class="t-str">&quot;received\n&quot;</span>);
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> ((<span class="t-fn">read_status</span>() &amp; ERROR) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="22">        <span class="t-fn">printf</span>(<span class="t-str">&quot;error\n&quot;</span>);
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;done\n&quot;</span>);
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>received
+done</samp></pre></figure></details></section></div></div></div>
+<p>The error is lost. Repair <code class="whole">main</code> so that both bits are noticed, with <em>one</em> read. Save the program as <code class="whole">ex1.c</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Copy once, then ask.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { RECEIVED = <span class="t-num">1</span>, ERROR = <span class="t-num">2</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> hardware = RECEIVED | ERROR;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* Plays a status register: reading resets it to 0. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">read_status</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">unsigned</span> <span class="t-key">int</span> value = hardware;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    hardware = <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> value;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">unsigned</span> <span class="t-key">int</span> status = <span class="t-fn">read_status</span>();
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> ((status &amp; RECEIVED) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="21">        <span class="t-fn">printf</span>(<span class="t-str">&quot;received\n&quot;</span>);
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> ((status &amp; ERROR) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="24">        <span class="t-fn">printf</span>(<span class="t-str">&quot;error\n&quot;</span>);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;done\n&quot;</span>);
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>received
+error
+done</samp></pre></figure></div></div></div>
+<p>With a real register, <code class="whole">*status</code> stands in place of the function call. There, one cannot see that reading has an effect. It is only in the data sheet.</p>
+</details><p>Save your program as <code>my-work/13-07/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-07 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-07 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-07#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the driver</span></h3><p>Complete two functions of a driver. Choose the right types of the parameters yourself, in place of the <code class="whole">void *</code>.</p>
+<ul>
+<li><code class="whole">wait_for</code> waits until <em>all</em> bits of <code class="whole">mask</code> are set in the register <code class="whole">status</code>. It looks at most <code class="whole">tries</code> times, and exactly once per attempt. It returns <code class="whole">true</code> if it has seen them, and otherwise <code class="whole">false</code>.</li>
+<li><code class="whole">read_block</code> reads the <em>same</em> data register <code class="whole">count</code> times, and stores the values one after the other in <code class="whole">out</code>. (With each read, the hardware delivers the next value. Our variable always delivers the same one.)</li>
+</ul>
+<p>Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">wait_for</span>(<span class="t-key">void</span> *status, uint32_t mask, <span class="t-key">int</span> tries)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">read_block</span>(<span class="t-key">void</span> *data, uint32_t *out, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t status = <span class="t-num">0x6</span>;
+</span><span class="ln" data-n="19">    <span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t data = <span class="t-num">42</span>;
+</span><span class="ln" data-n="20">    uint32_t block[<span class="t-num">3</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">wait_for</span>(&amp;status, <span class="t-num">0x2</span>, <span class="t-num">10</span>));
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">wait_for</span>(&amp;status, <span class="t-num">0x6</span>, <span class="t-num">10</span>));
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">wait_for</span>(&amp;status, <span class="t-num">0x9</span>, <span class="t-num">10</span>));
+</span><span class="ln" data-n="25">    <span class="t-fn">read_block</span>(&amp;data, block, <span class="t-num">3</span>);
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u %u %u\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)block[<span class="t-num">0</span>], (<span class="t-key">unsigned</span> <span class="t-key">int</span>)block[<span class="t-num">1</span>],
+</span><span class="ln" data-n="27">           (<span class="t-key">unsigned</span> <span class="t-key">int</span>)block[<span class="t-num">2</span>]);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>It should print 1, 1, 0 and <code class="whole">42 42 42</code>, and translate without a warning.</p>
+
+<details class="hint"><summary>Hint</summary><p>Both functions only <em>read</em> from the register, but the hardware changes it.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>&quot;All bits of the mask&quot;: <code class="whole">(value &amp; mask) == mask</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">wait_for</span>(<span class="t-key">const</span> <span class="t-key">volatile</span> uint32_t *status, uint32_t mask, <span class="t-key">int</span> tries)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; tries; i++) {
+</span><span class="ln" data-n="8">        <span class="t-key">if</span> ((*status &amp; mask) == mask) {
+</span><span class="ln" data-n="9">            <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="10">        }
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">read_block</span>(<span class="t-key">const</span> <span class="t-key">volatile</span> uint32_t *data, uint32_t *out, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="18">        out[i] = *data;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t status = <span class="t-num">0x6</span>;
+</span><span class="ln" data-n="25">    <span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t data = <span class="t-num">42</span>;
+</span><span class="ln" data-n="26">    uint32_t block[<span class="t-num">3</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">wait_for</span>(&amp;status, <span class="t-num">0x2</span>, <span class="t-num">10</span>));
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">wait_for</span>(&amp;status, <span class="t-num">0x6</span>, <span class="t-num">10</span>));
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">wait_for</span>(&amp;status, <span class="t-num">0x9</span>, <span class="t-num">10</span>));
+</span><span class="ln" data-n="31">    <span class="t-fn">read_block</span>(&amp;data, block, <span class="t-num">3</span>);
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u %u %u\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)block[<span class="t-num">0</span>], (<span class="t-key">unsigned</span> <span class="t-key">int</span>)block[<span class="t-num">1</span>],
+</span><span class="ln" data-n="33">           (<span class="t-key">unsigned</span> <span class="t-key">int</span>)block[<span class="t-num">2</span>]);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1
+1
+0
+42 42 42</samp></pre></figure></div></div></div>
+<p>A loop that waits for hardware always needs an end. If the cable is pulled out, the program would hang otherwise. Without <code class="whole">volatile</code>, the compiler would read <code class="whole">*data</code> only once in <code class="whole">read_block</code>, and all three values would be the same one, with real hardware as well.</p>
+</details><p>Save your program as <code>my-work/13-07/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-07 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-07 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-07#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The lost letters</span></h3><p>This driver receives a text. The functions <code class="whole">bus_read</code> and the array play the hardware: each read of <code class="whole">DATA</code> delivers the next letter, and 0 if there is none. The text that arrives consists of the eight letters <code class="whole">volatile</code>, but the program prints <code class="whole">oaie</code>. Repair <code class="whole">receive</code>, and leave the played hardware as it is. Save the program as <code class="whole">ex3.c</code>. It should print <code class="whole">volatile</code> and <code class="whole">9 reads</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { DATA = <span class="t-num">4</span>, SIZE = <span class="t-num">20</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> arriving[] = <span class="t-str">&quot;volatile&quot;</span>;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> position = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> reads = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-com">/* Plays the hardware: each read of DATA delivers the next letter. */</span>
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">char</span> <span class="t-fn">bus_read</span>(<span class="t-key">int</span> address)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (address != DATA) {
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    reads++;
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> arriving[position] == <span class="t-str">&#x27;\0&#x27;</span> ? <span class="t-str">&#x27;\0&#x27;</span> : arriving[position++];
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">receive</span>(<span class="t-key">char</span> *out)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">while</span> (<span class="t-fn">bus_read</span>(DATA) != <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; count &lt; SIZE - <span class="t-num">1</span>) {
+</span><span class="ln" data-n="24">        out[count] = <span class="t-fn">bus_read</span>(DATA);
+</span><span class="ln" data-n="25">        count++;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    out[count] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">char</span> text[SIZE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">    <span class="t-fn">receive</span>(text);
+</span><span class="ln" data-n="35">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, text);
+</span><span class="ln" data-n="36">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d reads\n&quot;</span>, reads);
+</span><span class="ln" data-n="37">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="38">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>How many times is <code class="whole">DATA</code> read in each round?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { DATA = <span class="t-num">4</span>, SIZE = <span class="t-num">20</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> arriving[] = <span class="t-str">&quot;volatile&quot;</span>;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> position = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> reads = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-com">/* Plays the hardware: each read of DATA delivers the next letter. */</span>
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">char</span> <span class="t-fn">bus_read</span>(<span class="t-key">int</span> address)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (address != DATA) {
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    reads++;
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> arriving[position] == <span class="t-str">&#x27;\0&#x27;</span> ? <span class="t-str">&#x27;\0&#x27;</span> : arriving[position++];
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">receive</span>(<span class="t-key">char</span> *out)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">while</span> (count &lt; SIZE - <span class="t-num">1</span>) {
+</span><span class="ln" data-n="24">        <span class="t-key">char</span> c = <span class="t-fn">bus_read</span>(DATA);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">        <span class="t-key">if</span> (c == <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="27">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29">        out[count] = c;
+</span><span class="ln" data-n="30">        count++;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    out[count] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">char</span> text[SIZE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-fn">receive</span>(text);
+</span><span class="ln" data-n="40">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, text);
+</span><span class="ln" data-n="41">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d reads\n&quot;</span>, reads);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>volatile
+9 reads</samp></pre></figure></div></div></div>
+<p>This mistake is frequent in real drivers, because <code>while (*data != 0) { *out++ = *data; }</code> looks so harmless. And notice the order in the solution: first ask whether there is still room, and only then read. Otherwise, the last letter would be taken from the hardware, and thrown away.</p>
+</details><p>Save your program as <code>my-work/13-07/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-07 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-07 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-07#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>A chip with 32 bits counts the time in 64 bits. A program can only read the upper and the lower half separately, one after the other. In between, the clock goes on. If the lower half overflows just then, the result is wrong by more than four thousand million.</p>
+<p>Write <code class="whole">ex4.c</code>. It plays this clock, and reads it correctly:</p>
+<ul>
+<li>A variable <code class="whole">now</code> of the type <code class="whole">uint64_t</code> is the clock. <code>static uint32_t read_high(void)</code> and <code>static uint32_t read_low(void)</code> return the upper or lower half, and <em>after that</em>, the clock goes on by 1.</li>
+<li><code>static uint64_t read_time(void)</code> reads the upper half, then the lower half, and then the upper half again. As long as the upper half has changed, it goes on with the new one: it reads the lower half and the upper half once more. In the end, it puts the two halves together.</li>
+<li>The program reads start values from the standard input, in hexadecimal, until the end of the input. For each one, it sets the clock, calls <code class="whole">read_time</code> once, and prints the result with 16 hexadecimal digits.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Input</th>
+  <th>Output</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">5</code></td>
+  <td><code class="whole">0000000000000006</code></td>
+</tr>
+<tr>
+  <td><code class="whole">ffffffff</code></td>
+  <td><code class="whole">0000000100000002</code></td>
+</tr>
+</tbody>
+</table>
+
+<details class="hint"><summary>Hint</summary><p>Second line: the clock begins at <code class="whole">ffffffff</code>. Upper half: 0. Then the lower half: already 0 again. Upper half: 1. So it has changed. Now the lower half: 2. Upper half: still 1.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">scanf(&quot;%&quot; SCNx64, &amp;now)</code> reads a <code class="whole">uint64_t</code> in hexadecimal, and <code>printf(&quot;%016&quot; PRIx64 &quot;\n&quot;, time)</code> prints one. Both names are in <code class="whole">&lt;inttypes.h&gt;</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;inttypes.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> uint64_t now = <span class="t-num">0</span>;                <span class="t-com">/* plays the clock */</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> uint32_t <span class="t-fn">read_high</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    uint32_t half = (uint32_t)(now &gt;&gt; <span class="t-num">32</span>);
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    now++;
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> half;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> uint32_t <span class="t-fn">read_low</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    uint32_t half = (uint32_t)now;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    now++;
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> half;
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">static</span> uint64_t <span class="t-fn">read_time</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    uint32_t high = <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">    uint32_t low = <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">    uint32_t again = <span class="t-fn">read_high</span>();
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">do</span> {
+</span><span class="ln" data-n="30">        high = again;
+</span><span class="ln" data-n="31">        low = <span class="t-fn">read_low</span>();
+</span><span class="ln" data-n="32">        again = <span class="t-fn">read_high</span>();
+</span><span class="ln" data-n="33">    } <span class="t-key">while</span> (high != again);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> (uint64_t)high &lt;&lt; <span class="t-num">32</span> | low;
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    <span class="t-key">while</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%&quot;</span> SCNx64, &amp;now) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="40">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%016&quot;</span> PRIx64 <span class="t-str">&quot;\n&quot;</span>, <span class="t-fn">read_time</span>());
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5
+0000000000000006
+ffffffff
+0000000100000002
+fffffffe
+0000000100000001
+1fffffffd
+00000001fffffffe</samp></pre></figure></div></div></div>
+<p>Exactly this loop stands in the drivers of many chips. <code class="whole">volatile</code> would guarantee that all accesses take place, and in the right order. That the two halves fit together, it cannot guarantee.</p>
+</details><p>Save your program as <code>my-work/13-07/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-07 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-07 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-07#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">What remains?</span></h3><p>Write <code class="whole">ex5.c</code>, a small optimiser for accesses to memory. The input consists of these lines:</p>
+<table>
+<thead>
+<tr>
+  <th>Line</th>
+  <th>Means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">volatile x</code></td>
+  <td>the variable <code class="whole">x</code> is volatile. (All others are ordinary.)</td>
+</tr>
+<tr>
+  <td><code class="whole">read x</code></td>
+  <td>the program reads <code class="whole">x</code></td>
+</tr>
+<tr>
+  <td><code class="whole">write x</code></td>
+  <td>the program writes <code class="whole">x</code></td>
+</tr>
+<tr>
+  <td><code class="whole">call</code></td>
+  <td>a function in another file is called. It could read and change every variable.</td>
+</tr>
+</tbody>
+</table>
+<p>The program prints the lines of all accesses that <em>remain</em> in the machine code, with their numbers. The first line of the input has the number 1. The rules are:</p>
+<ul>
+<li>An access to a volatile variable always remains.</li>
+<li>A <code class="whole">read</code> of an ordinary variable falls away if its value is already known, from a <code class="whole">read</code> or <code class="whole">write</code> since the last <code class="whole">call</code>.</li>
+<li>A <code class="whole">write</code> to an ordinary variable falls away if there is a later <code class="whole">write</code> to the same variable, without a <code class="whole">call</code> in between.</li>
+<li><code class="whole">call</code> always remains. After it, no value is known any more.</li>
+</ul>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">volatile s
+</span><span class="ln" data-n="2">write a
+</span><span class="ln" data-n="3">write a
+</span><span class="ln" data-n="4">read a
+</span><span class="ln" data-n="5">write s
+</span><span class="ln" data-n="6">write s
+</span><span class="ln" data-n="7">call
+</span><span class="ln" data-n="8">read a
+</span><span class="ln" data-n="9">read a
+</span></code></pre></figure>
+<p>gives</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">3: write a
+</span><span class="ln" data-n="2">5: write s
+</span><span class="ln" data-n="3">6: write s
+</span><span class="ln" data-n="4">7: call
+</span><span class="ln" data-n="5">8: read a
+</span></code></pre></figure>
+<p>Variables have one small letter, and there are at most 200 lines.</p>
+
+<details class="hint"><summary>Hint</summary><p>A <code class="whole">write</code> can only be judged later. So first remember all lines, with a mark &quot;remains&quot;, and print at the end.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Remember two things for each letter: is its value known, and in which line was the last <code class="whole">write</code> that can still fall away?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { MAX_LINES = <span class="t-num">200</span>, LINE = <span class="t-num">20</span>, LETTERS = <span class="t-num">26</span>, NOWHERE = -<span class="t-num">1</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> line {
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> text[LINE];
+</span><span class="ln" data-n="9">    <span class="t-key">bool</span> remains;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">struct</span> variable {
+</span><span class="ln" data-n="13">    <span class="t-key">bool</span> is_volatile;
+</span><span class="ln" data-n="14">    <span class="t-key">bool</span> known;                 <span class="t-com">/* its value is in a register */</span>
+</span><span class="ln" data-n="15">    <span class="t-key">int</span> pending;                <span class="t-com">/* a write that can still fall away */</span>
+</span><span class="ln" data-n="16">};
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">forget_all</span>(<span class="t-key">struct</span> variable *variables)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; LETTERS; i++) {
+</span><span class="ln" data-n="21">        variables[i].known = <span class="t-key">false</span>;
+</span><span class="ln" data-n="22">        variables[i].pending = NOWHERE;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-com">/* Decides about line number i, and perhaps again about an earlier write. */</span>
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">look_at</span>(<span class="t-key">struct</span> line *lines, <span class="t-key">int</span> i, <span class="t-key">struct</span> variable *variables)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">char</span> what[LINE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="30">    <span class="t-key">char</span> name = <span class="t-str">&#x27;a&#x27;</span>;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(lines[i].text, <span class="t-str">&quot;call&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="33">        lines[i].remains = <span class="t-key">true</span>;
+</span><span class="ln" data-n="34">        <span class="t-fn">forget_all</span>(variables);
+</span><span class="ln" data-n="35">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(lines[i].text, <span class="t-str">&quot;%19s %c&quot;</span>, what, &amp;name) != <span class="t-num">2</span>
+</span><span class="ln" data-n="38">        || name &lt; <span class="t-str">&#x27;a&#x27;</span> || name &gt; <span class="t-str">&#x27;z&#x27;</span>) {
+</span><span class="ln" data-n="39">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-key">struct</span> variable *v = &amp;variables[name - <span class="t-str">&#x27;a&#x27;</span>];
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;volatile&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="45">        v-&gt;is_volatile = <span class="t-key">true</span>;
+</span><span class="ln" data-n="46">    } <span class="t-key">else</span> <span class="t-key">if</span> (v-&gt;is_volatile) {
+</span><span class="ln" data-n="47">        lines[i].remains = <span class="t-key">true</span>;
+</span><span class="ln" data-n="48">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;read&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="49">        lines[i].remains = !v-&gt;known;
+</span><span class="ln" data-n="50">        v-&gt;known = <span class="t-key">true</span>;
+</span><span class="ln" data-n="51">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="52">        <span class="t-key">if</span> (v-&gt;pending != NOWHERE) {
+</span><span class="ln" data-n="53">            lines[v-&gt;pending].remains = <span class="t-key">false</span>;
+</span><span class="ln" data-n="54">        }
+</span><span class="ln" data-n="55">        lines[i].remains = <span class="t-key">true</span>;
+</span><span class="ln" data-n="56">        v-&gt;pending = i;
+</span><span class="ln" data-n="57">        v-&gt;known = <span class="t-key">true</span>;
+</span><span class="ln" data-n="58">    }
+</span><span class="ln" data-n="59">}
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="62">{
+</span><span class="ln" data-n="63">    <span class="t-key">static</span> <span class="t-key">struct</span> line lines[MAX_LINES];
+</span><span class="ln" data-n="64">    <span class="t-key">struct</span> variable variables[LETTERS] = {{<span class="t-key">false</span>, <span class="t-key">false</span>, NOWHERE}};
+</span><span class="ln" data-n="65">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="66"> 
+</span><span class="ln" data-n="67">    <span class="t-fn">forget_all</span>(variables);
+</span><span class="ln" data-n="68">    <span class="t-key">while</span> (count &lt; MAX_LINES &amp;&amp; <span class="t-fn">fgets</span>(lines[count].text, LINE, stdin) != NULL) {
+</span><span class="ln" data-n="69">        lines[count].text[<span class="t-fn">strcspn</span>(lines[count].text, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="70">        <span class="t-fn">look_at</span>(lines, count, variables);
+</span><span class="ln" data-n="71">        count++;
+</span><span class="ln" data-n="72">    }
+</span><span class="ln" data-n="73">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="74">        <span class="t-key">if</span> (lines[i].remains) {
+</span><span class="ln" data-n="75">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d: %s\n&quot;</span>, i + <span class="t-num">1</span>, lines[i].text);
+</span><span class="ln" data-n="76">        }
+</span><span class="ln" data-n="77">    }
+</span><span class="ln" data-n="78">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="79">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>volatile s
+write a
+write a
+read a
+write s
+write s
+call
+read a
+read a
+3: write a
+5: write s
+6: write s
+7: call
+8: read a</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>read a
+write a
+read a
+write b
+call
+write b
+write b
+1: read a
+2: write a
+4: write b
+5: call
+7: write b</samp></pre></figure></div></div></div>
+<p>A real optimiser may do even more: it could leave out the write to a local variable at the end completely, because nobody will ever read it. Ours is careful: it assumes that somebody could.</p>
+</details><p>Save your program as <code>my-work/13-07/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-07 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-07 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-07#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">volatile</code> guarantee?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>that an access happens in one single step</span><span class="fb" hidden>This is what atomics are for.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>that each access in the source text also takes place in the machine code, in the same order among the volatile ones</span><span class="fb" hidden>Yes. This, and no more.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>that other threads see the value at once</span><span class="fb" hidden>C promises nothing of the kind.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Exactly these accesses, exactly in this order.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code>const volatile uint32_t *status</code> mean?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>a contradiction that the compiler refuses</span><span class="fb" hidden>Both words may stand together.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>the program may only read the place, and the hardware may change it</span><span class="fb" hidden>Yes. This is typical of a status register.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>the pointer must not be changed</span><span class="fb" hidden>For that, <code class="whole">const</code> would have to stand behind the <code class="whole">*</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">const</code> is about you, and <code class="whole">volatile</code> about the others.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Two threads count together with <code class="whole">volatile int n; n++;</code>. What is right?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It works, because each access goes to memory</span><span class="fb" hidden>Between loading and storing, the other thread can come in.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It works on a computer with only one processor</span><span class="fb" hidden>There, too, the system can switch between the threads at any moment.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>It is undefined behaviour, and counts get lost</span><span class="fb" hidden>Yes. One needs an atomic variable or a mutex.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">n++</code> consists of three steps, with or without <code class="whole">volatile</code>.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program only works if a normal local variable is made <code class="whole">volatile</code>. No hardware, no interrupt, no <code class="whole">longjmp</code>. What does this mean?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The compiler has a mistake</span><span class="fb" hidden>This is possible, but it is the last thing to suspect.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>There is probably undefined behaviour somewhere, and <code class="whole">volatile</code> only hides it</span><span class="fb" hidden>Yes. Look for it with the sanitizers.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Then it belongs there</span><span class="fb" hidden>You do not know why it helps. So you cannot know when it will stop helping.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A repair that nobody can explain is no repair.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>if (*status &amp; 1) a(); if (*status &amp; 2) b();</code> with a register that is reset by reading. What happens?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q7"> <span><code class="whole">b</code> is missed if both bits were set</span><span class="fb" hidden>Yes. The first read has reset the register.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span>Both are called, because <code class="whole">volatile</code> protects the value</span><span class="fb" hidden>It guarantees two reads, and the second one gives 0.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span>The compiler joins the two reads</span><span class="fb" hidden>With <code class="whole">volatile</code>, it must not do that.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Read once into a variable, and then test.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li><code class="whole">volatile</code> means: somebody else is looking. Each access takes place, and in this order among the volatile ones.</li>
+<li>It is needed for registers of the hardware, for flags from interrupts and signals, and with <code class="whole">longjmp</code>.</li>
+<li><code class="whole">const volatile</code>: I may only read, others may write.</li>
+<li>It does not keep the steps of <code class="whole">n++</code> together, does not order ordinary variables, and does not help with threads.</li>
+<li>Each access counts. Copy the value once, and then calculate with the copy.</li>
+<li>If it helps, and you do not know why, there is a mistake somewhere else.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>a register at an address</td>
+  <td><code>(*(volatile uint32_t *)0x40004400)</code></td>
+</tr>
+<tr>
+  <td>pointer to a status register</td>
+  <td><code>const volatile uint32_t *status</code></td>
+</tr>
+<tr>
+  <td>a flag from a signal handler</td>
+  <td><code>static volatile sig_atomic_t stop;</code></td>
+</tr>
+<tr>
+  <td>read once</td>
+  <td><code class="whole">uint32_t now = ticks;</code></td>
+</tr>
+<tr>
+  <td>wait with an end</td>
+  <td><code>for (int i = 0; i &lt; tries; i++) if (*status &amp; bit) ...</code></td>
+</tr>
+<tr>
+  <td>fix the order for the compiler</td>
+  <td><code>__asm__ volatile (&quot;&quot; : : : &quot;memory&quot;);</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p><code class="whole">volatile</code> takes away freedom from the compiler. The next chapter does the opposite: with <code class="whole">restrict</code>, you promise it something, so that it may do more. And you learn at last what <code class="whole">inline</code> really means.</p>
+
+<label class="tick read"><input type="checkbox" data-read="13-07-volatile"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="13-06-advanced-bitwise-work.html"><small>Previous</small>Advanced bitwise work</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
