@@ -50,9 +50,9 @@ second | 5032 | "Grace"
 
 Nobody can give this memory back any more.
 
-Four bytes do not matter. But if this line stands in a server and runs a thousand times per second, it is 350 megabytes a day.
+Four bytes do not matter. But if this line stands in a server and runs a thousand times per second, it is 4000 bytes per second, and about 350 megabytes a day.
 
-Mistakes with memory have one thing in common: they do not show in the place where they happen. That is why, in this chapter, there are two things that belong together: a simple question that prevents most of them, and tools that find the rest.
+Mistakes with memory have one thing in common: they do not show in the place where they happen. That is why you learn two things in this chapter: a simple question that prevents most of them, and tools that find the rest.
 
 ::: goals
 - Say for each piece of memory who owns it
@@ -84,10 +84,10 @@ char *copy_of(const char *text);
 void list_take(char *word);
 ```
 
-A `const` helps as well: a function with `const char *text` can hardly want to free the text. So `const` nearly always means "only borrowed".
+A `const` helps as well: a function with the parameter `const char *text` promises not to change the text, so nobody expects that it frees it. So `const` nearly always means "only borrowed".
 
 ::: mental-model The library book
-Whoever borrows a book gives it back undamaged, and does not throw it away. Whoever owns it may throw it away, but only once. If you give a book away, you have to say that it is a present. Otherwise, the other person thinks that it is borrowed, and nobody feels responsible for it.
+A piece of memory is like a book, and `free` means throwing it away. Whoever has only borrowed a book must not throw it away. The owner may, but only once. If you give a book away, you have to say that it is a present. Otherwise, the other person thinks that it is borrowed, and in the end nobody feels responsible for it.
 
 **Where this breaks down:** a book can be in only one place. A pointer can be copied as often as you like, and all the copies look the same. From the outside, you do not see which one is the owner.
 :::
@@ -141,7 +141,7 @@ READ of size 2 at 0x703682be0040 thread T0
 [...]
 ```
 
-GCC sees it in this short program. If the `free` stands in another function, it says nothing. And what would happen without any tool? Very often, the heap gives the second request the same place that has just become free. Then `message` suddenly says "nonsense". The message has changed, without anybody writing to it. Such effects can keep you busy for days.
+GCC sees it in this short program. If the `free` stands in another function, GCC often says nothing. (In the report of the sanitizer, only the name of the mistake, `heap-use-after-free`, and the lines of your program further down are important. The long numbers are addresses inside the processor.) And what would happen without any tool? Very often, the heap gives the second request the same place that has just become free. Then `message` suddenly says "nonsense". The message has changed, without anybody writing to it. Such effects can keep you busy for days.
 
 **3. Double free.** The same piece is given back twice:
 
@@ -176,11 +176,13 @@ start
 free(): double free detected in tcache 2
 ```
 
-Between the two calls, somebody else could have got the memory. Then the second `free` would give away *their* piece. glibc notices simple cases and stops the program. (`tcache` is the name of one of its internal lists.) You cannot rely on it.
+GCC says "used after free" here as well, since handing a dead address to `free` is also a way of using it.
 
-**4. Beyond the edge.** Somebody writes in front of or behind the piece. Directly next to your piece, the heap writes down what it needs for its work, such as the size. These notes are destroyed. The crash comes later, mostly in a `malloc` or `free` that has nothing to do with it.
+Why is it so bad? Between the two calls, another part of the program could have called `malloc` and got the same place. Then the second `free` would give back *its* piece, while it is still in use. The C library of Linux (glibc) notices simple cases and stops the program. (`tcache` is the name of one of its internal lists.) You cannot rely on it.
 
-This is a rule worth remembering: **if a program crashes inside `malloc` or `free`, the mistake is somewhere else.** The heap was damaged before.
+**4. Beyond the edge.** Somebody writes in front of or behind the piece, for example one byte too many because the end mark was forgotten. (You have seen the report of the sanitizer for it, `heap-buffer-overflow`, in [Dynamic memory](07-02-dynamic-memory.md).) Directly next to your piece, the heap writes down what it needs for its work, such as the size. These notes are destroyed. The crash comes later, mostly in a `malloc` or `free` that has nothing to do with it.
+
+This is a rule worth remembering: **if a program crashes inside `malloc` or `free`, the mistake was mostly made earlier, in another place.** The heap was damaged before, or the piece had already been freed.
 
 ```flow alt="A piece of memory in four questions. Has it been freed? Then using it is a use after free, and freeing it is a double free. Is the access inside its size? If not, it is beyond the edge. Does anybody still have its address? If not, it is a leak."
 Has the piece already been freed? -yes-> Using it is a *use after free*. Freeing it again is a *double free* [bad]
@@ -231,25 +233,25 @@ Grace
 ==150923== ERROR SUMMARY: 1 errors from 1 contexts (suppressed: 0 from 0)
 ```
 
-Read it from the bottom upwards:
+There is a lot of text here, but you need only three places. Read it from the bottom upwards. (A *block* is what we call a piece.)
 
 1. **`ERROR SUMMARY: 1 errors`**: is there anything at all? 0 is the goal. (Leaks are counted here only with `--leak-check=full`. So do not forget this option.)
 2. **`definitely lost: 4 bytes in 1 blocks`**: a real leak. This is what you have to repair.
-3. **`at ... malloc`, `by ... copy_of (leak.c:7)`, `by ... main (leak.c:17)`**: *where was the lost piece created?* This is the chain of calls. `copy_of` only does what it was asked to do, and creates every copy. So go on to its caller: `main`, line 17. There, you see *which* copy it was: the one of "Ada".
+3. **`at ... malloc`, `by ... copy_of (leak.c:7)`, `by ... main (leak.c:17)`**: *where was the lost piece created?* This is the chain of calls. In line 7, in `copy_of`, *every* copy is created, also those that are freed correctly. So this line does not help you. Go on to its caller: `main`, line 17. There, you see *which* copy it was: the one of "Ada".
 
 Valgrind says where the piece was *created*, and not where the `free` is missing. It cannot know that. You have to think about it yourself: who should have been the owner?
 
-The numbers in "total heap usage" are often larger than you expect: `printf` asks for a buffer of its own.
+The numbers in "total heap usage" are often larger than you expect. Here, there are 3 requests, although `copy_of` was called only twice. The third one, with 1024 bytes, comes from `printf`, which collects its output there. The library frees it by itself at the end.
 
 | Line in the report | Means |
 |---|---|
 | `definitely lost` | nobody has the address any more: a leak |
-| `indirectly lost` | was only reachable through something that is lost itself |
+| `indirectly lost` | its address is stored only in something that is lost itself, such as the words of a lost list of words |
 | `still reachable` | at the end, there was still a pointer to it. Mostly harmless. |
 | `Invalid read / write of size 4` | access outside, or after `free` |
-| `Conditional jump ... uninitialised value(s)` | a decision with a value that was never written |
+| `Conditional jump ... uninitialised value(s)` | a decision, such as an `if`, with a value that was never written |
 
-The **AddressSanitizer** finds the same leaks when the program ends, and it is much faster. Valgrind can also find uninitialised values. Use both. (On other systems, there are further tools of this kind, such as `dmalloc`, a library that replaces the functions of the heap by checking versions.)
+The **AddressSanitizer** finds the same leaks when the program ends, and it is much faster. Valgrind can also find uninitialised values. Use both. (There are further tools of this kind, such as `dmalloc`. This is a library with its own versions of `malloc` and `free`, which check for mistakes.)
 
 ## One way out for everything [Core]
 
@@ -305,16 +307,16 @@ notnotnot
 It has four parts:
 
 1. At the top, **all pointers get `NULL`**.
-2. If something fails, `goto cleanup;`.
-3. At the end, **everything** is freed, in the opposite order. What was never requested is `NULL`, and `free(NULL)` does nothing.
-4. A variable `ok` says whether it worked. It becomes `true` only in the last line.
+2. If something fails, `goto cleanup;`. It jumps to the line `cleanup:`, which is only a mark, a *label*. If everything goes well, the program simply walks past this mark and runs the lines below it, too.
+3. Below the label, **everything** is freed. What was never requested is `NULL`, and `free(NULL)` does nothing. One usually frees in the opposite order, the last piece first, because later pieces may need earlier ones. (Here, it would not matter.)
+4. A variable `ok` says whether it worked. It becomes `true` only when all the work has been done, directly before the label.
 
 So there is only one place at which things are given back, and it is right for *every* case. You find this form in the Linux kernel thousands of times.
 
 ::: in-firmware The leak that waits for months
-A device in a cellar runs for ten years without being switched off. A leak of 20 bytes per hour does not show in any test. After four months, 60 KB are used up, and the device stops. Nobody can explain it, and after switching it off and on again, everything works. For another four months.
+A device in a cellar runs for ten years without being switched off. A leak of 20 bytes per hour does not show in any test. After four months, 60 KB are used up, and the device stops. Nobody can explain it, and after switching it off and on again, everything works. For another four months. (After switching it on, the heap is empty again.)
 
-That is why, in long tests, one measures how much of the heap is free, and looks at whether this number goes down. And it is the reason why many devices ask for memory only once, at the start.
+That is why, in long tests, one lets the program count how much memory from the heap is in use, and looks at whether this number keeps growing. (You will see a simple way at the end of this chapter.) And it is the reason why many devices ask for memory only once, at the start.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -357,7 +359,7 @@ int main(void)
 
 **Fixed:** first a loop with `free(words[i])`, and then `free(words)`.
 
-**How to avoid it:** for each kind of data that consists of several pieces, write a function `..._free` of its own. For every `malloc` in the function that creates it, there is a `free` in the one that destroys it.
+**How to avoid it:** for each kind of data that consists of several pieces, write two functions, for example `words_new` and `words_free`. For every `malloc` in the first one, there must be a `free` in the second one.
 :::
 
 ::: mistake Freeing what is only borrowed
@@ -401,14 +403,14 @@ int main(void)
 
 **Fixed:** remove the `free` in `length_of`. It has only borrowed the text.
 
-**How to avoid it:** a parameter `const char *text` would have made it clear. And: whoever creates it, frees it. Exceptions are written in the comment.
+**How to avoid it:** a parameter `const char *text` would have made it clear. And as a rule: whoever has created a piece, or has been given it by a function such as `copy_of`, frees it. A function that only gets a pointer as a parameter does not, unless its comment says so.
 :::
 
 Some shorter ones:
 
 - **Reading something out of a piece that has just been freed.** `free(words); count = strlen(words[0]);` is a use after free, even if only one line lies in between.
 - **Setting only one of several pointers to `NULL`.** The copies still point to the old place.
-- **`return` in the middle.** Between `malloc` and the `return`, there is no `free`.
+- **An early `return`.** If a function ends in the middle, for example because of an error, it never reaches the `free` further down.
 - **Trusting a program because it "runs".** Run it once with Valgrind before you hand it on. It costs a minute.
 
 ::: wondering
@@ -420,7 +422,7 @@ Some shorter ones:
 :::
 
 ::: tip Write the owner into the name
-In many projects, the names say it: functions with `_new`, `_create` or `_dup` give something away that you have to free. `_free` or `_destroy` take it. `_get` only lends. If you keep to this, everybody can read from the call alone who is responsible.
+In many projects, the names say it: functions with `_new`, `_create` or `_dup` give something away that you have to free. `_free` or `_destroy` take it. With `_get`, you only borrow something. If you keep to this, everybody can read from the call alone who is responsible.
 :::
 
 ::: bug-story A little memory for each ambulance
@@ -433,7 +435,7 @@ The report adds that such a mistake would probably not have been found by the us
 
 ## Looking for leaks in the running program [Deeper]
 
-Valgrind reports at the end. But what about a program that never ends? You can count it yourself. For testing, call two functions of your own in place of `malloc` and `free`, which keep a tally:
+Valgrind reports at the end. But what about a program that never ends? You can count it yourself. For testing, call two functions of your own in place of `malloc` and `free`, which count the pieces:
 
 ```c file=tally.c
 #include <stdio.h>
@@ -482,7 +484,7 @@ If this number is the same before and after an action, for example before and af
 
 - "Still reachable" can also be a leak in the broader sense: a list that grows and grows, and in which nobody ever deletes anything. All of it is reachable, and still the memory fills up. No tool can recognise this for certain.
 - AddressSanitizer puts freed pieces into a *quarantine* for a while and does not give them out again at once. That is why it finds uses after `free` so well. If very much is freed in between, a mistake can escape it.
-- GCC knows the attribute `__attribute__((malloc(free_function, 1)))`. With it, you can say that the result of a function has to be given to a certain function. Then `-fanalyzer` finds some leaks already when compiling.
+- With the option `-fanalyzer`, GCC looks for leaks and other mistakes already when compiling, by following the paths through a function. For functions of your own, you can help it. If you write `__attribute__((malloc(words_free, 1)))` in front of the prototype of `words_new`, GCC knows that the result has to be given to `words_free`, as its first argument.
 - `valgrind --track-origins=yes` also shows where an uninitialised value came from. `--error-exitcode=1` makes it usable in automatic tests.
 - On Linux, the environment variable `MALLOC_PERTURB_=165` makes glibc fill new and freed memory with a pattern. Then mistakes show earlier, without any tool.
 
@@ -545,7 +547,7 @@ Which number can no longer be reached after `a = b;`?
 :::
 
 ::: hint
-Directly before a pointer loses its value, its target must have been given back, if nobody else owns it.
+In `a = b;`, the pointer `a` loses the address of the 1. So call `destroy` for it before that.
 :::
 
 ::: solution
@@ -599,7 +601,7 @@ lost: 0
 :::
 
 ::: exercise 2 Complete the replacement
-`set_text` should replace a text on the heap by a copy of a new one, and free the old one. `*text` may be `NULL`. If there is no memory, the old text stays, and the function hands back `false`. It must also work if `new_text` *is* the old text. Save the program as `ex2.c`, and complete the function.
+`set_text` should replace a text on the heap by a copy of a new one, and free the old one. `*text` may be `NULL`. If there is no memory, the old text stays, and the function hands back `false`. It must also work if `new_text` *is* the old text. Save the program as `ex2.c`, and complete the function. It should print `final version`.
 
 ```c file=ex2-starter.c starter
 #include <stdbool.h>
@@ -632,7 +634,7 @@ In which order do the three steps come: copy the new one, free the old one, stor
 :::
 
 ::: hint
-If you free first, `new_text` is dead in the third call. So first copy, then free.
+In the third call, `new_text` is the same address as `*text`. If you free first, there is nothing left that you could copy. So first copy, then free.
 :::
 
 ::: solution
@@ -781,7 +783,7 @@ Write a function `char **split(const char *line, char separator, size_t *count)`
 
 For `"red;green;;blue"`, there are 4 fields, and one of them is empty. An empty line has *one* empty field. If there is no memory, everything requested so far is given back, and the result is `NULL`.
 
-The program prints for both lines the number and the fields:
+In `main`, call `split` for the two texts `"red;green;;blue"` and `""`, with `';'` as the separator. For each one, print the number of fields and the fields:
 
 ```
 4: [red] [green] [] [blue]
@@ -882,7 +884,7 @@ Write a small checker that finds leaks and double frees *without* Valgrind. It k
 - `void my_free(void *p, int line)` looks for the address. If it is there, it is freed and crossed out. If not, it prints `line 12: not in use` and does *not* free.
 - `void report(void)` prints for each piece that is still there: `line 7: 20 bytes lost`.
 
-A fixed list with 100 places is enough. The line number comes from the caller. The compiler puts it in if you write `__LINE__`.
+A fixed list with 100 places is enough. The line number comes from the caller. For this, C has the word `__LINE__` (with two underscores on each side). The compiler replaces it by the number of the line in which it stands.
 
 Test it with this `main`. The line numbers must fit to *your* file, so write everything that is new *below* `main`, also your arrays, and change nothing above it. Then the output is the one below.
 
@@ -919,7 +921,7 @@ Three `static` arrays with the same index: addresses, sizes and lines. An addres
 :::
 
 ::: hint
-With `my_malloc`, look for the first free place. If there is none, print a warning. And think of `my_free(NULL, ...)`: like `free(NULL)`, it does nothing.
+With `my_malloc`, look for the first free place. If there is none, print a warning, and hand back the memory all the same. It is only not noted down. And think of `my_free(NULL, ...)`: like `free(NULL)`, it does nothing.
 :::
 
 ::: solution

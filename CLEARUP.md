@@ -140,7 +140,7 @@ Part 10 has clear text already, and its missing diagrams are done. Go on with 11
 - [x] 07-01-how-memory-behaves (2)
 - [x] 07-02-dynamic-memory (1)
 - [x] 07-03-growing-memory-safely (1)
-- [ ] 07-04-ownership-and-memory-bugs (1)
+- [x] 07-04-ownership-and-memory-bugs (1)
 - [ ] 07-05-the-stack-up-close (2)
 - [ ] 07-06-how-a-heap-works (2)
 - [ ] 07-07-alignment (2)
