@@ -18,10 +18,15 @@ Open them in a browser. The colours and sizes are in the <style> of each file.
 2. **Memory block.** A new block type for 07-01, 07-05 and 07-06 (they use grey `layers` rows now).
    Stack is always blue, heap always orange, everything static grey. "Grows down", "grows up",
    and arrows from code to its place. In 07-02, also an arrow from `p` in the stack to its bytes.
-3. Document both in KIT.md (its Design section still says: one accent, no tints). Commit before, then
+3. **Every other kind of diagram gets the same style** (confirmed by the reader): the `layers` that stay,
+   `timeline`, and the `memory-diagram` tables with their arrows. Same soft fills, thin outlines,
+   dark arrows, and the same meaning of the colours: blue question or stack, orange heap, grey
+   neutral, red wrong, green right. New types follow it, too. The style is in build.py and
+   style.css, so Part 10 and all later parts get it as well.
+4. Document all of it in KIT.md (its Design section still says: one accent, no tints). Commit before, then
    selftest, check all chapters, look at the pages in light, dark and at phone width, commit.
-4. Show the reader 10-03 and 07-01 as real pages.
-5. Later, when a chapter needs them: an **array strip** (boxes in a row with markers such as low,
+5. Show the reader 10-03 and 07-01 as real pages, and one page with a `memory-diagram` (06-02).
+6. Later, when a chapter needs them: an **array strip** (boxes in a row with markers such as low,
    middle, high) and a **message diagram** (who sends what to whom, from top to bottom, for example
    the router story in 10-08). Make one sample of each and show it before using it in the book.
 
