@@ -20,8 +20,7 @@ compiler. Chapter 2 shows you how to get one on Windows, Mac or Linux, step by s
 
 ## What's inside
 
-**Small programs that you can copy and run.** You always see what they print,
-and every output comes from a real run.
+**Small programs that you can copy and run.** You always see what they print.
 
 ![A first C program with the commands to run it and its output, in dark mode](docs/images/first-program.png)
 
@@ -67,3 +66,17 @@ Short on time? Turn on **Core only** at the top of the page, and the book hides 
 | 20 | Good practice | planned |
 
 119 of 269 chapters are ready.
+
+## Can you trust it?
+
+The programs and their outputs are checked by a script with a real compiler, so what you see is what
+you should get. The text is written with the help of AI, and the true stories are based on
+public sources. Mistakes can still slip through. If you find one, please tell me.
+
+## Found a mistake, or something unclear?
+
+[Open an issue](https://github.com/shabharishsj/c-book/issues) and say which chapter it's in.
+"I didn't understand this part" is useful feedback too.
+
+If you'd like to change something yourself, read [AGENTS.md](AGENTS.md) first. In short: edit the
+files in `content`, not the ones in `html`.
