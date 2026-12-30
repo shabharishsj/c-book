@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 04-12** (Bitwise basics), after the newbie review of 04-11 (drafted, passes the check).
+**Write 04-13** (How floating point works), after the newbie review of 04-12 (drafted, passes the check).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 The thermostat project of 04-99 starts from the solution of 03-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 04-12, Voyager 2, one flipped bit, 2010: planetary.org/articles/2492, jpl.nasa.gov/news/engineers-diagnosing-voyager-2-data-system-update
 - 04-11, the Indiana pi bill, 1897: mathworld.wolfram.com/IndianaPiBill.html, secure.in.gov/library/files/Pi_Bill.pdf
 - 04-10, the precedence of &: Ritchie, csapp.cs.cmu.edu/2e/docs/chistory.html
 - 04-09, Ariane 5 flight 501, 4 June 1996: inquiry board report, csapp.cs.cmu.edu/2e/docs/ariane5rep.html
@@ -310,7 +311,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Note: From here on, also show -Wconversion and -Wshadow.
 - 04-09-safe-conversions | Safe conversions | reviewed
 - 04-10-order-in-expressions | Order in expressions | reviewed
-- 04-11-values-and-constants | Values and constants | todo
+- 04-11-values-and-constants | Values and constants | reviewed
 - 04-12-bitwise-basics | Bitwise basics | todo
 - 04-13-how-floating-point-works | How floating point works | todo
 - 04-14-strange-floating-point-values | Strange floating point values | todo

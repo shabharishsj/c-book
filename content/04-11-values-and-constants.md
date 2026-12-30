@@ -196,7 +196,7 @@ normal
 
 `case MEDIUM:` tells a reader much more than `case 1:`. (`enum` can do more than this. In [Part 8](08-04-enums-and-flags.md), you will make types of your own with it.)
 
-By tradition, the names of constants consist of capital letters, with underscores between the words. Then everybody sees in the middle of the code: this is not a variable.
+By tradition, the names of constants consist of capital letters, with underscores between the words. Then everybody sees in the middle of the code: this is not a variable. A `const` *is* a variable, only one that does not change, so in this book its name keeps small letters.
 
 ## #define: text that is replaced [Core]
 
@@ -220,7 +220,7 @@ int main(void)
 Lumiere: 456.00
 ```
 
-A line that begins with `#`, you know from `#include`. Such lines are not for the compiler proper, but for a step that comes before it, the **preprocessor**. It works only on the *text* of your program. `#define SEATS 48` tells it: "From here on, replace the word `SEATS` by `48`, everywhere outside of quotes."
+A line that begins with `#`, you know from `#include`. Such lines are not for the compiler proper, but for a step that comes before it, the **preprocessor**. It works only on the *text* of your program. `#define SEATS 48` tells it: "From here on, replace the word `SEATS` by `48`, everywhere outside of quotes." (Only the whole word is replaced. `SEATS_PER_ROW` would stay as it is.)
 
 ```flow alt="Your source code goes through the preprocessor, which replaces SEATS by 48 as text. Only then does the compiler see it."
 your source code -> preprocessor: SEATS becomes 48 -> compiler sees 48 * 9.50
@@ -240,7 +240,7 @@ There is much more to macros. They are the topic of [Part 9](09-10-macros.md).
 | Kinds of values | all | whole numbers (`int`) | all |
 | Has a type, follows the rules of scope | yes | yes | **no**, it is only text |
 | Is a real constant for the compiler | **not in C17** | yes | yes |
-| GCC shows its name in messages | yes | yes | often only the value |
+| The debugger knows its name (Part 5) | yes | yes | often not |
 
 What does "a real constant" mean? At some places, C needs a value that is known while the program is *translated*. That is called a **constant expression**. You know one such place: the labels in a `switch`. And there, a `const` variable is not good enough:
 
@@ -277,7 +277,7 @@ So this is a simple rule for choosing:
 
 1. A whole number that is fixed, such as a number of seats: **`enum`**.
 2. A fixed `double`, or a value that is known only at run time: **`const`**.
-3. **`#define`** when nothing else works, or when the project does it that way.
+3. **`#define`** when nothing else works, for example for texts, or when the project does it that way. For the ticket price in `define.c`, a `const double` would have been the better choice.
 
 In C23, there is a fourth way that combines all advantages, `constexpr`. It is in [Part 13](13-18-c23-new-keywords.md).
 
@@ -339,7 +339,7 @@ define-semicolon.c:10:8: note: to match this ‘(’
 
 **What you see:** strange messages in lines that look perfectly right.
 
-**Why:** the `;` belongs to the replaced text. Line 7 becomes `int free_seats = 48; - 31;`. That is even correct C, but with a wrong value. And line 10 becomes `if (free_seats < 48;) {`.
+**Why:** the `;` belongs to the replaced text. Line 7 becomes `int free_seats = 48; - 31;`. These are two statements: a declaration with a wrong value, and the lonely expression `- 31`, which has no effect. And line 10 becomes `if (free_seats < 48;) {`.
 
 **Fixed:** `#define SEATS 48`
 
@@ -375,9 +375,9 @@ int main(void)
 Some shorter ones:
 
 - **`#define SEATS = 48`.** The `=` becomes part of the text, too.
-- **`const int n;` without a value.** In a function, it contains something undefined, and you can never repair it.
+- **`const int n;` without a value.** It then has no value you may read, and because it is `const`, you cannot give it one later either.
 - **Names that are only the number.** `#define FORTY_EIGHT 48` helps nobody. What will you do when it becomes 72?
-- **Changing a `const` with a trick.** There are ways, with a cast and an address. The behaviour is then undefined.
+- **Changing a `const` with a trick.** With an address, one can get around the check of the compiler. If you do that, the behaviour is undefined.
 
 ::: wondering
 **Is a program with `const` faster?** Rarely. The compiler usually sees by itself that a variable does not change. `const` is for people.
@@ -399,7 +399,7 @@ By chance, a professor of mathematics, Clarence Waldo, was in the building that 
 
 ## Constant expressions in detail [Deeper]
 
-These are the places at which C17 requires a constant expression for a whole number: `case` labels, the values in an `enum`, the size of a fixed array, the number of bits in a bit-field, and the condition of `_Static_assert`.
+These are the places at which C17 requires a constant expression for a whole number: `case` labels, the values in an `enum`, the condition of `_Static_assert`, and some sizes that you will meet with arrays in Part 5 and with bit-fields in Part 8.
 
 The last one is useful. It is an `assert` that is checked while the program is *translated*. If the condition is false, there is no program:
 
@@ -505,7 +505,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the time table
-Save this program as `ex2.c`. Complete the `enum`, so that every constant is calculated from the one before it, and use the names in `main` in place of the question marks. There must be no number in `main` except the 0 of `return`.
+Save this program as `ex2.c`. Complete the `enum`: add the given numbers that are missing, and then *calculate* the seconds of an hour, a day and a week from the others. Use the names in `main` in place of the question marks. There must be no number in `main` except the 0 of `return`.
 
 ```c file=ex2-starter.c starter
 #include <stdio.h>

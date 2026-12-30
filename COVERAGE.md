@@ -152,10 +152,10 @@ Before finishing a chapter, check its text against its lines here and update the
 04-10 | reviewed | unsequenced evaluation
 04-10 | reviewed | comma operator
 04-10 | reviewed | every operator collected in one table
-04-11 | todo | lvalues and values
-04-11 | todo | constants: const, enum, #define first look
-04-11 | todo | constant expressions
-04-11 | todo | why a const variable is not a constant expression in C17
+04-11 | reviewed | lvalues and values
+04-11 | reviewed | constants: const, enum, #define first look
+04-11 | reviewed | constant expressions
+04-11 | reviewed | why a const variable is not a constant expression in C17
 04-12 | todo | simple bitwise operators
 04-12 | todo | shifts and their limits
 04-12 | todo | masks in hex or with shifts
