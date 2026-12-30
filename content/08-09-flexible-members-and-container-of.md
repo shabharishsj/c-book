@@ -65,7 +65,7 @@ What is it good for? With `char *text`, you could do the same thing:
 | pieces of memory | two: structure and text | one |
 | `malloc` and `free` | two each, in the right order | one each |
 | in memory | in two places | one behind the other, good for the cache |
-| changing the length | only move the text | `realloc` of the whole structure |
+| changing the length | `realloc` only for the text | `realloc` for everything, and the address of the structure can change |
 | on the stack, in an array | possible | not sensible |
 | copy with `=` | copies the address | copies *nothing* of the text |
 
@@ -78,7 +78,7 @@ length | 5000 | 27
 text | 5008 | "Come home, dinner is ready."
 ```
 
-As a function, with a check against overflow in the calculation:
+As a function, with a check against overflow in the calculation. (`sizeof *n` while `n` is still `NULL` is not a mistake: `sizeof` looks only at the type, and nothing is read.)
 
 ```c file=numbers.c
 #include <stdint.h>
@@ -161,6 +161,8 @@ struct person {
     struct link link;       /* the hook on which the person hangs in a list */
 };
 ```
+
+(In `struct link link;`, the first `link` is the name of the type, and the second one that of the member. They are in separate lists of names, so they do not disturb each other. In `offsetof(struct person, link)`, the *member* is meant.)
 
 The functions of the list know only `struct link`. They do not care where it is built in. But if you go through the list, you get the addresses of *hooks*, and want to have *persons*.
 
@@ -359,7 +361,7 @@ WRITE of size 6 at 0x76cf2b7e0014 thread T0
 [...]
 ```
 
-**What you see:** it works. The sanitizer reports a write access behind the block.
+**What you see:** it works. GCC warns, and the sanitizer reports a write access behind the block. (The names with `__builtin_` in the warning are the compiler's own versions of `strcpy` and `printf`. It has chosen faster ones.)
 
 **Why:** `sizeof *m` is 4, only the `length`. The six characters are written behind the memory that belongs to you.
 
@@ -413,7 +415,7 @@ Some shorter ones:
 
 - **Calculating without `(char *)`**: `l - offsetof(...)`. With a `struct link *`, C calculates in steps of 8 bytes. You land somewhere completely different.
 - **Naming the wrong member in `container_of`.** If a structure has two hooks, each list needs its own one.
-- **`container_of(NULL, ...)`** does not give `NULL`, but an address a little before it. First check whether the hook is `NULL`.
+- **`container_of(NULL, ...)`** does not give `NULL`, but some impossible address (except if the hook is the first member). First check whether the hook is `NULL`.
 - **Freeing the hook in place of the structure.** `free` needs the address that came from `malloc`, so that of the person.
 - **`char text[1];` at the end**, as in very old programs. See the story below.
 
@@ -426,7 +428,7 @@ Some shorter ones:
 :::
 
 ::: tip Let GCC guard the array
-Newer compilers know an annotation with which one links an array and its counter: `int items[] __attribute__((counted_by(count)));` (GCC from version 15 on, and new versions of Clang). Then the sanitizer can also find an access beyond the end of a flexible array. It is an extension, but a useful one.
+Newer compilers know an additional note with which one links an array to its counter. In the round brackets stands the name of the member with the number of elements: `int items[] __attribute__((counted_by(count)));` (GCC from version 15 on, and new versions of Clang). Then the sanitizer can also find an access beyond the end of a flexible array. It is an extension, but a useful one.
 :::
 
 ::: bug-story The one that was too much
@@ -466,12 +468,12 @@ sizeof 8, data at 5
 
 The array uses the padding at the end. So with `sizeof(struct packet) + n`, you request up to three bytes too many. That is harmless. But if you *send* the packet, the length is `offsetof(struct packet, data) + n`, otherwise three strange bytes would go with it.
 
-If you want to calculate the size exactly: at least `sizeof(struct packet)`, and at least `offsetof(struct packet, data) + n`, whichever is larger.
+For `malloc`, stay with `sizeof(struct packet) + n`. The few bytes too many are worth the simple formula.
 
 ## The exact rules [Expert]
 
 - A structure with a flexible array member may not itself be the element of an array, and not the member of another structure. GCC allows some of it as an extension, and warns with `-Wpedantic`.
-- As a local variable without extra memory, such a structure is allowed, but accessing the array is undefined. An initialiser for the array, `= {3, {1, 2, 3}}`, is an extension of GCC for `static` variables.
+- As a local variable without extra memory, such a structure is allowed, but accessing the array is undefined. For `static` variables, GCC allows start values for the array, `static struct row r = {3, {1, 2, 3}};`, and then provides the memory for it. This is an extension.
 - If the array is used, it behaves as though it had as many elements as fit into the memory of the object, without the structure becoming larger than it.
 - `[0]` is not allowed in standard C. `[1]` with an access beyond it is undefined behaviour.
 - `offsetof` with a member of a nested structure is allowed: `offsetof(struct person, link.next)`.
@@ -905,7 +907,7 @@ all:  Ulysses Moby Dracula Emma
 lent: Emma Dracula
 ```
 
-Do without `malloc`. Try `list_remove` for the first, the last and a missing element with `assert`.
+Do without `malloc`. Test `list_remove` beforehand, in a function of its own with a small list, with `assert`: the first, the last and a missing element.
 
 ::: hint
 For removing, an elegant way is a pointer to the *pointer* that leads to the element: `for (struct link **p = first; *p != NULL; p = &(*p)->next)`.

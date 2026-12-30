@@ -1,9 +1,9 @@
 # Progress
 
 ## Next step
-**Review 08-09 and 08-10** (drafted, both pass the check), then write the Part 8 wrap-up 08-99.
+**Review 08-10 and 08-99** (drafted, both pass the check), browser check and tables for Part 8, then write 09-01.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
-07-99 is a hex dump tool (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
+07-99 is a hex dump tool (stand-alone). The next thermostat (v5, 09-99) starts from the solution of 08-99. No warm-up; include true stories.
 
 ## Approvals and feedback
 - 2026-12-30: "Keep performing your work until we hit the usage limit": several chapters in a row are
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 08-99, Brooks on flow charts and tables, The Mythical Man-Month, 1975: en.wikiquote.org/wiki/Fred_Brooks, web.eecs.umich.edu/~weimerw/2018-481/readings/mythical-man-month.pdf
 - 08-10, Bonwick's slab allocator, 1994 (read in the paper): www.rcs.uwaterloo.ca/papers/slab.pdf, sections 2, 3 and 6.3
 - 08-09, the kernel replaces zero-length and one-element arrays, 2020-23: github.com/KSPP/linux/issues/79, android-kvm.googlesource.com/linux/+/5224f79096170bf7b92cc8fe42a12f44b91e5f62
 - 08-08, OpenSSL 1.1.0 makes its structures opaque, 2016: wiki.openssl.org/index.php/1.1_API_Changes, mta.openssl.org/pipermail/openssl-dev/2016-September/008530.html, issues.apache.org/jira/browse/HADOOP-14597
@@ -555,7 +556,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 08-06-struct-layout | Struct layout | reviewed
 - 08-07-bit-fields | Bit fields | reviewed
 - 08-08-hiding-the-details | Hiding the details | reviewed
-- 08-09-flexible-members-and-container-of | Flexible members and container of | todo
+- 08-09-flexible-members-and-container-of | Flexible members and container of | reviewed
 - 08-10-memory-pools | Memory pools | todo
   - Note: Structs come before memory pools.
 - 08-99 Part 8 wrap-up - todo

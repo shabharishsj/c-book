@@ -1,0 +1,1057 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hiding the details - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="08-08" data-slug="08-08-hiding-the-details">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 8: Custom types <i>/</i> <b>Hiding the details</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 08-08</p>
+<h1>Hiding the details</h1>
+<p>You have been using a structure for a long time without noticing it. Do you remember <code>fgets(line, sizeof line, stdin)</code>? And <code class="whole">fprintf(stderr, ...)</code>? <code class="whole">stdin</code> and <code class="whole">stderr</code> are pointers. To what?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">what-is-file.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    FILE *where = stderr;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;stderr is a pointer to something with %zu bytes\n&quot;</span>, <span class="t-key">sizeof</span> *where);
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic what-is-file.c -o what-is-file</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic what-is-file.c -o what-is-file">Copy</button></div><div class="cmd"><code>./what-is-file</code><button type="button" class="copy" data-copy="./what-is-file">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp>stderr is a pointer to something with 216 bytes</samp></pre></figure></div></div></div>
+<p><code class="whole">FILE</code> is a structure, with buffers, positions, flags and much more. On a different system, it looks completely different. And you did not have to know anything about it! You have simply handed the pointer on to functions that know their way around.</p>
+<p>This is not negligence, but the most successful idea in the design of large programs: <strong>whoever uses a thing should not have to know its inside, and best of all should not be <em>able</em> to look inside.</strong> Here is how to build something like this yourself.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Know what an incomplete type is, and what one can do with it</li>
+<li>Write a type whose inside only its own functions know</li>
+<li>Let a structure point to its own type, and build a chain with it</li>
+<li>Decide which types are worth hiding</li>
+</ul>
+</section>
+
+<h2 id="a-type-that-is-only-half-known">A type that is only half known</h2>
+<p>One may announce a structure without saying what is in it:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">struct</span> counter;
+</span></code></pre></figure>
+<p>From here on, the compiler knows: there is a structure with the tag <code class="whole">counter</code>. More it does not know. This is called an <strong>incomplete type</strong>. What can one do with it?</p>
+<table>
+<thead>
+<tr>
+  <th>Allowed</th>
+  <th>Not allowed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">struct counter *c;</code> a pointer to it</td>
+  <td><code class="whole">struct counter c;</code> a variable</td>
+</tr>
+<tr>
+  <td>hand over and store the pointer</td>
+  <td><code class="whole">c-&gt;value</code> access a member</td>
+</tr>
+<tr>
+  <td>declare functions with it</td>
+  <td><code class="whole">sizeof(struct counter)</code></td>
+</tr>
+</tbody>
+</table>
+<p>You can explain it to yourself if you ask: does the compiler have to know the <em>size</em> or the <em>inside</em> for it? Every address has 8 bytes, no matter what lies there. But for a variable, it would have to reserve memory, and how much?</p>
+<p>If you try it anyway, you see messages that you should recognise:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">incomplete.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> counter;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">struct</span> counter c;
+</span><span class="ln" data-n="8">    <span class="t-key">struct</span> counter *p = NULL;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    p-&gt;value = <span class="t-num">5</span>;
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu\n&quot;</span>, <span class="t-key">sizeof</span> *p);
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>incomplete.c: In function ‘main’:
+incomplete.c:7:20: error: storage size of ‘c’ isn’t known
+    7 |     struct counter c;
+      |                    ^
+incomplete.c:10:6: error: invalid use of undefined type ‘struct counter’
+   10 |     p-&gt;value = 5;
+      |      ^~
+incomplete.c:11:28: error: invalid application of ‘sizeof’ to incomplete type ‘struct counter’
+   11 |     printf(&quot;%zu\n&quot;, sizeof *p);
+      |                            ^
+incomplete.c:7:20: warning: unused variable ‘c’ [-Wunused-variable]
+    7 |     struct counter c;
+      |                    ^</samp></pre></figure></div></div></div>
+<p>&quot;storage size isn't known&quot;, &quot;undefined type&quot;, &quot;incomplete type&quot;: all three mean the same. The compiler has seen only the name, and not the description.</p>
+
+<h2 id="a-type-with-a-locked-door">A type with a locked door</h2>
+<p>What looks like a restriction is the trick. If the user of a type sees only the announcement, they <em>cannot</em> get at the inside. The compiler watches over it. In this program, everything above the line belongs to the user, and everything below it to the maker:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">counter.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* ---- what everybody may know ---- */</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> counter;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> counter *<span class="t-fn">counter_new</span>(<span class="t-key">int</span> limit);        <span class="t-com">/* NULL if there is no memory */</span>
+</span><span class="ln" data-n="9"><span class="t-key">void</span> <span class="t-fn">counter_free</span>(<span class="t-key">struct</span> counter *c);
+</span><span class="ln" data-n="10"><span class="t-key">void</span> <span class="t-fn">counter_click</span>(<span class="t-key">struct</span> counter *c);
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">counter_value</span>(<span class="t-key">const</span> <span class="t-key">struct</span> counter *c);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* ---- the user ---- */</span>
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">struct</span> counter *visitors = <span class="t-fn">counter_new</span>(<span class="t-num">3</span>);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (visitors == NULL) {
+</span><span class="ln" data-n="20">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="23">        <span class="t-fn">counter_click</span>(visitors);
+</span><span class="ln" data-n="24">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, <span class="t-fn">counter_value</span>(visitors));
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="27">    <span class="t-fn">counter_free</span>(visitors);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-com">/* ---- the inside, only for the maker ---- */</span>
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">struct</span> counter {
+</span><span class="ln" data-n="34">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="35">    <span class="t-key">int</span> limit;
+</span><span class="ln" data-n="36">};
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-key">struct</span> counter *<span class="t-fn">counter_new</span>(<span class="t-key">int</span> limit)
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    <span class="t-key">struct</span> counter *c = <span class="t-fn">calloc</span>(<span class="t-num">1</span>, <span class="t-key">sizeof</span> *c);
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-key">if</span> (c != NULL) {
+</span><span class="ln" data-n="43">        c-&gt;limit = limit;
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-key">return</span> c;
+</span><span class="ln" data-n="46">}
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48"><span class="t-key">void</span> <span class="t-fn">counter_free</span>(<span class="t-key">struct</span> counter *c)
+</span><span class="ln" data-n="49">{
+</span><span class="ln" data-n="50">    <span class="t-fn">free</span>(c);
+</span><span class="ln" data-n="51">}
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53"><span class="t-key">void</span> <span class="t-fn">counter_click</span>(<span class="t-key">struct</span> counter *c)
+</span><span class="ln" data-n="54">{
+</span><span class="ln" data-n="55">    <span class="t-key">if</span> (c-&gt;value &lt; c-&gt;limit) {
+</span><span class="ln" data-n="56">        c-&gt;value++;
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">}
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60"><span class="t-key">int</span> <span class="t-fn">counter_value</span>(<span class="t-key">const</span> <span class="t-key">struct</span> counter *c)
+</span><span class="ln" data-n="61">{
+</span><span class="ln" data-n="62">    <span class="t-key">return</span> c-&gt;value;
+</span><span class="ln" data-n="63">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic counter.c -o counter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic counter.c -o counter">Copy</button></div><div class="cmd"><code>./counter</code><button type="button" class="copy" data-copy="./counter">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 2 3 3 3</samp></pre></figure></div></div></div>
+<p>In <code class="whole">main</code>, <code class="whole">visitors-&gt;value = 100</code> would be an error, because the description comes only later. So it is certain that the value never goes beyond the limit, no matter who uses the counter. Such a type is called <strong>opaque</strong>: one cannot see through it. The pointer to it is often called a <strong>handle</strong>.</p>
+<p>In real projects, the parts are in different files, and the upper one is in a file that everybody includes with <code class="whole">#include</code>, like <code class="whole">stdio.h</code>. How this is done is shown in <span class="soon" title="This chapter is not written yet">Header files</span> and <span class="soon" title="This chapter is not written yet">Designing modules</span>. The principle is exactly this one.</p>
+<p>What do you gain?</p>
+<ul>
+<li><strong>The rules are kept.</strong> Only four functions can change the counter. If there is something wrong with the value, you only have to search in these four.</li>
+<li><strong>The inside can be changed.</strong> If the value is to be a <code class="whole">long</code> tomorrow, or if the number of clicks per minute is to be stored as well, no user has to change a single line.</li>
+<li><strong>There is less to understand.</strong> Four functions, and not all the members and their connections.</li>
+</ul>
+<p>What does it cost? The user cannot create a variable, because they do not know the size. So <code class="whole">counter_new</code> has to get the memory, mostly with <code class="whole">malloc</code>. And for every value, there must be a function.</p>
+
+<figure class="diagram layers" role="img" aria-label="The user knows only the names of the functions and a pointer. Behind them are the functions with their code, and only these know the members of the structure."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b>The user</b><span>struct counter *visitors</span><span>calls functions, knows no members</span></div><div class="layer"><b>The functions</b><span>counter_new, counter_click, counter_value, counter_free</span><span>keep the rules</span></div><div class="layer"><b>The inside</b><span>value, limit</span><span>can be changed at any time</span></div></div></div></figure>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The cloakroom</span></p><p>In the theatre, you hand in your coat, and get a number. With the number alone, you cannot do anything: you cannot put it on, and it does not keep you warm. But if you show it at the counter, somebody fetches your coat. Where it was hanging, and whether they moved it during the performance, is none of your business.</p>
+<p>The number is the handle, and the people at the counter are the functions.</p>
+<p><strong>Where this breaks down:</strong> in the theatre, nobody can get behind the counter. In C, the protection holds only for the honest. With a cast and some guessing, one can still read the bytes. It is a door against mistakes, and not against burglars.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Your program knows only <code class="whole">struct engine;</code> and the prototype <code>struct engine *engine_new(void);</code>. Which line does the compiler accept?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">struct engine e = {0};</code></span><span class="fb" hidden>How large should <code class="whole">e</code> be? The compiler does not know.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span><code>struct engine *e = engine_new();</code></span><span class="fb" hidden>Yes. An address always has the same size.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">engine_ptr-&gt;speed = 5;</code></span><span class="fb" hidden>It knows no member of the name <code class="whole">speed</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A pointer to an incomplete type is fine, as long as nobody follows it.</p></details></fieldset>
+
+<h2 id="a-structure-that-points-to-its-own-kind">A structure that points to its own kind</h2>
+<p>Within its own braces, a structure is also still incomplete: its description is not finished yet. So it cannot contain <em>itself</em>. That would make no sense anyway: a box in which there is a box of the same size, in which...</p>
+<p>But it can contain a <strong>pointer</strong> to its own type. And with that, one can build chains:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">chain.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> station {
+</span><span class="ln" data-n="4">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="5">    <span class="t-key">struct</span> station *next;       <span class="t-com">/* NULL: the last one */</span>
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">struct</span> station harbour = {<span class="t-str">&quot;Harbour&quot;</span>, NULL};
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> station museum = {<span class="t-str">&quot;Museum&quot;</span>, &amp;harbour};
+</span><span class="ln" data-n="12">    <span class="t-key">struct</span> station airport = {<span class="t-str">&quot;Airport&quot;</span>, &amp;museum};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> station *s = &amp;airport; s != NULL; s = s-&gt;next) {
+</span><span class="ln" data-n="15">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s%s&quot;</span>, s-&gt;name, s-&gt;next != NULL ? <span class="t-str">&quot; -&gt; &quot;</span> : <span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-com">/* a new stop between Museum and Harbour */</span>
+</span><span class="ln" data-n="19">    <span class="t-key">struct</span> station park = {<span class="t-str">&quot;Park&quot;</span>, museum.next};
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    museum.next = &amp;park;
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> station *s = &amp;airport; s != NULL; s = s-&gt;next) {
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s%s&quot;</span>, s-&gt;name, s-&gt;next != NULL ? <span class="t-str">&quot; -&gt; &quot;</span> : <span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic chain.c -o chain</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic chain.c -o chain">Copy</button></div><div class="cmd"><code>./chain</code><button type="button" class="copy" data-copy="./chain">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Airport -&gt; Museum -&gt; Harbour
+Airport -&gt; Museum -&gt; Park -&gt; Harbour</samp></pre></figure></div></div></div>
+<p>(In the picture, each arrow ends at the first member of a station. As always, this means the whole station.)</p>
+
+<figure class="activity memory"><figcaption class="act-head">The chain after the insertion</figcaption><div class="stage" data-stage="0"><p class="stage-cap">Each element knows only the next one</p><div class="mem"><table><caption>airport</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="2"><th scope="row">name</th><td class="addr">1000</td><td class="val">&quot;Airport&quot;</td></tr><tr data-id="3" data-to="5"><th scope="row">next</th><td class="addr">1008</td><td class="val">1100 <span class="to">→ museum.name</span></td></tr></tbody></table><table><caption>museum</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="5"><th scope="row">name</th><td class="addr">1100</td><td class="val">&quot;Museum&quot;</td></tr><tr data-id="6" data-to="8"><th scope="row">next</th><td class="addr">1108</td><td class="val">1200 <span class="to">→ park.name</span></td></tr></tbody></table><table><caption>park</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="8"><th scope="row">name</th><td class="addr">1200</td><td class="val">&quot;Park&quot;</td></tr><tr data-id="9" data-to="11"><th scope="row">next</th><td class="addr">1208</td><td class="val">1300 <span class="to">→ harbour.name</span></td></tr></tbody></table><table><caption>harbour</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="11"><th scope="row">name</th><td class="addr">1300</td><td class="val">&quot;Harbour&quot;</td></tr><tr data-id="12"><th scope="row">next</th><td class="addr">1308</td><td class="val">NULL</td></tr></tbody></table></div></div><p class="note">The addresses are made up, to keep them short.</p></figure>
+<p>This is called a <strong>linked list</strong>. Read the <code class="whole">for</code> loop carefully, because you will see it a thousand times: <em>begin at the first one, as long as there is one, go on to the next one.</em></p>
+<p>Compare the insertion with an array: there, you would have to move all later elements. Here, two pointers are changed, and it does not matter how long the list is. In return, there is no <code class="whole">list[5]</code>: whoever wants to get to the sixth element has to go through the first five. And you know from <a href="07-08-virtual-memory-and-cache.html">cache and memory</a> that arrays are much faster to go through. In <span class="soon" title="This chapter is not written yet">Part 14</span>, you will build linked lists properly, with all their variants.</p>
+<p>If two <em>different</em> structures point to each other, the announcement helps again:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">struct</span> room;                    <span class="t-com">/* there will be one */</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> person {
+</span><span class="ln" data-n="4">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="5">    <span class="t-key">struct</span> room *lives_in;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> room {
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> number;
+</span><span class="ln" data-n="10">    <span class="t-key">struct</span> person *guest;
+</span><span class="ln" data-n="11">};
+</span></code></pre></figure>
+<p>Without the first line, the compiler would meet <code class="whole">struct room</code> in the middle of <code class="whole">struct person</code> for the first time. In this case, it would accept it. But in the parameters of a function, <code>void move(struct room *r);</code>, an unknown tag leads to errors that are difficult to understand (see the exact rules). So always announce it first.</p>
+
+<h2 id="what-is-worth-hiding">What is worth hiding?</h2>
+<p>Not everything. A <code class="whole">struct point</code> with <code class="whole">x</code> and <code class="whole">y</code> has no secret and no rules: every combination of values is allowed. To write <code class="whole">point_get_x(p)</code> for it would only be a nuisance.</p>
+
+<figure class="diagram flow" role="img" aria-label="Are there rules between the members, for example count is never larger than capacity? If no, an open structure. If yes: do other people use the type, or will the inside probably change? Then an opaque type. Otherwise an open structure with functions, and the agreement to use only these."><div aria-hidden="true"><div class="flow-row"><span class="node ask">are there rules between the members?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">open structure</span></div><div class="flow-row"><span class="node ask">are there rules between the members?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node ask">do others use it, or will the inside change?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">opaque type</span></div><div class="flow-row"><span class="node ask">do others use it, or will the inside change?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">open structure, plus functions</span></div></div></figure>
+<p>In between is the form that you know from <code class="whole">struct int_list</code> in <a href="08-02-structs-in-functions.html">Structs in functions</a>: everybody sees the members, but there are functions for changing them. This is an agreement, and not a door. In return, one can put the list onto the stack, without <code class="whole">malloc</code>.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Handles without malloc</span></p><p>In firmware, there is often no heap. Then a function such as <code class="whole">counter_new</code> cannot simply fetch memory. There are two usual ways out. Either the maker has a fixed array, for example four <code>static struct uart ports[4];</code>, and <code class="whole">uart_open(2)</code> hands back the address of one of them. Or the user provides memory of a sufficient size, whose inside they are not meant to touch. FreeRTOS, a small operating system for chips, offers both. Nearly everything that one creates with it is reached through a handle.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">A structure in itself</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">in-itself.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> folder {
+</span><span class="ln" data-n="4">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="5">    <span class="t-key">struct</span> folder parent;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu\n&quot;</span>, <span class="t-key">sizeof</span>(<span class="t-key">struct</span> folder));
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>in-itself.c:5:19: error: field ‘parent’ has incomplete type
+    5 |     struct folder parent;
+      |                   ^~~~~~</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> &quot;field 'parent' has incomplete type&quot;.</p>
+<p><strong>Why:</strong> the structure is not finished until the closing brace. And how large should it be? 8 + itself.</p>
+<p><strong>Fixed:</strong> <code class="whole">struct folder *parent;</code></p>
+<p><strong>How to avoid it:</strong> if one thing of a type contains others of the same type, then with a pointer.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Freeing a list and then reading on</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">free-list.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="6">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> node *first = NULL;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="14">        <span class="t-key">struct</span> node *n = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *n);
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">        <span class="t-key">if</span> (n == NULL) {
+</span><span class="ln" data-n="17">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="18">        }
+</span><span class="ln" data-n="19">        *n = (<span class="t-key">struct</span> node){.value = i, .next = first};
+</span><span class="ln" data-n="20">        first = n;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (<span class="t-key">struct</span> node *n = first; n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="24">        <span class="t-fn">free</span>(n);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;done\n&quot;</span>);
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic free-list.c -o free-list</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic free-list.c -o free-list">Copy</button></div><div class="cmd"><code>./free-list</code><button type="button" class="copy" data-copy="./free-list">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>free-list.c: In function ‘main’:
+free-list.c:23:47: warning: pointer ‘n’ used after ‘free’ [-Wuse-after-free]
+   23 |     for (struct node *n = first; n != NULL; n = n-&gt;next) {
+      |                                             ~~^~~~~~~~~
+free-list.c:24:9: note: call to ‘free’ here
+   24 |         free(n);
+      |         ^~~~~~~</samp></pre></figure><figure class="term"><figcaption>Sanitizer report</figcaption><pre tabindex="0"><samp>[...]
+==162182==ERROR: AddressSanitizer: heap-use-after-free on address 0x78d5769e0058 at pc 0x5e1e75ce0525 bp 0x7ffe0bcff470 sp 0x7ffe0bcff460
+READ of size 8 at 0x78d5769e0058 thread T0
+[...]</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> GCC warns, and the program is aborted on my computer. On another one, it can also seem to work. The sanitizer reports a <em>use after free</em>.</p>
+<p><strong>Why:</strong> <code class="whole">free(n)</code> comes first, and then <code class="whole">n = n-&gt;next</code> reads from the memory that was just given back. There, <code class="whole">free</code> has already written its own notes over the old <code class="whole">next</code>.</p>
+<p><strong>Fixed:</strong> remember the next one <em>before</em>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">while</span> (first != NULL) {
+</span><span class="ln" data-n="2">    <span class="t-key">struct</span> node *next = first-&gt;next;
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4">    <span class="t-fn">free</span>(first);
+</span><span class="ln" data-n="5">    first = next;
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+<p><strong>How to avoid it:</strong> learn this loop by heart. Every linked list in C is destroyed like this.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code>typedef struct { ...; Node *next; } Node;</code></strong> Within the braces, the name <code class="whole">Node</code> does not exist yet. Use a tag: <code class="whole">struct node *next;</code>.</li>
+<li><strong>Forgetting the last <code class="whole">next = NULL</code>.</strong> Then the loop runs into nowhere. <code class="whole">calloc</code> or a designated initialiser protects you.</li>
+<li><strong>A misspelt tag</strong>: <code class="whole">struct sation *next;</code>. The compiler does not complain in this line! It takes it as the announcement of a new, unknown structure. The error message comes only where you use <code class="whole">next</code>, perhaps a hundred lines further down.</li>
+<li><strong>Handing out the address of a member.</strong> <code>int *counter_value_ptr(...)</code>: with this, the user has a key to the back door.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Does an opaque type make the program slower?</strong> A little: each access is a function call, which the compiler can often not remove if the function is in another file. Mostly, you do not notice it.</p>
+<p><strong>How do I look inside while debugging?</strong> GDB knows the full description, if the maker's part was translated with <code class="whole">-g</code>. <code class="whole">print *visitors</code> shows all members.</p>
+<p><strong>Is <code class="whole">const struct counter *</code> useful for an opaque type?</strong> Yes, as a promise: this function only looks. The maker's functions have to keep it.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Four functions are enough for a start</span></p><p>For nearly every opaque type, there is <code class="whole">thing_new</code>, <code class="whole">thing_free</code>, one or two functions that change it, and one or two that ask it something. Begin with that. Every further function is a promise that you have to keep for ever, because somebody uses it. Taking something away later is much harder than adding something.</p>
+</section>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">The day the doors were locked</span></p><p>OpenSSL is a library for encryption, and thousands of programs use it. For many years, its structures were open: everybody could see all their members in the header files. So everybody used them. Why call a function, if one can get at the member directly?</p>
+<p>For the developers of OpenSSL, that became a trap. They could hardly change anything any more, because each member was used somewhere in the world by a program that they did not even know. In 2016, with version 1.1.0, they drew a line under it and made most of the structures opaque.</p>
+<p>On that day, a huge number of programs could no longer be translated. &quot;Definitions for some structures are strangely missing&quot;, wrote a surprised user. The parts of curl, Hadoop and many others that used these structures had to be rewritten, one access after the other.</p>
+<p>It was painful, but it was only necessary <em>once</em>. Since then, the inside belongs to the developers again. The moral: it is much easier to begin with a locked door than to lock an open one later.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="opaque-but-on-the-stack">Opaque, but on the stack</h2><span class="tag">Deeper</span></summary><p>If the user is to provide the memory, they need the size, but not the content. For this, there is a trick that one sees in some libraries:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">on-stack.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdalign.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* ---- public ---- */</span>
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { TIMER_BYTES = <span class="t-num">16</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> timer_memory {
+</span><span class="ln" data-n="9">    <span class="t-key">alignas</span>(max_align_t) <span class="t-key">unsigned</span> <span class="t-key">char</span> bytes[TIMER_BYTES];
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"><span class="t-key">struct</span> timer;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">struct</span> timer *<span class="t-fn">timer_init</span>(<span class="t-key">struct</span> timer_memory *memory, <span class="t-key">int</span> seconds);
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">timer_tick</span>(<span class="t-key">struct</span> timer *t);
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">struct</span> timer_memory memory;
+</span><span class="ln" data-n="19">    <span class="t-key">struct</span> timer *t = <span class="t-fn">timer_init</span>(&amp;memory, <span class="t-num">2</span>);
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, <span class="t-fn">timer_tick</span>(t));
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, <span class="t-fn">timer_tick</span>(t));
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">timer_tick</span>(t));
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-com">/* ---- private ---- */</span>
+</span><span class="ln" data-n="28"><span class="t-key">struct</span> timer {
+</span><span class="ln" data-n="29">    <span class="t-key">int</span> left;
+</span><span class="ln" data-n="30">    <span class="t-key">int</span> total;
+</span><span class="ln" data-n="31">};
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">_Static_assert</span>(<span class="t-key">sizeof</span>(<span class="t-key">struct</span> timer) &lt;= TIMER_BYTES, <span class="t-str">&quot;TIMER_BYTES is too small&quot;</span>);
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">struct</span> timer *<span class="t-fn">timer_init</span>(<span class="t-key">struct</span> timer_memory *memory, <span class="t-key">int</span> seconds)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">struct</span> timer *t = (<span class="t-key">struct</span> timer *)memory-&gt;bytes;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    t-&gt;left = seconds;
+</span><span class="ln" data-n="40">    t-&gt;total = seconds;
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> t;
+</span><span class="ln" data-n="42">}
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44"><span class="t-key">int</span> <span class="t-fn">timer_tick</span>(<span class="t-key">struct</span> timer *t)
+</span><span class="ln" data-n="45">{
+</span><span class="ln" data-n="46">    <span class="t-key">if</span> (t-&gt;left &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="47">        t-&gt;left--;
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-key">return</span> t-&gt;left;
+</span><span class="ln" data-n="50">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic on-stack.c -o on-stack</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic on-stack.c -o on-stack">Copy</button></div><div class="cmd"><code>./on-stack</code><button type="button" class="copy" data-copy="./on-stack">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 0 0</samp></pre></figure></div></div></div>
+<p>The user has a block of 16 bytes with a strict alignment, and does not know what is in it. The <code class="whole">_Static_assert</code> guards the size.</p>
+<p>But there is a hook, and one should know it: strictly speaking, accessing an array of <code class="whole">unsigned char</code> through a <code class="whole">struct timer *</code> violates the <a href="07-07-alignment.html">strict aliasing rule</a> for variables with a declared type. Compilers translate this program as expected, and many libraries do the same. But the standard does not promise it. So for your own programs: take <code class="whole">malloc</code>, for which there is no such problem, or an open structure with the agreement not to touch its members. Use this trick only if neither is possible.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li><code class="whole">struct counter;</code> alone on a line announces a <em>new</em> tag in the current block. <code class="whole">struct counter *p;</code> also announces it if it is still unknown.</li>
+<li>If a tag appears for the first time in the <em>parameter list</em> of a prototype, it is known only within this list. GCC warns: &quot;declared inside parameter list will not be visible outside&quot;. The remedy is an announcement before it.</li>
+<li>A type can be completed once per scope, with the same tag. Until then, one may not use <code class="whole">sizeof</code>, dereference or pointer arithmetic on it.</li>
+<li>An array without a size is an incomplete type as well. (One sees it in <code class="whole">extern int table[];</code>, the announcement of an array from another file. More in Part 9.) <code class="whole">void</code> is an incomplete type that can never be completed.</li>
+<li>All pointers to structures have the same size and the same representation. That is why pointers to incomplete structures work at all.</li>
+<li>An enum cannot be announced without its constants in C17.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/08-08/</code>, and check them from there with
+<code>python3 ../../tools/try.py 08-08 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>What does this program print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="5">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">struct</span> node c = {<span class="t-num">3</span>, NULL};
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> node b = {<span class="t-num">2</span>, &amp;c};
+</span><span class="ln" data-n="12">    <span class="t-key">struct</span> node a = {<span class="t-num">1</span>, &amp;b};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, a.next-&gt;value);
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, a.next-&gt;next-&gt;value);
+</span><span class="ln" data-n="16">    a.next = b.next;
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">struct</span> node *n = &amp;a; n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="18">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, n-&gt;value);
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2
+3
+1 3</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>. Add two lines in front of the loop, so that the last line is <code class="whole">1 3 2</code>. (The element <code class="whole">b</code> still exists.)</p>
+
+<details class="hint"><summary>Hint</summary><p>Draw three boxes with arrows. What happens to the arrow of <code class="whole">a</code>?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>After <code class="whole">c</code> should come <code class="whole">b</code>. And what must be at the end of <code class="whole">b</code>?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="5">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">struct</span> node c = {<span class="t-num">3</span>, NULL};
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> node b = {<span class="t-num">2</span>, &amp;c};
+</span><span class="ln" data-n="12">    <span class="t-key">struct</span> node a = {<span class="t-num">1</span>, &amp;b};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, a.next-&gt;value);
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, a.next-&gt;next-&gt;value);
+</span><span class="ln" data-n="16">    a.next = b.next;
+</span><span class="ln" data-n="17">    c.next = &amp;b;
+</span><span class="ln" data-n="18">    b.next = NULL;
+</span><span class="ln" data-n="19">    <span class="t-key">for</span> (<span class="t-key">struct</span> node *n = &amp;a; n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="20">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, n-&gt;value);
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2
+3
+1 3 2</samp></pre></figure></div></div></div>
+<p>If you forget <code class="whole">b.next = NULL</code>, <code class="whole">b</code> still points to <code class="whole">c</code>, and the loop runs in a circle for ever.</p>
+</details><p>Save your program as <code>my-work/08-08/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 08-08 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 08-08 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="08-08#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the list</span></h3><p>Complete <code class="whole">list_push</code>, which puts a new element at the front, and <code class="whole">list_free</code>. Save the program as <code class="whole">ex2.c</code>. Valgrind should not find anything.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="7">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* first is the address of the pointer to the first element. */</span>
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">list_push</span>(<span class="t-key">struct</span> node **first, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">list_free</span>(<span class="t-key">struct</span> node *first)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">struct</span> node *first = NULL;
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt;= <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="26">        <span class="t-key">if</span> (!<span class="t-fn">list_push</span>(&amp;first, i * <span class="t-num">10</span>)) {
+</span><span class="ln" data-n="27">            <span class="t-fn">list_free</span>(first);
+</span><span class="ln" data-n="28">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="29">        }
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> node *n = first; n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="32">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, n-&gt;value);
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="35">    <span class="t-fn">list_free</span>(first);
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>In <code class="whole">list_push</code>: get memory, check, fill in both members. The old first element becomes the next one of the new element.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code>n-&gt;next = *first; *first = n;</code> For <code class="whole">list_free</code>, the loop from the second mistake.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="7">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* first is the address of the pointer to the first element. */</span>
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">list_push</span>(<span class="t-key">struct</span> node **first, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">struct</span> node *n = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *n);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (n == NULL) {
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    n-&gt;value = value;
+</span><span class="ln" data-n="19">    n-&gt;next = *first;
+</span><span class="ln" data-n="20">    *first = n;
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">list_free</span>(<span class="t-key">struct</span> node *first)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">while</span> (first != NULL) {
+</span><span class="ln" data-n="27">        <span class="t-key">struct</span> node *next = first-&gt;next;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">        <span class="t-fn">free</span>(first);
+</span><span class="ln" data-n="30">        first = next;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">struct</span> node *first = NULL;
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt;= <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="39">        <span class="t-key">if</span> (!<span class="t-fn">list_push</span>(&amp;first, i * <span class="t-num">10</span>)) {
+</span><span class="ln" data-n="40">            <span class="t-fn">list_free</span>(first);
+</span><span class="ln" data-n="41">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="42">        }
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> node *n = first; n != NULL; n = n-&gt;next) {
+</span><span class="ln" data-n="45">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, n-&gt;value);
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="48">    <span class="t-fn">list_free</span>(first);
+</span><span class="ln" data-n="49">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="50">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>40 30 20 10</samp></pre></figure></div></div></div>
+<p>The order is turned round, because each element is put at the front.</p>
+</details><p>Save your program as <code>my-work/08-08/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 08-08 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 08-08 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="08-08#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the piggy bank</span></h3><p>The type should be opaque, and nobody should be able to take out more than is in it. The program should print <code class="whole">50</code>, then <code class="whole">refused</code>, then <code class="whole">50</code>. The user's part (<code class="whole">main</code>) goes about it in the wrong way altogether, so rewrite it with the functions. The maker's part has two mistakes, both in <code class="whole">bank_new</code>. The prototypes are right. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> bank;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> bank *<span class="t-fn">bank_new</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">bank_free</span>(<span class="t-key">struct</span> bank *b);
+</span><span class="ln" data-n="9"><span class="t-key">void</span> <span class="t-fn">bank_put</span>(<span class="t-key">struct</span> bank *b, <span class="t-key">int</span> cents);
+</span><span class="ln" data-n="10"><span class="t-key">bool</span> <span class="t-fn">bank_take</span>(<span class="t-key">struct</span> bank *b, <span class="t-key">int</span> cents);
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">bank_cents</span>(<span class="t-key">const</span> <span class="t-key">struct</span> bank *b);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">struct</span> bank b;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    b.cents = <span class="t-num">50</span>;
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">bank_cents</span>(&amp;b));
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (!<span class="t-fn">bank_take</span>(&amp;b, <span class="t-num">80</span>)) {
+</span><span class="ln" data-n="20">        <span class="t-fn">printf</span>(<span class="t-str">&quot;refused\n&quot;</span>);
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">bank_cents</span>(&amp;b));
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">struct</span> bank {
+</span><span class="ln" data-n="27">    <span class="t-key">int</span> cents;
+</span><span class="ln" data-n="28">};
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">struct</span> bank *<span class="t-fn">bank_new</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span>(<span class="t-key">struct</span> bank *));
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">void</span> <span class="t-fn">bank_free</span>(<span class="t-key">struct</span> bank *b)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-fn">free</span>(b);
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-key">void</span> <span class="t-fn">bank_put</span>(<span class="t-key">struct</span> bank *b, <span class="t-key">int</span> cents)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    <span class="t-key">if</span> (cents &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="43">        b-&gt;cents += cents;
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">}
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47"><span class="t-key">bool</span> <span class="t-fn">bank_take</span>(<span class="t-key">struct</span> bank *b, <span class="t-key">int</span> cents)
+</span><span class="ln" data-n="48">{
+</span><span class="ln" data-n="49">    <span class="t-key">if</span> (cents &lt; <span class="t-num">0</span> || cents &gt; b-&gt;cents) {
+</span><span class="ln" data-n="50">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="51">    }
+</span><span class="ln" data-n="52">    b-&gt;cents -= cents;
+</span><span class="ln" data-n="53">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="54">}
+</span><span class="ln" data-n="55"> 
+</span><span class="ln" data-n="56"><span class="t-key">int</span> <span class="t-fn">bank_cents</span>(<span class="t-key">const</span> <span class="t-key">struct</span> bank *b)
+</span><span class="ln" data-n="57">{
+</span><span class="ln" data-n="58">    <span class="t-key">return</span> b-&gt;cents;
+</span><span class="ln" data-n="59">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>The user has to get a bank from <code class="whole">bank_new</code>, check it, use only functions, and give it back in the end.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>In <code class="whole">bank_new</code>: how many bytes does it request, and what is in them?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> bank;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> bank *<span class="t-fn">bank_new</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">bank_free</span>(<span class="t-key">struct</span> bank *b);
+</span><span class="ln" data-n="9"><span class="t-key">void</span> <span class="t-fn">bank_put</span>(<span class="t-key">struct</span> bank *b, <span class="t-key">int</span> cents);
+</span><span class="ln" data-n="10"><span class="t-key">bool</span> <span class="t-fn">bank_take</span>(<span class="t-key">struct</span> bank *b, <span class="t-key">int</span> cents);
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">bank_cents</span>(<span class="t-key">const</span> <span class="t-key">struct</span> bank *b);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">struct</span> bank *b = <span class="t-fn">bank_new</span>();
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (b == NULL) {
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">bank_put</span>(b, <span class="t-num">50</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">bank_cents</span>(b));
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (!<span class="t-fn">bank_take</span>(b, <span class="t-num">80</span>)) {
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;refused\n&quot;</span>);
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">bank_cents</span>(b));
+</span><span class="ln" data-n="26">    <span class="t-fn">bank_free</span>(b);
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">struct</span> bank {
+</span><span class="ln" data-n="31">    <span class="t-key">int</span> cents;
+</span><span class="ln" data-n="32">};
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">struct</span> bank *<span class="t-fn">bank_new</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-fn">calloc</span>(<span class="t-num">1</span>, <span class="t-key">sizeof</span>(<span class="t-key">struct</span> bank));
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-key">void</span> <span class="t-fn">bank_free</span>(<span class="t-key">struct</span> bank *b)
+</span><span class="ln" data-n="40">{
+</span><span class="ln" data-n="41">    <span class="t-fn">free</span>(b);
+</span><span class="ln" data-n="42">}
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44"><span class="t-key">void</span> <span class="t-fn">bank_put</span>(<span class="t-key">struct</span> bank *b, <span class="t-key">int</span> cents)
+</span><span class="ln" data-n="45">{
+</span><span class="ln" data-n="46">    <span class="t-key">if</span> (cents &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="47">        b-&gt;cents += cents;
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">}
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51"><span class="t-key">bool</span> <span class="t-fn">bank_take</span>(<span class="t-key">struct</span> bank *b, <span class="t-key">int</span> cents)
+</span><span class="ln" data-n="52">{
+</span><span class="ln" data-n="53">    <span class="t-key">if</span> (cents &lt; <span class="t-num">0</span> || cents &gt; b-&gt;cents) {
+</span><span class="ln" data-n="54">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="55">    }
+</span><span class="ln" data-n="56">    b-&gt;cents -= cents;
+</span><span class="ln" data-n="57">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="58">}
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60"><span class="t-key">int</span> <span class="t-fn">bank_cents</span>(<span class="t-key">const</span> <span class="t-key">struct</span> bank *b)
+</span><span class="ln" data-n="61">{
+</span><span class="ln" data-n="62">    <span class="t-key">return</span> b-&gt;cents;
+</span><span class="ln" data-n="63">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>50
+refused
+50</samp></pre></figure></div></div></div>
+<p>The size of the pointer happened to be enough here (8 bytes for one <code class="whole">int</code>), so no tool would have found it. But the content was not set to 0.</p>
+</details><p>Save your program as <code>my-work/08-08/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 08-08 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 08-08 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="08-08#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write an opaque type <code class="whole">struct stack</code> for <code class="whole">int</code> values that grows as needed. The upper part of the file <code class="whole">ex4.c</code> contains only the announcement, the prototypes and <code class="whole">main</code>:</p>
+<ul>
+<li><code>struct stack *stack_new(void)</code></li>
+<li><code>void stack_free(struct stack *s)</code>, also for <code class="whole">NULL</code></li>
+<li><code>bool stack_push(struct stack *s, int value)</code></li>
+<li><code>bool stack_pop(struct stack *s, int *value)</code>; <code class="whole">false</code> if the stack is empty</li>
+<li><code>size_t stack_count(const struct stack *s)</code></li>
+</ul>
+<p><code class="whole">main</code> pushes the numbers 1 to 100, checks with <code class="whole">assert</code> that there are 100, takes three off, and prints them:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">100 99 98
+</span><span class="ln" data-n="2">97 left
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>The inside: <code>int *items; size_t count; size_t capacity;</code>. You know <code class="whole">push</code> from the growing list.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">stack_free</code> frees two things. In which order?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> stack;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">struct</span> stack *<span class="t-fn">stack_new</span>(<span class="t-key">void</span>);                  <span class="t-com">/* NULL if there is no memory */</span>
+</span><span class="ln" data-n="10"><span class="t-key">void</span> <span class="t-fn">stack_free</span>(<span class="t-key">struct</span> stack *s);
+</span><span class="ln" data-n="11"><span class="t-key">bool</span> <span class="t-fn">stack_push</span>(<span class="t-key">struct</span> stack *s, <span class="t-key">int</span> value);    <span class="t-com">/* false if there is no memory */</span>
+</span><span class="ln" data-n="12"><span class="t-key">bool</span> <span class="t-fn">stack_pop</span>(<span class="t-key">struct</span> stack *s, <span class="t-key">int</span> *value);    <span class="t-com">/* false if it is empty */</span>
+</span><span class="ln" data-n="13">size_t <span class="t-fn">stack_count</span>(<span class="t-key">const</span> <span class="t-key">struct</span> stack *s);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">struct</span> stack *s = <span class="t-fn">stack_new</span>();
+</span><span class="ln" data-n="18">    <span class="t-key">int</span> value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (s == NULL) {
+</span><span class="ln" data-n="21">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-fn">assert</span>(!<span class="t-fn">stack_pop</span>(s, &amp;value));
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt;= <span class="t-num">100</span>; i++) {
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (!<span class="t-fn">stack_push</span>(s, i)) {
+</span><span class="ln" data-n="26">            <span class="t-fn">stack_free</span>(s);
+</span><span class="ln" data-n="27">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-fn">assert</span>(<span class="t-fn">stack_count</span>(s) == <span class="t-num">100</span>);
+</span><span class="ln" data-n="31">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span> &amp;&amp; <span class="t-fn">stack_pop</span>(s, &amp;value); i++) {
+</span><span class="ln" data-n="32">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d%s&quot;</span>, value, i &lt; <span class="t-num">2</span> ? <span class="t-str">&quot; &quot;</span> : <span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu left\n&quot;</span>, <span class="t-fn">stack_count</span>(s));
+</span><span class="ln" data-n="35">    <span class="t-fn">stack_free</span>(s);
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-com">/* ---- the inside ---- */</span>
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41"><span class="t-key">struct</span> stack {
+</span><span class="ln" data-n="42">    <span class="t-key">int</span> *items;
+</span><span class="ln" data-n="43">    size_t count;
+</span><span class="ln" data-n="44">    size_t capacity;
+</span><span class="ln" data-n="45">};
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47"><span class="t-key">struct</span> stack *<span class="t-fn">stack_new</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="48">{
+</span><span class="ln" data-n="49">    <span class="t-key">return</span> <span class="t-fn">calloc</span>(<span class="t-num">1</span>, <span class="t-key">sizeof</span>(<span class="t-key">struct</span> stack));
+</span><span class="ln" data-n="50">}
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52"><span class="t-key">void</span> <span class="t-fn">stack_free</span>(<span class="t-key">struct</span> stack *s)
+</span><span class="ln" data-n="53">{
+</span><span class="ln" data-n="54">    <span class="t-key">if</span> (s != NULL) {
+</span><span class="ln" data-n="55">        <span class="t-fn">free</span>(s-&gt;items);
+</span><span class="ln" data-n="56">        <span class="t-fn">free</span>(s);
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">}
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60"><span class="t-key">bool</span> <span class="t-fn">stack_push</span>(<span class="t-key">struct</span> stack *s, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="61">{
+</span><span class="ln" data-n="62">    <span class="t-key">if</span> (s-&gt;count == s-&gt;capacity) {
+</span><span class="ln" data-n="63">        size_t capacity = s-&gt;capacity == <span class="t-num">0</span> ? <span class="t-num">8</span> : s-&gt;capacity * <span class="t-num">2</span>;
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65">        <span class="t-key">if</span> (capacity &gt; SIZE_MAX / <span class="t-key">sizeof</span> *s-&gt;items) {
+</span><span class="ln" data-n="66">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="67">        }
+</span><span class="ln" data-n="68"> 
+</span><span class="ln" data-n="69">        <span class="t-key">int</span> *larger = <span class="t-fn">realloc</span>(s-&gt;items, capacity * <span class="t-key">sizeof</span> *larger);
+</span><span class="ln" data-n="70"> 
+</span><span class="ln" data-n="71">        <span class="t-key">if</span> (larger == NULL) {
+</span><span class="ln" data-n="72">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="73">        }
+</span><span class="ln" data-n="74">        s-&gt;items = larger;
+</span><span class="ln" data-n="75">        s-&gt;capacity = capacity;
+</span><span class="ln" data-n="76">    }
+</span><span class="ln" data-n="77">    s-&gt;items[s-&gt;count] = value;
+</span><span class="ln" data-n="78">    s-&gt;count++;
+</span><span class="ln" data-n="79">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="80">}
+</span><span class="ln" data-n="81"> 
+</span><span class="ln" data-n="82"><span class="t-key">bool</span> <span class="t-fn">stack_pop</span>(<span class="t-key">struct</span> stack *s, <span class="t-key">int</span> *value)
+</span><span class="ln" data-n="83">{
+</span><span class="ln" data-n="84">    <span class="t-key">if</span> (s-&gt;count == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="85">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="86">    }
+</span><span class="ln" data-n="87">    s-&gt;count--;
+</span><span class="ln" data-n="88">    *value = s-&gt;items[s-&gt;count];
+</span><span class="ln" data-n="89">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="90">}
+</span><span class="ln" data-n="91"> 
+</span><span class="ln" data-n="92">size_t <span class="t-fn">stack_count</span>(<span class="t-key">const</span> <span class="t-key">struct</span> stack *s)
+</span><span class="ln" data-n="93">{
+</span><span class="ln" data-n="94">    <span class="t-key">return</span> s-&gt;count;
+</span><span class="ln" data-n="95">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>100 99 98
+97 left</samp></pre></figure></div></div></div>
+<p>You could replace the inside with a linked list tomorrow. <code class="whole">main</code> would not notice it.</p>
+</details><p>Save your program as <code>my-work/08-08/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 08-08 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 08-08 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="08-08#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Who is whose boss?</span></h3><p>In a company, every person has a boss, except for the one at the top. Create a fixed table of <code class="whole">struct person</code> with a name and a pointer to the boss:</p>
+<table>
+<thead>
+<tr>
+  <th>Name</th>
+  <th>Boss</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Ada</td>
+  <td>nobody</td>
+</tr>
+<tr>
+  <td>Bob</td>
+  <td>Ada</td>
+</tr>
+<tr>
+  <td>Cleo</td>
+  <td>Ada</td>
+</tr>
+<tr>
+  <td>Dan</td>
+  <td>Bob</td>
+</tr>
+<tr>
+  <td>Eva</td>
+  <td>Dan</td>
+</tr>
+</tbody>
+</table>
+<p>The elements of the table point to other elements of the same table. Write:</p>
+<ul>
+<li><code>const struct person *find(const char *name)</code>, <code class="whole">NULL</code> if unknown</li>
+<li><code>int level(const struct person *p)</code>: 0 for the top, 1 for whoever is directly below, ...</li>
+<li><code>const struct person *common_boss(const struct person *a, const struct person *b)</code>: the lowest one who is above both, or one of the two if they are above the other one</li>
+</ul>
+<p>The program gets two names, and prints both chains and the common boss:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">$ ./ex5 Eva Cleo
+</span><span class="ln" data-n="2">Eva -&gt; Dan -&gt; Bob -&gt; Ada
+</span><span class="ln" data-n="3">Cleo -&gt; Ada
+</span><span class="ln" data-n="4">common: Ada
+</span><span class="ln" data-n="5">$ ./ex5 Eva Bob
+</span><span class="ln" data-n="6">Eva -&gt; Dan -&gt; Bob -&gt; Ada
+</span><span class="ln" data-n="7">Bob -&gt; Ada
+</span><span class="ln" data-n="8">common: Bob
+</span></code></pre></figure>
+<p>For an unknown name or a wrong number of arguments, it returns 1.</p>
+
+<details class="hint"><summary>Hint</summary><p>Within a <code class="whole">static</code> table, the addresses of its own elements are known: <code>static const struct person people[] = { [ADA] = {&quot;Ada&quot;, NULL}, [BOB] = {&quot;Bob&quot;, &amp;people[ADA]}, ...</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For the common boss: first let the one with the higher level go up until both are on the same level. Then both go up step by step together until they meet.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { ADA, BOB, CLEO, DAN, EVA, PEOPLE };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> person {
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="8">    <span class="t-key">const</span> <span class="t-key">struct</span> person *boss;      <span class="t-com">/* NULL for the one at the top */</span>
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> person people[PEOPLE] = {
+</span><span class="ln" data-n="12">    [ADA] = {<span class="t-str">&quot;Ada&quot;</span>, NULL},
+</span><span class="ln" data-n="13">    [BOB] = {<span class="t-str">&quot;Bob&quot;</span>, &amp;people[ADA]},
+</span><span class="ln" data-n="14">    [CLEO] = {<span class="t-str">&quot;Cleo&quot;</span>, &amp;people[ADA]},
+</span><span class="ln" data-n="15">    [DAN] = {<span class="t-str">&quot;Dan&quot;</span>, &amp;people[BOB]},
+</span><span class="ln" data-n="16">    [EVA] = {<span class="t-str">&quot;Eva&quot;</span>, &amp;people[DAN]}
+</span><span class="ln" data-n="17">};
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> person *<span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; PEOPLE; i++) {
+</span><span class="ln" data-n="22">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(people[i].name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="23">            <span class="t-key">return</span> &amp;people[i];
+</span><span class="ln" data-n="24">        }
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">level</span>(<span class="t-key">const</span> <span class="t-key">struct</span> person *p)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">int</span> steps = <span class="t-num">0</span>;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-key">while</span> (p-&gt;boss != NULL) {
+</span><span class="ln" data-n="34">        p = p-&gt;boss;
+</span><span class="ln" data-n="35">        steps++;
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-key">return</span> steps;
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> person *<span class="t-fn">common_boss</span>(<span class="t-key">const</span> <span class="t-key">struct</span> person *a, <span class="t-key">const</span> <span class="t-key">struct</span> person *b)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    <span class="t-key">int</span> level_a = <span class="t-fn">level</span>(a);
+</span><span class="ln" data-n="43">    <span class="t-key">int</span> level_b = <span class="t-fn">level</span>(b);
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45">    <span class="t-key">for</span> (; level_a &gt; level_b; level_a--) {
+</span><span class="ln" data-n="46">        a = a-&gt;boss;
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48">    <span class="t-key">for</span> (; level_b &gt; level_a; level_b--) {
+</span><span class="ln" data-n="49">        b = b-&gt;boss;
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-key">while</span> (a != b) {
+</span><span class="ln" data-n="52">        a = a-&gt;boss;
+</span><span class="ln" data-n="53">        b = b-&gt;boss;
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-key">return</span> a;
+</span><span class="ln" data-n="56">}
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_chain</span>(<span class="t-key">const</span> <span class="t-key">struct</span> person *p)
+</span><span class="ln" data-n="59">{
+</span><span class="ln" data-n="60">    <span class="t-key">for</span> (; p != NULL; p = p-&gt;boss) {
+</span><span class="ln" data-n="61">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s%s&quot;</span>, p-&gt;name, p-&gt;boss != NULL ? <span class="t-str">&quot; -&gt; &quot;</span> : <span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="62">    }
+</span><span class="ln" data-n="63">}
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="66">{
+</span><span class="ln" data-n="67">    <span class="t-key">if</span> (argc != <span class="t-num">3</span>) {
+</span><span class="ln" data-n="68">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 name name\n&quot;</span>);
+</span><span class="ln" data-n="69">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="70">    }
+</span><span class="ln" data-n="71"> 
+</span><span class="ln" data-n="72">    <span class="t-key">const</span> <span class="t-key">struct</span> person *a = <span class="t-fn">find</span>(argv[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="73">    <span class="t-key">const</span> <span class="t-key">struct</span> person *b = <span class="t-fn">find</span>(argv[<span class="t-num">2</span>]);
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75">    <span class="t-key">if</span> (a == NULL || b == NULL) {
+</span><span class="ln" data-n="76">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;unknown name\n&quot;</span>);
+</span><span class="ln" data-n="77">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="78">    }
+</span><span class="ln" data-n="79">    <span class="t-fn">print_chain</span>(a);
+</span><span class="ln" data-n="80">    <span class="t-fn">print_chain</span>(b);
+</span><span class="ln" data-n="81">    <span class="t-fn">printf</span>(<span class="t-str">&quot;common: %s\n&quot;</span>, <span class="t-fn">common_boss</span>(a, b)-&gt;name);
+</span><span class="ln" data-n="82">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="83">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 Eva Cleo</code><button type="button" class="copy" data-copy="./ex5 Eva Cleo">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 Eva Cleo)</span></figcaption><pre tabindex="0"><samp>Eva -&gt; Dan -&gt; Bob -&gt; Ada
+Cleo -&gt; Ada
+common: Ada</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 Eva Bob)</span></figcaption><pre tabindex="0"><samp>Eva -&gt; Dan -&gt; Bob -&gt; Ada
+Bob -&gt; Ada
+common: Bob</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 Cleo Dan)</span></figcaption><pre tabindex="0"><samp>Cleo -&gt; Ada
+Dan -&gt; Bob -&gt; Ada
+common: Ada</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 Eva Zoe; exit status 1)</span></figcaption><pre tabindex="0"><samp>unknown name</samp></pre></figure></div></div></div>
+<p>This works because everybody has the same person at the top. With two separate companies, <code class="whole">a</code> and <code class="whole">b</code> would both become <code class="whole">NULL</code>, and then the last line would crash. This is a <em>tree</em>, by the way: many elements that all point upwards. The version control Git finds the common ancestor of two branches with a similar idea.</p>
+</details><p>Save your program as <code>my-work/08-08/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 08-08 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 08-08 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="08-08#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does <code class="whole">struct counter *c;</code> work even if the content of <code class="whole">struct counter</code> is unknown?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The compiler guesses the size</span><span class="fb" hidden>It does not guess. Where it needs the size, it reports an error.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>An address always has the same size, no matter what lies there</span><span class="fb" hidden>Yes. Only following it needs the description.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The linker fills in the missing part later</span><span class="fb" hidden>The size must be known when translating.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>You can know where somebody lives without having seen their flat.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the most important advantage of an opaque type?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It is faster than an open structure</span><span class="fb" hidden>Mostly, it is a little slower.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It is protected against attackers</span><span class="fb" hidden>It protects against mistakes, and not against malice.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The inside can be changed without the users having to change their code</span><span class="fb" hidden>Yes, and nobody can break the rules between the members.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>What nobody sees, nobody relies on.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>How do you go through a linked list?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q5"> <span><code>for (n = first; n != NULL; n = n-&gt;next)</code></span><span class="fb" hidden>Yes. From one to the next, until there is none left.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code>for (int i = 0; i &lt; count; i++) list[i]</code></span><span class="fb" hidden>The elements do not lie one behind the other, so an index does not help.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code>for (n = first; n-&gt;next != NULL; n++)</code></span><span class="fb" hidden><code class="whole">n++</code> goes to the neighbouring memory, and not to the next element.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Each element only knows where the next one is.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>How do you free a linked list?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">free(first);</code></span><span class="fb" hidden>This frees only the first element, and the others are lost.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>Remember <code class="whole">next</code>, then free the element, then go on</span><span class="fb" hidden>Yes, in this order.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Free an element, then go to <code class="whole">n-&gt;next</code></span><span class="fb" hidden>This reads memory that has already been given back.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>After <code class="whole">free</code>, one must not look into the element any more.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li><code class="whole">struct thing;</code> announces a type without its content: an incomplete type. Pointers to it are possible, variables and members are not.</li>
+<li>If users see only the announcement, the type is opaque. Only its own functions know the inside.</li>
+<li>This protects rules between the members, and lets you change the inside later. The price: functions for everything, and mostly <code class="whole">malloc</code>.</li>
+<li>A structure cannot contain itself, but a pointer to its own type. This is how linked lists and trees are built.</li>
+<li>When freeing a list: first remember <code class="whole">next</code>.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>announce</td>
+  <td><code class="whole">struct counter;</code></td>
+</tr>
+<tr>
+  <td>create, destroy</td>
+  <td><code class="whole">counter_new()</code>, <code class="whole">counter_free(c)</code></td>
+</tr>
+<tr>
+  <td>point to the same type</td>
+  <td><code>struct node { int value; struct node *next; };</code></td>
+</tr>
+<tr>
+  <td>go through a list</td>
+  <td><code>for (n = first; n != NULL; n = n-&gt;next)</code></td>
+</tr>
+<tr>
+  <td>insert after <code class="whole">p</code></td>
+  <td><code>n-&gt;next = p-&gt;next; p-&gt;next = n;</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Each element of our lists was a small box of a fixed size. But a message has sometimes 3 bytes and sometimes 3000. Can a structure have a different length each time? And if a list element is <em>inside</em> of a larger structure, how do you get from the one back to the other? The next chapter shows two techniques without which the Linux kernel could not be imagined.</p>
+
+<label class="tick read"><input type="checkbox" data-read="08-08-hiding-the-details"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="08-07-bit-fields.html"><small>Previous</small>Bit fields</a><a class="next" href="08-09-flexible-members-and-container-of.html"><small>Next</small>Flexible members and container of</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

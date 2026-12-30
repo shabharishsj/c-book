@@ -313,7 +313,7 @@ The memory comes from outside: a `static` array as here, or a large piece from `
 
 A pool is suitable if **many things of the same type come and go in any order**: messages, connections, nodes of a tree, bullets in a game. If they do not come and go, an array is enough. If you do not know how many or how large, `malloc` is the right thing.
 
-And then there is a relative of it, the *arena* from [How malloc works](07-06-how-malloc-works.md): any sizes, but giving back only everything at once.
+And then there is a relative of it, the *arena* from [How a heap works](07-06-how-a-heap-works.md): any sizes, but giving back only everything at once.
 
 Is a pool faster? Here is a measurement. Ten million times fetching and giving back, in a mix of 1000 pieces:
 
@@ -399,7 +399,7 @@ pool:   0.072 s
 
 (Translated without optimisation. `i * 7` stays below the limit of `int` here.) On my computer, the pool is ahead, but `malloc` is by no means slow. Divide by ten million: both need only a few nanoseconds per step. (With `-O2`, the lead of the pool grows to about seven times, because the compiler can see through its few lines completely.)
 
-The reason why `malloc` keeps up so well is a compliment for pools. The `malloc` of Linux keeps short lists of blocks of equal size that have just been given back, and serves you from them. So here, a pool competes against something like a pool! Only when such a list is empty does the longer search from [How malloc works](07-06-how-malloc-works.md) begin.
+The reason why `malloc` keeps up so well is a compliment for pools. The `malloc` of Linux keeps short lists of blocks of equal size that have just been given back, and serves you from them. So here, a pool competes against something like a pool! Only when such a list is empty does the longer search from [How a heap works](07-06-how-a-heap-works.md) begin.
 
 So do not take a pool mainly for its speed. Take it because it is *predictable*: it has no slow case. And on small chips, `malloc` is often a very simple one, which really searches each time.
 

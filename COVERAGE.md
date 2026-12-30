@@ -321,8 +321,8 @@ Before finishing a chapter, check its text against its lines here and update the
 08-08 | reviewed | incomplete types
 08-08 | reviewed | opaque types
 08-08 | reviewed | structs that point to their own type
-08-09 | todo | flexible array members
-08-09 | todo | container_of
+08-09 | reviewed | flexible array members
+08-09 | reviewed | container_of
 08-10 | todo | memory pools
 08-10 | todo | free lists
 08-10 | todo | pool vs malloc
