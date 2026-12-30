@@ -667,7 +667,7 @@ Before finishing a chapter, check its text against its lines here and update the
 14-11 | reviewed | stability
 14-12 | reviewed | graph basics
 14-12 | reviewed | breadth-first and depth-first search
-14-99 | todo | part project and mixed revision quiz
+14-99 | reviewed | part project and mixed revision quiz
 
 ## Part 15: System programming basics (Linux)
 15-01 | todo | system calls and errno

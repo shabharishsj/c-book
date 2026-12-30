@@ -1,12 +1,13 @@
 # Progress
 
 ## Next step
-**Write 14-99 (Part 14 wrap-up)**: thermostat v9 with a ring buffer, mixed revision quiz, browser check of Part 14. The code of v9 is ready and tested in tools/tmp/a18/t9/.
+**Write 15-01 (System calls and file descriptors)**, the first chapter of Part 15. Part 14 is complete.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
 
 ## Approvals and feedback
+- 2026-12-31: "Continue the book, I am going to sleep. keep going until you hit your limit": several chapters in a row from 14-01 on, each one checked, reviewed and committed on its own. Not pushed.
 - 2026-12-31: Asked for the data types and specifiers in the basics, and a link to a complete list. Agreed: overviews added to 04-06, 04-11, 04-13 and 04-15, and a new chapter 13-23 as the last one before the wrap-up. No appendix for it. 13-23 is also in the firmware route.
 - 2026-12-31: "complete chapter 13 fully and then stop": 13-17 to 13-99 written in one session, each one checked, reviewed and committed on its own.
 - 2026-12-30: After Part 1 of the clear-up: "keep continuing until the usage limit is hit".
@@ -121,6 +122,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 14-99, Alaska Airlines flight 1282, January 2024, the overwritten voice recorder (read): en.wikipedia.org/wiki/Alaska_Airlines_Flight_1282
 - 14-12, the seven bridges of Königsberg, Euler, 1736 (read): en.wikipedia.org/wiki/Seven_Bridges_of_K%C3%B6nigsberg. Dijkstra and the café in Amsterdam, 1956: general knowledge (his interview of 2001).
 - 14-11, TimSort and the proof that failed, Stijn de Gouw, February 2015 (read, and search result): cwi.nl/en/news/java-bug-fixed-formal-methods-cwi, ir.cwi.nl/pub/23712. qsort of glibc, October 2023 and January 2024 (search result): inbox.sourceware.org/glibc-cvs
 - 14-10, nine of ten binary searches wrong, and the overflow in Jon Bentley's own version (read): en.wikipedia.org/wiki/Binary_search (section Implementation issues)
@@ -526,6 +528,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | binary search | two fences around a field with a sheep | the sheep can run away | 14-10 |
 | sorting | cards in the hand, piles of exam papers | with paper, pushing in is free | 14-11 |
 | graph search | chalk marks in a labyrinth | nobody really walks, the program jumps between junctions | 14-12 |
+| event ring of the thermostat | messages for somebody who has time later | the ring refuses new messages if it is full | 14-99 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -701,6 +704,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 14-10 | linear search, invariant of a search, half-open range, `first_at_least` (`lower_bound`), searching over possible answers, interpolation in a table, [Deeper] interpolation search, galloping, `strstr` by hand, [Expert] Eytzinger order |
 | 14-11 | insertion sort, merge sort, quicksort, pivot, introsort, stable in full, median against spikes, [Deeper] counting sort, radix sort, quickselect (exercise) |
 | 14-12 | graph, node, edge, neighbour, directed, weight, adjacency matrix, adjacency list, breadth-first, depth-first, connected component, three states, topological sorting in full, [Deeper] Dijkstra's algorithm, [Expert] union-find |
+| 14-99 | thermostat 9: module `ring` (arithmetic only), events in place of return values, flight recorder `recent`; top k with table and heap |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -873,6 +877,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 14-10 | look for the border between "no" and "yes"; the range must become smaller | `high = middle - 1` belongs to every binary search | true story: nine of ten programs were wrong |
 | 14-11 | no method is best for all data; take qsort unless you can name a reason | qsort is stable | contest: three methods, three kinds of data |
 | 14-12 | mark when found; queue for shortest ways, recursion for circles and orders | "visited twice" means a circle | true story: the bridges of Königsberg |
+| 14-99 | a module can do only the arithmetic and leave the data to the caller | overwriting is always right when a ring is full | scene: the machine that stopped on Saturday |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1115,7 +1120,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 14-10-searching | Searching | reviewed
 - 14-11-sorting | Sorting | reviewed
 - 14-12-graphs | Graphs | reviewed
-- 14-99 Part 14 wrap-up - todo
+- 14-99 Part 14 wrap-up - reviewed
   - Project: thermostat v9: ring buffer
 
 ### Part 15: System programming basics (Linux)
