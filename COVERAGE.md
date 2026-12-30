@@ -550,7 +550,7 @@ Before finishing a chapter, check its text against its lines here and update the
 12-08 | reviewed | dynamic analysis
 12-08 | reviewed | reading sanitizer reports
 12-08 | reviewed | which tool finds which bug
-12-99 | todo | part project and mixed revision quiz
+12-99 | reviewed | part project and mixed revision quiz
 
 ## Part 13: Advanced C
 13-01 | todo | undefined, unspecified, implementation-defined and locale-specific behaviour
