@@ -115,7 +115,7 @@ $ objdump -dr -M intel parts.o | grep -A1 'call '
 			10: R_X86_64_PLT32	square-0x4
 ```
 
-`e8` is the instruction "call". The four bytes behind it should contain the distance to the function. They are all 0: here is the gap. The line below it is the note: "At this place, put in the distance to `square`." Such a note is called a **relocation**.
+`e8` is the instruction "call". The four bytes behind it should contain the distance to the function. They are all 0: here is the gap. The line below it is the note: "At this place, put in the distance to `square`." Such a note is called a **relocation**. (`PLT32` is the kind of note: "a distance with 32 bits to a function". The `- 0x4` is a small correction, because the processor counts from the end of the instruction. And the `14` in the line above means nothing yet: it is what the zeros happen to say.)
 
 Now we link it with a file that offers `square`, and look at the same place again:
 
@@ -187,7 +187,7 @@ parts.o:
                  U square
 ```
 
-At first, only one file was there, and it is *looking for* `square`. After translating the second one, there is an offer (`T`). If you see only `U` everywhere, then it is clear: nobody delivers it. If you see a small `t`, it is hidden.
+(`2>/dev/null` hides an error message: `square.o` does not exist yet. And `grep -i` ignores capital and small letters.) At first, only `parts.o` is there, and it is *looking for* `square`. After translating the second one, there is an offer (`T`). If you see only `U` everywhere, then it is clear: nobody delivers it. If you see a small `t`, it is hidden.
 
 ## "multiple definition" [Core]
 
@@ -272,7 +272,7 @@ Do not use `-fcommon` as a solution. It only hides that two files use the same v
 
 ## What the linker does not see [Core]
 
-Back to the tank from the beginning. The linker had one search for `level` and one offer. So: everything in order. It entered the address. That one file writes 8 bytes there and the other one has only reserved 4 is written nowhere in the symbol table. So `1.5` was written over `level` *and* over its neighbour `alarm_at`.
+Back to the tank from the beginning. The linker had one search for `level` and one offer. So: everything in order. It entered the address. That one file writes 8 bytes there and the other one has only reserved 4 is written nowhere in the symbol table. So `1.5` was written over `level` *and* over its neighbour `alarm_at`. (As a `double`, 1.5 has the bytes `3ff80000 00000000`. The lower half, only zeros, landed in `level`, and the upper half in `alarm_at`: `0x3ff80000` is 1073217536.)
 
 The same holds for functions. If you write `int area(int w, int h);` in one file, and in the other one it is `int area(double w, double h)`, both compiler and linker are satisfied. The function finds its parameters in the wrong registers, and calculates nonsense.
 
@@ -380,13 +380,13 @@ guess.c:5:16: note: previous implicit declaration of ‘cube’ with type ‘int
 
 **Fixed:** a prototype before `main`, or the right `#include`.
 
-**How to avoid it:** never write a prototype for a foreign function yourself. Include its header file.
+**How to avoid it:** always include the header file of a function in place of writing its prototype yourself. (In this chapter, the small programs do write it themselves, so that you see what the linker gets. In real programs, that is exactly the trap from the beginning.)
 :::
 
 Some shorter ones:
 
 - **Names such as `list`, `init`, `count`, `error`** as public functions. Sooner or later, somebody else has the same idea. Put the name of the module in front: `tank_init`.
-- **Your own function `read`, `write`, `time` or `remove`.** These names belong to the C library. Your function can then replace the one of the library, also for `printf`.
+- **Your own function `read`, `write`, `time` or `remove`.** These names belong to the C library. Other libraries in your program that need this name can then get yours by mistake.
 - **`extern int x = 5;`** This is a definition in spite of `extern`. GCC warns.
 - **Linking the old object file.** You have corrected everything, and the error is still there. Delete all `.o` files, and translate again.
 
@@ -444,7 +444,7 @@ $ gcc -std=c17 -c weak.c && nm weak.o | grep greeting
 
 `weak.c` was not changed, and there is no "multiple definition" either. The strong symbol wins. (`__attribute__((weak))` is an extension of GCC and Clang.)
 
-This is important in firmware. The startup code of a chip contains a weak function for each interrupt, which does nothing. If you write a function with the *same name*, it takes its place. And if you misspell the name, nothing happens: the weak one stays in place, and nobody complains. That is a popular way to lose an afternoon.
+This is important in firmware. The code that a manufacturer delivers with a chip contains a weak function for each event of the hardware (button pressed, timer finished), which does nothing. If you write a function with the *same name*, it takes its place. And if you misspell the name, nothing happens: the weak one stays in place, and nobody complains. That is a popular way to lose an afternoon.
 
 ## The exact rules [Expert]
 
@@ -461,7 +461,7 @@ Save your answers in `my-work/09-04/`, and check them from there with
 `python3 ../../tools/try.py 09-04 1`.
 
 ::: exercise 1 Predict, then change
-What does this program print?
+What does this program print? (`extern int value;` inside of `main` means the variable `value` of the file.)
 
 ```c file=ex1-start.c
 #include <stdio.h>
@@ -637,7 +637,7 @@ All tests passed.
 :::
 
 ::: exercise 3 Repair the scoreboard
-Three files, and the linker and the compiler complain. The program should print `Ada 3`, `Bob 1`. Make a folder `ex3` with `main.c`, `score.c` and `score.h`. There are four mistakes. None of them is in the calculations.
+Three files, and the linker and the compiler complain. The program should print `Ada 3`, `Bob 1`. Make a folder `ex3` with `main.c`, `score.c` and `score.h`. (The long names in the `#include` lines belong to this book. Write `#include "score.h"`.) There are four mistakes. None of them is in the calculations.
 
 ```c file=ex3-starter.c starter with="ex3-score-starter.c"
 #include <stdio.h>
@@ -758,7 +758,7 @@ offers draw
 offers main
 ```
 
-At the end, it reports for each name that is needed and never offered, `undefined reference to NAME (FILE)`, and for each second offer, `multiple definition of NAME (FILE, first in FILE)`. The double offers come first, in the order of the input, and then the missing ones. If everything is all right, it prints `linked`. For errors, it returns 1.
+At the end, it reports for each `needs` line whose name is never offered, `undefined reference to NAME (FILE)`, and for each second offer, `multiple definition of NAME (FILE, first in FILE)`. The double offers come first, in the order of the input, and then the missing ones. If everything is all right, it prints `linked`. For errors, it returns 1.
 
 ```
 multiple definition of main (screen, first in main)
@@ -1085,4 +1085,4 @@ why: Announce often, define once.
 | offer that steps back | `__attribute__((weak))` |
 :::
 
-One symbol has stayed open in all our programs: `printf`. In the finished program, too, `nm` still shows it as `U`. The linker has let it through all the same. Who fills this last gap, and when? In the next chapter, you follow a program from pressing Enter to the first line of `main`.
+One symbol has stayed open in all our programs: `printf`. In the finished program, too, `nm` still shows it as `U` (or `puts`, which GCC takes for simple texts). The linker has let it through all the same. It did find an offer, but only in the C library, which is a *shared* library: its code is not copied into the program. Who fills this last gap, and when? In the next chapter, you follow a program from pressing Enter to the first line of `main`.

@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Review 09-04** (drafted, passes the check), then write 09-05.
+**Review 09-05** (drafted, passes the check), then write 09-06.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat (v5, 09-99) starts from the solution of 08-99. No warm-up; include true stories.
 
@@ -598,7 +598,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 09-01-how-a-compiler-works | How a compiler works | reviewed
 - 09-02-what-the-optimiser-may-do | What the optimiser may do | reviewed
 - 09-03-how-the-build-works | How the build works | reviewed
-- 09-04-symbols-and-linking | Symbols and linking | todo
+- 09-04-symbols-and-linking | Symbols and linking | reviewed
 - 09-05-loading-a-program | Loading a program | todo
 - 09-06-inline-functions | Inline functions | todo
   - Note: inline basics come before headers.

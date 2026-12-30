@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loading a program - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="09-05" data-slug="09-05-loading-a-program">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 9: Larger programs and how they are built <i>/</i> <b>Loading a program</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 09-05</p>
+<h1>Loading a program</h1>
+<p>With which line does a C program begin? With <code class="whole">main</code>, you have learned. Look at this:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">before.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-fn">__attribute__</span>((constructor)) <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">hello</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">printf</span>(<span class="t-str">&quot;I was here first.\n&quot;</span>);
+</span><span class="ln" data-n="6">}
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;This is main.\n&quot;</span>);
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic before.c -o before</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic before.c -o before">Copy</button></div><div class="cmd"><code>./before</code><button type="button" class="copy" data-copy="./before">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>I was here first.
+This is main.</samp></pre></figure></div></div></div>
+<p>Nobody has called <code class="whole">hello</code>. And <code class="whole">main</code> has not even begun yet when the first line appears. (<code>__attribute__((constructor))</code> is an extension of GCC that makes it possible.)</p>
+<p>So <code class="whole">main</code> is not the beginning. It is only the place at which <em>your</em> part begins. Between pressing Enter and this place, a surprising amount happens: the operating system creates a process, a second program is started that you have never heard of, files are searched for, addresses are entered. In this chapter, you look at all this in slow motion.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Describe what happens between the start and <code class="whole">main</code></li>
+<li>Know the difference between static and dynamic linking, and what each is good for</li>
+<li>Repair &quot;error while loading shared libraries&quot;</li>
+<li>Know what distinguishes a debug build from a release build</li>
+</ul>
+</section>
+
+<h2 id="two-ways-to-get-to-printf">Two ways to get to printf</h2>
+<p>Your program calls <code class="whole">printf</code>. The machine code for it is in the C library. There are two ways to bring them together.</p>
+<p><strong>Static linking:</strong> the linker copies the machine code out of the library into your program. After that, it contains everything.</p>
+<p><strong>Dynamic linking:</strong> the linker only writes down: &quot;needs <code class="whole">libc.so.6</code>, and from it <code class="whole">printf</code>.&quot; The library stays a file of its own, and is added at each start. This is the normal case on Linux.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">hello.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Hello\n&quot;</span>);
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic hello.c -o hello</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic hello.c -o hello">Copy</button></div><div class="cmd"><code>./hello</code><button type="button" class="copy" data-copy="./hello">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Hello</samp></pre></figure></div></div></div>
+<figure class="term"><figcaption>Terminal <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 hello.c -o hello</kbd>
+<kbd>$ gcc -std=c17 -static hello.c -o hello-static</kbd>
+<kbd>$ wc -c hello hello-static</kbd>
+ 15952 hello
+816880 hello-static
+832832 total
+<kbd>$ ldd hello</kbd>
+	linux-vdso.so.1 (0x00007cd0450d9000)
+	libc.so.6 =&gt; /usr/lib/x86_64-linux-gnu/libc.so.6 (0x00007cd044e00000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007cd0450db000)
+<kbd>$ ldd hello-static</kbd>
+	not a dynamic executable</samp></pre></figure>
+<p><code class="whole">ldd</code> shows which libraries a program needs, and where they have been found. The static one needs none, and is fifty times as large.</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th>Static</th>
+  <th>Dynamic</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>size of the program</td>
+  <td>large</td>
+  <td>small</td>
+</tr>
+<tr>
+  <td>memory with 100 running programs</td>
+  <td>everything 100 times</td>
+  <td>the library is there only <em>once</em></td>
+</tr>
+<tr>
+  <td>a security hole in the library</td>
+  <td>every program must be linked again</td>
+  <td>exchange one file, and all are repaired</td>
+</tr>
+<tr>
+  <td>running on another computer</td>
+  <td>only needs the same kind of system</td>
+  <td>the right libraries must be there</td>
+</tr>
+<tr>
+  <td>start</td>
+  <td>a bit faster</td>
+  <td>the libraries must be found and connected</td>
+</tr>
+</tbody>
+</table>
+<p>The second and the third row are the reasons why nearly everything on Linux is linked dynamically. For a tool that you want to copy onto many different computers as one file, static is practical. Firmware is always static: there is nobody who could add anything.</p>
+<p>(A static library ends in <code class="whole">.a</code>, and a dynamic one in <code class="whole">.so</code>, for <em>shared object</em>. On Windows, the second kind is called <code class="whole">.dll</code>. How to build both is shown in <span class="soon" title="This chapter is not written yet">Making libraries</span>.)</p>
+
+<h2 id="from-enter-to-main">From Enter to main</h2>
+
+<figure class="diagram flow" role="img" aria-label="The shell asks the kernel to start a program. The kernel creates the memory areas and starts the loader. The loader finds the libraries and fills in the addresses. Then it jumps to _start. This prepares the C library, runs the constructors, and calls main. The result of main goes to exit."><div aria-hidden="true"><div class="flow-row"><span class="node">shell --&gt; kernel --&gt; loader --&gt; _start --&gt; constructors --&gt; main --&gt; exit</span></div></div></figure>
+<p><strong>1. The shell</strong> creates a new process, and asks the kernel: &quot;Run the file <code class="whole">./hello</code> in it.&quot;</p>
+<p><strong>2. The kernel</strong> opens the file, and checks what kind it is. A program on Linux has the format <strong>ELF</strong>. At its beginning is written which parts of the file belong to which addresses. The kernel creates the areas that you know from <a href="07-01-how-memory-behaves.html">How memory behaves</a>: code, data, BSS and stack. It does not load much yet. The pages come only when they are needed.</p>
+<p><strong>3. The loader.</strong> In the file, there is one more note: &quot;Before you start me, start <em>this program</em> first.&quot;</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ readelf -l hello | grep interpreter</kbd>
+      [Requesting program interpreter: /lib64/ld-linux-x86-64.so.2]</samp></pre></figure>
+<p>This is the <strong>dynamic loader</strong>, <code class="whole">ld.so</code>. It reads what is needed, looks for the libraries, puts them into memory, and fills the last gaps. The relocations that the linker left open are now filled in.</p>
+<p><strong>4. <code class="whole">_start</code>.</strong> Now the loader jumps to the real first instruction of your program. It is not in <code class="whole">main</code>, but in a small piece of code that the linker has built into every program:</p>
+
+<figure class="term"><figcaption>Terminal <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp><kbd>$ readelf -h hello | grep &#x27;Entry point&#x27;</kbd>
+  Entry point address:               0x1060
+<kbd>$ nm hello | grep -E &#x27; (_start|main)$&#x27;</kbd>
+0000000000001060 T _start
+0000000000001149 T main</samp></pre></figure>
+<p><code class="whole">_start</code> prepares the C library, and has the constructors called, such as <code class="whole">hello</code> above.</p>
+<p><strong>5. <code class="whole">main</code></strong> is called, with <code class="whole">argc</code> and <code class="whole">argv</code>. What it returns is handed over to <code class="whole">exit</code>. This calls the functions that were registered with <code class="whole">atexit</code>, writes out the text that is still in the buffer of <code class="whole">printf</code>, and tells the kernel that it is over.</p>
+<p>With the tool <code class="whole">strace</code>, one can watch the conversation with the kernel. It shows every system call:</p>
+
+<figure class="term"><figcaption>Terminal <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp><kbd>$ strace ./hello 2&gt;&amp;1 | grep -E &#x27;execve|openat|write|exit_group&#x27;</kbd>
+execve(&quot;./hello&quot;, [&quot;./hello&quot;], 0x7fffa6db34c0 /* 15 vars */) = 0
+openat(AT_FDCWD, &quot;/etc/ld.so.cache&quot;, O_RDONLY|O_CLOEXEC) = 3
+openat(AT_FDCWD, &quot;/usr/lib/x86_64-linux-gnu/libc.so.6&quot;, O_RDONLY|O_CLOEXEC) = 3
+write(1, &quot;Hello\n&quot;, 6Hello
+exit_group(0)                           = ?
+<kbd>$ strace ./hello 2&gt;&amp;1 | wc -l</kbd>
+37
+<kbd>$ strace ./hello-static 2&gt;&amp;1 | wc -l</kbd>
+19</samp></pre></figure>
+<p>In the first list, you see the start, how the loader opens the library, the one <code class="whole">write</code> for your text, and the end. All together, there are more than thirty system calls for a program that prints <em>one</em> line. The static version needs far fewer.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A theatre evening</span></p><p>The audience believes that the play begins when the curtain opens. That is <code class="whole">main</code>. But before that, somebody has rented the hall (the kernel), read the list &quot;is needed: piano, two lamps&quot; and fetched these from the store room (the loader), and switched on the light and given the first actor a sign (<code class="whole">_start</code>). After the last sentence, somebody clears up (<code class="whole">exit</code>).</p>
+<p>With static linking, the company brings along its own piano, every evening. With dynamic linking, it relies on there being one in the house. If it is missing, the evening is cancelled <em>before</em> the curtain opens.</p>
+<p><strong>Where this breaks down:</strong> a theatre notices if somebody has put a different instrument into the store room under the name &quot;piano&quot;. The loader takes what has the right name.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the first thing that is executed when a dynamically linked program starts?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">main</code></span><span class="fb" hidden>Before it, much has already happened.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">printf</code></span><span class="fb" hidden>Only if somebody calls it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>The dynamic loader, which fetches the libraries</span><span class="fb" hidden>Yes. Only after that does it jump into your program.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>First the piano has to be there, and then the play can begin.</p></details></fieldset>
+
+<h2 id="when-the-loader-does-not-find-anything">When the loader does not find anything</h2>
+<p>We build a library of our own from this file, and a program that uses it:</p>
+
+<figure class="code"><figcaption><span class="file">greet.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">greeting</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">return</span> <span class="t-str">&quot;Hello from the library&quot;</span>;
+</span><span class="ln" data-n="4">}
+</span></code></pre></figure>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">visitor.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">greeting</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-fn">puts</span>(<span class="t-fn">greeting</span>());
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic visitor.c greet.c -o visitor</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic visitor.c greet.c -o visitor">Copy</button></div><div class="cmd"><code>./visitor</code><button type="button" class="copy" data-copy="./visitor">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Hello from the library</samp></pre></figure></div></div></div>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -shared -fPIC greet.c -o libgreet.so</kbd>
+<kbd>$ gcc -std=c17 visitor.c -L. -lgreet -o visitor</kbd>
+<kbd>$ ./visitor</kbd>
+./visitor: error while loading shared libraries: libgreet.so: cannot open shared object file: No such file or directory</samp></pre></figure>
+<p>Translated and linked without a complaint, and yet it does not start! The linker has found the library, because <code class="whole">-L.</code> says &quot;look here as well&quot;. But the <em>loader</em> knows nothing of this option. It is a different program, at a different time. It looks in this order:</p>
+<ol>
+<li>in the folders that are written in the program itself (the <strong>runpath</strong>),</li>
+<li>in the folders of the environment variable <code class="whole">LD_LIBRARY_PATH</code>,</li>
+<li>in the list of the system (<code class="whole">/etc/ld.so.cache</code>),</li>
+<li>in <code class="whole">/lib</code> and <code class="whole">/usr/lib</code>.</li>
+</ol>
+<p>(Strictly speaking, 2 comes before 1. An older form of the note in the program, the <em>rpath</em>, comes before both.)</p>
+<p>So there are three ways to help it:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ LD_LIBRARY_PATH=. ./visitor</kbd>
+Hello from the library
+<kbd>$ gcc -std=c17 visitor.c -L. -lgreet -Wl,-rpath,&#x27;$ORIGIN&#x27; -o visitor</kbd>
+<kbd>$ ./visitor</kbd>
+Hello from the library</samp></pre></figure>
+<ul>
+<li><code class="whole">LD_LIBRARY_PATH=.</code> in front of the command: for trying something out. Not as a permanent solution, because it holds for <em>all</em> programs that are started in this way.</li>
+<li>A runpath in the program. <code class="whole">$ORIGIN</code> means &quot;in the same folder as the program itself&quot;. (<code class="whole">-Wl,</code> passes something on to the linker.) This is good for programs that bring their own libraries along.</li>
+<li>Install the library into a folder of the system. This is what the package manager does.</li>
+</ul>
+
+<figure class="diagram flow" role="img" aria-label="error while loading shared libraries. First look with ldd which library is not found. Is it on the computer at all? If no, install the package. If yes, is it your own? Then set a runpath. For a short test, LD_LIBRARY_PATH."><div aria-hidden="true"><div class="flow-row"><span class="node ask">ldd shows &quot;not found&quot; --&gt; is the file on this computer?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">install the package</span></div><div class="flow-row"><span class="node ask">is the file on this computer?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node ask">only a short test?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">LD_LIBRARY_PATH</span></div><div class="flow-row"><span class="node ask">only a short test?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">runpath with $ORIGIN, or install it</span></div></div></figure>
+
+<h2 id="debug-and-release">Debug and release</h2>
+<p>One and the same program is normally built in two versions:</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th>Debug build</th>
+  <th>Release build</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>options</td>
+  <td><code class="whole">-O0 -g</code> or <code class="whole">-Og -g</code>, sanitizers</td>
+  <td><code class="whole">-O2</code></td>
+</tr>
+<tr>
+  <td><code class="whole">assert</code></td>
+  <td>active</td>
+  <td>mostly switched off with <code class="whole">-DNDEBUG</code></td>
+</tr>
+<tr>
+  <td>speed</td>
+  <td>slow</td>
+  <td>fast</td>
+</tr>
+<tr>
+  <td>file</td>
+  <td>large, with names and line numbers</td>
+  <td>small</td>
+</tr>
+<tr>
+  <td>for whom</td>
+  <td>for you</td>
+  <td>for the users</td>
+</tr>
+</tbody>
+</table>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">checks.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">half</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">assert</span>(x % <span class="t-num">2</span> == <span class="t-num">0</span>);
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> x / <span class="t-num">2</span>;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">half</span>(<span class="t-num">7</span>));
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic checks.c -o checks</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic checks.c -o checks">Copy</button></div><div class="cmd"><code>./checks</code><button type="button" class="copy" data-copy="./checks">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status SIGABRT)</span></figcaption><pre tabindex="0"><samp>prog: checks.c:6: half: Assertion `x % 2 == 0&#x27; failed.</samp></pre></figure></div></div></div>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O2 -DNDEBUG checks.c -o checks &amp;&amp; ./checks</kbd>
+3</samp></pre></figure>
+<p><code class="whole">-DNDEBUG</code> defines the macro <code class="whole">NDEBUG</code>, and then <code class="whole">assert</code> becomes <em>nothing</em>. That is why an <code class="whole">assert</code> must never do anything important: <code class="whole">assert(fclose(f) == 0);</code> would no longer close the file in the release build.</p>
+<p>Two pieces of advice:</p>
+<ul>
+<li><strong>Test the release build as well.</strong> It is a different program, and undefined behaviour often shows itself only there.</li>
+<li><strong>Keep the debug information.</strong> <code class="whole">-g</code> does not make the program slower, only the file larger. You can translate with <code class="whole">-O2 -g</code>, keep a copy, and give the users one that was made smaller with <code class="whole">strip</code>. If it crashes at their place, your copy can say in which line.</li>
+</ul>
+
+<h2 id="only-what-has-changed">Only what has changed</h2>
+<p>With hundreds of files, one does not want to translate everything each time. The idea of the <strong>incremental build</strong> is simple: every file has the time of its last change. If <code class="whole">square.c</code> is <em>newer</em> than <code class="whole">square.o</code>, then <code class="whole">square.o</code> is out of date and must be made again. If not, it can stay.</p>
+<p>For that, one must know what depends on what. And header files belong to it too: if <code class="whole">tank.h</code> changes, <em>all</em> files that include it must be translated again. If one forgets this, then one half of the program believes that a structure has 8 bytes, and the other one 12. Such mistakes are terrible to find.</p>
+<p>No person keeps this in their head. The tools <code class="whole">make</code> and <code class="whole">ninja</code> do it, and GCC writes the list of the dependencies for them:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -MM visitor.c greet.c</kbd>
+visitor.o: visitor.c
+greet.o: greet.c</samp></pre></figure>
+<p>(Here, there are no header files of our own yet.) More in <span class="soon" title="This chapter is not written yet">Make basics</span>. And if something is very strange and cannot be explained: delete all <code class="whole">.o</code> files, and build everything anew. If the mistake is gone after that, an old object file was to blame.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">There is no loader</span></p><p>In a chip, nobody starts your program. After switching on, the processor reads an address from a fixed place in the flash memory, and jumps there. So <em>you</em> have to supply everything that happens between Enter and <code class="whole">main</code> here: set up the stack, copy the variables with start values from the flash memory into the RAM, set the others to 0, and then call <code class="whole">main</code>. These are about thirty lines, and in <span class="soon" title="This chapter is not written yet">Startup code</span>, you will write them yourself. And <code class="whole">main</code> must never return there. Where to?</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Something important in assert</span></p><div class="pair"><div><figure class="code"><figcaption><span class="file">side-effect.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> stock = <span class="t-num">3</span>;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">take_one</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (stock == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="9">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    stock--;
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-fn">assert</span>(<span class="t-fn">take_one</span>());
+</span><span class="ln" data-n="18">    <span class="t-fn">assert</span>(<span class="t-fn">take_one</span>());
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d left\n&quot;</span>, stock);
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic side-effect.c -o side-effect</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic side-effect.c -o side-effect">Copy</button></div><div class="cmd"><code>./side-effect</code><button type="button" class="copy" data-copy="./side-effect">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 left</samp></pre></figure></div></div></div>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O2 -DNDEBUG side-effect.c -o side-effect &amp;&amp; ./side-effect</kbd>
+3 left</samp></pre></figure>
+<p><strong>What you see:</strong> with you, one is left. With the users, three.</p>
+<p><strong>Why:</strong> with <code class="whole">NDEBUG</code>, the <em>whole</em> expression in the brackets disappears, together with the call.</p>
+<p><strong>Fixed:</strong> <code>int ok = take_one(); assert(ok);</code></p>
+<p><strong>How to avoid it:</strong> in <code class="whole">assert</code>, only <em>look</em>, and never change anything.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">&quot;But it is installed!&quot;</span></p><p><strong>What you see:</strong> <code>error while loading shared libraries: libfoo.so.3: cannot open shared object file</code>, although <code class="whole">libfoo</code> is on the computer.</p>
+<p><strong>Why:</strong> mostly for one of these reasons: another <em>version</em> is installed (<code class="whole">libfoo.so.4</code>), the one for another processor type, or it is in a folder in which the loader does not look.</p>
+<p><strong>Fixed:</strong> <code class="whole">ldd ./program</code> shows the exact name that is looked for. <code>find / -name 'libfoo*' 2&gt;/dev/null</code> shows what is really there.</p>
+<p><strong>How to avoid it:</strong> do not <em>link</em> <code class="whole">libfoo.so.3</code> to a different version by renaming files. The number is a promise that the functions fit together. Install the right package.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code class="whole">-L</code> and the loader.</strong> <code class="whole">-L</code> helps only the linker. For the start, you need a runpath or one of the other ways.</li>
+<li><strong>Setting <code class="whole">LD_LIBRARY_PATH</code> permanently</strong> in your settings. Then other programs suddenly get wrong libraries.</li>
+<li><strong><code class="whole">gcc -g -O2</code> and wondering why the debugger jumps.</strong> For looking around, take <code class="whole">-O0</code> or <code class="whole">-Og</code>.</li>
+<li><strong><code class="whole">main</code> with <code class="whole">void</code>.</strong> <code class="whole">_start</code> expects an <code class="whole">int</code>, and hands it on as the exit status.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Is <code class="whole">ld.so</code> a program or a library?</strong> Both. It has an entry point of its own, and you can even call it: <code>/lib64/ld-linux-x86-64.so.2 ./hello</code>.</p>
+<p><strong>Are all functions connected at the start?</strong> Often only at the first call (<em>lazy binding</em>). In many systems today, for safety reasons, everything is connected at once.</p>
+<p><strong>Can a program run without <code class="whole">main</code>?</strong> Yes, if it brings its own <code class="whole">_start</code>. This is what happens in operating systems and firmware.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Watch, and do not guess</span></p><p>Two tools answer nearly every question about the start: <code class="whole">ldd program</code> says <em>what</em> is needed, and <code class="whole">LD_DEBUG=libs ./program</code> lets the loader itself tell where it is looking. The second one prints a lot. But the answer is in it.</p>
+</section>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">Half a second</span></p><p>At the end of March 2024, Andres Freund, a developer of the database PostgreSQL, was measuring speeds on a test version of Debian. He noticed that logging in with SSH took a lot of processor time, even if the login failed. It was only about half a second in place of a fraction of it. Most people would have shrugged their shoulders.</p>
+<p>He looked further. The time was lost in <code class="whole">liblzma</code>, a library for compressing files. What does it have to do with logging in? Not much: SSH on Debian loads a library of the system, and this one in turn loads <code class="whole">liblzma</code>. And there, somebody had hidden a back door. Somebody who had gained the trust of the project over years, had built it in. It was not in the readable source text, but in the files for testing, and was only put in during the <em>build</em>. When the program was loaded, before <code class="whole">main</code>, it hooked itself into the place at which SSH checks keys.</p>
+<p>The poisoned version had been out for a few weeks, and was already in several test versions of Linux systems, on the way to millions of servers. It was stopped because somebody wanted to know exactly where half a second had gone.</p>
+<p>It is worth being curious about what happens before <code class="whole">main</code>.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="who-sees-which-symbol">Who sees which symbol?</h2><span class="tag">Deeper</span></summary><p>In a shared library, all public functions are visible from outside by default, also those that were only meant for other files of the library. That is not good: names can collide, and users begin to use things that you wanted to change. So one makes everything invisible, and only opens what is meant for users:</p>
+
+<figure class="code"><figcaption><span class="file">mylib.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#define</span> PUBLIC <span class="t-fn">__attribute__</span>((<span class="t-fn">visibility</span>(<span class="t-str">&quot;default&quot;</span>)))
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">helper_for_all_files</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> x + <span class="t-num">1</span>;
+</span><span class="ln" data-n="6">}
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">PUBLIC <span class="t-key">int</span> <span class="t-fn">mylib_double</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-fn">helper_for_all_files</span>(x - <span class="t-num">1</span>) * <span class="t-num">2</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -shared -fPIC mylib.c -o all.so &amp;&amp; nm -D all.so | grep &#x27; T &#x27;</kbd>
+0000000000001119 T helper_for_all_files
+000000000000112c T mylib_double
+<kbd>$ gcc -std=c17 -shared -fPIC -fvisibility=hidden mylib.c -o few.so &amp;&amp; nm -D few.so | grep &#x27; T &#x27;</kbd>
+000000000000110c T mylib_double</samp></pre></figure>
+<p><code class="whole">nm -D</code> shows the <em>dynamic</em> symbols, the ones that the loader sees. With <code class="whole">-fvisibility=hidden</code>, only the marked one is left. So there are three levels: <code class="whole">static</code> (only this file), hidden (only this library), and default (everybody).</p>
+<p>The loader has one more property that one should know: it takes the <em>first</em> symbol with the right name. With <code class="whole">LD_PRELOAD</code>, one can push a library to the front, and so replace functions of the C library without translating the program again. Valgrind and many debugging tools make use of this. So did the back door in the story, in its own way.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li>For the C standard, there is only &quot;program startup&quot;: before <code class="whole">main</code>, all objects with static storage duration are initialised. <em>How</em> a program is started, it does not say. For systems without an operating system (&quot;freestanding&quot;), even the name of the first function is implementation-defined.</li>
+<li>A return from <code class="whole">main</code> has the effect of <code class="whole">exit</code> with this value. If the closing brace is reached without a <code class="whole">return</code>, the value is 0 (only for <code class="whole">main</code>).</li>
+<li>The order of several constructors in different files is not fixed. They can be given priorities.</li>
+<li>Position-independent code (<code class="whole">-fPIC</code>) is needed so that a library works at any address. For programs, <code class="whole">-fPIE</code> is the default today, so that the system can choose a new address each time (ASLR).</li>
+<li><code class="whole">LD_LIBRARY_PATH</code> and <code class="whole">LD_PRELOAD</code> are ignored for programs with special rights (setuid). Otherwise, everybody could take them over.</li>
+<li>The order of the search: <code class="whole">DT_RPATH</code> (only if there is no <code class="whole">DT_RUNPATH</code>), <code class="whole">LD_LIBRARY_PATH</code>, <code class="whole">DT_RUNPATH</code>, the cache, and the default folders.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/09-05/</code>, and check them from there with
+<code>python3 ../../tools/try.py 09-05 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>What does this program print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">bye</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">printf</span>(<span class="t-str">&quot;bye\n&quot;</span>);
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">last</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;last\n&quot;</span>);
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-fn">__attribute__</span>((constructor)) <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">early</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;early\n&quot;</span>);
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;main\n&quot;</span>);
+</span><span class="ln" data-n="22">    <span class="t-fn">atexit</span>(last);
+</span><span class="ln" data-n="23">    <span class="t-fn">atexit</span>(bye);
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>early
+main
+bye
+last</samp></pre></figure></details></section></div></div></div>
+<p>(The functions registered with <code class="whole">atexit</code> are called in the <em>reverse</em> order.) Save it as <code class="whole">ex1.c</code>. Change <code class="whole">main</code> so that <code class="whole">bye</code> comes before <code class="whole">main</code>, without calling it directly in <code class="whole">main</code> and without deleting the line with <code class="whole">atexit(last)</code>. The output should be <code class="whole">early</code>, <code class="whole">bye</code>, <code class="whole">main</code>, <code class="whole">last</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>What runs before <code class="whole">main</code>?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">early</code> may call other functions.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">bye</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">printf</span>(<span class="t-str">&quot;bye\n&quot;</span>);
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">last</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;last\n&quot;</span>);
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-fn">__attribute__</span>((constructor)) <span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">early</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;early\n&quot;</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">bye</span>();
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;main\n&quot;</span>);
+</span><span class="ln" data-n="23">    <span class="t-fn">atexit</span>(last);
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>early
+bye
+main
+last</samp></pre></figure></div></div></div>
+<p>In a normal program, one does without constructors. A reader looks for the beginning in <code class="whole">main</code>, and is right to do so.</p>
+</details><p>Save your program as <code>my-work/09-05/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-05 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-05 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-05#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the search</span></h3><p>The loader looks for a library in a list of folders that are separated by colons, as in <code class="whole">LD_LIBRARY_PATH</code>. Complete <code class="whole">nth_folder</code>: it copies folder number <code class="whole">n</code> (from 0) from the list to <code class="whole">folder</code>, and returns <code class="whole">false</code> if there is no such folder, or if it is too long. An empty entry means the current folder, <code class="whole">.</code>. Save it as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">nth_folder</span>(<span class="t-key">const</span> <span class="t-key">char</span> *list, <span class="t-key">int</span> n, <span class="t-key">char</span> *folder, size_t size)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">const</span> <span class="t-key">char</span> *list = <span class="t-str">&quot;/opt/lib:/usr/lib::lib&quot;</span>;
+</span><span class="ln" data-n="14">    <span class="t-key">char</span> folder[<span class="t-num">16</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-fn">assert</span>(<span class="t-fn">nth_folder</span>(list, <span class="t-num">0</span>, folder, <span class="t-key">sizeof</span> folder) &amp;&amp; <span class="t-fn">strcmp</span>(folder, <span class="t-str">&quot;/opt/lib&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">assert</span>(<span class="t-fn">nth_folder</span>(list, <span class="t-num">1</span>, folder, <span class="t-key">sizeof</span> folder) &amp;&amp; <span class="t-fn">strcmp</span>(folder, <span class="t-str">&quot;/usr/lib&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">assert</span>(<span class="t-fn">nth_folder</span>(list, <span class="t-num">2</span>, folder, <span class="t-key">sizeof</span> folder) &amp;&amp; <span class="t-fn">strcmp</span>(folder, <span class="t-str">&quot;.&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">assert</span>(<span class="t-fn">nth_folder</span>(list, <span class="t-num">3</span>, folder, <span class="t-key">sizeof</span> folder) &amp;&amp; <span class="t-fn">strcmp</span>(folder, <span class="t-str">&quot;lib&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">assert</span>(!<span class="t-fn">nth_folder</span>(list, <span class="t-num">4</span>, folder, <span class="t-key">sizeof</span> folder));
+</span><span class="ln" data-n="21">    <span class="t-fn">assert</span>(!<span class="t-fn">nth_folder</span>(list, <span class="t-num">0</span>, folder, <span class="t-num">8</span>));
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Skip <code class="whole">n</code> colons with <code class="whole">strchr</code>. If one is missing, there are not so many folders.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">strcspn(list, &quot;:&quot;)</code> gives the length up to the next colon or to the end.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">nth_folder</span>(<span class="t-key">const</span> <span class="t-key">char</span> *list, <span class="t-key">int</span> n, <span class="t-key">char</span> *folder, size_t size)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; n; i++) {
+</span><span class="ln" data-n="9">        list = <span class="t-fn">strchr</span>(list, <span class="t-str">&#x27;:&#x27;</span>);
+</span><span class="ln" data-n="10">        <span class="t-key">if</span> (list == NULL) {
+</span><span class="ln" data-n="11">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="12">        }
+</span><span class="ln" data-n="13">        list++;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    size_t length = <span class="t-fn">strcspn</span>(list, <span class="t-str">&quot;:&quot;</span>);
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (length == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="19">        list = <span class="t-str">&quot;.&quot;</span>;
+</span><span class="ln" data-n="20">        length = <span class="t-num">1</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (length &gt;= size) {
+</span><span class="ln" data-n="23">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-fn">memcpy</span>(folder, list, length);
+</span><span class="ln" data-n="26">    folder[length] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">const</span> <span class="t-key">char</span> *list = <span class="t-str">&quot;/opt/lib:/usr/lib::lib&quot;</span>;
+</span><span class="ln" data-n="33">    <span class="t-key">char</span> folder[<span class="t-num">16</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-fn">assert</span>(<span class="t-fn">nth_folder</span>(list, <span class="t-num">0</span>, folder, <span class="t-key">sizeof</span> folder) &amp;&amp; <span class="t-fn">strcmp</span>(folder, <span class="t-str">&quot;/opt/lib&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="36">    <span class="t-fn">assert</span>(<span class="t-fn">nth_folder</span>(list, <span class="t-num">1</span>, folder, <span class="t-key">sizeof</span> folder) &amp;&amp; <span class="t-fn">strcmp</span>(folder, <span class="t-str">&quot;/usr/lib&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="37">    <span class="t-fn">assert</span>(<span class="t-fn">nth_folder</span>(list, <span class="t-num">2</span>, folder, <span class="t-key">sizeof</span> folder) &amp;&amp; <span class="t-fn">strcmp</span>(folder, <span class="t-str">&quot;.&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="38">    <span class="t-fn">assert</span>(<span class="t-fn">nth_folder</span>(list, <span class="t-num">3</span>, folder, <span class="t-key">sizeof</span> folder) &amp;&amp; <span class="t-fn">strcmp</span>(folder, <span class="t-str">&quot;lib&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="39">    <span class="t-fn">assert</span>(!<span class="t-fn">nth_folder</span>(list, <span class="t-num">4</span>, folder, <span class="t-key">sizeof</span> folder));
+</span><span class="ln" data-n="40">    <span class="t-fn">assert</span>(!<span class="t-fn">nth_folder</span>(list, <span class="t-num">0</span>, folder, <span class="t-num">8</span>));
+</span><span class="ln" data-n="41">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>All tests passed.</samp></pre></figure></div></div></div>
+<p>The empty entry is a well-known trap, by the way: <code>LD_LIBRARY_PATH=:/opt/lib</code> also searches in the current folder, and there, somebody may have put a library of their own.</p>
+</details><p>Save your program as <code>my-work/09-05/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-05 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-05 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-05#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair it for the release</span></h3><p>In the debug build, this program prints <code class="whole">2 loaded, first: lamp</code>. With <code class="whole">-DNDEBUG</code>, it goes wrong. Repair it so that both builds print the same. There are two places. Save it as <code class="whole">ex3.c</code>.</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">ex3-starter.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { MAX = <span class="t-num">4</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">char</span> names[MAX][<span class="t-num">16</span>];
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">load</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (count == MAX || <span class="t-fn">strlen</span>(name) &gt;= <span class="t-key">sizeof</span> names[<span class="t-num">0</span>]) {
+</span><span class="ln" data-n="14">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-fn">strcpy</span>(names[count], name);
+</span><span class="ln" data-n="17">    count++;
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">int</span> loaded = <span class="t-num">0</span>;
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-fn">assert</span>(<span class="t-fn">load</span>(<span class="t-str">&quot;lamp&quot;</span>));
+</span><span class="ln" data-n="26">    <span class="t-fn">assert</span>(<span class="t-fn">load</span>(<span class="t-str">&quot;fan&quot;</span>));
+</span><span class="ln" data-n="27">    <span class="t-fn">assert</span>((loaded = count) == <span class="t-num">2</span>);
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d loaded, first: %s\n&quot;</span>, loaded, names[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2 loaded, first: lamp</samp></pre></figure></div></div></div>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -DNDEBUG ex3-starter.c -o ex3-release &amp;&amp; ./ex3-release</kbd>
+0 loaded, first: </samp></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>What is left of the three lines with <code class="whole">assert</code> if all of them disappear?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>First do it and store the result, and then <code class="whole">assert</code> the result. If a variable is only used in <code class="whole">assert</code>, GCC warns in the release build that it is unused. <code class="whole">(void)ok;</code> satisfies it. Better still: treat the error properly.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { MAX = <span class="t-num">4</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">char</span> names[MAX][<span class="t-num">16</span>];
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">load</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (count == MAX || <span class="t-fn">strlen</span>(name) &gt;= <span class="t-key">sizeof</span> names[<span class="t-num">0</span>]) {
+</span><span class="ln" data-n="14">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-fn">strcpy</span>(names[count], name);
+</span><span class="ln" data-n="17">    count++;
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (!<span class="t-fn">load</span>(<span class="t-str">&quot;lamp&quot;</span>) || !<span class="t-fn">load</span>(<span class="t-str">&quot;fan&quot;</span>)) {
+</span><span class="ln" data-n="24">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;cannot load\n&quot;</span>);
+</span><span class="ln" data-n="25">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">int</span> loaded = count;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-fn">assert</span>(loaded == <span class="t-num">2</span>);
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d loaded, first: %s\n&quot;</span>, loaded, names[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2 loaded, first: lamp</samp></pre></figure></div></div></div>
+<p><code class="whole">assert</code> is for mistakes in <em>your own</em> program. If something can go wrong through no fault of yours (a file is missing, the memory is full), it needs a real <code class="whole">if</code>, which is also there in the release build.</p>
+</details><p>Save your program as <code>my-work/09-05/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-05 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-05 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-05#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a program <code class="whole">ex4.c</code> that decides what has to be built again. Each line of the input describes one object file: its name, the time of its last change, and then the names of the files it depends on, with <em>their</em> times. A line has the form</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">main.o 100 main.c 90 tank.h 120
+</span><span class="ln" data-n="2">tank.o 130 tank.c 95 tank.h 120
+</span><span class="ln" data-n="3">util.o 0 util.c 50
+</span></code></pre></figure>
+<p>For each object file, print <code>NAME: build (newer: FILE)</code> with the first newer file, or <code class="whole">NAME: up to date</code>. The time 0 for the object file means that it does not exist yet: <code class="whole">NAME: build (missing)</code>. In the last line, print whether it has to be linked: <code class="whole">link</code> if at least one was built, and otherwise <code class="whole">nothing to do</code>.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">main.o: build (newer: tank.h)
+</span><span class="ln" data-n="2">tank.o: up to date
+</span><span class="ln" data-n="3">util.o: build (missing)
+</span><span class="ln" data-n="4">link
+</span></code></pre></figure>
+<p>A line has at most 200 characters.</p>
+
+<details class="hint"><summary>Hint</summary><p>Read a whole line with <code class="whole">fgets</code>, and then cut it with <code class="whole">strtok</code> at the spaces: name, time, name, time, ...</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>&quot;Newer&quot; means: the time of the source file is larger than that of the object file.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* The time in the next word of the line, or -1. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">next_time</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">const</span> <span class="t-key">char</span> *word = <span class="t-fn">strtok</span>(NULL, <span class="t-str">&quot; \n&quot;</span>);
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> word == NULL ? -<span class="t-num">1</span> : <span class="t-fn">strtol</span>(word, NULL, <span class="t-num">10</span>);
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-com">/* Hands back whether the object file must be built. */</span>
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">check</span>(<span class="t-key">const</span> <span class="t-key">char</span> *object)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">long</span> built = <span class="t-fn">next_time</span>();
+</span><span class="ln" data-n="18">    <span class="t-key">const</span> <span class="t-key">char</span> *source = NULL;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (built &lt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="21">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: build (missing)\n&quot;</span>, object);
+</span><span class="ln" data-n="22">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">while</span> ((source = <span class="t-fn">strtok</span>(NULL, <span class="t-str">&quot; \n&quot;</span>)) != NULL) {
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (<span class="t-fn">next_time</span>() &gt; built) {
+</span><span class="ln" data-n="26">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: build (newer: %s)\n&quot;</span>, object, source);
+</span><span class="ln" data-n="27">            <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: up to date\n&quot;</span>, object);
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">char</span> line[<span class="t-num">202</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="37">    <span class="t-key">bool</span> link = <span class="t-key">false</span>;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="40">        <span class="t-key">const</span> <span class="t-key">char</span> *object = <span class="t-fn">strtok</span>(line, <span class="t-str">&quot; \n&quot;</span>);
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">        <span class="t-key">if</span> (object != NULL &amp;&amp; <span class="t-fn">check</span>(object)) {
+</span><span class="ln" data-n="43">            link = <span class="t-key">true</span>;
+</span><span class="ln" data-n="44">        }
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, link ? <span class="t-str">&quot;link&quot;</span> : <span class="t-str">&quot;nothing to do&quot;</span>);
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>main.o 100 main.c 90 tank.h 120
+main.o: build (newer: tank.h)
+tank.o 130 tank.c 95 tank.h 120
+tank.o: up to date
+util.o 0 util.c 50
+util.o: build (missing)
+link</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a.o 10 a.c 10
+a.o: up to date
+b.o 20 b.c 5 b.h 6
+b.o: up to date
+nothing to do</samp></pre></figure></div></div></div>
+<p>This is the core of <code class="whole">make</code>: compare times, and only do what is necessary.</p>
+</details><p>Save your program as <code>my-work/09-05/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-05 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-05 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-05#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The order of loading</span></h3><p>Libraries need other libraries. Before a library is prepared, everything that it needs must be ready. Write a program that reads such dependencies and prints the order in which they are prepared:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">app: gui net
+</span><span class="ln" data-n="2">gui: draw base
+</span><span class="ln" data-n="3">net: base
+</span><span class="ln" data-n="4">draw: base
+</span><span class="ln" data-n="5">base:
+</span></code></pre></figure>
+<p>The first name is the program. For it, the result is</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">base draw gui net app
+</span></code></pre></figure>
+<p>The rule: for each library, first go through its dependencies from left to right, and then print itself, but each one only once. If a circle appears (<code class="whole">a</code> needs <code class="whole">b</code>, and <code class="whole">b</code> needs <code class="whole">a</code>), print <code class="whole">circle at NAME</code>, with the name that is needed again while it is still being prepared, and return 1. A name that is needed but has no line of its own is an error too: <code class="whole">not found: NAME</code>, result 1.</p>
+<p>At most 50 libraries with at most 10 dependencies each, and names of at most 15 characters.</p>
+
+<details class="hint"><summary>Hint</summary><p>A recursive function <code>bool prepare(const char *name)</code>. For each library, remember a state: untouched, in progress, done.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>If you meet one with the state &quot;in progress&quot;, you have come back to where you are at the moment: a circle.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { LIBRARIES = <span class="t-num">50</span>, NEEDS = <span class="t-num">10</span>, NAME = <span class="t-num">16</span> };
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> state { STATE_UNTOUCHED, STATE_IN_PROGRESS, STATE_DONE };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> library {
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> name[NAME];
+</span><span class="ln" data-n="10">    <span class="t-key">char</span> needs[NEEDS][NAME];
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> need_count;
+</span><span class="ln" data-n="12">    <span class="t-key">enum</span> state state;
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">struct</span> library libraries[LIBRARIES];
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">read_line</span>(<span class="t-key">char</span> *line)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">struct</span> library *l = &amp;libraries[count];
+</span><span class="ln" data-n="21">    <span class="t-key">const</span> <span class="t-key">char</span> *word = <span class="t-fn">strtok</span>(line, <span class="t-str">&quot;: \n&quot;</span>);
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (word == NULL || count == LIBRARIES) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-fn">snprintf</span>(l-&gt;name, <span class="t-key">sizeof</span> l-&gt;name, <span class="t-str">&quot;%s&quot;</span>, word);
+</span><span class="ln" data-n="27">    <span class="t-key">while</span> (l-&gt;need_count &lt; NEEDS &amp;&amp; (word = <span class="t-fn">strtok</span>(NULL, <span class="t-str">&quot;: \n&quot;</span>)) != NULL) {
+</span><span class="ln" data-n="28">        <span class="t-fn">snprintf</span>(l-&gt;needs[l-&gt;need_count], NAME, <span class="t-str">&quot;%s&quot;</span>, word);
+</span><span class="ln" data-n="29">        l-&gt;need_count++;
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    count++;
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">static</span> <span class="t-key">struct</span> library *<span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="37">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(libraries[i].name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="38">            <span class="t-key">return</span> &amp;libraries[i];
+</span><span class="ln" data-n="39">        }
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="42">}
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44"><span class="t-com">/* order collects the names. An error is printed here. */</span>
+</span><span class="ln" data-n="45"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">prepare</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">char</span> *order, size_t size)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    <span class="t-key">struct</span> library *l = <span class="t-fn">find</span>(name);
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">    <span class="t-key">if</span> (l == NULL) {
+</span><span class="ln" data-n="50">        <span class="t-fn">printf</span>(<span class="t-str">&quot;not found: %s\n&quot;</span>, name);
+</span><span class="ln" data-n="51">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-key">if</span> (l-&gt;state == STATE_DONE) {
+</span><span class="ln" data-n="54">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="55">    }
+</span><span class="ln" data-n="56">    <span class="t-key">if</span> (l-&gt;state == STATE_IN_PROGRESS) {
+</span><span class="ln" data-n="57">        <span class="t-fn">printf</span>(<span class="t-str">&quot;circle at %s\n&quot;</span>, name);
+</span><span class="ln" data-n="58">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="59">    }
+</span><span class="ln" data-n="60">    l-&gt;state = STATE_IN_PROGRESS;
+</span><span class="ln" data-n="61">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; l-&gt;need_count; i++) {
+</span><span class="ln" data-n="62">        <span class="t-key">if</span> (!<span class="t-fn">prepare</span>(l-&gt;needs[i], order, size)) {
+</span><span class="ln" data-n="63">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="64">        }
+</span><span class="ln" data-n="65">    }
+</span><span class="ln" data-n="66">    l-&gt;state = STATE_DONE;
+</span><span class="ln" data-n="67"> 
+</span><span class="ln" data-n="68">    size_t used = <span class="t-fn">strlen</span>(order);
+</span><span class="ln" data-n="69"> 
+</span><span class="ln" data-n="70">    <span class="t-fn">snprintf</span>(order + used, size - used, <span class="t-str">&quot;%s%s&quot;</span>, used &gt; <span class="t-num">0</span> ? <span class="t-str">&quot; &quot;</span> : <span class="t-str">&quot;&quot;</span>, name);
+</span><span class="ln" data-n="71">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="72">}
+</span><span class="ln" data-n="73"> 
+</span><span class="ln" data-n="74"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="75">{
+</span><span class="ln" data-n="76">    <span class="t-key">static</span> <span class="t-key">char</span> order[LIBRARIES * NAME + <span class="t-num">1</span>];
+</span><span class="ln" data-n="77">    <span class="t-key">char</span> line[<span class="t-num">256</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="78"> 
+</span><span class="ln" data-n="79">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="80">        <span class="t-fn">read_line</span>(line);
+</span><span class="ln" data-n="81">    }
+</span><span class="ln" data-n="82">    <span class="t-key">if</span> (count == <span class="t-num">0</span> || !<span class="t-fn">prepare</span>(libraries[<span class="t-num">0</span>].name, order, <span class="t-key">sizeof</span> order)) {
+</span><span class="ln" data-n="83">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="84">    }
+</span><span class="ln" data-n="85">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, order);
+</span><span class="ln" data-n="86">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="87">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>app: gui net
+gui: draw base
+net: base
+draw: base
+base:
+base draw gui net app</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>a: b
+b: c
+c: a
+circle at a</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>a: b lost
+b:
+not found: lost</samp></pre></figure></div></div></div>
+<p>The names are first collected and only printed at the end, so that nothing appears before an error message. The procedure is called <em>topological sorting</em>. <code class="whole">make</code>, package managers and the loader all use it.</p>
+</details><p>Save your program as <code>my-work/09-05/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-05 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-05 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-05#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Where is the machine code of <code class="whole">printf</code> in a dynamically linked program?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>In the file of the C library, which the loader puts into memory as well</span><span class="fb" hidden>Yes. In your program, there is only the name.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>In the program file</span><span class="fb" hidden>This would be so with static linking.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>In the kernel</span><span class="fb" hidden>The kernel only knows <code class="whole">write</code>, and not <code class="whole">printf</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>That is why the program has only about 16 KB.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The linker was satisfied, but the start fails with &quot;cannot open shared object file&quot;. What helps?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>Telling the loader where the library is, for example with a runpath</span><span class="fb" hidden>Yes. Or installing the library.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">-L.</code> when linking</span><span class="fb" hidden>This was for the linker. The loader does not know the option.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Including the right header file</span><span class="fb" hidden>The compiler finished its work long ago.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Linker and loader are two programs, and they search at different times.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is different in a release build with <code class="whole">-DNDEBUG</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The program contains no mistakes any more</span><span class="fb" hidden>Unfortunately not. It only looks for fewer of them.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">assert</code> prints a warning in place of stopping</span><span class="fb" hidden>It does nothing at all.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>All <code class="whole">assert</code> lines disappear, together with everything in the brackets</span><span class="fb" hidden>Yes. So nothing important may be in them.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>What must happen in any case does not belong into <code class="whole">assert</code>.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You change a header file. What has to be translated again?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Nothing, header files are not translated</span><span class="fb" hidden>Their text is in all the files that include them.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Only the <code class="whole">.c</code> file with the same name</span><span class="fb" hidden>Other files can include it as well.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>All <code class="whole">.c</code> files that include it, directly or by way of another one</span><span class="fb" hidden>Yes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Otherwise, two parts of the program have different ideas about the same thing.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Before <code class="whole">main</code> come the kernel, the loader and <code class="whole">_start</code>. After <code class="whole">main</code> comes <code class="whole">exit</code>.</li>
+<li>Statically linked programs contain everything. Dynamically linked ones fetch their libraries at the start.</li>
+<li>The linker and the loader search separately. <code class="whole">-L</code> helps only the linker.</li>
+<li><code class="whole">ldd</code> shows what is needed. A runpath with <code class="whole">$ORIGIN</code> lets a program find its own libraries.</li>
+<li>Debug builds check a lot, and release builds are fast. Test both.</li>
+<li>Nothing important in <code class="whole">assert</code>.</li>
+<li>An incremental build translates only what is out of date. Header files count as well.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>which libraries?</td>
+  <td><code class="whole">ldd program</code></td>
+</tr>
+<tr>
+  <td>what does the loader do?</td>
+  <td><code class="whole">LD_DEBUG=libs ./program</code></td>
+</tr>
+<tr>
+  <td>watch system calls</td>
+  <td><code class="whole">strace ./program</code></td>
+</tr>
+<tr>
+  <td>link statically</td>
+  <td><code class="whole">gcc -static ...</code></td>
+</tr>
+<tr>
+  <td>look beside the program</td>
+  <td><code class="whole">-Wl,-rpath,'$ORIGIN'</code></td>
+</tr>
+<tr>
+  <td>release build</td>
+  <td><code class="whole">gcc -O2 -DNDEBUG ...</code></td>
+</tr>
+<tr>
+  <td>list of dependencies</td>
+  <td><code class="whole">gcc -MM file.c</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Now you know the way of a program from the text to the end. Back to the language: from now on, we want to write programs from several files ourselves, and for that, we need good header files. But a small question comes first. In the standard library, there are functions that are so short that calling them takes longer than their work. Can one put functions into a header file, without the linker complaining about &quot;multiple definition&quot;? One can, with a small word: <code class="whole">inline</code>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="09-05-loading-a-program"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="09-04-symbols-and-linking.html"><small>Previous</small>Symbols and linking</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

@@ -348,15 +348,15 @@ Before finishing a chapter, check its text against its lines here and update the
 09-03 | reviewed | the real file after each stage (.i, .s, .o, executable)
 09-03 | reviewed | translation phases and units
 09-03 | reviewed | compiler errors vs linker errors vs runtime errors
-09-04 | todo | object files
-09-04 | todo | symbols
-09-04 | todo | symbol tables
-09-04 | todo | relocation
-09-04 | todo | undefined reference
-09-04 | todo | multiple definition
-09-04 | todo | tentative definitions
-09-04 | todo | one definition per symbol
-09-04 | todo | -fno-common
+09-04 | reviewed | object files
+09-04 | reviewed | symbols
+09-04 | reviewed | symbol tables
+09-04 | reviewed | relocation
+09-04 | reviewed | undefined reference
+09-04 | reviewed | multiple definition
+09-04 | reviewed | tentative definitions
+09-04 | reviewed | one definition per symbol
+09-04 | reviewed | -fno-common
 09-05 | todo | static vs dynamic linking
 09-05 | todo | symbol visibility
 09-05 | todo | library search paths
