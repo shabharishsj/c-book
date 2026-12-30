@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 04-04** (Small functions and assert), after the newbie review of 04-03 (drafted, passes the check).
+**Write 04-05** (Recursion), after the newbie review of 04-04 (drafted).
 The thermostat project of 04-99 starts from the solution of 03-99. No warm-up; include true stories.
 
 ## Approvals and feedback
@@ -82,6 +82,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 04-04, Turing, Checking a large routine, June 1949: toccata.lri.fr/gallery/checking_a_large_routine.en.html, arxiv.org/pdf/1904.03917
 - 04-02, prototypes from C++: Ritchie, The Development of the C Language, csapp.cs.cmu.edu/2e/docs/chistory.html
 - 04-01, David Wheeler, EDSAC and subroutines: computerhistory.org/profile/david-john-wheeler, history.computer.org/pioneers/wheeler.html
 - 04-03, Toyota, more than 11,000 global variables, 2013: users.ece.cmu.edu/~koopman/toyota (experts for the
@@ -293,7 +294,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 ### Part 4: Functions, then basics (second pass)
 - 04-01-writing-functions | Writing functions | reviewed
 - 04-02-prototypes-and-copies | Prototypes and copies | reviewed
-- 04-03-scope-and-lifetime | Scope and lifetime | todo
+- 04-03-scope-and-lifetime | Scope and lifetime | reviewed
 - 04-04-small-functions-and-assert | Small functions and assert | todo
 - 04-05-recursion | Recursion | todo
 - 04-06-integer-types-and-limits | Integer types and limits | todo

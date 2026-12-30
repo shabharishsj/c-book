@@ -113,10 +113,10 @@ Before finishing a chapter, check its text against its lines here and update the
 04-02 | reviewed | f() vs f(void)
 04-02 | reviewed | pass by value
 04-02 | reviewed | forms of main
-04-03 | todo | scope
-04-03 | todo | lifetime
-04-03 | todo | shadowing and -Wshadow
-04-03 | todo | global variables
+04-03 | reviewed | scope
+04-03 | reviewed | lifetime
+04-03 | reviewed | shadowing and -Wshadow
+04-03 | reviewed | global variables
 04-04 | todo | breaking a problem into functions
 04-04 | todo | assert, first use
 04-04 | todo | __func__

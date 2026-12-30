@@ -142,7 +142,7 @@ Each function call gets an office of its own, with its own lockers. The names on
 
 *Scope* is the question "which name plates can I read from here?", and *lifetime* is "does the locker still exist?"
 
-**Where this breaks down:** a real office is still there after it has been cleared. For a function call, the whole office disappears, and the next call builds a new one in the same place. That is why a variable without a first value may contain things that somebody else has left there.
+**Where this breaks down:** a real office is cleaned before the next person moves in. In C, nobody cleans. The next call gets the same place in memory, with whatever is still lying around. That is why a variable without a first value may contain things that somebody else has left there.
 :::
 
 ```quiz
@@ -202,7 +202,7 @@ shadow.c:5:9: note: shadowed declaration is here
       |         ^~~~~~~
 ```
 
-"Shadows a previous local" means "hides an earlier variable of this function". From Part 4 on, it is a good idea to add `-Wshadow` to your command.
+"Shadows a previous local" means "hides an earlier variable of this function". From now on, it is a good idea to add `-Wshadow` to your command.
 
 ## Global variables [Core]
 
@@ -269,7 +269,7 @@ With parameters and return values, you see at the call what goes in and what com
 | | Parameters and `return` | Global variable |
 |---|---|---|
 | What does the function use? | you see it in its first line | you must read the body |
-| Who can change it? | only its owner | everybody |
+| Who can change it? | only the function that declared it | everybody |
 | Can I test the function alone? | yes, with any values | only if I prepare the variable first |
 
 So keep to this rule: **values travel through parameters and return values. A global variable is the exception, and it needs a reason.** Good reasons are rare: something that really exists only once and that nearly everything needs.
@@ -367,7 +367,7 @@ Some shorter ones:
 - **Declaring all variables at the beginning of the function.** In very old C, one had to. Today, declare them where you need them, with their first value.
 
 ::: wondering
-**Does it cost time to create a variable again in each iteration?** No. The memory for all variables of a function is usually set aside in one step when the function begins.
+**Does it cost time to create a variable again in each iteration?** No. In practice, the compiler sets aside the memory for all variables of a function in one step when it begins. But that is only how it is done behind the scenes. For your program, the rule still holds: with each entry into the block, the variable is new, and its old value is gone.
 
 **Can a function remember something from one call to the next without a global variable?** Yes, with the word `static`. It gives a variable a long lifetime and a small scope. It is in [the last chapter of this part](04-15-storage-durations.md).
 
@@ -385,7 +385,7 @@ stand.
 
 A detail that surprises: the scope of a name begins directly after it, *before* its first value is worked out. So in `int n = n + 1;` in an inner block, the `n` on the right is already the new variable. It has no value yet, and reading it is undefined behaviour. GCC warns you, with `-Wall`.
 
-Two variables with the same lifetime may not share memory. But two variables in neighbouring blocks may, because they never live at the same time. So never expect that a value can still be found "in the same place" later.
+Two variables that are alive at the same time always have different places in memory. But two variables in neighbouring blocks are never alive at the same time, so the compiler is allowed to use one place for both. So never expect that a value can still be found "in the same place" later.
 
 ## Lifetimes that differ from the scope [Expert]
 
@@ -543,7 +543,7 @@ even: 0
 :::
 
 ::: exercise 3 Repair the shopping basket
-This program should print `total: 60`. It has two mistakes that have to do with scope, and one with a global variable. Save it as `ex3.c`, repair it, and get rid of the global variable altogether.
+This program should print `total: 60`. Two things go wrong. In `main`, `price` is used in the wrong place, and in `add`, the sum gets lost. Save it as `ex3.c`, repair it, and get rid of the global variable altogether.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -601,7 +601,7 @@ int main(void)
 total: 60
 ```
 
-The mistakes: `price` was used after its block; the `int` in `add` hid the global `total`; and the global variable itself was not needed.
+The mistakes: `price` was used after its block, so `add` has to be called in the loop; and the `int` in `add` made a new `total` that hid the global one. Without the global variable, the second mistake cannot even happen.
 :::
 :::
 

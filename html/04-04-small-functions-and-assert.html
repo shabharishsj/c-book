@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Small functions and assert - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="04-04" data-slug="04-04-small-functions-and-assert">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 4: Functions, then basics (second pass) <i>/</i> <b>Small functions and assert</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 04-04</p>
+<h1>Small functions and assert</h1>
+<p>In June 1949, a small group of people met in Cambridge to talk about the new computers. One of them was Alan Turing. He asked a question that every programmer knows: <em>how can one check a large program, in the sense of making sure that it is right?</em></p>
+<p>His answer, in short: do not check it as a whole. Let the programmer write down, at certain places, what has to be true there. Then each of these statements can be checked one by one, and the whole follows from them.</p>
+<p>You know half of this idea already, from <a href="03-08-loops-you-can-trust.html">the chapter on loop invariants</a>. This chapter gives you the other half: the program checks such statements by itself. And it shows you how to cut a problem into pieces that are small enough to be checked.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Divide a problem into functions, beginning at the top</li>
+<li>Write functions that can be tested, and test them</li>
+<li>Let <code class="whole">assert</code> stop a program as soon as something is wrong</li>
+<li>Know what <code class="whole">assert</code> is not for</li>
+</ul>
+</section>
+
+<h2 id="from-the-top-down">From the top down</h2>
+<p>Here is a task: <em>read a date, and print which day of the year it is.</em> The 1st of February is day 32.</p>
+<p>Where do you begin? Do not begin with the details. Begin with <code class="whole">main</code>, and write it as if you already had all the functions you wish for:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* read day, month and year */</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">if</span> (!<span class="t-fn">is_valid_date</span>(day, month, year)) {
+</span><span class="ln" data-n="4">    <span class="t-fn">printf</span>(<span class="t-str">&quot;There is no such date.\n&quot;</span>);
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="6">}
+</span><span class="ln" data-n="7"><span class="t-fn">printf</span>(<span class="t-str">&quot;day %d of the year\n&quot;</span>, <span class="t-fn">day_of_year</span>(day, month, year));
+</span></code></pre></figure>
+<p>Now two smaller problems are left: <code class="whole">is_valid_date</code> and <code class="whole">day_of_year</code>. Each of them can be treated in the same way. To check a date, you must know how long the month is. To count the days, you must add up the lengths of all the months before. Both need the same helper, <code class="whole">days_in_month</code>. And that one needs to know whether the year is a leap year.</p>
+
+<figure class="diagram flow" role="img" aria-label="main uses is_valid_date and day_of_year. Both use days_in_month, and that uses is_leap."><div aria-hidden="true"><div class="flow-row"><span class="node">main</span><span class="arrow"><b>→</b></span><span class="node">is_valid_date</span><span class="arrow"><b>→</b></span><span class="node">days_in_month</span><span class="arrow"><b>→</b></span><span class="node">is_leap</span></div><div class="flow-row"><span class="node">main</span><span class="arrow"><b>→</b></span><span class="node">day_of_year</span><span class="arrow"><b>→</b></span><span class="node">days_in_month</span></div></div></figure>
+<p><code class="whole">is_leap</code> is so simple that you can write it down at once. Then you go back up, step by step. This way of working is called <strong>top-down design</strong>: divide a problem into smaller ones, until each of them is easy.</p>
+<p>Here is the finished program:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">day-of-year.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">bool</span> <span class="t-fn">is_leap</span>(<span class="t-key">int</span> year)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> (year % <span class="t-num">4</span> == <span class="t-num">0</span> &amp;&amp; year % <span class="t-num">100</span> != <span class="t-num">0</span>) || year % <span class="t-num">400</span> == <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">days_in_month</span>(<span class="t-key">int</span> month, <span class="t-key">int</span> year)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">switch</span> (month) {
+</span><span class="ln" data-n="12">    <span class="t-key">case</span> <span class="t-num">2</span>:
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-fn">is_leap</span>(year) ? <span class="t-num">29</span> : <span class="t-num">28</span>;
+</span><span class="ln" data-n="14">    <span class="t-key">case</span> <span class="t-num">4</span>:
+</span><span class="ln" data-n="15">    <span class="t-key">case</span> <span class="t-num">6</span>:
+</span><span class="ln" data-n="16">    <span class="t-key">case</span> <span class="t-num">9</span>:
+</span><span class="ln" data-n="17">    <span class="t-key">case</span> <span class="t-num">11</span>:
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> <span class="t-num">30</span>;
+</span><span class="ln" data-n="19">    <span class="t-key">default</span>:
+</span><span class="ln" data-n="20">        <span class="t-key">return</span> <span class="t-num">31</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">bool</span> <span class="t-fn">is_valid_date</span>(<span class="t-key">int</span> day, <span class="t-key">int</span> month, <span class="t-key">int</span> year)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (year &lt; <span class="t-num">1</span> || month &lt; <span class="t-num">1</span> || month &gt; <span class="t-num">12</span>) {
+</span><span class="ln" data-n="27">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> day &gt;= <span class="t-num">1</span> &amp;&amp; day &lt;= <span class="t-fn">days_in_month</span>(month, year);
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">int</span> <span class="t-fn">day_of_year</span>(<span class="t-key">int</span> day, <span class="t-key">int</span> month, <span class="t-key">int</span> year)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-key">int</span> total = day;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-key">for</span> (<span class="t-key">int</span> m = <span class="t-num">1</span>; m &lt; month; m++) {
+</span><span class="ln" data-n="37">        total += <span class="t-fn">days_in_month</span>(m, year);
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> total;
+</span><span class="ln" data-n="40">}
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="43">{
+</span><span class="ln" data-n="44">    <span class="t-key">int</span> day = <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">    <span class="t-key">int</span> month = <span class="t-num">0</span>;
+</span><span class="ln" data-n="46">    <span class="t-key">int</span> year = <span class="t-num">0</span>;
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Day, month, year: &quot;</span>);
+</span><span class="ln" data-n="49">    <span class="t-key">if</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%d %d %d&quot;</span>, &amp;day, &amp;month, &amp;year) != <span class="t-num">3</span> || !<span class="t-fn">is_valid_date</span>(day, month, year)) {
+</span><span class="ln" data-n="50">        <span class="t-fn">printf</span>(<span class="t-str">&quot;There is no such date.\n&quot;</span>);
+</span><span class="ln" data-n="51">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-fn">printf</span>(<span class="t-str">&quot;day %d of the year\n&quot;</span>, <span class="t-fn">day_of_year</span>(day, month, year));
+</span><span class="ln" data-n="54">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="55">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic day-of-year.c -o day-of-year</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic day-of-year.c -o day-of-year">Copy</button></div><div class="cmd"><code>./day-of-year</code><button type="button" class="copy" data-copy="./day-of-year">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Day, month, year: 1 3 2024
+day 61 of the year</samp></pre></figure></div></div></div>
+<p>Look at each function on its own. None is longer than 15 lines, each has one job, and you can say in one sentence what it does. Four of the five functions do not print and do not read. They only get values and hand back a value. This is no accident, as you will see in a moment.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A kitchen with several cooks</span></p><p>In <a href="01-04-how-computers-run-programs.html">the kitchen from Part 1</a>, one cook followed one recipe. In a large kitchen, the chef says &quot;I need a sauce&quot;, and somebody makes it. The chef does not say how. If the sauce tastes wrong, everybody knows whose pot to look into.</p>
+<p><strong>Where this breaks down:</strong> cooks talk to each other while they work. Functions cannot. They have only what they were given at the beginning.</p>
+</section>
+
+<h2 id="functions-that-can-be-tested">Functions that can be tested</h2>
+<p>How do you test <code class="whole">day_of_year</code>? You could start the program, type a date, and compare. For one date, that is fine. For twenty dates, after every change, nobody will do it.</p>
+<p>But <code class="whole">day_of_year</code> is a function that only depends on its arguments. So the <em>program</em> can call it with values for which you know the answer. For that, there is <code class="whole">assert</code>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">test.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">bool</span> <span class="t-fn">is_leap</span>(<span class="t-key">int</span> year)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> (year % <span class="t-num">4</span> == <span class="t-num">0</span> &amp;&amp; year % <span class="t-num">100</span> != <span class="t-num">0</span>) || year % <span class="t-num">400</span> == <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">void</span> <span class="t-fn">test_is_leap</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-fn">assert</span>(<span class="t-fn">is_leap</span>(<span class="t-num">2024</span>));
+</span><span class="ln" data-n="13">    <span class="t-fn">assert</span>(!<span class="t-fn">is_leap</span>(<span class="t-num">2023</span>));
+</span><span class="ln" data-n="14">    <span class="t-fn">assert</span>(!<span class="t-fn">is_leap</span>(<span class="t-num">1900</span>));
+</span><span class="ln" data-n="15">    <span class="t-fn">assert</span>(<span class="t-fn">is_leap</span>(<span class="t-num">2000</span>));
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-fn">test_is_leap</span>();
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic test.c -o test</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic test.c -o test">Copy</button></div><div class="cmd"><code>./test</code><button type="button" class="copy" data-copy="./test">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>All tests passed.</samp></pre></figure></div></div></div>
+<p><code class="whole">assert</code> comes from the header <code class="whole">assert.h</code>. &quot;To assert&quot; means &quot;to state firmly&quot;. You give it a condition that <em>has to be true</em>:</p>
+<ul>
+<li>If it is true, nothing happens. The program goes on.</li>
+<li>If it is false, the program prints where it happened and <strong>stops at once</strong>.</li>
+</ul>
+<p>Here is what that looks like. In this program, somebody has made a mistake in the rule for leap years, and the tests are the same:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">test-fails.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">bool</span> <span class="t-fn">is_leap</span>(<span class="t-key">int</span> year)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> year % <span class="t-num">4</span> == <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">void</span> <span class="t-fn">test_is_leap</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-fn">assert</span>(<span class="t-fn">is_leap</span>(<span class="t-num">2024</span>));
+</span><span class="ln" data-n="13">    <span class="t-fn">assert</span>(!<span class="t-fn">is_leap</span>(<span class="t-num">2023</span>));
+</span><span class="ln" data-n="14">    <span class="t-fn">assert</span>(!<span class="t-fn">is_leap</span>(<span class="t-num">1900</span>));
+</span><span class="ln" data-n="15">    <span class="t-fn">assert</span>(<span class="t-fn">is_leap</span>(<span class="t-num">2000</span>));
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-fn">test_is_leap</span>();
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic test-fails.c -o test-fails</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic test-fails.c -o test-fails">Copy</button></div><div class="cmd"><code>./test-fails</code><button type="button" class="copy" data-copy="./test-fails">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status SIGABRT)</span></figcaption><pre tabindex="0"><samp>prog: test-fails.c:14: test_is_leap: Assertion `!is_leap(1900)&#x27; failed.</samp></pre></figure></div></div></div>
+<p>At the beginning stands the name of the program, here <code class="whole">prog</code>. After it, the message contains everything you need: the file, the line, the function, and the condition that was false. (In a terminal, the shell adds the word <code class="whole">Aborted</code>.) The year 1900 has revealed the mistake.</p>
+<p>A function whose name begins with <code class="whole">test_</code> and that contains such statements is called a <strong>test</strong>, or more exactly a <em>unit test</em>, because it tests one unit on its own. After each change, you run it. That takes less than a second, and it finds mistakes that crept in where you thought you had changed nothing.</p>
+
+<h3 id="which-functions-can-be-tested-so-easily">Which functions can be tested so easily?</h3>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th>Easy to test</th>
+  <th>Hard to test</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>gets its values</td>
+  <td>through parameters</td>
+  <td>with <code class="whole">scanf</code>, or from global variables</td>
+</tr>
+<tr>
+  <td>gives its result</td>
+  <td>with <code class="whole">return</code></td>
+  <td>with <code class="whole">printf</code></td>
+</tr>
+</tbody>
+</table>
+<p>So the rule from <a href="04-01-writing-functions.html">the first chapter of this part</a> has one more reason. <strong>Keep the calculating apart from the reading and printing.</strong> Let a few functions, often only <code class="whole">main</code>, talk to the user, and let all the others calculate.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which of these functions can you test best with <code class="whole">assert</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">void print_average(void)</code>, which reads three numbers and prints their average</span><span class="fb" hidden>You would have to type the numbers and read the result yourself.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">int main(void)</code></span><span class="fb" hidden><code class="whole">main</code> is where everything comes together. Test the parts before.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span><code>double average(int total, int count)</code></span><span class="fb" hidden>Yes. You call it with values and compare the result.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Values in, result out: such a function can be checked by the program itself.</p></details></fieldset>
+
+<h2 id="checking-your-own-assumptions">Checking your own assumptions</h2>
+<p><code class="whole">assert</code> is useful not only in tests. Look at <code class="whole">days_in_month</code> once more. What does it hand back for month 13? 31, because of <code class="whole">default</code>. That is nonsense, but it looks like a normal answer, and the caller goes on calculating with it. The mistake will show itself much later, in a completely different place.</p>
+<p>The function <em>assumes</em> that the month is between 1 and 12. You can write this assumption down:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">precondition.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">bool</span> <span class="t-fn">is_leap</span>(<span class="t-key">int</span> year)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> (year % <span class="t-num">4</span> == <span class="t-num">0</span> &amp;&amp; year % <span class="t-num">100</span> != <span class="t-num">0</span>) || year % <span class="t-num">400</span> == <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">days_in_month</span>(<span class="t-key">int</span> month, <span class="t-key">int</span> year)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-fn">assert</span>(month &gt;= <span class="t-num">1</span> &amp;&amp; month &lt;= <span class="t-num">12</span>);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (month == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="15">        <span class="t-key">return</span> <span class="t-fn">is_leap</span>(year) ? <span class="t-num">29</span> : <span class="t-num">28</span>;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (month == <span class="t-num">4</span> || month == <span class="t-num">6</span> || month == <span class="t-num">9</span> || month == <span class="t-num">11</span>) {
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> <span class="t-num">30</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">31</span>;
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">int</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (<span class="t-key">int</span> month = <span class="t-num">0</span>; month &lt;= <span class="t-num">12</span>; month++) {
+</span><span class="ln" data-n="28">        total += <span class="t-fn">days_in_month</span>(month, <span class="t-num">2023</span>);
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d days\n&quot;</span>, total);
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic precondition.c -o precondition</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic precondition.c -o precondition">Copy</button></div><div class="cmd"><code>./precondition</code><button type="button" class="copy" data-copy="./precondition">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status SIGABRT)</span></figcaption><pre tabindex="0"><samp>prog: precondition.c:12: days_in_month: Assertion `month &gt;= 1 &amp;&amp; month &lt;= 12&#x27; failed.</samp></pre></figure></div></div></div>
+<p>The loop in <code class="whole">main</code> begins at 0, where it should begin at 1. Without the <code class="whole">assert</code>, the program would print 396 days, and you would have to search. With it, the program stops in the very moment in which something impossible happens.</p>
+<p>A condition that has to be true when a function begins is called a <strong>precondition</strong>. A statement about the result, &quot;what I hand back is between 28 and 31&quot;, is a <em>postcondition</em>. Turing's idea was to write down exactly such statements.</p>
+<p><code class="whole">assert</code> is also a kind of comment that cannot lie. &quot;The month is from 1 to 12&quot; can become wrong some day, and nobody notices. <code>assert(month &gt;= 1 &amp;&amp; month &lt;= 12);</code> reports itself.</p>
+
+<h3 id="what-assert-is-not-for">What assert is not for</h3>
+<p>A wrong month typed by a <em>user</em> is something quite different. Users type wrong things every day. That is normal, and the program must react to it politely, with a message and a new question. It must not crash.</p>
+<table>
+<thead>
+<tr>
+  <th>Situation</th>
+  <th>Whose mistake?</th>
+  <th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>the user types 13</td>
+  <td>nobody's, it is normal</td>
+  <td><code class="whole">if</code>, a message, ask again</td>
+</tr>
+<tr>
+  <td>a file does not exist</td>
+  <td>nobody's, it happens</td>
+  <td><code class="whole">if</code>, a message</td>
+</tr>
+<tr>
+  <td>my own loop calls the function with 0</td>
+  <td>mine, the programmer's</td>
+  <td><code class="whole">assert</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong><code class="whole">assert</code> is for mistakes in the program, never for mistakes in the input.</strong> If an <code class="whole">assert</code> fails, somebody has to change the source code.</p>
+<p>There is also a technical reason. All <code class="whole">assert</code>s can be switched off, with the option <code class="whole">-DNDEBUG</code>. Then they disappear from the program completely. So never write anything into an <code class="whole">assert</code> that the program needs:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">side-effect.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-fn">assert</span>(++number == <span class="t-num">1</span>);
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, number);
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic side-effect.c -o side-effect</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic side-effect.c -o side-effect">Copy</button></div><div class="cmd"><code>./side-effect</code><button type="button" class="copy" data-copy="./side-effect">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1</samp></pre></figure></div></div></div>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -Wall -Wextra -Wpedantic -DNDEBUG side-effect.c -o side-effect</kbd>
+<kbd>$ ./side-effect</kbd>
+0</samp></pre></figure>
+<p>Without its <code class="whole">assert</code>s, the program calculates something else. In the same way, a <code class="whole">scanf</code> in an <code class="whole">assert</code> would no longer read anything.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">More than seventy years old</span></p><p>Turing's talk was printed on only three pages, and it was full of typing errors, so that hardly anybody took notice of it. Eighteen years later, in 1967, Robert Floyd had the same idea again and worked it out, and Tony Hoare made a complete method of it soon after. Only in the 1980s was Turing's text discovered again, and people were surprised how much was already in it.</p>
+<p>He compared it with adding up a long column of numbers. If somebody notes only the final sum, the whole must be checked at once. If the carries are noted as well, each column can be checked on its own.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">What should a device do?</span></p><p>On your PC, a failed <code class="whole">assert</code> prints a message and ends the program. A pacemaker cannot do that, and it has no screen either. In firmware, one writes a version of one's own: it stores the file and the line in a safe place, brings the device into a safe state, for example &quot;motor off&quot;, and then restarts it. At the next service, somebody reads out the place. The conditions stay in the finished product, because a mistake that is noticed is better than one that goes on.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Testing only what works</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">weak-test.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* Hands back the largest of three numbers. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">largest</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b, <span class="t-key">int</span> c)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">if</span> (a &gt; b &amp;&amp; a &gt; c) {
+</span><span class="ln" data-n="8">        <span class="t-key">return</span> a;
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (b &gt; a &amp;&amp; b &gt; c) {
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> b;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> c;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-fn">assert</span>(<span class="t-fn">largest</span>(<span class="t-num">9</span>, <span class="t-num">2</span>, <span class="t-num">3</span>) == <span class="t-num">9</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">assert</span>(<span class="t-fn">largest</span>(<span class="t-num">1</span>, <span class="t-num">8</span>, <span class="t-num">3</span>) == <span class="t-num">8</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">assert</span>(<span class="t-fn">largest</span>(<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">7</span>) == <span class="t-num">7</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">largest</span>(<span class="t-num">5</span>, <span class="t-num">5</span>, <span class="t-num">1</span>));
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic weak-test.c -o weak-test</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic weak-test.c -o weak-test">Copy</button></div><div class="cmd"><code>./weak-test</code><button type="button" class="copy" data-copy="./weak-test">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>All tests passed.
+1</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> all tests pass, and the largest of 5, 5 and 1 is 1.</p>
+<p><strong>Why:</strong> the tests contain only different numbers. For equal ones, neither <code class="whole">a &gt; b</code> nor <code class="whole">b &gt; a</code> is true, and so <code class="whole">c</code> is left over.</p>
+<p><strong>Fixed:</strong> <code class="whole">&gt;=</code> in place of <code class="whole">&gt;</code>, and one more test: <code>assert(largest(5, 5, 1) == 5);</code></p>
+<p><strong>How to avoid it:</strong> write tests for the limits: equal values, zero, negative values, the first and the last. When you find a mistake, first write the test that shows it, and <em>then</em> repair it. Then it can never come back unnoticed.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">assert for the input</span></p><figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">if</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%d&quot;</span>, &amp;month) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="2">    <span class="t-fn">assert</span>(month &gt;= <span class="t-num">1</span> &amp;&amp; month &lt;= <span class="t-num">12</span>);    <span class="t-com">/* wrong: the user may type 13 */</span>
+</span><span class="ln" data-n="3">}
+</span></code></pre></figure>
+<p><strong>What the user sees:</strong> <code>Assertion ... failed. Aborted</code>. Nobody understands that. And with <code class="whole">-DNDEBUG</code>, the check is gone completely.</p>
+<p><strong>Fixed:</strong> <code>if (month &lt; 1 || month &gt; 12) { printf(&quot;Please type a number from 1 to 12.\n&quot;); ... }</code></p>
+<p><strong>How to avoid it:</strong> ask who can make the condition false. If it is a person at the keyboard, use <code class="whole">if</code>.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code class="whole">assert(x = 5)</code>.</strong> One <code class="whole">=</code> here changes <code class="whole">x</code>, and the condition is always true. GCC warns you, but not in every case.</li>
+<li><strong>Several conditions in one <code class="whole">assert</code>.</strong> If <code class="whole">assert(a &gt; 0 &amp;&amp; b &gt; 0)</code> fails, you do not know which one it was. Write two.</li>
+<li><strong>Comparing a <code class="whole">double</code> with <code class="whole">==</code>.</strong> <code>assert(average(1, 3) == 0.333)</code> will fail. Test whether the difference is small.</li>
+<li><strong>Functions that are too small.</strong> <code class="whole">int add_one(int n)</code> helps nobody. A function should save the reader a thought.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Do I leave the <code class="whole">assert</code>s in the finished program?</strong> Opinions differ. They cost very little time, and many people leave them in. For programs in which every nanosecond counts, they are switched off with <code class="whole">-DNDEBUG</code>.</p>
+<p><strong>How many tests are enough?</strong> There is no number. Test each way through the function, and each limit. If you would be surprised by a mistake in a certain case, write a test for it.</p>
+<p><strong>Is there something better than <code class="whole">assert</code> for tests?</strong> Yes. An <code class="whole">assert</code> stops at the first failure, and you do not see the others. In <span class="soon" title="This chapter is not written yet">Part 12</span>, you will build a small tool that runs all tests and counts. For now, <code class="whole">assert</code> is exactly right.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Write the test first</span></p><p>Before you write the body of a function, write two or three <code class="whole">assert</code>s for it. Then you know what the function has to do, and you notice at once when it is ready.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="__func__-the-name-of-the-function"><strong>func</strong>, the name of the function</h2><span class="tag">Deeper</span></summary><p>In the message of <code class="whole">assert</code>, you saw the name of the function. You can use it yourself. In each function, there is a ready-made text called <code class="whole">__func__</code>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">func.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">area</span>(<span class="t-key">int</span> width, <span class="t-key">int</span> height)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">printf</span>(<span class="t-str">&quot;[%s] width %d, height %d\n&quot;</span>, __func__, width, height);
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> width * height;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;[%s] %d\n&quot;</span>, __func__, <span class="t-fn">area</span>(<span class="t-num">3</span>, <span class="t-num">4</span>));
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic func.c -o func</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic func.c -o func">Copy</button></div><div class="cmd"><code>./func</code><button type="button" class="copy" data-copy="./func">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>[area] width 3, height 4
+[main] 12</samp></pre></figure></div></div></div>
+<p>This is handy when you are searching for a mistake and want to see which functions are called, and with what. If you copy the line into another function, the name is right there, too.</p>
+<p>There are also <code class="whole">__FILE__</code> and <code class="whole">__LINE__</code>, the name of the file and the number of the line. <code class="whole">assert</code> uses all three.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="_noreturn-a-function-that-never-comes-back">_Noreturn, a function that never comes back</h2><span class="tag">Expert</span></summary><p>Some functions never return to their caller, because they end the program. The library function <code class="whole">exit</code> is one: <code class="whole">exit(1);</code> ends the program with the status 1, from any function, not only from <code class="whole">main</code>. It needs the header <code class="whole">stdlib.h</code>.</p>
+<p>If you write such a function yourself, you can tell the compiler with the word <code class="whole">_Noreturn</code>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">noreturn.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">_Noreturn</span> <span class="t-key">void</span> <span class="t-fn">fail</span>(<span class="t-key">int</span> code)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Error %d. The program ends.\n&quot;</span>, code);
+</span><span class="ln" data-n="7">    <span class="t-fn">exit</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">divide</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (b != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> a / b;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-fn">fail</span>(<span class="t-num">7</span>);
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">divide</span>(<span class="t-num">8</span>, <span class="t-num">2</span>));
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">divide</span>(<span class="t-num">8</span>, <span class="t-num">0</span>));
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic noreturn.c -o noreturn</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic noreturn.c -o noreturn">Copy</button></div><div class="cmd"><code>./noreturn</code><button type="button" class="copy" data-copy="./noreturn">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>4
+Error 7. The program ends.</samp></pre></figure></div></div></div>
+<p>Without <code class="whole">_Noreturn</code>, GCC would warn that <code class="whole">divide</code> can reach its end without a <code class="whole">return</code>. With it, GCC knows that this never happens. If such a function does come back after all, the behaviour is undefined. The header <code class="whole">stdnoreturn.h</code> offers the nicer spelling <code class="whole">noreturn</code>. In C23, the attribute <code class="whole">[[noreturn]]</code> takes its place.</p>
+<p><code class="whole">assert(condition)</code> is not a function, by the way, but a <em>macro</em>: before the translation, the compiler replaces it by a piece of code. That is why it can show the text of your condition. You will write macros yourself in <span class="soon" title="This chapter is not written yet">Part 9</span>.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/04-04/</code>, and check them from there with
+<code>python3 ../../tools/try.py 04-04 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>Which of the <code class="whole">assert</code>s in this program would fail if it were <em>not</em> a comment? Decide for each one before you try it.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">middle</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> (a + b) / <span class="t-num">2</span>;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">assert</span>(<span class="t-fn">middle</span>(<span class="t-num">2</span>, <span class="t-num">6</span>) == <span class="t-num">4</span>);
+</span><span class="ln" data-n="12">    <span class="t-com">/* assert(middle(3, 6) == 4.5); */</span>
+</span><span class="ln" data-n="13">    <span class="t-fn">assert</span>(<span class="t-fn">middle</span>(<span class="t-num">3</span>, <span class="t-num">6</span>) == <span class="t-num">4</span>);
+</span><span class="ln" data-n="14">    <span class="t-com">/* assert(middle(-3, 0) == -2); */</span>
+</span><span class="ln" data-n="15">    <span class="t-fn">assert</span>(<span class="t-fn">middle</span>(<span class="t-num">5</span>, <span class="t-num">5</span>) == <span class="t-num">5</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;ok\n&quot;</span>);
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>ok</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>. Switch the two <code class="whole">assert</code>s on, and correct the <em>expected values</em>, so that they describe what the function really does. Then the program prints <code class="whole">ok</code> again. (<code class="whole">middle</code> stays as it is.)</p>
+
+<details class="hint"><summary>Hint</summary><p>Both numbers are <code class="whole">int</code>. What happens to the half?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>-3 / 2 is -1.5. A division of whole numbers cuts <a href="02-04-arithmetic.html">towards zero</a>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">middle</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> (a + b) / <span class="t-num">2</span>;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">assert</span>(<span class="t-fn">middle</span>(<span class="t-num">2</span>, <span class="t-num">6</span>) == <span class="t-num">4</span>);
+</span><span class="ln" data-n="12">    <span class="t-fn">assert</span>(<span class="t-fn">middle</span>(<span class="t-num">3</span>, <span class="t-num">6</span>) == <span class="t-num">4</span>);
+</span><span class="ln" data-n="13">    <span class="t-fn">assert</span>(<span class="t-fn">middle</span>(-<span class="t-num">3</span>, <span class="t-num">0</span>) == -<span class="t-num">1</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">assert</span>(<span class="t-fn">middle</span>(<span class="t-num">5</span>, <span class="t-num">5</span>) == <span class="t-num">5</span>);
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;ok\n&quot;</span>);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>ok</samp></pre></figure></div></div></div>
+<p>Whether the function <em>should</em> do this is another question. A test shows you what it does, and then you can decide.</p>
+</details><p>Save your program as <code>my-work/04-04/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 04-04 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 04-04 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="04-04#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the function</span></h3><p>The tests are there, but the function is not finished. <code class="whole">grade</code> hands back a letter: <code class="whole">'A'</code> from 90 points on, <code class="whole">'B'</code> from 70, <code class="whole">'C'</code> from 50, and <code class="whole">'F'</code> below. Points below 0 or above 100 must not occur. That is a precondition, so check it with <code class="whole">assert</code>. Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">char</span> <span class="t-fn">grade</span>(<span class="t-key">int</span> points)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> <span class="t-str">&#x27;F&#x27;</span>;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">assert</span>(<span class="t-fn">grade</span>(<span class="t-num">100</span>) == <span class="t-str">&#x27;A&#x27;</span>);
+</span><span class="ln" data-n="12">    <span class="t-fn">assert</span>(<span class="t-fn">grade</span>(<span class="t-num">90</span>) == <span class="t-str">&#x27;A&#x27;</span>);
+</span><span class="ln" data-n="13">    <span class="t-fn">assert</span>(<span class="t-fn">grade</span>(<span class="t-num">89</span>) == <span class="t-str">&#x27;B&#x27;</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">assert</span>(<span class="t-fn">grade</span>(<span class="t-num">70</span>) == <span class="t-str">&#x27;B&#x27;</span>);
+</span><span class="ln" data-n="15">    <span class="t-fn">assert</span>(<span class="t-fn">grade</span>(<span class="t-num">69</span>) == <span class="t-str">&#x27;C&#x27;</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">assert</span>(<span class="t-fn">grade</span>(<span class="t-num">50</span>) == <span class="t-str">&#x27;C&#x27;</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">assert</span>(<span class="t-fn">grade</span>(<span class="t-num">49</span>) == <span class="t-str">&#x27;F&#x27;</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">assert</span>(<span class="t-fn">grade</span>(<span class="t-num">0</span>) == <span class="t-str">&#x27;F&#x27;</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Look at the numbers in the tests. Why did somebody choose exactly these?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>A chain of <code class="whole">if</code>s with a <code class="whole">return</code> in each is enough. Begin with the highest limit.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">char</span> <span class="t-fn">grade</span>(<span class="t-key">int</span> points)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">assert</span>(points &gt;= <span class="t-num">0</span>);
+</span><span class="ln" data-n="7">    <span class="t-fn">assert</span>(points &lt;= <span class="t-num">100</span>);
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (points &gt;= <span class="t-num">90</span>) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> <span class="t-str">&#x27;A&#x27;</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (points &gt;= <span class="t-num">70</span>) {
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-str">&#x27;B&#x27;</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (points &gt;= <span class="t-num">50</span>) {
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> <span class="t-str">&#x27;C&#x27;</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-str">&#x27;F&#x27;</span>;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-fn">assert</span>(<span class="t-fn">grade</span>(<span class="t-num">100</span>) == <span class="t-str">&#x27;A&#x27;</span>);
+</span><span class="ln" data-n="24">    <span class="t-fn">assert</span>(<span class="t-fn">grade</span>(<span class="t-num">90</span>) == <span class="t-str">&#x27;A&#x27;</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">assert</span>(<span class="t-fn">grade</span>(<span class="t-num">89</span>) == <span class="t-str">&#x27;B&#x27;</span>);
+</span><span class="ln" data-n="26">    <span class="t-fn">assert</span>(<span class="t-fn">grade</span>(<span class="t-num">70</span>) == <span class="t-str">&#x27;B&#x27;</span>);
+</span><span class="ln" data-n="27">    <span class="t-fn">assert</span>(<span class="t-fn">grade</span>(<span class="t-num">69</span>) == <span class="t-str">&#x27;C&#x27;</span>);
+</span><span class="ln" data-n="28">    <span class="t-fn">assert</span>(<span class="t-fn">grade</span>(<span class="t-num">50</span>) == <span class="t-str">&#x27;C&#x27;</span>);
+</span><span class="ln" data-n="29">    <span class="t-fn">assert</span>(<span class="t-fn">grade</span>(<span class="t-num">49</span>) == <span class="t-str">&#x27;F&#x27;</span>);
+</span><span class="ln" data-n="30">    <span class="t-fn">assert</span>(<span class="t-fn">grade</span>(<span class="t-num">0</span>) == <span class="t-str">&#x27;F&#x27;</span>);
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>All tests passed.</samp></pre></figure></div></div></div>
+<p>The tests take the values on both sides of each limit.</p>
+</details><p>Save your program as <code>my-work/04-04/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 04-04 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 04-04 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="04-04#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the function, not the tests</span></h3><p>The tests in this program are correct, but one of them fails, and after your repair, perhaps another one. <code class="whole">count_digits</code> has two mistakes. Save it as <code class="whole">ex3.c</code>, and do not change <code class="whole">main</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* Hands back how many digits a number has. The sign does not count. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">count_digits</span>(<span class="t-key">int</span> number)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> digits = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">while</span> (number &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="10">        number /= <span class="t-num">10</span>;
+</span><span class="ln" data-n="11">        digits++;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> digits;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-fn">assert</span>(<span class="t-fn">count_digits</span>(<span class="t-num">7</span>) == <span class="t-num">1</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">assert</span>(<span class="t-fn">count_digits</span>(<span class="t-num">10</span>) == <span class="t-num">2</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">assert</span>(<span class="t-fn">count_digits</span>(<span class="t-num">2047</span>) == <span class="t-num">4</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">assert</span>(<span class="t-fn">count_digits</span>(<span class="t-num">0</span>) == <span class="t-num">1</span>);
+</span><span class="ln" data-n="22">    <span class="t-fn">assert</span>(<span class="t-fn">count_digits</span>(-<span class="t-num">305</span>) == <span class="t-num">3</span>);
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>The message tells you which test fails. How often does the loop run for 0?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Which kind of loop runs at least once? And when is a negative number &quot;used up&quot;?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* Hands back how many digits a number has. The sign does not count. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">count_digits</span>(<span class="t-key">int</span> number)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> digits = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">do</span> {
+</span><span class="ln" data-n="10">        number /= <span class="t-num">10</span>;
+</span><span class="ln" data-n="11">        digits++;
+</span><span class="ln" data-n="12">    } <span class="t-key">while</span> (number != <span class="t-num">0</span>);
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> digits;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-fn">assert</span>(<span class="t-fn">count_digits</span>(<span class="t-num">7</span>) == <span class="t-num">1</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">assert</span>(<span class="t-fn">count_digits</span>(<span class="t-num">10</span>) == <span class="t-num">2</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">assert</span>(<span class="t-fn">count_digits</span>(<span class="t-num">2047</span>) == <span class="t-num">4</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">assert</span>(<span class="t-fn">count_digits</span>(<span class="t-num">0</span>) == <span class="t-num">1</span>);
+</span><span class="ln" data-n="22">    <span class="t-fn">assert</span>(<span class="t-fn">count_digits</span>(-<span class="t-num">305</span>) == <span class="t-num">3</span>);
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>All tests passed.</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/04-04/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 04-04 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 04-04 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="04-04#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a program <code class="whole">ex4.c</code> with a function <code>int clamp(int value, int low, int high)</code>. It hands back <code class="whole">value</code> if it is between <code class="whole">low</code> and <code class="whole">high</code>. If it is too small, it hands back <code class="whole">low</code>, and if it is too large, <code class="whole">high</code>. The function has one precondition: <code class="whole">low</code> must not be larger than <code class="whole">high</code>.</p>
+<p>Write at least six tests in a function of its own, <code class="whole">test_clamp</code>. After the tests, <code class="whole">main</code> prints <code class="whole">All tests passed.</code>, and then the results for the values 3, 21 and 40 with the limits 5 and 30, on one line: <code class="whole">5 21 30</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Which six cases are interesting? Below, inside, above, exactly at both limits, and what if both limits are equal?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Begin with the tests. The function itself needs only a few lines.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">clamp</span>(<span class="t-key">int</span> value, <span class="t-key">int</span> low, <span class="t-key">int</span> high)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">assert</span>(low &lt;= high);
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (value &lt; low) {
+</span><span class="ln" data-n="9">        <span class="t-key">return</span> low;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (value &gt; high) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> high;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> value;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">void</span> <span class="t-fn">test_clamp</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-fn">assert</span>(<span class="t-fn">clamp</span>(<span class="t-num">3</span>, <span class="t-num">5</span>, <span class="t-num">30</span>) == <span class="t-num">5</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">assert</span>(<span class="t-fn">clamp</span>(<span class="t-num">21</span>, <span class="t-num">5</span>, <span class="t-num">30</span>) == <span class="t-num">21</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">assert</span>(<span class="t-fn">clamp</span>(<span class="t-num">40</span>, <span class="t-num">5</span>, <span class="t-num">30</span>) == <span class="t-num">30</span>);
+</span><span class="ln" data-n="22">    <span class="t-fn">assert</span>(<span class="t-fn">clamp</span>(<span class="t-num">5</span>, <span class="t-num">5</span>, <span class="t-num">30</span>) == <span class="t-num">5</span>);
+</span><span class="ln" data-n="23">    <span class="t-fn">assert</span>(<span class="t-fn">clamp</span>(<span class="t-num">30</span>, <span class="t-num">5</span>, <span class="t-num">30</span>) == <span class="t-num">30</span>);
+</span><span class="ln" data-n="24">    <span class="t-fn">assert</span>(<span class="t-fn">clamp</span>(-<span class="t-num">7</span>, -<span class="t-num">10</span>, -<span class="t-num">5</span>) == -<span class="t-num">7</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">assert</span>(<span class="t-fn">clamp</span>(<span class="t-num">99</span>, <span class="t-num">8</span>, <span class="t-num">8</span>) == <span class="t-num">8</span>);
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-fn">test_clamp</span>();
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d\n&quot;</span>, <span class="t-fn">clamp</span>(<span class="t-num">3</span>, <span class="t-num">5</span>, <span class="t-num">30</span>), <span class="t-fn">clamp</span>(<span class="t-num">21</span>, <span class="t-num">5</span>, <span class="t-num">30</span>), <span class="t-fn">clamp</span>(<span class="t-num">40</span>, <span class="t-num">5</span>, <span class="t-num">30</span>));
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>All tests passed.
+5 21 30</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/04-04/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 04-04 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 04-04 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="04-04#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The day of the week</span></h3><p>On which day of the week was a certain date? Divide this problem from the top down, and write a program that reads a date and prints a number from 1 (Monday) to 7 (Sunday). One fact is enough to begin with: <strong>1 January 2001 was a Monday.</strong></p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">Day, month, year: 20 7 2024
+</span><span class="ln" data-n="2">weekday 6
+</span></code></pre></figure>
+<ul>
+<li><code>days_since_2001(day, month, year)</code> hands back how many days have passed since 1 January 2001. For that day itself, it is 0.</li>
+<li><code>weekday(day, month, year)</code> makes a number from 1 to 7 of it.</li>
+<li>You may take <code class="whole">is_leap</code>, <code class="whole">days_in_month</code>, <code class="whole">is_valid_date</code> and <code class="whole">day_of_year</code> from this chapter.</li>
+</ul>
+<p>Dates before 2001 and wrong dates give <code class="whole">Not possible.</code> and the exit status 1. Before <code class="whole">main</code> asks for the date, it runs a few tests with dates whose weekday you know. (Look at a calendar.)</p>
+
+<details class="hint"><summary>Hint</summary><p>For all full years since 2001, add 365 or 366. Then add the day of the year, minus 1.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>After 7 days, the weekday is the same again. So the rest of a division by 7 is what you need. Rest 0 is a Monday, number 1.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">bool</span> <span class="t-fn">is_leap</span>(<span class="t-key">int</span> year)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> (year % <span class="t-num">4</span> == <span class="t-num">0</span> &amp;&amp; year % <span class="t-num">100</span> != <span class="t-num">0</span>) || year % <span class="t-num">400</span> == <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">days_in_month</span>(<span class="t-key">int</span> month, <span class="t-key">int</span> year)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-fn">assert</span>(month &gt;= <span class="t-num">1</span> &amp;&amp; month &lt;= <span class="t-num">12</span>);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (month == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="15">        <span class="t-key">return</span> <span class="t-fn">is_leap</span>(year) ? <span class="t-num">29</span> : <span class="t-num">28</span>;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (month == <span class="t-num">4</span> || month == <span class="t-num">6</span> || month == <span class="t-num">9</span> || month == <span class="t-num">11</span>) {
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> <span class="t-num">30</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">31</span>;
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">bool</span> <span class="t-fn">is_valid_date</span>(<span class="t-key">int</span> day, <span class="t-key">int</span> month, <span class="t-key">int</span> year)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">if</span> (month &lt; <span class="t-num">1</span> || month &gt; <span class="t-num">12</span>) {
+</span><span class="ln" data-n="26">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> day &gt;= <span class="t-num">1</span> &amp;&amp; day &lt;= <span class="t-fn">days_in_month</span>(month, year);
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">int</span> <span class="t-fn">day_of_year</span>(<span class="t-key">int</span> day, <span class="t-key">int</span> month, <span class="t-key">int</span> year)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">int</span> total = day;
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-key">for</span> (<span class="t-key">int</span> m = <span class="t-num">1</span>; m &lt; month; m++) {
+</span><span class="ln" data-n="36">        total += <span class="t-fn">days_in_month</span>(m, year);
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> total;
+</span><span class="ln" data-n="39">}
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41"><span class="t-key">int</span> <span class="t-fn">days_since_2001</span>(<span class="t-key">int</span> day, <span class="t-key">int</span> month, <span class="t-key">int</span> year)
+</span><span class="ln" data-n="42">{
+</span><span class="ln" data-n="43">    <span class="t-key">int</span> days = <span class="t-num">0</span>;
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45">    <span class="t-fn">assert</span>(year &gt;= <span class="t-num">2001</span>);
+</span><span class="ln" data-n="46">    <span class="t-key">for</span> (<span class="t-key">int</span> y = <span class="t-num">2001</span>; y &lt; year; y++) {
+</span><span class="ln" data-n="47">        days += <span class="t-fn">is_leap</span>(y) ? <span class="t-num">366</span> : <span class="t-num">365</span>;
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-key">return</span> days + <span class="t-fn">day_of_year</span>(day, month, year) - <span class="t-num">1</span>;
+</span><span class="ln" data-n="50">}
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52"><span class="t-key">int</span> <span class="t-fn">weekday</span>(<span class="t-key">int</span> day, <span class="t-key">int</span> month, <span class="t-key">int</span> year)
+</span><span class="ln" data-n="53">{
+</span><span class="ln" data-n="54">    <span class="t-key">return</span> <span class="t-fn">days_since_2001</span>(day, month, year) % <span class="t-num">7</span> + <span class="t-num">1</span>;
+</span><span class="ln" data-n="55">}
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57"><span class="t-key">void</span> <span class="t-fn">test_weekday</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="58">{
+</span><span class="ln" data-n="59">    <span class="t-fn">assert</span>(<span class="t-fn">days_since_2001</span>(<span class="t-num">1</span>, <span class="t-num">1</span>, <span class="t-num">2001</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="60">    <span class="t-fn">assert</span>(<span class="t-fn">days_since_2001</span>(<span class="t-num">1</span>, <span class="t-num">1</span>, <span class="t-num">2002</span>) == <span class="t-num">365</span>);
+</span><span class="ln" data-n="61">    <span class="t-fn">assert</span>(<span class="t-fn">weekday</span>(<span class="t-num">1</span>, <span class="t-num">1</span>, <span class="t-num">2001</span>) == <span class="t-num">1</span>);
+</span><span class="ln" data-n="62">    <span class="t-fn">assert</span>(<span class="t-fn">weekday</span>(<span class="t-num">7</span>, <span class="t-num">1</span>, <span class="t-num">2001</span>) == <span class="t-num">7</span>);
+</span><span class="ln" data-n="63">    <span class="t-fn">assert</span>(<span class="t-fn">weekday</span>(<span class="t-num">29</span>, <span class="t-num">2</span>, <span class="t-num">2024</span>) == <span class="t-num">4</span>);
+</span><span class="ln" data-n="64">    <span class="t-fn">assert</span>(<span class="t-fn">weekday</span>(<span class="t-num">31</span>, <span class="t-num">12</span>, <span class="t-num">2026</span>) == <span class="t-num">4</span>);
+</span><span class="ln" data-n="65">}
+</span><span class="ln" data-n="66"> 
+</span><span class="ln" data-n="67"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="68">{
+</span><span class="ln" data-n="69">    <span class="t-key">int</span> day = <span class="t-num">0</span>;
+</span><span class="ln" data-n="70">    <span class="t-key">int</span> month = <span class="t-num">0</span>;
+</span><span class="ln" data-n="71">    <span class="t-key">int</span> year = <span class="t-num">0</span>;
+</span><span class="ln" data-n="72"> 
+</span><span class="ln" data-n="73">    <span class="t-fn">test_weekday</span>();
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Day, month, year: &quot;</span>);
+</span><span class="ln" data-n="76">    <span class="t-key">if</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%d %d %d&quot;</span>, &amp;day, &amp;month, &amp;year) != <span class="t-num">3</span> || year &lt; <span class="t-num">2001</span> || year &gt; <span class="t-num">9999</span>
+</span><span class="ln" data-n="77">        || !<span class="t-fn">is_valid_date</span>(day, month, year)) {
+</span><span class="ln" data-n="78">        <span class="t-fn">printf</span>(<span class="t-str">&quot;Not possible.\n&quot;</span>);
+</span><span class="ln" data-n="79">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="80">    }
+</span><span class="ln" data-n="81">    <span class="t-fn">printf</span>(<span class="t-str">&quot;weekday %d\n&quot;</span>, <span class="t-fn">weekday</span>(day, month, year));
+</span><span class="ln" data-n="82">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="83">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Day, month, year: 20 7 2024
+weekday 6</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Day, month, year: 1 1 2001
+weekday 1</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>Day, month, year: 29 2 2023
+Not possible.</samp></pre></figure></div></div></div>
+<p>The user's mistakes are caught with <code class="whole">if</code>, and the programmer's with <code class="whole">assert</code>.</p>
+</details><p>Save your program as <code>my-work/04-04/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 04-04 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 04-04 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="04-04#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">assert(n &gt; 0);</code> do if <code class="whole">n</code> is 5?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>Nothing. The program goes on</span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>It prints <code class="whole">n &gt; 0</code></span><span class="fb" hidden>It prints something only if the condition is false.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>It sets <code class="whole">n</code> to a value above 0</span><span class="fb" hidden>It only checks. It changes nothing.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>As long as everything is right, <code class="whole">assert</code> is silent.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The user types a letter where a number is expected. What do you use?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">assert</code></span><span class="fb" hidden>Then the program would stop with a message for programmers.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Nothing. The user should read the question</span><span class="fb" hidden>Every program must expect wrong input.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span><code class="whole">if</code>, with a message for the user</span><span class="fb" hidden>Yes. Wrong input is normal, not a mistake in the program.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">assert</code> finds <em>your</em> mistakes. Users are allowed to make theirs.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why should you keep calculating apart from printing?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">printf</code> is slow</span><span class="fb" hidden>It is, compared with a calculation, but that is not the reason.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>A function that hands back its result can be tested by the program, and used in more places</span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>C does not allow both in one function</span><span class="fb" hidden>It allows it. It is only unwise.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Values in, result out. The caller decides what happens with it.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A test fails after you have changed something. What does that tell you?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The test is out of date, and you should delete it</span><span class="fb" hidden>Perhaps the test is wrong, but find out first.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>Your change has broken something, or the test expects something wrong</span><span class="fb" hidden>Yes. In both cases, you know it now, and not in three months.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The compiler has made a mistake</span><span class="fb" hidden>That is the least likely reason.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>That is exactly what the test is for.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Divide a problem from the top down: write <code class="whole">main</code> with the functions you wish for, and then write those.</li>
+<li>A function should get its values through parameters and hand back its result. Then it can be tested.</li>
+<li><code class="whole">assert(condition)</code> stops the program if the condition is false, and says where.</li>
+<li>Use <code class="whole">assert</code> for mistakes in the program, and <code class="whole">if</code> for wrong input.</li>
+<li>Never write anything into an <code class="whole">assert</code> that the program needs.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>use <code class="whole">assert</code></td>
+  <td><code class="whole">#include &lt;assert.h&gt;</code></td>
+</tr>
+<tr>
+  <td>check an assumption</td>
+  <td><code>assert(month &gt;= 1 &amp;&amp; month &lt;= 12);</code></td>
+</tr>
+<tr>
+  <td>test a function</td>
+  <td><code class="whole">assert(is_leap(2024));</code></td>
+</tr>
+<tr>
+  <td>switch all of them off</td>
+  <td><code class="whole">-DNDEBUG</code></td>
+</tr>
+<tr>
+  <td>print the name of the function</td>
+  <td><code>printf(&quot;%s\n&quot;, __func__);</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>A function may call other functions. May it also call <em>itself</em>? It may, and it is not as strange as it sounds. That is the next chapter.</p>
+
+<label class="tick read"><input type="checkbox" data-read="04-04-small-functions-and-assert"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="04-03-scope-and-lifetime.html"><small>Previous</small>Scope and lifetime</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
