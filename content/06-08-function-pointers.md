@@ -255,7 +255,10 @@ int main(void)
 `sort` does not know in which order it sorts. It only asks: "does this one come before that one?" The library function `qsort` works in the same way. You will meet it in [Part 10](10-06-sorting-and-searching-with-the-library.md).
 
 ```flow alt="main calls sort and hands over a rule. sort goes through the list. For each pair, it calls the rule, and gets back yes or no. At the end, sort returns to main."
-main: sort(list, 6, larger) -> sort: go through the list -> call back: larger(a, b)? -yes-> this one comes first
+`main` calls `sort(list, 6, larger)` and hands over the address of `larger` -> `sort` takes the next two values, for example 92 and 31 -> `sort` calls the rule: `larger(92, 31)`? -yes-> 92 comes before 31
+`sort` calls the rule: `larger(92, 31)`? -no-> The two stay in their order
+92 comes before 31 -> When all pairs are compared, `sort` returns to `main`
+The two stay in their order -> When all pairs are compared, `sort` returns to `main`
 ```
 
 ```quiz
@@ -315,7 +318,15 @@ int main(void)
 Unknown sign.
 ```
 
-`operations[i](a, b)`: take the address number `i` from the table, and call what lies there. For a new operation, you write one function, and add one sign and one entry. The program itself does not change any more.
+The two arrays belong together. The place of the sign in the first one is the place of the function in the second one:
+
+```layers alt="Two arrays, place by place: plus and add at 0, minus and subtract at 1, star and multiply at 2, slash and divide at 3, percent and rest at 4."
+`i` | 0 | 1 | 2 | 3 | 4
+`signs[i]` | `+` | `-` | `*` | `/` | `%`
+`operations[i]` | `add` | `subtract` | `multiply` | `divide` | `rest`
+```
+
+For `17 % 5`, the loop finds the `%` at place 4. `operations[i](a, b)`: take the address number `i` from the table, and call what lies there. So `rest(17, 5)` is called. For a new operation, you write one function, and add one sign and one entry. The program itself does not change any more.
 
 With commands such as those of your thermostat, it is the same: a table with the names, and next to it a table with the functions. In Part 8, you will put both into one structure, so that they cannot get mixed up.
 
@@ -420,9 +431,9 @@ Some shorter ones:
 :::
 
 ::: fun-fact A game that plays a different game
-In the game *Super Mario World* from 1990, the program jumps to a different piece of code for each kind of object, through an address. With certain tricks, the game can be confused so much that it jumps to an address that nobody intended.
+In the game *Super Mario World* from 1990, the program often jumps to a piece of code through an address. With certain tricks, the game can be confused so much that it jumps to an address that nobody intended.
 
-Players found out that they can influence the numbers at this place: with the position of certain objects, exact to the pixel. In 2015, the player known as SethBling managed by hand, on a real console, to make the game jump directly to its end credits. Later, he went a step further. With hundreds of precisely calculated movements, he wrote a program into the memory of the console, byte by byte, and then let the game jump there. After that, the television showed a small version of *Flappy Bird*.
+There, no code lies, but data: for example, a table with the positions of the objects on the screen. The processor does not know that. It takes these numbers for instructions. And players found out that they can choose them: they put certain objects in certain places, exact to the pixel. In 2015, the player known as SethBling managed by hand, on a real console, to make the game jump directly to its end credits. Later, he went a step further. With hundreds of precisely calculated movements, he wrote a program into the memory of the console, byte by byte, and then let the game jump there. After that, the television showed a small version of *Flappy Bird*.
 
 It is funny, as long as it is a game. With a web server, exactly the same method is called an attack.
 :::
