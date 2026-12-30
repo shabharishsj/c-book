@@ -206,7 +206,7 @@ int main(int argc, char *argv[])
 }
 ```
 
-```console
+```console match="-3[\s\S]*exit status 136"
 $ gcc -std=c17 divide.c -o divide
 $ ./divide 7 -2
 -3
