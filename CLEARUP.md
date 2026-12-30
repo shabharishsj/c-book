@@ -128,7 +128,7 @@ Part 10 has clear text already, and its missing diagrams are done. Go on with 11
 - [x] 06-05-const-correctness (1)
 - [x] 06-06-pointers-to-pointers (3)
 - [x] 06-07-reading-declarations (1)
-- [ ] 06-08-function-pointers (1)
+- [x] 06-08-function-pointers (1)
 - [ ] 06-09-void-pointers (1)
 - [ ] 06-10-string-functions (1)
 - [ ] 06-11-memory-functions (2)

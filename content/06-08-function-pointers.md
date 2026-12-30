@@ -61,7 +61,9 @@ steps
           *
 ```
 
-Look at the calls: `plot("square", square)`. There are no round brackets behind `square`. So the function is not called here. It is *handed over*, like a number or a text. `plot` calls it later, whenever it needs a value.
+Each curve lies on its side: x goes from the top to the bottom, and the value of the function goes to the right. The number of spaces is the value.
+
+Now look at the calls: `plot("square", square)`. There are no round brackets behind `square`. So the function is not called here. It is *handed over*, like a number or a text. `plot` calls it later, whenever it needs a value.
 
 Until now, you could hand over data to a function. From now on, you can also hand over behaviour.
 
@@ -119,9 +121,9 @@ A few things about the notation:
 | `(*operation)(3, 4)` | the same, in the older notation. You will find both. |
 | `operation = add(3, 4);` | wrong! This calls `add`, and wants to store the 7. |
 
-The *type* must match: the same parameters, and the same result. A pointer to `int (int, int)` cannot take the address of a function `double (double)`. The compiler checks it.
+The *type* must match: the same parameters, and the same result. `operation` cannot take the address of a function that gets a `double` and hands back a `double`. The compiler checks it.
 
-As always with such types, a name helps:
+As always with such types, a name helps. Write the declaration of the variable, put `typedef` in front, and in the place of the variable stands the new name of the type:
 
 ```c
 typedef int (*Operation)(int, int);
@@ -130,14 +132,14 @@ Operation operation = add;
 ```
 
 ::: mental-model A telephone number
-A function is a craftsman whom you can call. The name `add` is somebody you know personally. A function pointer is a slip of paper with a *telephone number*. Whoever has the slip can call, without knowing who will answer. If you write another number on it, somebody else comes next time, and the person who calls does not notice any difference.
+A function is like a craftsman who works for you. If you write `add(3, 4)`, you call one certain craftsman. A function pointer is a slip of paper with a *telephone number*. Whoever has the slip can call, without knowing who will answer. If you write another number on it, somebody else comes next time, and the person who calls does not notice any difference.
 
 **Where this breaks down:** if you dial a wrong number, somebody says "wrong number". If a function pointer contains a wrong address, the processor carries out whatever lies there, as if it were instructions.
 :::
 
 ## Callbacks: "do this with each" [Core]
 
-If you hand over a function to another one, so that it is called from there, it is called a **callback**. The most frequent use: one function knows *how* to go through the data, and the other one knows *what* should happen with each element.
+Suppose that you hand over a function A to a function B, and B calls A when it needs it. Then A is called a **callback**. The most frequent use: one function knows *how* to go through the data, and the other one knows *what* should happen with each element.
 
 ```c file=count-if.c
 #include <stdbool.h>
@@ -182,9 +184,9 @@ even: 3
 frost: 2
 ```
 
-Without a callback, you would write the loop twice, once with `% 2 == 0` and once with `< 0`. With a third question, three times. Now the loop exists once and for all, and a new question costs only one small function.
+Without a callback, you would write the loop twice, once with `% 2 == 0` and once with `< 0`. If you also wanted to count the numbers above 5, you would write it a third time. Now the loop exists once and for all, and each new test costs only one small function.
 
-You remember the [sorting of texts](06-06-pointers-to-pointers.md) with a `bool by_length` for the order. Here is the elegant solution: the caller hands over the *rule*.
+You remember the [sorting of texts](06-06-pointers-to-pointers.md) with a `bool by_length` for the order. Here is a better solution, shown with numbers: the caller hands over the *rule*. (`rules` in `main` is an array with the addresses of three functions, so the loop can use one after the other.)
 
 ```c file=sort-rule.c
 #include <stdbool.h>
@@ -252,13 +254,16 @@ int main(void)
 31 92 4 65 15 38
 ```
 
-`sort` does not know in which order it sorts. It only asks: "does this one come before that one?" The library function `qsort` works in the same way. You will meet it in [Part 10](10-06-sorting-and-searching-with-the-library.md).
+Each rule sorts the list that the rule before has left behind. That is why, in the last line, 65 stands before 15: both end with a 5, and in the line above, 65 came first, too.
 
-```flow alt="main calls sort and hands over a rule. sort goes through the list. For each pair, it calls the rule, and gets back yes or no. At the end, sort returns to main."
-`main` calls `sort(list, 6, larger)` and hands over the address of `larger` -> `sort` takes the next two values, for example 92 and 31 -> `sort` calls the rule: `larger(92, 31)`? -yes-> 92 comes before 31
-`sort` calls the rule: `larger(92, 31)`? -no-> The two stay in their order
-92 comes before 31 -> When all pairs are compared, `sort` returns to `main`
-The two stay in their order -> When all pairs are compared, `sort` returns to `main`
+`sort` is the selection sort that you know. It does not know in which order it sorts. It only asks: "does this one come before that one?" The library function `qsort` works in the same way. You will meet it in [Part 10](10-06-sorting-and-searching-with-the-library.md).
+
+```flow alt="main calls sort and hands over a rule. To find the element for the next place, sort takes the first remaining one as the best so far, and compares it with each of the others by calling the rule. If the rule says yes, the other one is the best so far. When all are compared, the best one is exchanged into its place. This is repeated for each place, and then sort returns to main."
+`main` calls `sort(list, 6, larger)` and hands over the address of `larger` -> `sort` compares an element with the best one so far -> `sort` calls the rule: does `larger(element, best)` say yes?
+`sort` calls the rule: does `larger(element, best)` say yes? -yes-> The element is now the best one so far -> Are there more elements?
+`sort` calls the rule: does `larger(element, best)` say yes? -no-> Are there more elements?
+Are there more elements? -yes-> `sort` compares an element with the best one so far
+Are there more elements? -no-> The best one goes to its place. The same again for the next place
 ```
 
 ```quiz
@@ -328,12 +333,12 @@ The two arrays belong together. The place of the sign in the first one is the pl
 
 For `17 % 5`, the loop finds the `%` at place 4. `operations[i](a, b)`: take the address number `i` from the table, and call what lies there. So `rest(17, 5)` is called. For a new operation, you write one function, and add one sign and one entry. The program itself does not change any more.
 
-With commands such as those of your thermostat, it is the same: a table with the names, and next to it a table with the functions. In Part 8, you will put both into one structure, so that they cannot get mixed up.
+With commands such as those of your thermostat, it is the same: a table with the names, and next to it a table with the functions. In Part 8, you will learn how to keep a name and its function together in one variable, so that they cannot get mixed up.
 
 When is a `switch` better? If there are only a few cases, or if each one needs different variables. A table is worth it if there are many cases that all look alike from the outside.
 
 ::: in-firmware "Call me when something happens"
-A program on a chip cannot stand there and wait until somebody presses a button. So it says to the driver: "if the button is pressed, call *this* function." In the source code, it looks like this: `button_on_press(&door_button, open_door);`. The driver stores the address, and calls it when the time has come. It was perhaps written by another company, years before, and it knows nothing about doors.
+A program on a chip cannot stand there and wait until somebody presses a button. So it uses a *driver*, a ready-made part of the program that looks after the button, and says to it: "if the button is pressed, call *this* function." In the source code, it looks like this: `button_on_press(&door_button, open_door);`. Here, `door_button` is a variable that says which button is meant, and `open_door` is a function of your own. The driver stores its address, and calls it when the time has come. It was perhaps written by another company, years before, and it knows nothing about doors.
 
 And the hardware itself does exactly the same with the [table of interrupts](06-07-reading-declarations.md): a row of function addresses, one for each event.
 :::
@@ -404,7 +409,7 @@ An alarm!
 
 **What you see:** a crash. In GDB, the first line of `backtrace` is `#0 0x0000000000000000 in ?? ()`. That is typical: the processor has jumped to the address 0, and there is no function. The line below it, `#1 ... in main`, shows you who made the call.
 
-**Why:** nobody has registered a function.
+**Why:** nobody has stored the address of a function in `on_alarm`.
 
 **Fixed:** `if (on_alarm != NULL) { on_alarm(); }`
 
@@ -413,13 +418,13 @@ An alarm!
 
 Some shorter ones:
 
-- **`if (is_ready)` in place of `if (is_ready())`.** The address of a function is never `NULL`, so this is always true. GCC warns.
-- **A cast to make the types match.** Calling a function through a pointer of another type is undefined behaviour, even if it "seems to work". Write a small function in between that has the right type.
-- **Forgetting the brackets around the star.** `int *f(int)` declares a function, and not a pointer.
-- **A table with a hole.** In `{[0] = add, [2] = multiply}`, nothing is said about the entry 1. The rest of an array is filled with zeros, and for pointers, that means `NULL`. So check the index *and* the entry.
+- **Forgetting the brackets of a call.** Let `is_ready` be a function that hands back a `bool`. `if (is_ready)` does not call it. It asks whether its *address* is something other than `NULL`, and that is always true. Right is `if (is_ready())`. GCC warns.
+- **A cast to make the types match.** Calling a function through a pointer of another type is undefined behaviour, even if it "seems to work". If `count_if` wants a function with an `int`, and yours has a `double`, write a small third function that has an `int` and calls yours: `bool test_int(int n) { return test_double(n); }`. Then hand over this one.
+- **Forgetting the brackets around the star.** `int *f(int);` declares a function that hands back a pointer to int. A pointer to a function is `int (*f)(int);`.
+- **A table with a hole.** In `{[0] = add, [2] = multiply}`, nothing is said about the entry 1. All entries that you leave out are set to zero, and for pointers, that means `NULL`. So check the index *and* the entry: `if (i < 3 && table[i] != NULL)`.
 
 ::: wondering
-**Is a call through a pointer slower?** A little. The processor has to fetch the address first, and the compiler cannot insert the function directly. For nearly all programs, it does not matter. In the innermost loop of a picture filter, it does.
+**Is a call through a pointer slower?** A little. The processor has to fetch the address first. And with a normal call of a small function, the compiler often leaves out the call and copies the instructions of the function to this place. Through a pointer, it mostly cannot do that. For nearly all programs, it does not matter. It does matter in a loop that runs many millions of times, for example once for each point of a picture.
 
 **Can I print or compare a function pointer?** Compare with `==`: yes. Print with `%p`: the standard does not guarantee it, because on some machines, addresses of functions are of a different kind.
 
@@ -433,9 +438,9 @@ Some shorter ones:
 ::: fun-fact A game that plays a different game
 In the game *Super Mario World* from 1990, the program often jumps to a piece of code through an address. With certain tricks, the game can be confused so much that it jumps to an address that nobody intended.
 
-There, no code lies, but data: for example, a table with the positions of the objects on the screen. The processor does not know that. It takes these numbers for instructions. And players found out that they can choose them: they put certain objects in certain places, exact to the pixel. In 2015, the player known as SethBling managed by hand, on a real console, to make the game jump directly to its end credits. Later, he went a step further. With hundreds of precisely calculated movements, he wrote a program into the memory of the console, byte by byte, and then let the game jump there. After that, the television showed a small version of *Flappy Bird*.
+There, no code lies, but data: for example, a table with the positions of the objects on the screen. The processor does not know that. It takes these numbers for instructions. And players found out that they can choose them: they put certain objects in certain places, exact to the pixel. In 2015, the player known as SethBling managed by hand, on a real game machine, to make the game jump directly to its end. Later, he went a step further. With hundreds of precisely calculated movements, he wrote a program into the memory of the console, byte by byte, and then let the game jump there. After that, the television showed a small version of *Flappy Bird*, a completely different game.
 
-It is funny, as long as it is a game. With a web server, exactly the same method is called an attack.
+It is funny, as long as it is a game. But with the same method, a stranger can take over a computer on the internet: they send it data that are really instructions, and make a program there jump to them. Then it is called an attack.
 :::
 
 ## State machines with functions [Deeper]
@@ -487,7 +492,7 @@ red 60 s
 green 30 s
 ```
 
-The main loop has one single line, no matter how many states there are. (`typedef enum { ... } State;` gives a name to the type of the constants. You learn it properly in [Part 8](08-04-enums-and-flags.md).)
+The main loop has one single line, no matter how many states there are. `table[now](30)` takes the function of the present state from the table and calls it with 30, a basic time in seconds. From it, each state calculates how long it lasts: yellow a tenth of it, and red twice as long. The last constant, `STATES`, is no state. Since the constants are numbered from 0, it has the value 3, the number of states. (`typedef enum { ... } State;` gives a name to the type of the constants. You learn it properly in [Part 8](08-04-enums-and-flags.md).)
 
 ## The exact rules [Expert]
 
@@ -577,7 +582,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete "change each one"
-`change_all` should apply a function to each element of a list and store the result there. Complete it, and write the two functions that are missing. The program should print `1 4 9 16` and then `-1 -4 -9 -16`. Save it as `ex2.c`.
+`change_all` should apply a function to each element of a list and store the result there. Complete it, and write the two functions that are missing: `square` hands back x times x, and `negate` hands back the number with the opposite sign. The second call works on the list that the first one has changed. The program should print `1 4 9 16` and then `-1 -4 -9 -16`. Save it as `ex2.c`.
 
 ```c file=ex2-starter.c starter
 #include <stdio.h>
@@ -774,7 +779,9 @@ One weakness remains: without a handler, a value above 90 would be called "ok". 
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that finds a zero of a function: a place `x` at which it crosses the value 0. The method: you know two places `low` and `high`. At one of them, the function is below 0, and at the other one above. Look in the middle, and keep the half in which the change of sign lies. Repeat it until the two are close together.
+Write a program `ex4.c` that finds a zero of a function: a place `x` at which it crosses the value 0. The method: you know two places `low` and `high`. At one of them, the function is below 0, and at the other one above. Look in the middle, and keep the half at whose two ends the function still has different signs. Repeat this 50 times.
+
+An example with `x * x - 2` between 0 and 2: at 0, the value is -2, and at 2, it is +2. In the middle, at 1, it is -1. So the zero lies between 1 and 2. In the middle of these, at 1.5, the value is +0.25. So it lies between 1 and 1.5, and so on.
 
 `double find_zero(double (*f)(double), double low, double high)`
 
@@ -846,7 +853,7 @@ int main(void)
 ::: challenge 5 A menu from a table
 Build a small command interpreter in which the main program does not know any command. There are two arrays of equal length: one with the names, and one with the functions. Each command is a function without parameters, such as `bool up(void)`, and it hands back `false` if the program should end. The type for the table is `typedef bool (*Command)(void);`.
 
-Build in these commands: `up` adds 1 to a counter, `down` takes 1 away, `show` prints it, `help` prints all names in one line, and `quit` ends. An unknown word gives `Unknown: ` and the word. There is no prompt. The counter is a `static` variable at the top of the file.
+Build in these commands: `up` adds 1 to a counter, `down` takes 1 away, `show` prints it, `help` prints all names in one line, and `quit` ends. An unknown word gives `Unknown: ` and the word, and then the program goes on. There is no prompt. The counter is a `static` variable at the top of the file.
 
 For the input `up up down show jump help quit`, the output is:
 
