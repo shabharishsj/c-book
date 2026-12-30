@@ -19,7 +19,7 @@ int main(void)
 0 42 100
 ```
 
-Everything in this program is familiar, except for one word: `inline`. Ask ten programmers what it means, and nine will say: "It makes the function faster." That is nearly always wrong. The tenth one says: "It allows me to write the function into a header file." That is the answer that you need for the next chapter.
+Everything in this program is familiar, except for one word: `inline`. Ask ten programmers what it means, and nine will say: "It makes the function faster." That is nearly always wrong. The tenth one says: "It allows me to write the function into a header file, so that several files can use it." That is the answer that you need for the next chapter.
 
 ::: goals
 - Say what a function call costs, and when the compiler avoids it
@@ -30,7 +30,7 @@ Everything in this program is familiar, except for one word: `inline`. Ask ten p
 
 ## What does a call cost? [Core]
 
-Calling a function is a small detour: put the parameters into registers, jump there, set up a stack frame, calculate, clear it away, jump back. You have seen it in [The stack up close](07-05-the-stack-up-close.md). That takes perhaps one or two nanoseconds. For a function that does something substantial, this does not matter. But `clamp` consists of two comparisons. There, the detour takes longer than the work.
+Calling a function is a small detour. The program puts the parameters into registers and jumps to the function. There, it sets up a stack frame, does the work, and clears the frame away. Then it jumps back. You have seen it in [The stack up close](07-05-the-stack-up-close.md). That takes perhaps one or two nanoseconds. For a function that does something substantial, this does not matter. But `clamp` consists of two comparisons. There, the detour takes longer than the work.
 
 So the compiler has a trick: it does not call the function, but **inserts its content at the place of the call**. This is called *inlining*. Look at a function that calls a tiny one:
 
@@ -59,11 +59,25 @@ $ gcc -std=c17 -O2 -S -masm=intel -fno-asynchronous-unwind-tables -o - add-tax.c
 	ret
 ```
 
-Without optimisation, there is a `call`. With `-O2`, there is none. The two functions have grown together into a single instruction: `lea` calculates `rdi + rdi + 1` here, and `rdi` is the register in which `x` arrives. Nobody calls `twice` any more, and so it has been left out completely.
+Without optimisation, there is a `call`. (The first two lines are the function `twice`: `add eax, eax` doubles the number. The rest is `twice_plus_one`. `leave` clears the stack frame away.)
+
+With `-O2`, there is no `call`. The two functions have become one single instruction: `lea` calculates `rdi + rdi + 1` here, and puts the result into `eax`. `rdi` is the register in which `x` arrives, and `eax` the one for the return value. Nobody calls `twice` any more, and so it has been left out completely.
+
+Written by hand in C, the inserted version would look like this:
+
+```c part
+int twice_plus_one(int x)
+{
+    int copy = x;           /* the parameter of twice */
+    return copy * 2 + 1;
+}
+```
+
+The parameter becomes a small variable of its own, which gets the value from the call. So inserting never changes the result.
 
 Look closely: in this example, the word `inline` does *not* appear. The compiler has decided this by itself. With `-O2`, it does so for small functions, and for `static` ones that are called at only one place. And with `-O0`, it does not do it, even if `inline` is written there.
 
-So for the speed, you need not do anything. Write small functions with good names. They cost nothing.
+So inside one file, you need not do anything for the speed. Write small functions with good names. With `-O2`, they usually cost nothing.
 
 ## What the word is good for [Core]
 
@@ -71,7 +85,7 @@ For inlining, the compiler has to *see* the content of the function. And it only
 
 If the function is to be inserted everywhere, its *definition* must be in a header file. But you know what happens then: every file that includes it contains the function, and the linker reports "multiple definition".
 
-With `static`, that would be solved: each file gets its private copy. But then, GCC warns in every file that includes the header and does not use the function:
+With `static`, that would be solved: each file gets its private copy. But then, GCC warns in every file that includes the header and does not use the function. You can see this without a header file as well, because `#include` only copies the text into the file:
 
 ```c file=unused.c part
 static int clamp_plain(int x)
@@ -94,7 +108,7 @@ unused.c:1:12: warning: ‘clamp_plain’ defined but not used [-Wunused-functio
 
 Only the one without `inline` is reported. So this is what **`static inline`** means in practice:
 
-> A small function that may be in a header file. Each file has its own copy. If nobody needs it, it disappears without a complaint.
+> You may put this small function into a header file. Each file that uses it has its own copy. If a file does not need it, there is no warning.
 
 Remember the two words as a fixed expression. In this form, there are no traps.
 
@@ -136,9 +150,9 @@ Two files with the same function, and the linker is satisfied.
 ::: mental-model A recipe in the recipe
 In a cookbook, it says: "Make a white sauce (see page 80)." You turn to page 80, read, and turn back. That is a function call. If the sauce is only "melt butter, stir in flour", a good cookbook prints these four words directly in the recipe. Then nobody has to turn pages.
 
-But if one did this with every recipe, the book would be ten times as thick, and one would have to turn more pages again.
+But if one did this with every long recipe, the book would be ten times as thick. Then the next recipe is far away, and one turns more pages than before.
 
-**Where this breaks down:** in a book, a correction would have to be made at every place. In C, you change one line in the header file, and the compiler prints it anew everywhere.
+**Where this breaks down:** in a book, a correction would have to be made at every place. In C, you change one line in the header file and compile again, and the compiler inserts the new version everywhere.
 :::
 
 ```quiz
@@ -152,8 +166,8 @@ why: It is about the *place* where the function stands, and only indirectly abou
 ## What is suitable? [Core]
 
 - **Very small functions**, with one to three lines: `clamp`, `larger`, converting units, testing one bit of a number.
-- **That are called very often**, or from many files.
-- **Whose content is hardly ever going to change.** Because if it changes, all files that include the header must be translated again.
+- **Functions that are called very often**, or from many files.
+- **Functions that will hardly ever change.** If one changes, all files that include the header must be compiled again.
 
 And what is not? Everything that is longer. If a function with fifty lines is inserted at a hundred places, the program becomes large. And large programs are often *slower*, because the machine code no longer fits into the [cache](07-08-virtual-memory-and-cache.md), the small fast memory of the processor.
 
@@ -163,10 +177,10 @@ Is the function needed in more than one file? -yes-> Has it only one to three li
 Has it only one to three lines? -no-> A normal function in one `.c` file, with its prototype in the `.h` file
 ```
 
-And why not a macro, `#define CLAMP(x) ...`? Because a function checks its types, evaluates each parameter exactly once, and can be looked at in the debugger. In [Macros](09-10-macros.md), you will see what goes wrong otherwise.
+In old code, you will often find a macro for such small jobs. A macro only replaces text, and that has its own traps. They come in [Macros](09-10-macros.md). An inline function is a real function, with types that the compiler checks. So prefer it.
 
 ::: in-firmware Access without a detour
-In firmware, one often wants to set one single bit in a memory cell of the hardware, for example to switch on a lamp. As a normal function, with a call, this costs perhaps ten steps of the processor. Inserted, it is only two or three. So the header files of chip manufacturers are full of `static inline` functions such as `GPIO_SetPin(...)`. One reads the code like normal functions, and gets the speed of handwritten assembly. But also here: only with optimisation switched on. With `-O0`, each of them is a real call, and some programs that have to be very fast then miss their deadlines.
+In firmware, one often wants to set one single bit at a special address that belongs to the hardware, for example to switch on a lamp. As a normal function, with a call, this costs perhaps ten steps of the processor. Inserted, it is only two or three. So the header files of chip manufacturers are full of `static inline` functions such as `GPIO_SetPin(...)`. One reads the code like normal functions, and gets the speed of handwritten assembly. But also here: only with optimisation switched on. With `-O0`, each of them is a real call, and some programs that have to be very fast then miss their deadlines.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -195,21 +209,21 @@ result 42
 
 **What you see:** "undefined reference to `twice`", although the function is directly above it! And with `-O2`, everything is fine.
 
-**Why:** `inline` alone says in C: "This is only a template for inserting. The real function is in another file." With `-O2`, the compiler inserts it and needs no real function. With `-O0`, it produces a call, and nobody delivers the target.
+**Why:** `inline` alone says in C: "This is only a template for inserting. The real function is in another file." With `-O2`, the compiler inserts it and needs no real function. With `-O0`, it produces a call, and the linker finds no function `twice` to which it could lead.
 
 **Fixed:** `static inline int twice(int x)`
 
-**How to avoid it:** always write `static inline`, and forget that there is something else. (C++ handles this differently, and there, `inline` alone is right.)
+**How to avoid it:** always write `static inline` in your own programs. (C++ handles this differently, and there, `inline` alone is right.)
 :::
 
 ::: mistake Believing in inline as a turbo
 Somebody writes `inline` in front of every function, and measures: nothing changes.
 
-**Why:** the compiler has been deciding this by itself for a long time. It weighs up size and number of calls, and takes `inline` at most as a small hint.
+**Why:** the compiler has been deciding this by itself for a long time. It looks at the size of the function and the number of calls, and takes `inline` at most as a small hint.
 
 **Fixed:** switch on `-O2`. It is as simple as that.
 
-**How to avoid it:** first measure, then think about it. If a call really costs too much time in one single place, there is `__attribute__((always_inline))`. You will hardly ever need it.
+**How to avoid it:** first measure, then think about it. If a call really costs too much time in one single place, GCC has a stronger form: `__attribute__((always_inline)) static inline int twice(int x)`. This is an order and not a hint, and it works even with `-O0`. You will hardly ever need it.
 :::
 
 Some shorter ones:
@@ -219,7 +233,7 @@ Some shorter ones:
 - **Searching for a function in the debugger that has been inserted.** With `-O0`, it is back.
 
 ::: wondering
-**Can a recursive function be inserted?** Only a few levels deep. The compiler cannot insert it into itself for ever.
+**Can a recursive function be inserted?** Only a few times. The compiler can insert the function into itself once or twice, but not for ever. After that, there is a normal call.
 
 **What about functions from other files, if I do not want to put them into a header?** There is *link-time optimisation*: with `-flto`, the compiler postpones the decision until linking, and then sees everything. This can make large programs faster and smaller.
 
@@ -231,16 +245,16 @@ Write each function in a `.c` file first. Move it into a header file as `static 
 :::
 
 ::: bug-story The inline disease
-At the end of 2005, a discussion broke out among the developers of the Linux kernel. Somebody had counted: there were more than 22,000 functions with the word `inline`, and they were inserted at about 100,000 places. Many of them were not small at all. Over the years, everybody had written `inline`, because it sounds fast. And at that time, GCC was instructed in the kernel to always obey.
+At the end of 2005, a discussion broke out among the developers of the Linux kernel. Somebody had counted: there were more than 22,000 functions with the word `inline`, and they were inserted at about 100,000 places. Many of them were not small at all. Over the years, everybody had written `inline`, because it sounds fast. And at that time, the kernel had redefined the word, so that every `inline` was the strong form `always_inline`. GCC had to obey, however large the function was.
 
-According to one estimate, all this copying made the kernel 20 to 30 percent larger than necessary. And larger means: the cache overflows more often, and everything becomes slower. The word that was meant to make things faster had done the opposite.
+According to one estimate, all this copying made the kernel 20 to 30 percent larger than necessary. And larger means: less of the code fits into the cache at the same time, the processor has to wait for the slow memory more often, and everything can become slower. The word that was meant to make things faster had done the opposite.
 
-Arjan van de Ven then suggested a new section for the coding rules of the kernel, with the heading "The inline disease". It is still in there today. The rule of thumb: do not write `inline` in front of functions with more than three lines. And if a `static` function is called at only one place, the compiler inserts it anyway, without any help.
+The kernel developer Arjan van de Ven then suggested a new section for the coding rules of the kernel, with the heading "The inline disease". It is still in there today. The rule of thumb: do not write `inline` in front of functions with more than three lines. And if a `static` function is called at only one place, the compiler inserts it anyway, without any help.
 :::
 
 ## The three forms [Deeper]
 
-You can write programs for a whole life with `static inline` alone. But in other people's code, you will meet the other forms. Here are all that C knows (`extern` means "visible for the other files"):
+You can write programs for a whole life with `static inline` alone. But in other people's code, you will meet the other forms. Here are all that C knows:
 
 | Written | The compiler produces |
 |---|---|
@@ -248,7 +262,12 @@ You can write programs for a whole life with `static inline` alone. But in other
 | `inline int f(...) { ... }` | insert it, or a call of a function that is somewhere else |
 | `extern inline int f(...) { ... }`, or the second form plus a declaration `extern int f(...);` | insert it, and *also* a real public function |
 
-The second and the third form belong together: the template with `inline` is in the header file, and in exactly one `.c` file is the line `extern int f(int x);`. There, the real function is created. This saves the private copies:
+The second and the third form are used together, in two steps:
+
+1. The header file contains the function with `inline` alone. In every file that includes it, this is only a template for inserting.
+2. Exactly one `.c` file includes the header and also has the line `extern int f(int x);`. It says to the compiler: "in this file, make a real function out of the template, visible for all the others".
+
+So there is one real function for all calls that are not inserted, in place of a private copy in each file. This makes the program a little smaller:
 
 ```c file=half.h
 inline int half(int x)
@@ -278,15 +297,15 @@ int main(void)
 5
 ```
 
-It works with and without optimisation. But it is so easy to get wrong that most projects take `static inline`. In old code, you will also see `__inline__`, and before C99, GCC had the meanings of the second and third form *exactly the other way round* (`-std=gnu89`).
+It works with and without optimisation. But it is so easy to get wrong that most projects take `static inline`. In old code, you will also see `__inline__`, an older way of writing `inline` in GCC. And before C had this word officially (in C99), GCC gave the second and third form *exactly the opposite* meanings. With `-std=gnu89`, it still does.
 
 ## The exact rules [Expert]
 
 - `inline` suggests that calls should be as fast as possible. To what extent this has an effect is implementation-defined.
-- If all declarations of a function in a translation unit contain `inline` without `extern`, the definition is an *inline definition*. It provides no external definition, and it is unspecified whether a call uses it or the external one.
-- A function with only `inline` may not contain a modifiable `static` variable, and may not use anything that is `static` in its file. (GCC warns about it.)
+- If all declarations of a function in a translation unit contain `inline` without `extern`, the definition is an *inline definition*. This is the "template" from above: it does not create a function for the other files. If there is a real function as well, it is unspecified which of the two a call uses. So both must do the same.
+- A function with only `inline` may not contain a `static` variable that can be changed (a `const` one is allowed), and may not use anything that is `static` in its file. Otherwise, the template and the real function would work with different variables. (GCC warns about it.)
 - `main` must not be `inline` on normal systems.
-- `_Noreturn` (in C23 `[[noreturn]]`) stands at the same place, and says that a function never returns, such as `exit`.
+- The word `_Noreturn` is written in the same place as `inline`, in front of the function: `_Noreturn void stop(void)`. It says that a function never returns, such as `exit`. (The newer standard C23 writes `[[noreturn]]`.)
 
 ## Exercises [Core]
 
@@ -455,7 +474,7 @@ All tests passed.
 :::
 
 ::: exercise 3 Repair the ticket machine
-Three files, in the folder `ex3`: `main.c`, `office.c` and `ticket.h`. Every call of `next_ticket` should give the next number, no matter from which file. The program should print `1 2 3 4`. There are two mistakes. The linker reports the first one, if you translate without optimisation. The second one shows only in the output, after you have repaired the first.
+Make a folder `ex3` with three files: `main.c` (from `ex3-starter.c`), `office.c` (from `ex3-office-starter.c`) and `ticket.h` (from `ex3-ticket-starter.h`). Every call of `next_ticket` should give the next number, no matter from which file. The program should print `1 2 3 4`. There are two mistakes. The linker reports the first one, if you compile without optimisation. (GCC may also give a warning about `number`. It belongs to the second mistake.) The second one shows only in the output, after you have repaired the first.
 
 ```c file=ex3-ticket-starter.h
 inline int next_ticket(void)
@@ -555,12 +574,12 @@ With `static inline`, the output is `1 1 2 2`: two files, two counters. It would
 :::
 
 ::: exercise 4 From an empty file
-Many small chips cannot calculate with `double` quickly. There, one takes *fixed-point numbers*: an `int32_t` that counts in units of 1/256. So 1.0 is stored as 256, and 2.5 as 640.
+Many small chips cannot calculate with `double` quickly. There, one takes *fixed-point numbers*: an `int32_t` that counts in units of 1/256. So 1.0 is stored as 256, and 2.5 as 640, because 2.5 × 256 = 640.
 
 Write a program `ex4.c` with a type `typedef struct { int32_t raw; } Fixed;` and these small functions as `static inline`:
 
 - `Fixed fixed_from_int(int n)`
-- `Fixed fixed_from_ratio(int a, int b)`, the value a / b
+- `Fixed fixed_from_ratio(int a, int b)`, the value a / b, so 5 and 2 give 2.5; multiply first and divide afterwards
 - `Fixed fixed_add(Fixed a, Fixed b)`
 - `Fixed fixed_mul(Fixed a, Fixed b)`; calculate with `int64_t` in between
 - `double fixed_to_double(Fixed f)`, only for printing
@@ -572,7 +591,7 @@ Calculate 2.5 × 4 + 1/3, and print the result with four digits, and its raw val
 ```
 
 ::: hint
-When multiplying, the 256 is contained twice. So divide by 256 once in the end.
+2.5 × 4 is stored as 640 and 1024. Their product is 655360, but 10 should be stored as 2560. That is 256 times too much, because each of the two numbers brought its own 256 along. So divide by 256 once.
 :::
 
 ::: hint
@@ -645,7 +664,7 @@ twice(5) + 1
 twice(inc(4))
 ```
 
-Every call is replaced with the body in round brackets, and in it, the parameter with the argument, also in round brackets:
+The program reads until the end of the input. Every call is replaced with the body in round brackets, and in it, the parameter with the argument, also in round brackets:
 
 ```
 ((5) * 2) + 1
@@ -654,7 +673,7 @@ Every call is replaced with the body in round brackets, and in it, the parameter
 
 Check the second line by hand first. `inc(4)` becomes `((4) + 1)`. This is the argument of `twice`, and so it gets round brackets around it once more.
 
-A line is a definition if it contains an `=`. The arguments may contain calls and round brackets themselves. Unknown functions stay as they are, but their arguments are treated. At most 20 definitions, lines of at most 200 characters, and no function calls itself.
+A line is a definition if it contains an `=`. Names consist of small letters. The bodies contain no calls, and no words in which the letter of the parameter appears. The arguments may contain calls and round brackets themselves. Unknown functions stay as they are, but their arguments are treated. At most 20 definitions, lines of at most 200 characters, and no function calls itself.
 
 ::: hint
 A recursive function that goes through a text and prints: if it finds a name with a bracket behind it, look for the matching closing bracket (count!), and cut out the argument.
@@ -862,7 +881,7 @@ why: Write clearly, switch on `-O2`, and let it do its job.
 - With `-O2`, it decides this by itself. The word `inline` hardly has any influence on it.
 - `static inline` is for tiny functions in header files: a copy for each file, and no trouble with the linker.
 - `inline` alone needs a real function somewhere else. Avoid it.
-- No functions with a `static` variable in a header file: each file would get its own.
+- Do not put functions with a `static` variable into a header file: each file would get its own variable.
 - Long functions belong into a `.c` file.
 
 | Place and use | Write this |

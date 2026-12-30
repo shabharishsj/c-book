@@ -37,7 +37,7 @@
 </span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
 </span><span class="ln" data-n="12">}
 </span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic clamp.c -o clamp</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic clamp.c -o clamp">Copy</button></div><div class="cmd"><code>./clamp</code><button type="button" class="copy" data-copy="./clamp">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0 42 100</samp></pre></figure></div></div></div>
-<p>Everything in this program is familiar, except for one word: <code class="whole">inline</code>. Ask ten programmers what it means, and nine will say: &quot;It makes the function faster.&quot; That is nearly always wrong. The tenth one says: &quot;It allows me to write the function into a header file.&quot; That is the answer that you need for the next chapter.</p>
+<p>Everything in this program is familiar, except for one word: <code class="whole">inline</code>. Ask ten programmers what it means, and nine will say: &quot;It makes the function faster.&quot; That is nearly always wrong. The tenth one says: &quot;It allows me to write the function into a header file, so that several files can use it.&quot; That is the answer that you need for the next chapter.</p>
 
 <section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
 <li>Say what a function call costs, and when the compiler avoids it</li>
@@ -48,7 +48,7 @@
 </section>
 
 <h2 id="what-does-a-call-cost">What does a call cost?</h2>
-<p>Calling a function is a small detour: put the parameters into registers, jump there, set up a stack frame, calculate, clear it away, jump back. You have seen it in <a href="07-05-the-stack-up-close.html">The stack up close</a>. That takes perhaps one or two nanoseconds. For a function that does something substantial, this does not matter. But <code class="whole">clamp</code> consists of two comparisons. There, the detour takes longer than the work.</p>
+<p>Calling a function is a small detour. The program puts the parameters into registers and jumps to the function. There, it sets up a stack frame, does the work, and clears the frame away. Then it jumps back. You have seen it in <a href="07-05-the-stack-up-close.html">The stack up close</a>. That takes perhaps one or two nanoseconds. For a function that does something substantial, this does not matter. But <code class="whole">clamp</code> consists of two comparisons. There, the detour takes longer than the work.</p>
 <p>So the compiler has a trick: it does not call the function, but <strong>inserts its content at the place of the call</strong>. This is called <em>inlining</em>. Look at a function that calls a tiny one:</p>
 
 <figure class="code"><figcaption><span class="file">add-tax.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">twice</span>(<span class="t-key">int</span> x)
@@ -72,14 +72,24 @@
 <kbd>$ gcc -std=c17 -O2 -S -masm=intel -fno-asynchronous-unwind-tables -o - add-tax.c | grep -E &#x27;^\s+(call|add|lea|ret)&#x27;</kbd>
 	lea	eax, 1[rdi+rdi]
 	ret</samp></pre></figure>
-<p>Without optimisation, there is a <code class="whole">call</code>. With <code class="whole">-O2</code>, there is none. The two functions have grown together into a single instruction: <code class="whole">lea</code> calculates <code class="whole">rdi + rdi + 1</code> here, and <code class="whole">rdi</code> is the register in which <code class="whole">x</code> arrives. Nobody calls <code class="whole">twice</code> any more, and so it has been left out completely.</p>
+<p>Without optimisation, there is a <code class="whole">call</code>. (The first two lines are the function <code class="whole">twice</code>: <code class="whole">add eax, eax</code> doubles the number. The rest is <code class="whole">twice_plus_one</code>. <code class="whole">leave</code> clears the stack frame away.)</p>
+<p>With <code class="whole">-O2</code>, there is no <code class="whole">call</code>. The two functions have become one single instruction: <code class="whole">lea</code> calculates <code class="whole">rdi + rdi + 1</code> here, and puts the result into <code class="whole">eax</code>. <code class="whole">rdi</code> is the register in which <code class="whole">x</code> arrives, and <code class="whole">eax</code> the one for the return value. Nobody calls <code class="whole">twice</code> any more, and so it has been left out completely.</p>
+<p>Written by hand in C, the inserted version would look like this:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> <span class="t-fn">twice_plus_one</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">int</span> copy = x;           <span class="t-com">/* the parameter of twice */</span>
+</span><span class="ln" data-n="4">    <span class="t-key">return</span> copy * <span class="t-num">2</span> + <span class="t-num">1</span>;
+</span><span class="ln" data-n="5">}
+</span></code></pre></figure>
+<p>The parameter becomes a small variable of its own, which gets the value from the call. So inserting never changes the result.</p>
 <p>Look closely: in this example, the word <code class="whole">inline</code> does <em>not</em> appear. The compiler has decided this by itself. With <code class="whole">-O2</code>, it does so for small functions, and for <code class="whole">static</code> ones that are called at only one place. And with <code class="whole">-O0</code>, it does not do it, even if <code class="whole">inline</code> is written there.</p>
-<p>So for the speed, you need not do anything. Write small functions with good names. They cost nothing.</p>
+<p>So inside one file, you need not do anything for the speed. Write small functions with good names. With <code class="whole">-O2</code>, they usually cost nothing.</p>
 
 <h2 id="what-the-word-is-good-for">What the word is good for</h2>
 <p>For inlining, the compiler has to <em>see</em> the content of the function. And it only ever sees one translation unit. If <code class="whole">clamp</code> is in <code class="whole">math.c</code>, and you call it in <code class="whole">main.c</code>, then the compiler knows only the prototype. It must produce a call.</p>
 <p>If the function is to be inserted everywhere, its <em>definition</em> must be in a header file. But you know what happens then: every file that includes it contains the function, and the linker reports &quot;multiple definition&quot;.</p>
-<p>With <code class="whole">static</code>, that would be solved: each file gets its private copy. But then, GCC warns in every file that includes the header and does not use the function:</p>
+<p>With <code class="whole">static</code>, that would be solved: each file gets its private copy. But then, GCC warns in every file that includes the header and does not use the function. You can see this without a header file as well, because <code class="whole">#include</code> only copies the text into the file:</p>
 
 <figure class="code"><figcaption><span class="file">unused.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">clamp_plain</span>(<span class="t-key">int</span> x)
 </span><span class="ln" data-n="2">{
@@ -98,7 +108,7 @@ unused.c:1:12: warning: ‘clamp_plain’ defined but not used [-Wunused-functio
       |            ^~~~~~~~~~~</samp></pre></figure>
 <p>Only the one without <code class="whole">inline</code> is reported. So this is what <strong><code class="whole">static inline</code></strong> means in practice:</p>
 <blockquote>
-<p>A small function that may be in a header file. Each file has its own copy. If nobody needs it, it disappears without a complaint.</p>
+<p>You may put this small function into a header file. Each file that uses it has its own copy. If a file does not need it, there is no warning.</p>
 </blockquote>
 <p>Remember the two words as a fixed expression. In this form, there are no traps.</p>
 
@@ -131,8 +141,8 @@ unused.c:1:12: warning: ‘clamp_plain’ defined but not used [-Wunused-functio
 <p>Two files with the same function, and the linker is satisfied.</p>
 
 <section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A recipe in the recipe</span></p><p>In a cookbook, it says: &quot;Make a white sauce (see page 80).&quot; You turn to page 80, read, and turn back. That is a function call. If the sauce is only &quot;melt butter, stir in flour&quot;, a good cookbook prints these four words directly in the recipe. Then nobody has to turn pages.</p>
-<p>But if one did this with every recipe, the book would be ten times as thick, and one would have to turn more pages again.</p>
-<p><strong>Where this breaks down:</strong> in a book, a correction would have to be made at every place. In C, you change one line in the header file, and the compiler prints it anew everywhere.</p>
+<p>But if one did this with every long recipe, the book would be ten times as thick. Then the next recipe is far away, and one turns more pages than before.</p>
+<p><strong>Where this breaks down:</strong> in a book, a correction would have to be made at every place. In C, you change one line in the header file and compile again, and the compiler inserts the new version everywhere.</p>
 </section>
 
 <fieldset class="activity quiz"><legend>Quick question</legend><p>What is the main reason for writing <code class="whole">static inline</code>?</p>
@@ -141,15 +151,15 @@ unused.c:1:12: warning: ‘clamp_plain’ defined but not used [-Wunused-functio
 <h2 id="what-is-suitable">What is suitable?</h2>
 <ul>
 <li><strong>Very small functions</strong>, with one to three lines: <code class="whole">clamp</code>, <code class="whole">larger</code>, converting units, testing one bit of a number.</li>
-<li><strong>That are called very often</strong>, or from many files.</li>
-<li><strong>Whose content is hardly ever going to change.</strong> Because if it changes, all files that include the header must be translated again.</li>
+<li><strong>Functions that are called very often</strong>, or from many files.</li>
+<li><strong>Functions that will hardly ever change.</strong> If one changes, all files that include the header must be compiled again.</li>
 </ul>
 <p>And what is not? Everything that is longer. If a function with fifty lines is inserted at a hundred places, the program becomes large. And large programs are often <em>slower</em>, because the machine code no longer fits into the <a href="07-08-virtual-memory-and-cache.html">cache</a>, the small fast memory of the processor.</p>
 
 <figure class="diagram flow" role="img" aria-label="Is the function needed in several files? If no, write static, without inline. If yes: is it only one to three lines long? If yes, static inline in the header file. If no, a normal function in a .c file with a prototype in the header file."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node ask"><span>Is the function needed in more than one file?</span></span></div><div class="at" style="grid-area:1/3/2/4"><span class="node still"><span><code class="whole">static</code>, in the <code class="whole">.c</code> file</span></span></div><div class="right" style="grid-area:1/2/2/3"><b>no</b></div><div class="down" style="grid-area:2/1/3/2"><b>yes</b></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Has it only one to three lines?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node still"><span><code class="whole">static inline</code>, in the <code class="whole">.h</code> file</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>yes</b></div><div class="down" style="grid-area:4/1/5/2"><b>no</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node still"><span>A normal function in one <code class="whole">.c</code> file, with its prototype in the <code class="whole">.h</code> file</span></span></div></div></div></figure>
-<p>And why not a macro, <code class="whole">#define CLAMP(x) ...</code>? Because a function checks its types, evaluates each parameter exactly once, and can be looked at in the debugger. In <a href="09-10-macros.html">Macros</a>, you will see what goes wrong otherwise.</p>
+<p>In old code, you will often find a macro for such small jobs. A macro only replaces text, and that has its own traps. They come in <a href="09-10-macros.html">Macros</a>. An inline function is a real function, with types that the compiler checks. So prefer it.</p>
 
-<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Access without a detour</span></p><p>In firmware, one often wants to set one single bit in a memory cell of the hardware, for example to switch on a lamp. As a normal function, with a call, this costs perhaps ten steps of the processor. Inserted, it is only two or three. So the header files of chip manufacturers are full of <code class="whole">static inline</code> functions such as <code class="whole">GPIO_SetPin(...)</code>. One reads the code like normal functions, and gets the speed of handwritten assembly. But also here: only with optimisation switched on. With <code class="whole">-O0</code>, each of them is a real call, and some programs that have to be very fast then miss their deadlines.</p>
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Access without a detour</span></p><p>In firmware, one often wants to set one single bit at a special address that belongs to the hardware, for example to switch on a lamp. As a normal function, with a call, this costs perhaps ten steps of the processor. Inserted, it is only two or three. So the header files of chip manufacturers are full of <code class="whole">static inline</code> functions such as <code class="whole">GPIO_SetPin(...)</code>. One reads the code like normal functions, and gets the speed of handwritten assembly. But also here: only with optimisation switched on. With <code class="whole">-O0</code>, each of them is a real call, and some programs that have to be very fast then miss their deadlines.</p>
 </section>
 
 <h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
@@ -172,15 +182,15 @@ collect2: error: ld returned 1 exit status
 <kbd>$ gcc -std=c17 -O2 alone.c -o alone &amp;&amp; ./alone; echo &quot;result $?&quot;</kbd>
 result 42</samp></pre></figure>
 <p><strong>What you see:</strong> &quot;undefined reference to <code class="whole">twice</code>&quot;, although the function is directly above it! And with <code class="whole">-O2</code>, everything is fine.</p>
-<p><strong>Why:</strong> <code class="whole">inline</code> alone says in C: &quot;This is only a template for inserting. The real function is in another file.&quot; With <code class="whole">-O2</code>, the compiler inserts it and needs no real function. With <code class="whole">-O0</code>, it produces a call, and nobody delivers the target.</p>
+<p><strong>Why:</strong> <code class="whole">inline</code> alone says in C: &quot;This is only a template for inserting. The real function is in another file.&quot; With <code class="whole">-O2</code>, the compiler inserts it and needs no real function. With <code class="whole">-O0</code>, it produces a call, and the linker finds no function <code class="whole">twice</code> to which it could lead.</p>
 <p><strong>Fixed:</strong> <code>static inline int twice(int x)</code></p>
-<p><strong>How to avoid it:</strong> always write <code class="whole">static inline</code>, and forget that there is something else. (C++ handles this differently, and there, <code class="whole">inline</code> alone is right.)</p>
+<p><strong>How to avoid it:</strong> always write <code class="whole">static inline</code> in your own programs. (C++ handles this differently, and there, <code class="whole">inline</code> alone is right.)</p>
 </section>
 
 <section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Believing in inline as a turbo</span></p><p>Somebody writes <code class="whole">inline</code> in front of every function, and measures: nothing changes.</p>
-<p><strong>Why:</strong> the compiler has been deciding this by itself for a long time. It weighs up size and number of calls, and takes <code class="whole">inline</code> at most as a small hint.</p>
+<p><strong>Why:</strong> the compiler has been deciding this by itself for a long time. It looks at the size of the function and the number of calls, and takes <code class="whole">inline</code> at most as a small hint.</p>
 <p><strong>Fixed:</strong> switch on <code class="whole">-O2</code>. It is as simple as that.</p>
-<p><strong>How to avoid it:</strong> first measure, then think about it. If a call really costs too much time in one single place, there is <code>__attribute__((always_inline))</code>. You will hardly ever need it.</p>
+<p><strong>How to avoid it:</strong> first measure, then think about it. If a call really costs too much time in one single place, GCC has a stronger form: <code>__attribute__((always_inline)) static inline int twice(int x)</code>. This is an order and not a hint, and it works even with <code class="whole">-O0</code>. You will hardly ever need it.</p>
 </section>
 <p>Some shorter ones:</p>
 <ul>
@@ -189,7 +199,7 @@ result 42</samp></pre></figure>
 <li><strong>Searching for a function in the debugger that has been inserted.</strong> With <code class="whole">-O0</code>, it is back.</li>
 </ul>
 
-<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Can a recursive function be inserted?</strong> Only a few levels deep. The compiler cannot insert it into itself for ever.</p>
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Can a recursive function be inserted?</strong> Only a few times. The compiler can insert the function into itself once or twice, but not for ever. After that, there is a normal call.</p>
 <p><strong>What about functions from other files, if I do not want to put them into a header?</strong> There is <em>link-time optimisation</em>: with <code class="whole">-flto</code>, the compiler postpones the decision until linking, and then sees everything. This can make large programs faster and smaller.</p>
 <p><strong>Does the address of an inserted function exist?</strong> If you take the address, as for <code class="whole">qsort</code>, the compiler also produces a real function.</p>
 </section>
@@ -197,12 +207,12 @@ result 42</samp></pre></figure>
 <section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">First normal, then perhaps inline</span></p><p>Write each function in a <code class="whole">.c</code> file first. Move it into a header file as <code class="whole">static inline</code> only when there is a reason. The other way round, a header file soon becomes half a program, and nobody knows any more why.</p>
 </section>
 
-<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">The inline disease</span></p><p>At the end of 2005, a discussion broke out among the developers of the Linux kernel. Somebody had counted: there were more than 22,000 functions with the word <code class="whole">inline</code>, and they were inserted at about 100,000 places. Many of them were not small at all. Over the years, everybody had written <code class="whole">inline</code>, because it sounds fast. And at that time, GCC was instructed in the kernel to always obey.</p>
-<p>According to one estimate, all this copying made the kernel 20 to 30 percent larger than necessary. And larger means: the cache overflows more often, and everything becomes slower. The word that was meant to make things faster had done the opposite.</p>
-<p>Arjan van de Ven then suggested a new section for the coding rules of the kernel, with the heading &quot;The inline disease&quot;. It is still in there today. The rule of thumb: do not write <code class="whole">inline</code> in front of functions with more than three lines. And if a <code class="whole">static</code> function is called at only one place, the compiler inserts it anyway, without any help.</p>
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">The inline disease</span></p><p>At the end of 2005, a discussion broke out among the developers of the Linux kernel. Somebody had counted: there were more than 22,000 functions with the word <code class="whole">inline</code>, and they were inserted at about 100,000 places. Many of them were not small at all. Over the years, everybody had written <code class="whole">inline</code>, because it sounds fast. And at that time, the kernel had redefined the word, so that every <code class="whole">inline</code> was the strong form <code class="whole">always_inline</code>. GCC had to obey, however large the function was.</p>
+<p>According to one estimate, all this copying made the kernel 20 to 30 percent larger than necessary. And larger means: less of the code fits into the cache at the same time, the processor has to wait for the slow memory more often, and everything can become slower. The word that was meant to make things faster had done the opposite.</p>
+<p>The kernel developer Arjan van de Ven then suggested a new section for the coding rules of the kernel, with the heading &quot;The inline disease&quot;. It is still in there today. The rule of thumb: do not write <code class="whole">inline</code> in front of functions with more than three lines. And if a <code class="whole">static</code> function is called at only one place, the compiler inserts it anyway, without any help.</p>
 </section>
 
-<details class="tier tier-deeper"><summary><h2 id="the-three-forms">The three forms</h2><span class="tag">Deeper</span></summary><p>You can write programs for a whole life with <code class="whole">static inline</code> alone. But in other people's code, you will meet the other forms. Here are all that C knows (<code class="whole">extern</code> means &quot;visible for the other files&quot;):</p>
+<details class="tier tier-deeper"><summary><h2 id="the-three-forms">The three forms</h2><span class="tag">Deeper</span></summary><p>You can write programs for a whole life with <code class="whole">static inline</code> alone. But in other people's code, you will meet the other forms. Here are all that C knows:</p>
 <table>
 <thead>
 <tr>
@@ -225,7 +235,12 @@ result 42</samp></pre></figure>
 </tr>
 </tbody>
 </table>
-<p>The second and the third form belong together: the template with <code class="whole">inline</code> is in the header file, and in exactly one <code class="whole">.c</code> file is the line <code class="whole">extern int f(int x);</code>. There, the real function is created. This saves the private copies:</p>
+<p>The second and the third form are used together, in two steps:</p>
+<ol>
+<li>The header file contains the function with <code class="whole">inline</code> alone. In every file that includes it, this is only a template for inserting.</li>
+<li>Exactly one <code class="whole">.c</code> file includes the header and also has the line <code class="whole">extern int f(int x);</code>. It says to the compiler: &quot;in this file, make a real function out of the template, visible for all the others&quot;.</li>
+</ol>
+<p>So there is one real function for all calls that are not inserted, in place of a private copy in each file. This makes the program a little smaller:</p>
 
 <figure class="code"><figcaption><span class="file">half.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">inline</span> <span class="t-key">int</span> <span class="t-fn">half</span>(<span class="t-key">int</span> x)
 </span><span class="ln" data-n="2">{
@@ -247,14 +262,14 @@ result 42</samp></pre></figure>
 </span><span class="ln" data-n="7">    <span class="t-key">return</span> <span class="t-num">0</span>;
 </span><span class="ln" data-n="8">}
 </span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic use-half.c half.c -o use-half</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic use-half.c half.c -o use-half">Copy</button></div><div class="cmd"><code>./use-half</code><button type="button" class="copy" data-copy="./use-half">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5</samp></pre></figure></div></div></div>
-<p>It works with and without optimisation. But it is so easy to get wrong that most projects take <code class="whole">static inline</code>. In old code, you will also see <code class="whole">__inline__</code>, and before C99, GCC had the meanings of the second and third form <em>exactly the other way round</em> (<code class="whole">-std=gnu89</code>).</p>
+<p>It works with and without optimisation. But it is so easy to get wrong that most projects take <code class="whole">static inline</code>. In old code, you will also see <code class="whole">__inline__</code>, an older way of writing <code class="whole">inline</code> in GCC. And before C had this word officially (in C99), GCC gave the second and third form <em>exactly the opposite</em> meanings. With <code class="whole">-std=gnu89</code>, it still does.</p>
 </details>
 <details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
 <li><code class="whole">inline</code> suggests that calls should be as fast as possible. To what extent this has an effect is implementation-defined.</li>
-<li>If all declarations of a function in a translation unit contain <code class="whole">inline</code> without <code class="whole">extern</code>, the definition is an <em>inline definition</em>. It provides no external definition, and it is unspecified whether a call uses it or the external one.</li>
-<li>A function with only <code class="whole">inline</code> may not contain a modifiable <code class="whole">static</code> variable, and may not use anything that is <code class="whole">static</code> in its file. (GCC warns about it.)</li>
+<li>If all declarations of a function in a translation unit contain <code class="whole">inline</code> without <code class="whole">extern</code>, the definition is an <em>inline definition</em>. This is the &quot;template&quot; from above: it does not create a function for the other files. If there is a real function as well, it is unspecified which of the two a call uses. So both must do the same.</li>
+<li>A function with only <code class="whole">inline</code> may not contain a <code class="whole">static</code> variable that can be changed (a <code class="whole">const</code> one is allowed), and may not use anything that is <code class="whole">static</code> in its file. Otherwise, the template and the real function would work with different variables. (GCC warns about it.)</li>
 <li><code class="whole">main</code> must not be <code class="whole">inline</code> on normal systems.</li>
-<li><code class="whole">_Noreturn</code> (in C23 <code class="whole">[[noreturn]]</code>) stands at the same place, and says that a function never returns, such as <code class="whole">exit</code>.</li>
+<li>The word <code class="whole">_Noreturn</code> is written in the same place as <code class="whole">inline</code>, in front of the function: <code>_Noreturn void stop(void)</code>. It says that a function never returns, such as <code class="whole">exit</code>. (The newer standard C23 writes <code class="whole">[[noreturn]]</code>.)</li>
 </ul>
 </details>
 <h2 id="exercises">Exercises</h2>
@@ -392,7 +407,7 @@ result 42</samp></pre></figure>
 </span><span class="ln" data-n="43">}
 </span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>All tests passed.</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/09-06/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-06 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-06 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-06#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
 
-<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the ticket machine</span></h3><p>Three files, in the folder <code class="whole">ex3</code>: <code class="whole">main.c</code>, <code class="whole">office.c</code> and <code class="whole">ticket.h</code>. Every call of <code class="whole">next_ticket</code> should give the next number, no matter from which file. The program should print <code class="whole">1 2 3 4</code>. There are two mistakes. The linker reports the first one, if you translate without optimisation. The second one shows only in the output, after you have repaired the first.</p>
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the ticket machine</span></h3><p>Make a folder <code class="whole">ex3</code> with three files: <code class="whole">main.c</code> (from <code class="whole">ex3-starter.c</code>), <code class="whole">office.c</code> (from <code class="whole">ex3-office-starter.c</code>) and <code class="whole">ticket.h</code> (from <code class="whole">ex3-ticket-starter.h</code>). Every call of <code class="whole">next_ticket</code> should give the next number, no matter from which file. The program should print <code class="whole">1 2 3 4</code>. There are two mistakes. The linker reports the first one, if you compile without optimisation. (GCC may also give a warning about <code class="whole">number</code>. It belongs to the second mistake.) The second one shows only in the output, after you have repaired the first.</p>
 
 <figure class="code"><figcaption><span class="file">ex3-ticket-starter.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">inline</span> <span class="t-key">int</span> <span class="t-fn">next_ticket</span>(<span class="t-key">void</span>)
 </span><span class="ln" data-n="2">{
@@ -474,11 +489,11 @@ result 42</samp></pre></figure>
 <p>With <code class="whole">static inline</code>, the output is <code class="whole">1 1 2 2</code>: two files, two counters. It would be better still to put <code class="whole">next_ticket</code> into a file <code class="whole">ticket.c</code> of its own.</p>
 </details><p>Save your program as <code>my-work/09-06/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-06 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-06 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-06#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
 
-<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Many small chips cannot calculate with <code class="whole">double</code> quickly. There, one takes <em>fixed-point numbers</em>: an <code class="whole">int32_t</code> that counts in units of 1/256. So 1.0 is stored as 256, and 2.5 as 640.</p>
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Many small chips cannot calculate with <code class="whole">double</code> quickly. There, one takes <em>fixed-point numbers</em>: an <code class="whole">int32_t</code> that counts in units of 1/256. So 1.0 is stored as 256, and 2.5 as 640, because 2.5 × 256 = 640.</p>
 <p>Write a program <code class="whole">ex4.c</code> with a type <code>typedef struct { int32_t raw; } Fixed;</code> and these small functions as <code class="whole">static inline</code>:</p>
 <ul>
 <li><code>Fixed fixed_from_int(int n)</code></li>
-<li><code>Fixed fixed_from_ratio(int a, int b)</code>, the value a / b</li>
+<li><code>Fixed fixed_from_ratio(int a, int b)</code>, the value a / b, so 5 and 2 give 2.5; multiply first and divide afterwards</li>
 <li><code>Fixed fixed_add(Fixed a, Fixed b)</code></li>
 <li><code>Fixed fixed_mul(Fixed a, Fixed b)</code>; calculate with <code class="whole">int64_t</code> in between</li>
 <li><code>double fixed_to_double(Fixed f)</code>, only for printing</li>
@@ -488,7 +503,7 @@ result 42</samp></pre></figure>
 <figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">10.3320 (2645)
 </span></code></pre></figure>
 
-<details class="hint"><summary>Hint</summary><p>When multiplying, the 256 is contained twice. So divide by 256 once in the end.</p>
+<details class="hint"><summary>Hint</summary><p>2.5 × 4 is stored as 640 and 1024. Their product is 655360, but 10 should be stored as 2560. That is 256 times too much, because each of the two numbers brought its own 256 along. So divide by 256 once.</p>
 </details>
 
 <details class="hint"><summary>Hint</summary><p>Why is it 10.3320 and not 10.3333? 1/3 becomes 85/256, because 85.33 is cut off.</p>
@@ -549,13 +564,13 @@ result 42</samp></pre></figure>
 </span><span class="ln" data-n="3">twice(5) + 1
 </span><span class="ln" data-n="4">twice(inc(4))
 </span></code></pre></figure>
-<p>Every call is replaced with the body in round brackets, and in it, the parameter with the argument, also in round brackets:</p>
+<p>The program reads until the end of the input. Every call is replaced with the body in round brackets, and in it, the parameter with the argument, also in round brackets:</p>
 
 <figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">((5) * 2) + 1
 </span><span class="ln" data-n="2">((((4) + 1)) * 2)
 </span></code></pre></figure>
 <p>Check the second line by hand first. <code class="whole">inc(4)</code> becomes <code class="whole">((4) + 1)</code>. This is the argument of <code class="whole">twice</code>, and so it gets round brackets around it once more.</p>
-<p>A line is a definition if it contains an <code class="whole">=</code>. The arguments may contain calls and round brackets themselves. Unknown functions stay as they are, but their arguments are treated. At most 20 definitions, lines of at most 200 characters, and no function calls itself.</p>
+<p>A line is a definition if it contains an <code class="whole">=</code>. Names consist of small letters. The bodies contain no calls, and no words in which the letter of the parameter appears. The arguments may contain calls and round brackets themselves. Unknown functions stay as they are, but their arguments are treated. At most 20 definitions, lines of at most 200 characters, and no function calls itself.</p>
 
 <details class="hint"><summary>Hint</summary><p>A recursive function that goes through a text and prints: if it finds a name with a bracket behind it, look for the matching closing bracket (count!), and cut out the argument.</p>
 </details>
@@ -732,7 +747,7 @@ print(((((3) * (3))) * (((3) * (3)))), y)</samp></pre></figure></div></div></div
 <li>With <code class="whole">-O2</code>, it decides this by itself. The word <code class="whole">inline</code> hardly has any influence on it.</li>
 <li><code class="whole">static inline</code> is for tiny functions in header files: a copy for each file, and no trouble with the linker.</li>
 <li><code class="whole">inline</code> alone needs a real function somewhere else. Avoid it.</li>
-<li>No functions with a <code class="whole">static</code> variable in a header file: each file would get its own.</li>
+<li>Do not put functions with a <code class="whole">static</code> variable into a header file: each file would get its own variable.</li>
 <li>Long functions belong into a <code class="whole">.c</code> file.</li>
 </ul>
 <table>
