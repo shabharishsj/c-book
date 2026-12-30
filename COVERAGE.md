@@ -455,11 +455,11 @@ Before finishing a chapter, check its text against its lines here and update the
 10-07 | reviewed | the year 2038 problem
 10-07 | reviewed | strftime
 10-07 | reviewed | measuring with clock
-10-08 | todo | exit
-10-08 | todo | quick_exit
-10-08 | todo | atexit
-10-08 | todo | abort
-10-08 | todo | system
+10-08 | reviewed | exit
+10-08 | reviewed | quick_exit
+10-08 | reviewed | atexit
+10-08 | reviewed | abort
+10-08 | reviewed | system
 10-09 | todo | locale
 10-09 | todo | wctype
 10-09 | todo | wide text functions
