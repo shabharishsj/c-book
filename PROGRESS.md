@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 04-07** (How integers are stored), after the newbie review of 04-06 (drafted, passes the check).
+**Write 04-08** (Integer conversions), after the newbie review of 04-07 (drafted, passes the check).
 The thermostat project of 04-99 starts from the solution of 03-99. No warm-up; include true stories.
 
 ## Approvals and feedback
@@ -82,6 +82,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 04-08, the myth of Nuclear Gandhi: en.wikipedia.org/wiki/Nuclear_Gandhi, kotaku.com (civilization-creator-shoots-down-our-memories-of-a-nuke)
 - 04-05, Tower of Hanoi, Lucas 1883: mathshistory.st-andrews.ac.uk/Extras/Hanoi, cs.wm.edu/~pkstoc/toh.html
 - 04-04, Turing, Checking a large routine, June 1949: toccata.lri.fr/gallery/checking_a_large_routine.en.html, arxiv.org/pdf/1904.03917
 - 04-02, prototypes from C++: Ritchie, The Development of the C Language, csapp.cs.cmu.edu/2e/docs/chistory.html
@@ -298,7 +299,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 04-03-scope-and-lifetime | Scope and lifetime | reviewed
 - 04-04-small-functions-and-assert | Small functions and assert | reviewed
 - 04-05-recursion | Recursion | reviewed
-- 04-06-integer-types-and-limits | Integer types and limits | todo
+- 04-06-integer-types-and-limits | Integer types and limits | reviewed
   - Note: Pass 2 starts here, after functions: limits, representation, conversions, evaluation order, bitwise, floating-point detail, storage durations.
 - 04-07-how-integers-are-stored | How integers are stored | todo
 - 04-08-integer-conversions | Integer conversions | todo

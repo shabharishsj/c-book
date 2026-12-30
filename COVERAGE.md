@@ -124,13 +124,13 @@ Before finishing a chapter, check its text against its lines here and update the
 04-05 | reviewed | recursion
 04-05 | reviewed | call stack, first look
 04-05 | reviewed | recursion vs loops
-04-06 | todo | types and sizes
-04-06 | todo | limits.h
-04-06 | todo | stdint.h
-04-06 | todo | size_t
-04-06 | todo | sizeof
-04-06 | todo | literals with suffixes
-04-06 | todo | matching printf formats
+04-06 | reviewed | types and sizes
+04-06 | reviewed | limits.h
+04-06 | reviewed | stdint.h
+04-06 | reviewed | size_t
+04-06 | reviewed | sizeof
+04-06 | reviewed | literals with suffixes
+04-06 | reviewed | matching printf formats
 04-07 | todo | width, precision, padding
 04-07 | todo | signed and unsigned ranges
 04-07 | todo | two's complement

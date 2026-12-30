@@ -71,7 +71,7 @@ The types are boxes for numbers, in sizes S, M, L and XL. A small box saves room
 
 ### With and without a sign
 
-Each of these types also exists in an `unsigned` version, which has no negative numbers. All patterns are then used for numbers from 0 upwards, so the largest value is about twice as large:
+The types so far can hold negative numbers. They are called **signed**. Each of them also exists in an `unsigned` version, which has no negative numbers. All patterns are then used for numbers from 0 upwards, so the largest value is about twice as large:
 
 | Type | Smallest | Largest (32 bits) |
 |---|---|---|
@@ -280,7 +280,7 @@ height:   -431 m
 distance: 149597870700 m
 ```
 
-`PRId32` is a text such as `"d"`. When two texts stand next to each other in C, the compiler joins them. So `"height: %" PRId32 " m\n"` becomes `"height: %d m\n"` on this computer, and something else where it has to be. `inttypes.h` includes `stdint.h`, so you need only one of them. For the types with 8 and 16 bits, `%d` and `%u` are fine.
+`PRId32` is a text such as `"d"`. When two texts stand next to each other in C, the compiler joins them. So `"height: %" PRId32 " m\n"` becomes `"height: %d m\n"` on this computer, and something else where it has to be. `inttypes.h` includes `stdint.h`, so you need only one of them. For the types with 8 and 16 bits, `%d` is fine, because they are turned into an `int` before `printf` gets them.
 
 When should you use which?
 
@@ -318,7 +318,7 @@ int main(void)
 
 With a type, you need the brackets. With a variable, you can leave them out. The second way is often better: if somebody changes the type of `price`, the line is still right.
 
-The result has a type of its own, **`size_t`**. It is an unsigned type that is large enough for the size of everything that fits into memory. You will meet it whenever something is measured in bytes or elements: in arrays, in texts, and in memory. On your PC, it has 64 bits, and on a small chip often 32. Always print it with `%zu`.
+The result has a type of its own, **`size_t`**. It is an unsigned type that is large enough for the size of everything that fits into memory. You will meet it whenever something is measured in bytes, from Part 5 on: in texts, in long lists of numbers, and in memory. On your PC, it has 64 bits, and on a small chip often 32. Always print it with `%zu`.
 
 ## Mistakes everyone makes [Core]
 
@@ -343,11 +343,11 @@ int main(void)
 
 **What you see:** 14 in place of 270, and no warning.
 
-**Why:** the multiplication is done with `int`, and there 270 is no problem. But when it is stored, only the lowest 8 bits fit: 270 - 256 is 14.
+**Why:** C turns small types such as `uint8_t` into an `int` before it calculates with them. ([04-08](04-08-integer-conversions.md) explains this rule.) So 270 is no problem at first. But when it is stored, only the lowest 8 bits fit: 270 - 256 is 14. For unsigned types, exactly this result is guaranteed.
 
 **Fixed:** use an `int` for calculations, and small types only for storing.
 
-**How to avoid it:** ask for each small type: what is the largest value that can ever occur, also in between? The option `-Wconversion` helps. You will use it from [04-08](04-08-integer-conversions.md) on.
+**How to avoid it:** ask for each small type: what is the largest value that can ever occur, also in between? The option `-Wconversion`, which you will use from [04-08](04-08-integer-conversions.md) on, finds many such places, but not this one.
 :::
 
 ::: mistake Counting on the size of long
@@ -393,15 +393,15 @@ The full names are longer: `short` is `signed short int`, and `unsigned` alone m
 | `intmax_t` | the largest whole number type |
 | `intptr_t`, `uintptr_t` | large enough to hold an address |
 
-It also has limits, such as `UINT8_MAX` and `INT32_MIN`, and macros for literals: `UINT64_C(1)` is a 1 of the type with at least 64 bits.
+It also has limits, such as `UINT8_MAX` and `INT32_MIN`. And if you need a literal of a certain type, you can write, for example, `UINT64_C(1)`: a 1 of the unsigned type with at least 64 bits.
 
-There is one more detail about `sizeof`. The expression in it is *not* worked out. `sizeof(n++)` tells you the size, and `n` stays as it is. (There is one exception, arrays whose length is fixed only while the program runs.)
+There is one more detail about `sizeof`. The expression in it is *not* worked out. `sizeof(n++)` tells you the size, and `n` stays as it is. (There is one rare exception, which belongs to Part 5.)
 
 ## The type of a literal [Expert]
 
-A decimal literal without a suffix gets the first of these types into which it fits: `int`, `long`, `long long`. It never becomes unsigned. For hex and octal literals, the unsigned types are tried as well: `int`, `unsigned int`, `long`, `unsigned long`, and so on. With a 32-bit `int`, `0xFFFFFFFF` is therefore an `unsigned int`, while 4294967295, the same number, is a `long` on Linux.
+A decimal literal without a suffix gets the first of these types into which it fits: `int`, `long`, `long long`. It never becomes unsigned. For literals in hex (or in octal, the system with eight digits), the unsigned types are tried as well: `int`, `unsigned int`, `long`, `unsigned long`, and so on. With a 32-bit `int`, `0xFFFFFFFF` is therefore an `unsigned int`, while 4294967295, the same number, is a `long` on Linux.
 
-This can matter in comparisons and in shifts. It is also the reason for a famous curiosity: `-2147483648` is not a literal. It is a minus sign and the literal 2147483648, which is too large for an `int`. That is why `INT_MIN` is defined as `(-2147483647 - 1)`.
+This can matter in comparisons. It is also the reason for a famous curiosity: `-2147483648` is not a literal. It is a minus sign and the literal 2147483648, which is too large for an `int`. That is why `INT_MIN` is defined as `(-2147483647 - 1)`.
 
 `char` is a type of its own. It behaves like `signed char` or like `unsigned char`, but it is neither of them, even if it has the same range. For characters, use `char`. For small numbers, use `signed char` or `unsigned char`, or better `int8_t` and `uint8_t`.
 
@@ -573,7 +573,7 @@ seconds in 100 years: 3155760000
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` with a function `bool can_multiply(int a, int b)`. It says whether `a * b` fits into an `int`, *without* causing an overflow. `a` and `b` are not negative. (Think of 0.) Check it with `assert` for at least four cases, with the names from `limits.h`. Then `main` reads two numbers and prints the product, or `Too large.`:
+Write a program `ex4.c` with a function `bool can_multiply(int a, int b)`. It says whether `a * b` fits into an `int`, *without* causing an overflow. `a` and `b` are not negative. (Think of 0.) Check it with `assert` for at least four cases, with the names from `limits.h`. Then `main` reads two numbers. It prints only the product, such as `2000000000`, or `Too large.`:
 
 ```
 Two numbers: 50000 50000
@@ -652,7 +652,7 @@ Two numbers: 0 7
 :::
 
 ::: challenge 5 How long do the priests need?
-In [the last chapter](04-05-recursion.md), you read that the priests need about 585 billion years for 64 discs. Check it. Write a program with these two functions:
+In [the last chapter](04-05-recursion.md), you read that the priests need about 585 billion years for 64 discs, with one move per second. Check it. Write a program with these two functions:
 
 - `unsigned long long moves(int discs)` hands back the number of moves: 2 multiplied by itself `discs` times, minus 1. It must also be right for 64 discs, where the result is the largest `unsigned long long` there is.
 - `unsigned long long years(unsigned long long seconds)` turns seconds into full years of 365.25 days, without a `double`.
