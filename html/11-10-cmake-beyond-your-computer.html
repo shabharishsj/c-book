@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CMake beyond your computer - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="11-10" data-slug="11-10-cmake-beyond-your-computer">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 11: Build tools <i>/</i> <b>CMake beyond your computer</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 11-10</p>
+<h1>CMake beyond your computer</h1>
+<p>Here is one small project. It is built twice, with the same <code class="whole">CMakeLists.txt</code>:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ cmake -S . -B build/pc &gt; /dev/null</kbd>
+<kbd>$ cmake --build build/pc &gt; /dev/null</kbd>
+<kbd>$ cmake -S . -B build/chip --toolchain cortex-m3.cmake &gt; /dev/null</kbd>
+<kbd>$ cmake --build build/chip &gt; /dev/null 2&gt;&amp;1</kbd>
+<kbd>$ file -b build/pc/sum | cut -d, -f 1-2</kbd>
+ELF 64-bit LSB pie executable, x86-64
+<kbd>$ file -b build/chip/sum | cut -d, -f 1-2</kbd>
+ELF 32-bit LSB executable, ARM</samp></pre></figure>
+<p>The first program runs on the PC, and the second one on an Arm processor, for example in a small device. (<code class="whole">&gt; /dev/null 2&gt;&amp;1</code> hides the messages, because the small Arm library gives some harmless warnings, as in <a href="11-03-gcc-linking-and-size.html">11-03</a>.) Not a single line of the project was changed for that. The difference is in one file with five lines, <code class="whole">cortex-m3.cmake</code>.</p>
+<p>Until now, your programs have never left the folder in which they were built. This chapter opens three doors. Through the first, a program goes to another processor. Through the second, it goes into the folders of a system, where everybody can use it. And through the third, the work of other people comes into <em>your</em> project, by itself, from the internet. The third door needs a lock.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Write a toolchain file, and build for another processor with it</li>
+<li>Install a program and a library, and find them again with <code class="whole">find_package</code></li>
+<li>Fetch a library with <code class="whole">FetchContent</code>, in such a way that you always get the same one</li>
+<li>Read the most common error messages of CMake</li>
+</ul>
+</section>
+
+<h2 id="the-project">The project</h2>
+<p>A checksum is a small number that is calculated from many bytes. If one byte changes on the way, the number is most probably a different one. You know this from <a href="09-19-saving-data-that-travels.html">Saving data that travels</a>. Here, it is simply the sum of all bytes, of which we keep the lowest 8 bits.</p>
+
+<figure class="code"><figcaption><span class="file">checksum.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> CHECKSUM_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> CHECKSUM_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* The lowest 8 bits of the sum of all bytes. */</span>
+</span><span class="ln" data-n="8">uint8_t <span class="t-fn">checksum</span>(<span class="t-key">const</span> uint8_t *bytes, size_t count);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">checksum.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;checksum.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3">uint8_t <span class="t-fn">checksum</span>(<span class="t-key">const</span> uint8_t *bytes, size_t count)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">unsigned</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="8">        sum += bytes[i];
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> (uint8_t)(sum &amp; <span class="t-num">0xFFu</span>);
+</span><span class="ln" data-n="11">}
+</span></code></pre></figure>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">sum.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;checksum.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">static</span> <span class="t-key">const</span> uint8_t message[] = {<span class="t-num">0x48</span>, <span class="t-num">0x65</span>, <span class="t-num">0x6C</span>, <span class="t-num">0x6C</span>, <span class="t-num">0x6F</span>};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;checksum 0x%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">checksum</span>(message, <span class="t-key">sizeof</span> message));
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic sum.c checksum.c -o sum</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic sum.c checksum.c -o sum">Copy</button></div><div class="cmd"><code>./sum</code><button type="button" class="copy" data-copy="./sum">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>checksum 0xF4</samp></pre></figure></div></div></div>
+<p>And the whole description. You know the first half. The second half, from <code class="whole">install</code> on, is the topic of the second section:</p>
+
+<figure class="code"><figcaption><span class="file">CMakeLists.txt</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">cmake_minimum_required(VERSION 3.21)
+</span><span class="ln" data-n="2">project(checksum VERSION 1.2.0 LANGUAGES C)
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4">set(CMAKE_C_STANDARD 17)
+</span><span class="ln" data-n="5">set(CMAKE_C_STANDARD_REQUIRED ON)
+</span><span class="ln" data-n="6">set(CMAKE_C_EXTENSIONS OFF)
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">add_library(checksum checksum.c)
+</span><span class="ln" data-n="9">add_library(checksum::checksum ALIAS checksum)
+</span><span class="ln" data-n="10">target_include_directories(checksum PUBLIC
+</span><span class="ln" data-n="11">    $&lt;BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include&gt;
+</span><span class="ln" data-n="12">    $&lt;INSTALL_INTERFACE:include&gt;)
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">add_executable(sum sum.c)
+</span><span class="ln" data-n="15">target_link_libraries(sum PRIVATE checksum)
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">install(TARGETS checksum sum EXPORT checksum-targets)
+</span><span class="ln" data-n="18">install(DIRECTORY include/ DESTINATION include)
+</span><span class="ln" data-n="19">install(EXPORT checksum-targets
+</span><span class="ln" data-n="20">    NAMESPACE checksum::
+</span><span class="ln" data-n="21">    FILE checksum-config.cmake
+</span><span class="ln" data-n="22">    DESTINATION lib/cmake/checksum)
+</span></code></pre></figure>
+<p>(The header lies in the folder <code class="whole">include</code>, and the two <code class="whole">.c</code> files beside <code class="whole">CMakeLists.txt</code>.)</p>
+
+<h2 id="door-1-another-processor">Door 1: another processor</h2>
+<p>You know the options for a Cortex-M3 from <a href="11-04-gcc-security-and-target-flags.html">GCC security and target flags</a>. Where should they stand? Not in <code class="whole">CMakeLists.txt</code>, because this describes the <em>project</em>. The processor is a property of the <em>build</em>, just like <code class="whole">Debug</code> and <code class="whole">Release</code>. So they get a file of their own, a <strong>toolchain file</strong>. (A <em>toolchain</em> is the set of tools that work together: compiler, assembler, linker, libraries.)</p>
+
+<figure class="code"><figcaption><span class="file">cortex-m3.cmake</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">set(CMAKE_SYSTEM_NAME Generic)
+</span><span class="ln" data-n="2">set(CMAKE_SYSTEM_PROCESSOR arm)
+</span><span class="ln" data-n="3">set(CMAKE_C_COMPILER arm-none-eabi-gcc)
+</span><span class="ln" data-n="4">set(CMAKE_C_FLAGS_INIT <span class="t-str">&quot;-mcpu=cortex-m3 -mthumb -ffunction-sections -fdata-sections&quot;</span>)
+</span><span class="ln" data-n="5">set(CMAKE_EXE_LINKER_FLAGS_INIT <span class="t-str">&quot;--specs=nano.specs --specs=nosys.specs -Wl,--gc-sections&quot;</span>)
+</span></code></pre></figure>
+<ul>
+<li><strong><code>CMAKE_SYSTEM_NAME Generic</code></strong>: for which operating system? <code class="whole">Generic</code> means: for none. As soon as this variable is set, CMake knows that it is cross-compiling, so building for another computer. Then it does not look for programs that it would have to run here.</li>
+<li><strong><code>CMAKE_SYSTEM_PROCESSOR arm</code></strong>: the kind of processor. This is only for information. A project can ask for it with <code class="whole">if</code>.</li>
+<li><strong><code class="whole">CMAKE_C_COMPILER</code></strong>: which compiler.</li>
+<li><strong><code class="whole">CMAKE_C_FLAGS_INIT</code></strong> and <strong><code>CMAKE_EXE_LINKER_FLAGS_INIT</code></strong>: options for each translation, and for linking each program. <code class="whole">INIT</code> means that they are the start values. Whatever is chosen elsewhere is added to them.</li>
+</ul>
+<p>You name the file in step 1, with <code class="whole">--toolchain</code>, and only the first time for a new folder. The rest you have seen at the beginning of the chapter. How large has the program become?</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ cmake -S . -B build/chip --toolchain cortex-m3.cmake -DCMAKE_BUILD_TYPE=MinSizeRel &gt; /dev/null</kbd>
+<kbd>$ cmake --build build/chip &gt; /dev/null 2&gt;&amp;1</kbd>
+<kbd>$ arm-none-eabi-size build/chip/sum</kbd>
+   text	   data	    bss	    dec	    hex	filename
+   7169	    100	    504	   7773	   1e5d	build/chip/sum
+<kbd>$ ./build/chip/sum</kbd>
+bash: line 9: ./build/chip/sum: cannot execute binary file: Exec format error</samp></pre></figure>
+<p>Of course, the PC cannot run this program. It does not understand the instructions of the other processor. From Part 16 on, you will start such programs in QEMU, a program that imitates an Arm board.</p>
+
+<h3 id="the-test-program-that-cannot-be-linked">The test program that cannot be linked</h3>
+<p>In step 1, CMake builds a tiny program, to see whether the compiler works. For a chip, this often fails, because no program can be linked without start code. This happens if you leave out the last line of our toolchain file:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ cmake -S . -B build --toolchain no-specs.cmake 2&gt;&amp;1 | grep -A 5 &#x27;CMake Error&#x27;</kbd>
+CMake Error at /usr/share/cmake-4.2/Modules/CMakeTestCCompiler.cmake:67 (message):
+  The C compiler
+
+    &quot;/usr/bin/arm-none-eabi-gcc&quot;
+
+  is not able to compile a simple test program.</samp></pre></figure>
+<p>&quot;The C compiler is not able to compile a simple test program&quot; sounds as if the compiler were broken. It is not. Further down in the message, you find the real reason, <code>undefined reference to '_exit'</code>: the <em>linking</em> has failed. For firmware with your own start code, you tell CMake that it should not link its test, but only make a library from it. This line belongs in the toolchain file:</p>
+<p><code>set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)</code></p>
+<p>Ours does not need it, because <code class="whole">nosys.specs</code> provides start code.</p>
+<p>You will find this line in very many toolchain files for chips. Now you know why.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why do the options <code class="whole">-mcpu=cortex-m3 -mthumb</code> not belong in <code class="whole">target_compile_options</code> in <code class="whole">CMakeLists.txt</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>CMake does not allow <code class="whole">-m</code> options there</span><span class="fb" hidden>It allows any option.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>They belong to the processor, and not to the project. With them, the project could no longer be built for the PC, for example for tests</span><span class="fb" hidden>Yes. A toolchain file can be exchanged.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>They would be too late there</span><span class="fb" hidden>They would arrive at the compiler.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>What the project <em>is</em> stands in <code class="whole">CMakeLists.txt</code>. How it is built <em>this time</em> stands in presets and toolchain files.</p></details></fieldset>
+
+<h2 id="door-2-install">Door 2: install</h2>
+<p>The folder <code class="whole">build</code> is a workshop. Object files, notes and half-finished things lie about there. If somebody else should use your library, they need only three things: the header, the finished library, and a description of how to use it. To put these into the right places is called <strong>installing</strong>.</p>
+<p>On Linux, these places are the same everywhere. There is one main folder, the <strong>prefix</strong>. Below it, there are always the same subfolders:</p>
+<table>
+<thead>
+<tr>
+  <th>Folder</th>
+  <th>What is in it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">bin</code></td>
+  <td>programs</td>
+</tr>
+<tr>
+  <td><code class="whole">include</code></td>
+  <td>headers</td>
+</tr>
+<tr>
+  <td><code class="whole">lib</code></td>
+  <td>libraries</td>
+</tr>
+<tr>
+  <td><code class="whole">lib/cmake/NAME</code></td>
+  <td>the description for CMake</td>
+</tr>
+</tbody>
+</table>
+<p>If you do not name a prefix, it is <code class="whole">/usr/local</code>. This belongs to the administrator. For trying out, take a folder of your own, with <code class="whole">--install-prefix</code>:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ cmake -S . -B build --install-prefix $PWD/out &gt; /dev/null</kbd>
+<kbd>$ cmake --build build &gt; /dev/null</kbd>
+<kbd>$ cmake --install build &gt; /dev/null</kbd>
+<kbd>$ find out -type f | sort</kbd>
+out/bin/sum
+out/include/checksum.h
+out/lib/cmake/checksum/checksum-config-noconfig.cmake
+out/lib/cmake/checksum/checksum-config.cmake
+out/lib/libchecksum.a
+<kbd>$ ./out/bin/sum</kbd>
+checksum 0xF4</samp></pre></figure>
+<p><code class="whole">cmake --install build</code> is the third step after configuring and building. What it does stands in the <code class="whole">install</code> commands of <code class="whole">CMakeLists.txt</code>:</p>
+<ul>
+<li><strong><code>install(TARGETS checksum sum EXPORT checksum-targets)</code></strong>: the library goes to <code class="whole">lib</code>, and the program to <code class="whole">bin</code>. CMake knows by itself what belongs where. <code class="whole">EXPORT</code> also writes down both targets on a list with the name <code class="whole">checksum-targets</code>. This list exists only inside of CMake for now.</li>
+<li><strong><code>install(DIRECTORY include/ DESTINATION include)</code></strong>: the content of the folder <code class="whole">include</code>. <code class="whole">DESTINATION</code> is always meant below the prefix. (The slash at the end of <code class="whole">include/</code> is important: without it, you would get <code class="whole">include/include</code>.)</li>
+<li><strong><code class="whole">install(EXPORT ...)</code></strong>: now the list is written into a file with the name <code class="whole">checksum-config.cmake</code>. In this file stands everything that a user needs to know. (The second file, <code>checksum-config-noconfig.cmake</code>, is written by itself. It contains the places of the libraries for one build type. We have chosen none, hence <code class="whole">noconfig</code>.) <code class="whole">NAMESPACE checksum::</code> puts these letters in front of each name, so the target is called <code class="whole">checksum::checksum</code> outside.</li>
+</ul>
+<p>There is one more riddle in the file, the two strange lines with <code class="whole">$&lt;...&gt;</code>. These are <em>generator expressions</em>. CMake replaces them only at the very end, when it writes its files, and the result depends on what the file is for. Here, one of the two lines disappears each time. The header lies in a different place <em>before</em> and <em>after</em> installing. While you build, it is in your project. For the later user, it is in the <code class="whole">include</code> of the prefix. So one says both: <code class="whole">BUILD_INTERFACE</code> for the first case, with the full path, and <code class="whole">INSTALL_INTERFACE</code> for the second, below the prefix.</p>
+
+<h3 id="the-user-finds-it-again">The user finds it again</h3>
+<p>Now the other side. This is a completely different project. It lies in a folder <code class="whole">user</code>, with a <code class="whole">CMakeLists.txt</code> of its own and a copy of <code class="whole">sum.c</code>. It knows only the name of your library:</p>
+
+<figure class="code"><figcaption><span class="file">user.cmake</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">cmake_minimum_required(VERSION 3.21)
+</span><span class="ln" data-n="2">project(user LANGUAGES C)
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4">find_package(checksum REQUIRED)
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6">add_executable(user sum.c)
+</span><span class="ln" data-n="7">target_link_libraries(user PRIVATE checksum::checksum)
+</span></code></pre></figure>
+<p><code class="whole">find_package</code> looks for a file <code class="whole">checksum-config.cmake</code> below all the usual prefixes, such as <code class="whole">/usr</code> and <code class="whole">/usr/local</code>. Our folder <code class="whole">out</code> is not one of them. So at first, it does not find anything. (The message is long. Its first words mean: &quot;there is no <code class="whole">Findchecksum.cmake</code> in your project either&quot;. That would be another way to describe a library.) With <code class="whole">CMAKE_PREFIX_PATH</code>, you name an additional prefix:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ cmake -S user -B user/build 2&gt;&amp;1 | grep -A 3 &#x27;CMake Error&#x27;</kbd>
+CMake Error at CMakeLists.txt:4 (find_package):
+  By not providing &quot;Findchecksum.cmake&quot; in CMAKE_MODULE_PATH this project has
+  asked CMake to find a package configuration file provided by &quot;checksum&quot;,
+  but CMake did not find one.
+<kbd>$ cmake -S user -B user/build -DCMAKE_PREFIX_PATH=$PWD/out &gt; /dev/null</kbd>
+<kbd>$ cmake --build user/build &gt; /dev/null</kbd>
+<kbd>$ ./user/build/user</kbd>
+checksum 0xF4</samp></pre></figure>
+<p>The user needs no <code class="whole">-I</code>, no <code class="whole">-L</code> and no <code class="whole">-l</code>. The include folder, the library and everything that is <code class="whole">PUBLIC</code> come with the target.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A shelf with a label</span></p><p>Your workshop is full of tools and half-finished pieces. Nobody but you finds anything in it. When a piece is finished, you put it on the shelf in the shop, always at the same place for the same kind of thing. And you attach a label, on which everything stands that a buyer must know.</p>
+<p>Installing is the way from the workshop to the shelf. <code class="whole">find_package</code> is the buyer who reads the label.</p>
+<p><strong>Where this breaks down:</strong> in a shop, the piece is gone when it is sold. Here, everybody gets a copy. And nobody clears the shelf: CMake has no command for removing what was installed. In your build folder, there is only a list of the files, <code class="whole">install_manifest.txt</code>. If you delete the folder, this list is gone as well.</p>
+</section>
+
+<h2 id="door-3-fetch-what-others-have-made">Door 3: fetch what others have made</h2>
+<p><code class="whole">find_package</code> expects that the library is already installed. But on whose computer, and in which version? On the computer of a friend, it is perhaps missing, or it is an old version. Another way is to let your project fetch the source text of the library by itself, and build it together with your own files. The module for that is called <strong><code class="whole">FetchContent</code></strong>:</p>
+
+<figure class="code"><figcaption><span class="file">fetch.cmake</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">cmake_minimum_required(VERSION 3.21)
+</span><span class="ln" data-n="2">project(fetcher LANGUAGES C)
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4">include(FetchContent)
+</span><span class="ln" data-n="5">FetchContent_Declare(checksum
+</span><span class="ln" data-n="6">    GIT_REPOSITORY https://example.org/checksum.git
+</span><span class="ln" data-n="7">    GIT_TAG v1.2.0)
+</span><span class="ln" data-n="8">FetchContent_MakeAvailable(checksum)
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">add_executable(fetcher sum.c)
+</span><span class="ln" data-n="11">target_link_libraries(fetcher PRIVATE checksum::checksum)
+</span></code></pre></figure>
+<ul>
+<li><strong><code class="whole">FetchContent_Declare</code></strong> says what to fetch, and from where. Nothing is loaded yet. The source text is loaded with Git, the tool from the next chapter. Git keeps all versions of a project in one place, a <em>repository</em>. <code class="whole">GIT_REPOSITORY</code> is its address, and <code class="whole">GIT_TAG</code> names the version that you want.</li>
+<li><strong><code>FetchContent_MakeAvailable</code></strong> loads it into the build folder, and then does the same as <code class="whole">add_subdirectory</code> with it. From now on, its targets are there.</li>
+</ul>
+<p>This file is an example for you to read. <code class="whole">example.org</code> is an address that is reserved for examples, and there is no library there. To show that it works, a small Git repository was prepared on our own disk before the following commands, with our library as version <code class="whole">v1.2.0</code>, and the address was replaced by this one. The project lies in the folder <code class="whole">fetcher</code>:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ cmake -S fetcher -B fetcher/build &gt; /dev/null</kbd>
+<kbd>$ cmake --build fetcher/build &gt; /dev/null</kbd>
+<kbd>$ ./fetcher/build/fetcher</kbd>
+checksum 0xF4
+<kbd>$ ls fetcher/build/_deps</kbd>
+checksum-build	checksum-src  checksum-subbuild</samp></pre></figure>
+<p>The source text of the library now lies in <code class="whole">_deps/checksum-src</code>. Your users need nothing but your project, and a connection to the internet when they configure it for the first time.</p>
+<p>It has become very easy to use the work of others. Perhaps too easy. Whatever is in the foreign project gets into your program, and its <code class="whole">CMakeLists.txt</code> can run any commands on your computer. So look at what you fetch. And there is a second danger, which is less obvious.</p>
+
+<h3 id="which-version-is-v1-2-0">Which version is v1.2.0?</h3>
+<p>A <strong>tag</strong> in Git is a name for a certain state of the files, such as <code class="whole">v1.2.0</code>. It looks like something fixed. But the owner of the project can move it to another state at any time, and so can everybody who gets hold of the owner's password. Your <code class="whole">CMakeLists.txt</code> stays the same, letter by letter, and tomorrow, it fetches something else.</p>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">The day on which all versions changed</span></p><p>On the website GitHub, millions of projects are kept. GitHub can also build and test them, on its own computers, whenever something is changed. For this, one writes down the steps, and for many steps, there are ready-made scripts from other people that one only has to name. One of these scripts was called <code class="whole">tj-actions/changed-files</code>. It found out which files somebody had changed. More than 23,000 projects used it, and most of them named a version by its tag, such as <code class="whole">v44</code>.</p>
+<p>In March 2025, this happened:</p>
+<ol>
+<li>An attacker got hold of an access key with which one could change this project. How they got it is not known.</li>
+<li>They did not publish a new version. That would have been noticed. Instead, they took the <em>old</em> tags, most of them, and moved them all to a new state of the files. It contained their own code.</li>
+<li>On 14 March, projects all over the world built their programs as on any other day. Their files said <code class="whole">v44</code>, as always. But behind this name, there was now the code of the attacker.</li>
+<li>The code searched the memory of the building computer for secret passwords, and printed them into the log of the build. For public projects, everybody can read this log.</li>
+</ol>
+<p>A company noticed it on the same day, because the script suddenly connected to an address that it had never used before. A day later, the project was cleaned.</p>
+<p>The files of the 23,000 projects had not changed by a single letter. Only the meaning of the name <code class="whole">v44</code> had changed.</p>
+</section>
+<p>What helps is a name that nobody can move. Git calculates a long number from the <em>content</em> of each state, a <strong>hash</strong>. If one single character changes, it is a different number. If you write the hash in place of the tag, you always get exactly the files that you have looked at:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">    GIT_TAG 3f1c0f6d0c7f3a3de8a2f1d5c1b7e8f90a1b2c3d  <span class="t-com"># v1.2.0</span>
+</span></code></pre></figure>
+<p>(This number is invented.) You find the right one on the web page of the project. The comment behind it tells people which version is meant. <code class="whole">FetchContent</code> can also load a single packed file, with <code class="whole">URL</code> in place of <code class="whole">GIT_REPOSITORY</code>. Then <code class="whole">URL_HASH SHA256=...</code> stands behind it. (SHA-256 is a method for calculating such a hash. The command <code class="whole">sha256sum file</code> prints it.) CMake compares the number, and refuses the file if it does not fit.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">find_package first, then fetch</span></p><p>Since CMake 3.24, both can be combined: <code>FetchContent_Declare(checksum ... FIND_PACKAGE_ARGS)</code>. CMake then first looks for an installed version, and fetches the library only if there is none. The people who package programs for Linux distributions will thank you: their build computers often have no connection to the internet at all.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why is a hash behind <code class="whole">GIT_TAG</code> safer than <code class="whole">v1.2.0</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It is loaded faster</span><span class="fb" hidden>The speed plays no role here.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>It belongs to exactly one content. A tag can be moved to another one</span><span class="fb" hidden>Yes. If somebody changes the files, the hash is a different one.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>With a hash, CMake checks the code for mistakes</span><span class="fb" hidden>Nobody checks the content. You only get always the <em>same</em> one.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>So first look at the version, and then pin it down.</p></details></fieldset>
+
+<h2 id="the-most-common-errors-of-cmake">The most common errors of CMake</h2>
+<p>You have met most of them in the last four chapters. Here they are together, in the order in which one meets them:</p>
+<table>
+<thead>
+<tr>
+  <th>The message contains</th>
+  <th>It usually means</th>
+  <th>Do this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>does not appear to contain CMakeLists.txt</code></td>
+  <td>wrong folder behind <code class="whole">-S</code></td>
+  <td>go to the main folder of the project</td>
+</tr>
+<tr>
+  <td><code>CMake 3.25 or higher is required</code></td>
+  <td>your CMake is too old</td>
+  <td>a newer version, or ask the project for less</td>
+</tr>
+<tr>
+  <td><code>Unknown CMake command &quot;ad_executable&quot;</code></td>
+  <td>misspelt, or an <code class="whole">include(...)</code> is missing (<code class="whole">FetchContent_Declare</code> needs <code class="whole">include(FetchContent)</code>)</td>
+  <td>compare the name with the manual</td>
+</tr>
+<tr>
+  <td><code class="whole">Parse error</code> ... <code class="whole">Expected a command name</code></td>
+  <td>a bracket or a quotation mark is not closed, mostly further up</td>
+  <td>look <em>above</em> the line</td>
+</tr>
+<tr>
+  <td><code class="whole">Cannot find source file</code></td>
+  <td>misspelt, or the path begins in the wrong folder</td>
+  <td>paths begin beside this <code class="whole">CMakeLists.txt</code></td>
+</tr>
+<tr>
+  <td><code>Cannot specify link libraries for target &quot;x&quot; which is not built by this project</code></td>
+  <td>the target does not exist (yet)</td>
+  <td>the name, and the order: first <code class="whole">add_executable</code>, then <code class="whole">target_...</code></td>
+</tr>
+<tr>
+  <td><code>No CMAKE_C_COMPILER could be found</code></td>
+  <td>there is no compiler</td>
+  <td>install GCC, or check the toolchain file</td>
+</tr>
+<tr>
+  <td><code>is not able to compile a simple test program</code></td>
+  <td>with a chip: the test could not be <em>linked</em></td>
+  <td><code>CMAKE_TRY_COMPILE_TARGET_TYPE</code></td>
+</tr>
+<tr>
+  <td><code>Could not find a package configuration file provided by &quot;x&quot;</code></td>
+  <td>the library is not installed, or in an unusual place</td>
+  <td>install the <em>development</em> package (<code class="whole">...-dev</code>), or set <code class="whole">CMAKE_PREFIX_PATH</code></td>
+</tr>
+<tr>
+  <td><code class="whole">generator : Ninja</code> ... <code class="whole">Does not match</code></td>
+  <td>the folder was made for another build tool</td>
+  <td>delete the folder</td>
+</tr>
+<tr>
+  <td><code>The source directory ... does not match the source ... used to generate cache</code></td>
+  <td>the project was moved or copied together with <code class="whole">build</code></td>
+  <td>delete the folder</td>
+</tr>
+</tbody>
+</table>
+<p>You see that &quot;delete the folder&quot; stands there twice. In both cases, the build folder remembers something that is no longer true. Nothing in it is worth keeping, so begin anew.</p>
+<p>For all others, use this order:</p>
+
+<figure class="diagram flow" role="img" aria-label="Read the first CMake Error. Does it name a line in your file? Yes: look at that line and the one above. No: is it about something that was not found? Yes: is it installed, is the path right? No: delete the build folder and configure again. Still there? Read CMakeFiles/CMakeConfigureLog.yaml."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>Go to the <em>first</em> <code class="whole">CMake Error</code></span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Does it name a line in your file?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node still"><span>Look at this line, and at the one above</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>yes</b></div><div class="down" style="grid-area:4/1/5/2"><b>no</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Was something not found?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node still"><span>Delete <code class="whole">build</code>, and configure again</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>no</b></div><div class="down" style="grid-area:6/1/7/2"><b>yes</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node ask"><span>Is it installed? Is the path right?</span></span></div></div></div></figure>
+<p>If the test of the compiler fails, the complete output is stored in <code>build/CMakeFiles/CMakeConfigureLog.yaml</code>. It is long, but the real message of the compiler or the linker is in there.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">A project for a chip, all in all</span></p><p>A firmware project with CMake usually looks like this:</p>
+<ul>
+<li>a toolchain file for the processor</li>
+<li>one or more libraries that know nothing about the hardware, and can also be built for the PC</li>
+<li>a program for the chip, with start code, drivers and a linker script</li>
+<li>a small additional command after linking. An ELF file also contains names and tables for the debugger. The tool <code class="whole">objcopy</code> takes out only the bytes that belong into the flash:</li>
+</ul>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">add_custom_command(TARGET firmware POST_BUILD
+</span><span class="ln" data-n="2">    COMMAND ${CMAKE_OBJCOPY} -O binary $&lt;TARGET_FILE:firmware&gt; firmware.bin)
+</span></code></pre></figure>
+<p><code class="whole">CMAKE_OBJCOPY</code> is the <code class="whole">objcopy</code> that belongs to your compiler. <code class="whole">POST_BUILD</code> means: always after the target was built. <code class="whole">$&lt;TARGET_FILE:firmware&gt;</code> is the path of the finished program. You will build such a project in Part 16.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The toolchain comes too late</span></p><p>Somebody has already configured the folder <code class="whole">build</code> for the PC, and then adds the toolchain file:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ cmake -S . -B build --toolchain cortex-m3.cmake 2&gt;&amp;1 | grep -A 4 &#x27;CMake Warning&#x27;</kbd>
+CMake Warning:
+  Manually-specified variables were not used by the project:
+
+    CMAKE_TOOLCHAIN_FILE
+<kbd>$ cmake --build build &gt; /dev/null</kbd>
+<kbd>$ file -b build/sum | cut -d, -f 1-2</kbd>
+ELF 64-bit LSB pie executable, x86-64</samp></pre></figure>
+<p><strong>What you see:</strong> the program is still one for the PC. CMake only gives a warning that is easily overlooked.</p>
+<p><strong>Why:</strong> the compiler is chosen the <em>first</em> time that a folder is configured. After that, it is in the cache, and stays.</p>
+<p><strong>Fixed:</strong> a new folder: <code>cmake -S . -B build/chip --toolchain cortex-m3.cmake</code>.</p>
+<p><strong>How to avoid it:</strong> one folder for each processor. In a preset, both can be written down together: <code>&quot;toolchainFile&quot;: &quot;${sourceDir}/cortex-m3.cmake&quot;</code>.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Installing with sudo out of habit</span></p><figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">sudo cmake --install build
+</span></code></pre></figure>
+<p><strong>What you see:</strong> it works. The files are now in <code class="whole">/usr/local</code>, for all users.</p>
+<p><strong>Why this can become a problem:</strong> you have copied files into the system, and the package manager of the system knows nothing about them. It can neither update nor remove them. If a different version of the same library is there as well, some programs suddenly take the wrong one. And a mistake in an <code class="whole">install</code> command, carried out by the administrator, can overwrite anything.</p>
+<p><strong>Fixed:</strong> <code>--install-prefix $HOME/.local</code>, or a folder in the project, as above.</p>
+<p><strong>How to avoid it:</strong> install into the system only with the package manager (<code class="whole">apt</code>). For your own things, take a folder of your own.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code class="whole">find_package(checksum)</code> without <code class="whole">REQUIRED</code>.</strong> Then CMake simply goes on, and you get a strange error later.</li>
+<li><strong><code class="whole">GIT_TAG main</code>.</strong> Every new folder then gets a different version, always the latest one.</li>
+<li><strong>Forgetting the development package.</strong> The library <code class="whole">libpng16-16</code> contains only what finished programs need. For building, you need <code class="whole">libpng-dev</code>, with the headers.</li>
+<li><strong><code class="whole">-DCMAKE_C_COMPILER=...</code> in an existing folder.</strong> The same trap as with the toolchain.</li>
+<li><strong>Paths of your own computer in <code class="whole">CMakeLists.txt</code></strong>, such as <code class="whole">/home/ada/libs</code>. Nobody else has them. They belong in <code class="whole">CMakeUserPresets.json</code>.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Must every project have <code class="whole">install</code> commands?</strong> No. A program that only you use needs none. They are for libraries and programs that should go to others.</p>
+<p><strong><code class="whole">find_package</code>, <code class="whole">FetchContent</code>, or simply copying the source text into my project?</strong> All three are used. Copying is the simplest way, and it works for ever, but you do not get any corrections. <code class="whole">FetchContent</code> is convenient for small libraries and for test frameworks. <code class="whole">find_package</code> is right for everything large that the system already has.</p>
+<p><strong>What about package managers for C, such as Conan and vcpkg?</strong> They load libraries together with everything that these need, and work together with <code class="whole">find_package</code>. For a project with two or three libraries, you do not need them. In larger teams, they are common.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="packages-with-cpack">Packages with CPack</h2><span class="tag">Deeper</span></summary><p>From the same <code class="whole">install</code> commands, CMake can also make a finished package. With one more line at the end of <code class="whole">CMakeLists.txt</code>, <code class="whole">include(CPack)</code>, there is the tool <code class="whole">cpack</code>:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ (cd build &amp;&amp; cpack -G TGZ &gt; /dev/null)</kbd>
+<kbd>$ tar tzf build/checksum-1.2.0-Linux.tar.gz | grep -v &#x27;/$&#x27; | sort</kbd>
+checksum-1.2.0-Linux/bin/sum
+checksum-1.2.0-Linux/include/checksum.h
+checksum-1.2.0-Linux/lib/cmake/checksum/checksum-config-noconfig.cmake
+checksum-1.2.0-Linux/lib/cmake/checksum/checksum-config.cmake
+checksum-1.2.0-Linux/lib/libchecksum.a</samp></pre></figure>
+<p>(The round brackets start a small shell of their own, so that the <code class="whole">cd</code> holds only for this line. <code class="whole">tar tzf</code> lists what is in the archive.) <code class="whole">TGZ</code> is an archive with everything in it. With <code class="whole">-G DEB</code>, you get a package for Ubuntu and Debian, and there are generators for Windows and macOS, too.</p>
+<p><strong>A version for <code class="whole">find_package</code>.</strong> If a user writes <code>find_package(checksum 1.2 REQUIRED)</code>, CMake looks for a file <code>checksum-config-version.cmake</code>. The module <code>CMakePackageConfigHelpers</code> writes it, with <code>write_basic_package_version_file</code>. You choose there whether a 1.3 also satisfies somebody who asks for 1.2.</p>
+<p><strong>Libraries that need libraries.</strong> If your installed library uses another one with <code class="whole">PUBLIC</code>, the user must find that one as well. Then you write <code class="whole">checksum-config.cmake</code> yourself. It contains <code class="whole">find_dependency(units)</code>, and after that, <code>include(checksum-targets.cmake)</code>.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li>The toolchain file is read very early, at the command <code class="whole">project</code>, and several times, also for the test programs. So it should only set variables, and not depend on anything else.</li>
+<li><code class="whole">CMAKE_FIND_ROOT_PATH</code> and <code>CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY</code> prevent <code class="whole">find_package</code> from finding libraries of the PC while cross-compiling. For larger targets, such as Linux on Arm, this is important.</li>
+<li><code class="whole">install(TARGETS ...)</code> without <code class="whole">DESTINATION</code> takes the usual folders since CMake 3.14. With <code class="whole">include(GNUInstallDirs)</code>, one gets variables such as <code class="whole">CMAKE_INSTALL_LIBDIR</code>. On some distributions, it is <code class="whole">lib64</code>.</li>
+<li><code>DESTDIR=/tmp/pkg cmake --install build</code> puts a folder in front of all paths. The makers of packages need this.</li>
+<li><code class="whole">find_package</code> has two ways. In <em>module</em> mode, it looks for <code class="whole">FindX.cmake</code>, which CMake itself or your project provides. In <em>config</em> mode, for <code class="whole">XConfig.cmake</code> or <code class="whole">x-config.cmake</code>, which the library brings along.</li>
+<li>If two parts of a project declare the same content with <code class="whole">FetchContent_Declare</code>, the <em>first</em> declaration wins. So the main project can decide the version for all.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/11-10/</code>, and check them from there with
+<code>python3 ../../tools/try.py 11-10 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>Version numbers such as <code class="whole">1.2.0</code> consist of three parts. This program compares two of them as texts. What does it print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">compare</span>(<span class="t-key">const</span> <span class="t-key">char</span> *a, <span class="t-key">const</span> <span class="t-key">char</span> *b)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> result = <span class="t-fn">strcmp</span>(a, b);
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s is %s than %s\n&quot;</span>, a, result &lt; <span class="t-num">0</span> ? <span class="t-str">&quot;older&quot;</span> : <span class="t-str">&quot;newer&quot;</span>, b);
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-fn">compare</span>(<span class="t-str">&quot;1.2.0&quot;</span>, <span class="t-str">&quot;1.3.0&quot;</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">compare</span>(<span class="t-str">&quot;1.9.0&quot;</span>, <span class="t-str">&quot;1.10.0&quot;</span>);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p3">Type what you think this program prints, then compare.</label><textarea id="p3" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1.2.0 is older than 1.3.0
+1.9.0 is newer than 1.10.0</samp></pre></figure></details></section></div></div></div>
+<p>The second line is wrong: version 1.10 came after 1.9. Save the program as <code class="whole">ex1.c</code>, and compare the three parts as <em>numbers</em>. Equal versions should also be recognised. For the pairs <code class="whole">1.2.0</code> and <code class="whole">1.3.0</code>, <code class="whole">1.9.0</code> and <code class="whole">1.10.0</code>, <code class="whole">2.0.0</code> and <code class="whole">1.99.99</code>, and twice <code class="whole">1.2.0</code>, it should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">1.2.0 is older than 1.3.0
+</span><span class="ln" data-n="2">1.9.0 is older than 1.10.0
+</span><span class="ln" data-n="3">2.0.0 is newer than 1.99.99
+</span><span class="ln" data-n="4">1.2.0 is the same as 1.2.0
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p><code>sscanf(text, &quot;%d.%d.%d&quot;, ...)</code> reads the three numbers.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Go through the three parts in a loop. The first difference decides.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-com">/* Negative: a is older. 0: equal. Positive: a is newer. */</span>
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">compare_versions</span>(<span class="t-key">const</span> <span class="t-key">char</span> *a, <span class="t-key">const</span> <span class="t-key">char</span> *b)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> left[<span class="t-num">3</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> right[<span class="t-num">3</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">sscanf</span>(a, <span class="t-str">&quot;%d.%d.%d&quot;</span>, &amp;left[<span class="t-num">0</span>], &amp;left[<span class="t-num">1</span>], &amp;left[<span class="t-num">2</span>]);
+</span><span class="ln" data-n="10">    <span class="t-fn">sscanf</span>(b, <span class="t-str">&quot;%d.%d.%d&quot;</span>, &amp;right[<span class="t-num">0</span>], &amp;right[<span class="t-num">1</span>], &amp;right[<span class="t-num">2</span>]);
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="12">        <span class="t-key">if</span> (left[i] != right[i]) {
+</span><span class="ln" data-n="13">            <span class="t-key">return</span> left[i] &lt; right[i] ? -<span class="t-num">1</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="14">        }
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">compare</span>(<span class="t-key">const</span> <span class="t-key">char</span> *a, <span class="t-key">const</span> <span class="t-key">char</span> *b)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">int</span> result = <span class="t-fn">compare_versions</span>(a, b);
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s is %s %s\n&quot;</span>, a,
+</span><span class="ln" data-n="24">           result &lt; <span class="t-num">0</span> ? <span class="t-str">&quot;older than&quot;</span> : result &gt; <span class="t-num">0</span> ? <span class="t-str">&quot;newer than&quot;</span> : <span class="t-str">&quot;the same as&quot;</span>,
+</span><span class="ln" data-n="25">           b);
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-fn">compare</span>(<span class="t-str">&quot;1.2.0&quot;</span>, <span class="t-str">&quot;1.3.0&quot;</span>);
+</span><span class="ln" data-n="31">    <span class="t-fn">compare</span>(<span class="t-str">&quot;1.9.0&quot;</span>, <span class="t-str">&quot;1.10.0&quot;</span>);
+</span><span class="ln" data-n="32">    <span class="t-fn">compare</span>(<span class="t-str">&quot;2.0.0&quot;</span>, <span class="t-str">&quot;1.99.99&quot;</span>);
+</span><span class="ln" data-n="33">    <span class="t-fn">compare</span>(<span class="t-str">&quot;1.2.0&quot;</span>, <span class="t-str">&quot;1.2.0&quot;</span>);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1.2.0 is older than 1.3.0
+1.9.0 is older than 1.10.0
+2.0.0 is newer than 1.99.99
+1.2.0 is the same as 1.2.0</samp></pre></figure></div></div></div>
+<p>The result of <code class="whole">sscanf</code> is not needed here: a missing part, as in <code class="whole">1.2</code>, stays 0, and that is just right. CMake has its own words for this comparison: <code class="whole">if(A VERSION_LESS B)</code>.</p>
+</details><p>Save your program as <code>my-work/11-10/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-10 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-10 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-10#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the search for a package</span></h3><p>This program shows where <code class="whole">find_package</code> would look. For each prefix, there are two possible file names: <code class="whole">NAMEConfig.cmake</code>, and <code class="whole">name-config.cmake</code> with small letters. Complete the function <code class="whole">show_places</code>. Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* Prints both possible files for one prefix. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show_places</span>(<span class="t-key">const</span> <span class="t-key">char</span> *prefix, <span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">const</span> <span class="t-key">char</span> *prefixes[] = {<span class="t-str">&quot;/home/ada/out&quot;</span>, <span class="t-str">&quot;/usr/local&quot;</span>};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="15">        <span class="t-fn">show_places</span>(prefixes[i], <span class="t-str">&quot;Units&quot;</span>);
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>It should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">/home/ada/out/lib/cmake/Units/UnitsConfig.cmake
+</span><span class="ln" data-n="2">/home/ada/out/lib/cmake/Units/units-config.cmake
+</span><span class="ln" data-n="3">/usr/local/lib/cmake/Units/UnitsConfig.cmake
+</span><span class="ln" data-n="4">/usr/local/lib/cmake/Units/units-config.cmake
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>The first line is a single <code class="whole">printf</code>. In the second one, only the last name is in small letters.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Print the small letters one by one, with <code>putchar(tolower((unsigned char)*p))</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* Prints both possible files for one prefix. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show_places</span>(<span class="t-key">const</span> <span class="t-key">char</span> *prefix, <span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s/lib/cmake/%s/%sConfig.cmake\n&quot;</span>, prefix, name, name);
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s/lib/cmake/%s/&quot;</span>, prefix, name);
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">char</span> *p = name; *p != <span class="t-str">&#x27;\0&#x27;</span>; p++) {
+</span><span class="ln" data-n="10">        <span class="t-fn">putchar</span>(<span class="t-fn">tolower</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*p));
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;-config.cmake\n&quot;</span>);
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">const</span> <span class="t-key">char</span> *prefixes[] = {<span class="t-str">&quot;/home/ada/out&quot;</span>, <span class="t-str">&quot;/usr/local&quot;</span>};
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="20">        <span class="t-fn">show_places</span>(prefixes[i], <span class="t-str">&quot;Units&quot;</span>);
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>/home/ada/out/lib/cmake/Units/UnitsConfig.cmake
+/home/ada/out/lib/cmake/Units/units-config.cmake
+/usr/local/lib/cmake/Units/UnitsConfig.cmake
+/usr/local/lib/cmake/Units/units-config.cmake</samp></pre></figure></div></div></div>
+<p>The real <code class="whole">find_package</code> tries many more folders. With <code class="whole">cmake --debug-find</code>, it prints all of them. This helps if a library is installed, and CMake still does not find it.</p>
+</details><p>Save your program as <code>my-work/11-10/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-10 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-10 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-10#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the check of the download</span></h3><p>A program checks a loaded file. Its checksum must be the expected one. If it does not fit, the file must be refused. It should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">good file: accepted
+</span><span class="ln" data-n="2">changed file: refused
+</span><span class="ln" data-n="3">short text: refused
+</span></code></pre></figure>
+<p>There are three mistakes. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* A text of exactly two hexadecimal digits, such as &quot;7F&quot;. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse_byte</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, uint8_t *byte)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">unsigned</span> value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(text, <span class="t-str">&quot;%2x&quot;</span>, &amp;value) != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    *byte = (uint8_t)value;
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> uint8_t <span class="t-fn">checksum</span>(<span class="t-key">const</span> <span class="t-key">char</span> *bytes)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    uint8_t sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> bytes; i++) {
+</span><span class="ln" data-n="23">        sum = (uint8_t)(sum + bytes[i]);
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> sum;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">accept</span>(<span class="t-key">const</span> <span class="t-key">char</span> *content, <span class="t-key">const</span> <span class="t-key">char</span> *expected)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    uint8_t wanted = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">if</span> (!<span class="t-fn">parse_byte</span>(expected, &amp;wanted)) {
+</span><span class="ln" data-n="33">        <span class="t-fn">printf</span>(<span class="t-str">&quot;bad checksum, &quot;</span>);
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-fn">checksum</span>(content) == wanted;
+</span><span class="ln" data-n="36">}
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">const</span> <span class="t-key">char</span> *content, <span class="t-key">const</span> <span class="t-key">char</span> *expected)
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s\n&quot;</span>, name, <span class="t-fn">accept</span>(content, expected) ? <span class="t-str">&quot;accepted&quot;</span> : <span class="t-str">&quot;refused&quot;</span>);
+</span><span class="ln" data-n="41">}
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="44">{
+</span><span class="ln" data-n="45">    <span class="t-fn">show</span>(<span class="t-str">&quot;good file&quot;</span>, <span class="t-str">&quot;library, version 1.2.0&quot;</span>, <span class="t-str">&quot;56&quot;</span>);
+</span><span class="ln" data-n="46">    <span class="t-fn">show</span>(<span class="t-str">&quot;changed file&quot;</span>, <span class="t-str">&quot;library, version 1.2.1&quot;</span>, <span class="t-str">&quot;56&quot;</span>);
+</span><span class="ln" data-n="47">    <span class="t-fn">show</span>(<span class="t-str">&quot;short text&quot;</span>, <span class="t-str">&quot;&quot;</span>, <span class="t-str">&quot;0&quot;</span>);
+</span><span class="ln" data-n="48">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="49">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<p>(<code class="whole">56</code> is the right checksum of the first text, as <code class="whole">checksum</code> from this chapter calculates it.)</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">sizeof bytes</code> is the size of a pointer. So only the first 8 characters are looked at, and they are the same in both files.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>&quot;Exactly two digits&quot;: what does <code class="whole">%2x</code> do with a text that has only one? And what happens in <code class="whole">accept</code> if <code class="whole">parse_byte</code> fails?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* A text of exactly two hexadecimal digits, such as &quot;7F&quot;. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse_byte</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, uint8_t *byte)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">unsigned</span> value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (<span class="t-fn">strlen</span>(text) != <span class="t-num">2</span> || !<span class="t-fn">isxdigit</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)text[<span class="t-num">0</span>])
+</span><span class="ln" data-n="13">        || !<span class="t-fn">isxdigit</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)text[<span class="t-num">1</span>])
+</span><span class="ln" data-n="14">        || <span class="t-fn">sscanf</span>(text, <span class="t-str">&quot;%2x&quot;</span>, &amp;value) != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="15">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    *byte = (uint8_t)value;
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> uint8_t <span class="t-fn">checksum</span>(<span class="t-key">const</span> <span class="t-key">char</span> *bytes)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    uint8_t sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; bytes[i] != <span class="t-str">&#x27;\0&#x27;</span>; i++) {
+</span><span class="ln" data-n="26">        sum = (uint8_t)(sum + (<span class="t-key">unsigned</span> <span class="t-key">char</span>)bytes[i]);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> sum;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">accept</span>(<span class="t-key">const</span> <span class="t-key">char</span> *content, <span class="t-key">const</span> <span class="t-key">char</span> *expected)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    uint8_t wanted = <span class="t-num">0</span>;
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-fn">parse_byte</span>(expected, &amp;wanted) &amp;&amp; <span class="t-fn">checksum</span>(content) == wanted;
+</span><span class="ln" data-n="36">}
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">const</span> <span class="t-key">char</span> *content, <span class="t-key">const</span> <span class="t-key">char</span> *expected)
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s\n&quot;</span>, name, <span class="t-fn">accept</span>(content, expected) ? <span class="t-str">&quot;accepted&quot;</span> : <span class="t-str">&quot;refused&quot;</span>);
+</span><span class="ln" data-n="41">}
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="44">{
+</span><span class="ln" data-n="45">    <span class="t-fn">show</span>(<span class="t-str">&quot;good file&quot;</span>, <span class="t-str">&quot;library, version 1.2.0&quot;</span>, <span class="t-str">&quot;56&quot;</span>);
+</span><span class="ln" data-n="46">    <span class="t-fn">show</span>(<span class="t-str">&quot;changed file&quot;</span>, <span class="t-str">&quot;library, version 1.2.1&quot;</span>, <span class="t-str">&quot;56&quot;</span>);
+</span><span class="ln" data-n="47">    <span class="t-fn">show</span>(<span class="t-str">&quot;short text&quot;</span>, <span class="t-str">&quot;&quot;</span>, <span class="t-str">&quot;0&quot;</span>);
+</span><span class="ln" data-n="48">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="49">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>good file: accepted
+changed file: refused
+short text: refused</samp></pre></figure></div></div></div>
+<p>The third mistake is the most dangerous one: after a failed <code class="whole">parse_byte</code>, the old program went on with <code class="whole">wanted = 0</code>, and an empty file has exactly this checksum. A check that cannot be carried out must count as <em>failed</em>.</p>
+<p>A sum of bytes only finds accidents. Somebody who changes the file on purpose can easily adjust another byte so that the sum fits again. That is why one uses SHA-256 for downloads.</p>
+</details><p>Save your program as <code>my-work/11-10/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-10 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-10 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-10#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a library that others can install and find.</p>
+<ol>
+<li><code class="whole">include/clamp.h</code> and <code class="whole">clamp.c</code>: <code>int clamp(int x, int low, int high)</code> hands back <code class="whole">x</code>, but at least <code class="whole">low</code> and at most <code class="whole">high</code>.</li>
+<li><code class="whole">demo.c</code>: prints <code class="whole">clamp</code> of -5, 50 and 500 with the limits 0 and 100, separated by spaces.</li>
+<li><code class="whole">CMakeLists.txt</code>: the library <code class="whole">clamp</code> with the outside name <code class="whole">clamp::clamp</code>, the program <code class="whole">demo</code>, and the <code class="whole">install</code> commands.</li>
+<li>In a second folder: a project that finds the library with <code class="whole">find_package</code>, and uses it.</li>
+</ol>
+<p><code class="whole">demo</code> prints <code class="whole">0 50 100</code>. Make both projects in folders of your own. The script can only check the program: for that, copy <code class="whole">demo.c</code>, <code class="whole">clamp.c</code> and <code class="whole">clamp.h</code> into <em>one</em> folder, <code class="whole">my-work/11-10/ex4/</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>The <code class="whole">CMakeLists.txt</code> of this chapter fits, if you replace the names. Do not forget the slash in <code class="whole">DIRECTORY include/</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Install with <code>--install-prefix $PWD/out</code>. The second project then needs <code class="whole">-DCMAKE_PREFIX_PATH=</code> with the same folder.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><p><code class="whole">include/clamp.h</code>:</p>
+
+<figure class="code"><figcaption><span class="file">ex4-clamp.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> CLAMP_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> CLAMP_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* x, but at least low and at most high. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">clamp</span>(<span class="t-key">int</span> x, <span class="t-key">int</span> low, <span class="t-key">int</span> high);
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p><code class="whole">clamp.c</code>:</p>
+
+<figure class="code"><figcaption><span class="file">ex4-clamp.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;ex4-clamp.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">clamp</span>(<span class="t-key">int</span> x, <span class="t-key">int</span> low, <span class="t-key">int</span> high)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">if</span> (x &lt; low) {
+</span><span class="ln" data-n="6">        <span class="t-key">return</span> low;
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> x &gt; high ? high : x;
+</span><span class="ln" data-n="9">}
+</span></code></pre></figure>
+<p><code class="whole">demo.c</code>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;ex4-clamp.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d\n&quot;</span>, <span class="t-fn">clamp</span>(-<span class="t-num">5</span>, <span class="t-num">0</span>, <span class="t-num">100</span>), <span class="t-fn">clamp</span>(<span class="t-num">50</span>, <span class="t-num">0</span>, <span class="t-num">100</span>),
+</span><span class="ln" data-n="8">           <span class="t-fn">clamp</span>(<span class="t-num">500</span>, <span class="t-num">0</span>, <span class="t-num">100</span>));
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c ex4-clamp.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c ex4-clamp.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0 50 100</samp></pre></figure></div></div></div>
+<p><code class="whole">CMakeLists.txt</code>:</p>
+
+<figure class="code"><figcaption><span class="file">ex4.cmake</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">cmake_minimum_required(VERSION 3.21)
+</span><span class="ln" data-n="2">project(clamp VERSION 1.0.0 LANGUAGES C)
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4">set(CMAKE_C_STANDARD 17)
+</span><span class="ln" data-n="5">set(CMAKE_C_STANDARD_REQUIRED ON)
+</span><span class="ln" data-n="6">set(CMAKE_C_EXTENSIONS OFF)
+</span><span class="ln" data-n="7">add_compile_options(-Wall -Wextra -Wpedantic)
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">add_library(clamp ex4-clamp.c)
+</span><span class="ln" data-n="10">add_library(clamp::clamp ALIAS clamp)
+</span><span class="ln" data-n="11">target_include_directories(clamp PUBLIC
+</span><span class="ln" data-n="12">    $&lt;BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include&gt;
+</span><span class="ln" data-n="13">    $&lt;INSTALL_INTERFACE:include&gt;)
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">add_executable(demo ex4.c)
+</span><span class="ln" data-n="16">target_link_libraries(demo PRIVATE clamp)
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">install(TARGETS clamp demo EXPORT clamp-targets)
+</span><span class="ln" data-n="19">install(DIRECTORY include/ DESTINATION include)
+</span><span class="ln" data-n="20">install(EXPORT clamp-targets
+</span><span class="ln" data-n="21">    NAMESPACE clamp::
+</span><span class="ln" data-n="22">    FILE clamp-config.cmake
+</span><span class="ln" data-n="23">    DESTINATION lib/cmake/clamp)
+</span></code></pre></figure>
+<p>The second project:</p>
+
+<figure class="code"><figcaption><span class="file">ex4-user.cmake</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">cmake_minimum_required(VERSION 3.21)
+</span><span class="ln" data-n="2">project(clamp_user LANGUAGES C)
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4">find_package(clamp REQUIRED)
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6">add_executable(clamp_user ex4.c)
+</span><span class="ln" data-n="7">target_link_libraries(clamp_user PRIVATE clamp::clamp)
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ cmake -S . -B build --install-prefix $PWD/out &gt; /dev/null</kbd>
+<kbd>$ cmake --build build &gt; /dev/null &amp;&amp; cmake --install build &gt; /dev/null</kbd>
+<kbd>$ cmake -S user -B user/build -DCMAKE_PREFIX_PATH=$PWD/out &gt; /dev/null</kbd>
+<kbd>$ cmake --build user/build &gt; /dev/null &amp;&amp; ./user/build/clamp_user</kbd>
+0 50 100</samp></pre></figure></details><p>Save your program as <code>my-work/11-10/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-10 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-10 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-10#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Which version do you get?</span></h3><p>A user asks for a version, and several are available. Write <code class="whole">ex5.c</code>. In the first line of the input stands what is asked for, and in the following lines what there is. The program prints the best one, or <code class="whole">none</code>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">1.2
+</span><span class="ln" data-n="2">1.1.9
+</span><span class="ln" data-n="3">1.10.3
+</span><span class="ln" data-n="4">2.0.0
+</span><span class="ln" data-n="5">1.2.7
+</span></code></pre></figure>
+<p>gives <code class="whole">1.10.3</code>.</p>
+<p>These are the rules. (CMake has them as well, under the name <code class="whole">SameMajorVersion</code>.)</p>
+<ul>
+<li>The first number must be the same. A new first number says that something has changed which does not fit any more.</li>
+<li>The version must not be older than the one asked for.</li>
+<li>Among those that fit, the newest wins. Missing numbers count as 0.</li>
+<li>With an <code class="whole">=</code> in front, as in <code class="whole">=1.2.7</code>, only exactly this version is allowed.</li>
+<li>A line that does not begin with a number is ignored. If the first line is not a version, print <code class="whole">bad request</code> on <code class="whole">stderr</code>, and hand back 2.</li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p>Make a structure <code class="whole">version</code> with three numbers, a function that reads one from a text, and <code class="whole">compare_versions</code> from exercise 1.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Remember the best one so far, and whether there is one at all. For printing, keep the text of the line.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> version {
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> part[<span class="t-num">3</span>];
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">struct</span> version *v)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    *v = (<span class="t-key">struct</span> version){{<span class="t-num">0</span>}};
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-fn">sscanf</span>(text, <span class="t-str">&quot;%d.%d.%d&quot;</span>, &amp;v-&gt;part[<span class="t-num">0</span>], &amp;v-&gt;part[<span class="t-num">1</span>], &amp;v-&gt;part[<span class="t-num">2</span>]) &gt;= <span class="t-num">1</span>;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">compare</span>(<span class="t-key">const</span> <span class="t-key">struct</span> version *a, <span class="t-key">const</span> <span class="t-key">struct</span> version *b)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="18">        <span class="t-key">if</span> (a-&gt;part[i] != b-&gt;part[i]) {
+</span><span class="ln" data-n="19">            <span class="t-key">return</span> a-&gt;part[i] &lt; b-&gt;part[i] ? -<span class="t-num">1</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="20">        }
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">fits</span>(<span class="t-key">const</span> <span class="t-key">struct</span> version *offer, <span class="t-key">const</span> <span class="t-key">struct</span> version *wanted,
+</span><span class="ln" data-n="26">                 <span class="t-key">bool</span> exact)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">if</span> (exact) {
+</span><span class="ln" data-n="29">        <span class="t-key">return</span> <span class="t-fn">compare</span>(offer, wanted) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> offer-&gt;part[<span class="t-num">0</span>] == wanted-&gt;part[<span class="t-num">0</span>] &amp;&amp; <span class="t-fn">compare</span>(offer, wanted) &gt;= <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">read_line</span>(<span class="t-key">char</span> *line, <span class="t-key">int</span> size)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">if</span> (<span class="t-fn">fgets</span>(line, size, stdin) == NULL) {
+</span><span class="ln" data-n="37">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    line[<span class="t-fn">strcspn</span>(line, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="41">}
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="44">{
+</span><span class="ln" data-n="45">    <span class="t-key">char</span> line[<span class="t-num">100</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="46">    <span class="t-key">char</span> best_text[<span class="t-num">100</span>] = <span class="t-str">&quot;none&quot;</span>;
+</span><span class="ln" data-n="47">    <span class="t-key">struct</span> version wanted;
+</span><span class="ln" data-n="48">    <span class="t-key">struct</span> version best = {{<span class="t-num">0</span>}};
+</span><span class="ln" data-n="49">    <span class="t-key">bool</span> found = <span class="t-key">false</span>;
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51">    <span class="t-key">if</span> (!<span class="t-fn">read_line</span>(line, <span class="t-key">sizeof</span> line)) {
+</span><span class="ln" data-n="52">        line[<span class="t-num">0</span>] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55">    <span class="t-key">bool</span> exact = line[<span class="t-num">0</span>] == <span class="t-str">&#x27;=&#x27;</span>;
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57">    <span class="t-key">if</span> (!<span class="t-fn">parse</span>(exact ? line + <span class="t-num">1</span> : line, &amp;wanted)) {
+</span><span class="ln" data-n="58">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;bad request\n&quot;</span>);
+</span><span class="ln" data-n="59">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="60">    }
+</span><span class="ln" data-n="61">    <span class="t-key">while</span> (<span class="t-fn">read_line</span>(line, <span class="t-key">sizeof</span> line)) {
+</span><span class="ln" data-n="62">        <span class="t-key">struct</span> version offer;
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64">        <span class="t-key">if</span> (<span class="t-fn">parse</span>(line, &amp;offer) &amp;&amp; <span class="t-fn">fits</span>(&amp;offer, &amp;wanted, exact)
+</span><span class="ln" data-n="65">            &amp;&amp; (!found || <span class="t-fn">compare</span>(&amp;offer, &amp;best) &gt; <span class="t-num">0</span>)) {
+</span><span class="ln" data-n="66">            best = offer;
+</span><span class="ln" data-n="67">            found = <span class="t-key">true</span>;
+</span><span class="ln" data-n="68">            <span class="t-fn">strcpy</span>(best_text, line);
+</span><span class="ln" data-n="69">        }
+</span><span class="ln" data-n="70">    }
+</span><span class="ln" data-n="71">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, best_text);
+</span><span class="ln" data-n="72">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="73">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1.2
+1.1.9
+1.10.3
+2.0.0
+1.2.7
+1.10.3</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>=1.2.7
+1.2.8
+1.2.7
+1.2.7</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3
+abc
+2.9
+none</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>latest
+bad request</samp></pre></figure></div></div></div>
+<p>The idea behind the three numbers is called <em>semantic versioning</em>, and you know it from <a href="09-13-designing-modules.html">Designing modules</a>: the first one changes if something no longer fits, the second one for something new, and the third one for corrections.</p>
+</details><p>Save your program as <code>my-work/11-10/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-10 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-10 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-10#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What belongs in a toolchain file?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The list of source files</span><span class="fb" hidden>This is the same for all processors, and stands in <code class="whole">CMakeLists.txt</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The compiler, the name of the target system, and the options for the processor</span><span class="fb" hidden>Yes. Everything that depends on the computer for which you build.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">Debug</code> or <code class="whole">Release</code></span><span class="fb" hidden>This is a separate choice: you want both for the chip, too.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>One project, and one file for each processor.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">cmake --install build</code> do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It builds the project, and then starts it</span><span class="fb" hidden>It builds nothing. This must have been done before.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It installs CMake</span><span class="fb" hidden>CMake is already there.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>It copies headers, libraries and programs from <code class="whole">build</code> to their places below the prefix</span><span class="fb" hidden>Yes, as described in the <code class="whole">install</code> commands.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Configure, build, install: three steps.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>find_package(png REQUIRED)</code> finds nothing, although programs with PNG pictures run on your computer. What is missing most probably?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q6"> <span>The development package with the headers and the description</span><span class="fb" hidden>Yes, often with <code class="whole">-dev</code> at the end of its name.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">-lpng</code> in the command</span><span class="fb" hidden><code class="whole">find_package</code> would create a target that contains this.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">FetchContent</code></span><span class="fb" hidden>This would be another way, but not the reason.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Running needs only the <code class="whole">.so</code> file. Building needs more.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Your project fetches a library with <code class="whole">GIT_TAG main</code>. What is the problem?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span>CMake accepts only version numbers</span><span class="fb" hidden>It accepts tags, branches and hashes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span>The library is loaded anew at each build</span><span class="fb" hidden>Once per build folder.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span>Tomorrow, somebody else gets another version than you today</span><span class="fb" hidden>Yes. <code class="whole">main</code> always means the latest state.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>With a hash, everybody gets the same, also in five years.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You add <code class="whole">--toolchain chip.cmake</code> to an existing build folder, and nothing changes. Why?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q8"> <span>The path is wrong</span><span class="fb" hidden>Then CMake would report an error.</span></label><label class="opt" data-ok="1"><input type="radio" name="q8"> <span>The compiler was chosen at the first configuring, and is in the cache</span><span class="fb" hidden>Yes. Take a new folder.</span></label><label class="opt" data-ok="0"><input type="radio" name="q8"> <span>Toolchain files work only with Ninja</span><span class="fb" hidden>They work with <code class="whole">make</code> as well.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>One folder for each processor.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li><code class="whole">CMakeLists.txt</code> describes the project. A toolchain file describes the processor and the compiler. Name it when a folder is configured for the first time.</li>
+<li><code class="whole">cmake --install</code> copies the finished things below a prefix: <code class="whole">bin</code>, <code class="whole">include</code>, <code class="whole">lib</code>.</li>
+<li>With <code class="whole">install(EXPORT ...)</code>, others find your library with <code class="whole">find_package</code>.</li>
+<li><code class="whole">FetchContent</code> loads source text, and builds it with yours. Pin the version with a hash.</li>
+<li>Whatever you fetch runs with your rights. Look at it first.</li>
+<li>Read the first <code class="whole">CMake Error</code>. If it speaks about the cache, delete the folder.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>build for a chip</td>
+  <td><code>cmake -S . -B build/chip --toolchain chip.cmake</code></td>
+</tr>
+<tr>
+  <td>install into your own folder</td>
+  <td><code>--install-prefix $PWD/out</code>, then <code class="whole">cmake --install build</code></td>
+</tr>
+<tr>
+  <td>find a library</td>
+  <td><code>find_package(checksum REQUIRED)</code></td>
+</tr>
+<tr>
+  <td>... in an unusual place</td>
+  <td><code>-DCMAKE_PREFIX_PATH=/home/ada/out</code></td>
+</tr>
+<tr>
+  <td>fetch a library</td>
+  <td><code class="whole">FetchContent_Declare</code>, then <code>FetchContent_MakeAvailable</code></td>
+</tr>
+<tr>
+  <td>where does it look?</td>
+  <td><code>cmake --debug-find -S . -B build</code></td>
+</tr>
+<tr>
+  <td>an additional command</td>
+  <td><code>add_custom_command(TARGET x POST_BUILD COMMAND ...)</code></td>
+</tr>
+<tr>
+  <td>a package</td>
+  <td><code class="whole">include(CPack)</code>, then <code class="whole">cpack -G TGZ</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Several times, the word Git has come up now: for versions, for hashes, and for files that do not belong into it. It is time to get to know this tool. It is the only one in this part that does not build anything. It remembers.</p>
+
+<label class="tick read"><input type="checkbox" data-read="11-10-cmake-beyond-your-computer"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="11-09-cmake-options-tests-presets.html"><small>Previous</small>CMake options, tests and presets</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

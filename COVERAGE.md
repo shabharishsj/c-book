@@ -514,10 +514,10 @@ Before finishing a chapter, check its text against its lines here and update the
 11-09 | reviewed | CMake tests
 11-09 | reviewed | presets
 11-09 | reviewed | compile_commands.json
-11-10 | todo | toolchain files
-11-10 | todo | install
-11-10 | todo | FetchContent
-11-10 | todo | common CMake errors
+11-10 | reviewed | toolchain files
+11-10 | reviewed | install
+11-10 | reviewed | FetchContent
+11-10 | reviewed | common CMake errors
 11-11 | todo | Git basics
 11-11 | todo | commits and history
 11-11 | todo | branches
