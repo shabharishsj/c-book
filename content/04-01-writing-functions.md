@@ -2,7 +2,7 @@
 
 In your thermostat, the line that prints the status stands in the program twice. If you want to change it, you have to find both places. And `main` has grown so long that you can no longer see all of it at once.
 
-You have been using the solution since the first chapter. `printf` is a *function*: somebody wrote it once, gave it a name, and since then, millions of programs have used it without looking inside. Now you will write functions of your own.
+Both problems have the same solution, and you have been using it since the first chapter. `printf` is a *function*: somebody wrote it once, gave it a name, and since then, millions of programs have used it without looking inside. Now you will write functions of your own.
 
 ```c file=stars.c
 #include <stdio.h>
@@ -47,7 +47,7 @@ The program above has two functions, `print_line` and `main`. Look at the first 
 
 This whole piece, from the first line to the closing brace, is the **definition** of the function. It says what the function does, but it does not *do* anything yet. If nobody uses the function, its body never runs.
 
-The function runs when somebody **calls** it. A call is the name with round brackets: `print_line();`. The brackets are necessary, even if there is nothing in them.
+The function runs when another function **calls** it. That one is the *caller*. Here, `main` calls `print_line`. A call is the name with round brackets: `print_line();`. The brackets are necessary, even if there is nothing in them.
 
 The program always begins at `main`, although `print_line` stands above it. Here is the way it takes:
 
@@ -96,9 +96,11 @@ int main(void)
 ******
 ```
 
-`int count` between the brackets is a parameter. It is a variable that belongs to the function, and it gets its value from the call. `main` cannot use `count`, and `print_stars` cannot use the variable `width` from `main`. Each function has only its own variables, and the arguments are the way from one to the other. In the first call it is 3, in the second one 8, and in the third one 6.
+`int count` between the brackets is a parameter. It is a variable that belongs to the function, and it gets its value from the call. In the first call, `count` is 3, in the second one 8, and in the third one 6.
 
-The value that you write in the call is an **argument**. You know this word from `printf` and from the shell. The two words are easy to mix up:
+Each function has only its own variables. `main` cannot use `count`, and `print_stars` cannot use the variable `width` from `main`. If a function needs a value from its caller, the caller has to write it into the call.
+
+The value that you write in the call is an **argument**. You know this word from `printf` and from commands in the terminal. The two words are easy to mix up:
 
 | Word | Where | Example |
 |---|---|---|
@@ -165,6 +167,8 @@ int main(void)
 
 The word in front of the name is now `int`. It is the **return type**: the type of the value that comes back. With `void`, nothing comes back.
 
+You may also ignore the value and write only `larger(3, 4);`. That is allowed, but here it makes no sense: the result is worked out and thrown away.
+
 `return` does two things at once. It **ends the function immediately**, and it hands over the value. That is why `larger` needs no `else`: if `a > b` is true, the function has ended before it reaches the last line.
 
 A call to such a function is an expression. Its value is the returned one. So you can write it wherever a value fits: in an assignment, in a calculation, as an argument of another function, or in a condition.
@@ -173,8 +177,8 @@ A call to such a function is an expression. Its value is the returned one. So yo
 `main`: `int best = larger(17, 42);` -> `main` waits. `larger` begins: `a = 17`, `b = 42` -> `17 > 42` is false: skip the `if` -> `return b;` hands back 42, and `larger` ends -> `main` goes on: 42 stands in place of the call -> `best` becomes 42
 ```
 
-::: mental-model A specialist with a counter
-A function is like a specialist behind a counter in a workshop. You put your order and the material on the counter: these are the arguments. You wait. You do not see how the work is done. Then the result is put on the counter, and you take it.
+::: mental-model A specialist in a workshop
+A function is like a specialist in a workshop. Between you and the workshop stands a table. You put your order and the material on the table: these are the arguments. You wait. You do not see how the work is done. Then the result is put on the table, and you take it.
 
 You do not have to know how the specialist works. You only have to know what to bring and what you will get.
 
@@ -291,12 +295,12 @@ In 1949, one of the first modern computers began to work in Cambridge, the EDSAC
 But how can a program use a piece that stands somewhere else? It has to jump there, and at the end, it has to come back to the place where it left. The machine had no instruction for this "coming back". David Wheeler, a student there, found a trick: before the jump, the program notes where it is, and the piece uses this note for the way back. This is what happens in every
 function call today.
 
-Such pieces were stored as holes in paper tapes, and the tapes were kept in a cabinet. If you needed one, you took it out and made a copy. It was a library in the true sense of the word, and that is why we still say *standard library*.
+Such pieces were stored as holes in paper tapes, and the tapes were kept in a cabinet. If you needed one, you copied it once to the end of your own tape. Then your program could jump there as often as it liked. The cabinet was a library in the true sense of the word, and that is why we still say *standard library*.
 :::
 
 ::: in-firmware A call is not free, but cheap
-On a small chip, a call costs a few extra instructions: jump there, keep the way back, jump back. For a function that runs a thousand times a second, you will not notice it. And compilers often remove the call altogether and put the body directly in its place. So do not avoid functions because of speed. In firmware, they have an extra advantage: a piece that does not touch the hardware can
-be tested on your PC.
+On a small chip, a call costs a few extra instructions: jump there, keep the way back, jump back. For a function that runs a thousand times a second, you will not notice it. And compilers often remove the call altogether and put the body directly in its place. So do not avoid functions because of speed. In firmware, they have an extra advantage. A function that only calculates, and does not use any part of the device, runs in the same way on your PC. So you can test it there, long before the device
+exists.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -328,7 +332,7 @@ no-return.c:10:1: warning: control reaches end of non-void function [-Wreturn-ty
       | ^
 ```
 
-**What you see:** a warning. If you ignore it, the program may even print 55 by accident, or something else.
+**What you see:** a warning. In plain words, it says: "the program can arrive at the end of this function, although the function should hand something back". If you ignore it, the program may even print 55 by accident, or something else.
 
 **Why:** the function has worked out the result, but it did not hand it over. If the caller then uses the value, the behaviour is undefined.
 
@@ -397,7 +401,7 @@ nested-function.c:5:5: warning: ISO C forbids nested functions [-Wpedantic]
       |     ^~~
 ```
 
-**Why:** in C, functions stand next to each other, not inside of each other. GCC allows it as an extension of its own, but other compilers do not. That is why `-Wpedantic` warns you.
+**Why:** in C, functions stand next to each other, not inside of each other. GCC allows it as an addition of its own, but other compilers do not. That is why `-Wpedantic` warns you. ("ISO C" is the C of the standard, and "nested" means one inside of the other.)
 
 **Fixed:** put `twice` above `main`.
 
@@ -409,7 +413,7 @@ Some shorter ones:
 - **A semicolon after the first line of a definition**, `int twice(int n);` and then `{`. GCC reports an error at the `{`.
 - **Types in the call**, as in `larger(int 3, int 5)`. The types stand only in the definition.
 - **The wrong number of arguments.** GCC reports `too few arguments to function` or `too many arguments`.
-- **Asking for input in the middle of a calculation.** If `average` reads its numbers with `scanf`, you can use it only with a keyboard. Give the values as arguments.
+- **Asking for input in the middle of a calculation.** Suppose that a function `average` reads its numbers with `scanf`. Then somebody has to type them each time, and you cannot use it for numbers that your program already has. Give the values as arguments.
 - **Unreachable lines after `return`.** They never run.
 
 ::: wondering
@@ -448,13 +452,13 @@ int main(void)
 0.00
 ```
 
-The arguments are converted to the types of the parameters in the same way. `average(11.9, 4)` would work with 11.
+The arguments are converted to the types of the parameters in the same way. In `average(11.9, 4)`, the first parameter is an `int`, so it gets 11.
 
-The first lines of `average` show a common form: test the special cases at the top, and leave with `return`. The rest of the function can then rely on it that `count` is not 0. Whether 0.0 is a good answer for "no data" is another question. You will come back to it in [the chapter on reporting errors](09-15-errno-and-reporting-errors.md).
+The first lines of `average` show a common form: test the special cases at the top, and leave with `return`. After these lines, `count` is certainly not 0. Whether 0.0 is a good answer for "no data" is another question. You will come back to it in [the chapter on reporting errors](09-15-errno-and-reporting-errors.md).
 
 ## What a call has to do with the order [Expert]
 
-In `larger(f(), g())`, C does not say whether `f` or `g` is called first. That is unspecified, as you know from [Part 2](02-08-when-c-makes-no-promise.md). What C does promise: both have completely finished before `larger` begins. And two function calls are never mixed with each other. One runs to its end before the other begins.
+In `larger(f(), g())`, C does not say whether `f` or `g` is called first. That is unspecified, as you know from [Part 2](02-08-when-c-makes-no-promise.md). What C does promise: both have completely finished before `larger` begins. And the calls of `f` and `g` are not mixed with each other. One of them runs to its end, and only then does the other one begin.
 
 For a function with a return type other than `void` that reaches its closing brace, there is a subtle rule. In C, this alone is not yet undefined. It becomes undefined when the caller *uses* the value. In the related language C++, reaching the brace is already enough. `main` is an exception: there, the closing brace means `return 0;`.
 
@@ -504,7 +508,7 @@ value: 100
 ```
 
 ::: hint
-In the last line of `main`, the result of one function is the argument of another one. The inner call runs first.
+In the last call in `main`, the result of one function is the argument of another one. The inner call runs first.
 :::
 
 ::: hint
@@ -597,7 +601,7 @@ The argument `c` is an `int`, and the parameter is a `double`. C converts it by 
 :::
 
 ::: exercise 3 Repair the functions
-This program should print a line of ten dashes, then `smallest: 3`, and then the line again. It has five mistakes. GCC reports four of them. Save it as `ex3.c`.
+This program should print a line of ten dashes, then `smallest: 3`, and then the line again. It has five mistakes. GCC reports four of them, but not all at once. Repair what it shows, and compile again. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -632,7 +636,7 @@ int main(void)
 ```
 
 ::: hint
-Begin with the first lines of the two functions. One has a sign too many, and in the other one, a parameter has no type.
+Begin with the first lines of the two functions. One of them ends with a semicolon that does not belong there, and in the other one, a parameter has no type.
 :::
 
 ::: hint
@@ -689,7 +693,7 @@ Write a program `ex4.c` with two functions of your own:
 - `is_leap`, which gets a year and hands back whether it is a leap year. (The rule is in [the chapter on combining conditions](03-02-combining-conditions.md).)
 - `days_in_month`, which gets a month and a year and hands back the number of days. It uses `is_leap`. For a month that does not exist, it hands back 0.
 
-`main` reads a month and a year, and prints the number of days:
+`main` reads a month and a year with one `scanf("%d %d", ...)`, which hands back 2 if both could be read, and prints the number of days:
 
 ```
 Month and year: 2 2024
@@ -790,7 +794,7 @@ There are two more. To print one line, write a third function. Watch the `+` sig
 :::
 
 ::: hint
-Every number has the divisor 1. So print ` = 1` first, and begin the loop with 2. Then each further divisor gets a ` + ` in front.
+For printing: every number above 1 has the smaller divisor 1. So print ` = 1` first, and begin the loop with 2. Then each further divisor gets a ` + ` in front.
 :::
 
 ::: solution
