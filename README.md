@@ -1,46 +1,35 @@
-# An interactive C book, from zero to firmware
+# Learn C from zero
 
-A book for people who have never programmed. It explains C step by step, with diagrams, exercises,
-quizzes and true stories. Every program and every output in it is checked by a script.
+This is a free C book for people who have never written a line of code. It starts with "what is a
+program?", and the plan is to go all the way to programming small chips.
 
-**Read it:** download the repository and open `html/index.html` in a browser. It works offline.
+I wanted a book that explains things slowly and clearly, so there are lots of diagrams, small
+examples, exercises with hints and solutions, and quizzes. There are also true stories about
+bugs that really happened, like the update that left people with a cold house in winter.
 
-**State:** 119 of 269 planned chapters are finished (Parts 1 to 10 of 19). The next one is 11-01.
-`PROGRESS.md` always has the current state.
+## How to read it
 
-## What is where
+1. Click the green **Code** button at the top of this page, then **Download ZIP**.
+2. Unzip it.
+3. Open the `html` folder and double-click `index.html`.
 
-| Path | Content |
-|---|---|
-| `content/*.md` | the chapters: the only source. Change the book here |
-| `html/` | the website, built from `content/`. Never edit it by hand |
-| `code/` | the programs, extracted from `content/`. Never edit them by hand |
-| `PROGRESS.md` | the tracker: outline, next step, decisions, feedback, terms taught, sources |
-| `COVERAGE.md` | which topics belong to which chapter |
-| `SPEC.md` | the full brief of the book |
-| `CLAUDE.md`, `AGENTS.md` | working rules for AI agents |
-| `CLEARUP.md` | how Parts 1 to 9 were reviewed and made clearer |
-| `ui-kit/` | the design, the format of the chapters (`KIT.md`) and the style of writing (`VOICE.md`) |
-| `tools/` | the scripts that check and build the book |
-| `my-work/` | the reader's own exercises. Scripts and agents never write here |
+That's it. The book opens in your browser and works without internet.
 
-## Set it up for working on it
+To try out the programs yourself, you need a C compiler. Chapter 1-02 shows you how to set one up
+on Windows, Mac or Linux.
 
-You need Linux (or Ubuntu in WSL on Windows) with `gcc`, `gdb`, `valgrind` and Python 3. The versions
-in use are listed in `PROGRESS.md`. Other versions of GCC print some messages differently, and the
-check then reports a difference. Run this once:
+## How far is it?
 
-```
-python3 -m venv tools/.venv && tools/.venv/bin/pip install mistune==3.4.0
-```
+Parts 1 to 10 are finished. That's 119 chapters: the whole basic language, pointers, memory, files,
+bigger programs and the standard library. Parts 11 to 20 are still to come: build tools, debugging,
+data structures, Linux and firmware.
 
-Then:
+## Found a mistake?
 
-```
-python3 tools/check.py 06-02          # check one chapter (or: all)
-python3 tools/check.py 06-02 --fill   # and write the real outputs into it
-python3 tools/build.py                # build the website
-python3 tools/selftest.py             # after changes to tools/ or ui-kit/
-```
+Please open an issue and tell me which chapter it's in. If something is hard to understand, that
+counts as a mistake too.
 
-The fonts Inter and JetBrains Mono in `ui-kit/fonts/` are under the SIL Open Font License.
+## Want to change something?
+
+The chapters are the `.md` files in the `content` folder. The web pages are made from them, so
+please don't edit the `html` folder directly. Everything else you need is in [AGENTS.md](AGENTS.md).
