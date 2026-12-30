@@ -480,14 +480,14 @@ Before finishing a chapter, check its text against its lines here and update the
 11-02 | reviewed | -g
 11-02 | reviewed | -I -L -l -D
 11-02 | reviewed | sanitizer flags
-11-03 | todo | linker flags
-11-03 | todo | -ffunction-sections
-11-03 | todo | -fdata-sections
-11-03 | todo | --gc-sections
-11-03 | todo | -flto
-11-03 | todo | -fPIC
-11-03 | todo | map files
-11-03 | todo | objdump, nm, size
+11-03 | reviewed | linker flags
+11-03 | reviewed | -ffunction-sections
+11-03 | reviewed | -fdata-sections
+11-03 | reviewed | --gc-sections
+11-03 | reviewed | -flto
+11-03 | reviewed | -fPIC
+11-03 | reviewed | map files
+11-03 | reviewed | objdump, nm, size
 11-04 | todo | security flags
 11-04 | todo | target flags (-mcpu -mthumb -mfpu -mfloat-abi)
 11-04 | todo | -ffreestanding
