@@ -649,8 +649,8 @@ Before finishing a chapter, check its text against its lines here and update the
 14-03 | reviewed | insert, remove, free
 14-04 | reviewed | doubly linked lists
 14-04 | reviewed | intrusive lists
-14-05 | todo | stack
-14-05 | todo | queue
+14-05 | reviewed | stack
+14-05 | reviewed | queue
 14-06 | todo | ring buffer
 14-06 | todo | full vs empty
 14-06 | todo | one producer and one consumer
