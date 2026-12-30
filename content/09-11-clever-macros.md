@@ -22,7 +22,7 @@ checking
 prog: assert-demo.c:10: main: Assertion `level <= 100 && "tank overflow"' failed.
 ```
 
-It knows the file. It knows the line. It knows the name of the function. All that is remarkable enough. But it also knows the *text* of your condition, letter by letter: `level <= 100 && "tank overflow"`. In the finished program, there are no variable names any more, no operators, no source text at all. So how can it print them?
+It knows the file. It knows the line. It knows the name of the function. All that is remarkable enough. But it also knows the *text* of your condition, letter by letter: `level <= 100 && "tank overflow"`. (The text behind `&&` is a popular trick: a string literal always counts as true, so it changes nothing. But it appears in the message.) In the finished program, there are no variable names any more, no operators, no source text at all. So how can it print them?
 
 No function in the world could do this. It only gets the result, a 0. But `assert` is a macro. It sees the text *before* it becomes a value. And there is a small sign with which it can hold on to it.
 
@@ -59,7 +59,7 @@ apples * 2 + 1 = 15
 (int)sizeof(int) = 4
 ```
 
-A practical helper for searching for mistakes: you see the question and the answer, and write the expression only once.
+A practical helper for searching for mistakes: you see the question and the answer, and write the expression only once. (You could also write `#expression " = %d\n"`: two string literals side by side are joined into one by the compiler.)
 
 Together with a few names that the preprocessor always knows, `assert` is no secret any more:
 
@@ -101,7 +101,7 @@ Why must this be a macro? In a function `check`, `__LINE__` would always be the 
 
 ## ## glues together [Core]
 
-**`a ## b`** joins two tokens into one new one:
+**`a ## b`** joins two pieces (tokens, such as names or numbers) into one new one:
 
 ```c file=paste.c
 #include <stdio.h>
@@ -154,7 +154,7 @@ VERSION
 42
 ```
 
-`TEXT_DIRECT(VERSION)` gives the text "VERSION". Only the detour through a second macro lets `VERSION` become 42 first. You will meet such pairs of macros in every larger project, often with names such as `STR` and `XSTR`. Now you know why there are two of them.
+`TEXT_DIRECT(VERSION)` gives the text "VERSION". In `TEXT(VERSION)`, on the other hand, there is no `#` next to the parameter. There, the normal rule holds: the argument is replaced *first*, so `VERSION` becomes 42. Only then does `TEXT_DIRECT(42)` arise, and from it `"42"`. You will meet such pairs of macros in every larger project, often with names such as `STR` and `XSTR`. Now you know why there are two of them.
 
 ```quiz
 Q: `#define NAME(x) #x`. What is `NAME(1 + 1)`?
@@ -195,7 +195,7 @@ int main(void)
 
 A log with the place, without having to type the place each time. In real projects, there is often a switch in front of it that removes all the calls in the finished product. (How, is shown in [the next chapter](09-12-conditional-compilation.md).)
 
-One detail is annoying. You would like to have the format as a parameter of its own, `#define LOG(format, ...) printf("[log] " format "\n", __VA_ARGS__)`. Then `LOG("start")` becomes `printf("[log] " "start" "\n", )`, with a comma too many. That is an error. There are three ways out: do it as above, with only `...`. Or the extension of GCC, `, ##__VA_ARGS__`, which swallows the comma. Or, since C23, `__VA_OPT__(,) __VA_ARGS__`.
+One detail is annoying. You would like to have the format as a parameter of its own, `#define LOG(format, ...) printf("[log] " format "\n", __VA_ARGS__)`. Then `LOG("start")` becomes `printf("[log] " "start" "\n", )`, with a comma too many. That is an error. The simplest way out: do it as above, with only `...`. In other people's code, you will see two more: `printf(format, ##__VA_ARGS__)`, an extension of GCC in which `##` has a special meaning and swallows the comma if nothing comes after it. And, since C23, `printf(format __VA_OPT__(,) __VA_ARGS__)`: what stands in the brackets of `__VA_OPT__` appears only if there are further arguments.
 
 ## One list, many uses: X-macros [Core]
 
@@ -271,7 +271,7 @@ The list is `FRUITS`, and the stencils are `AS_ENUM` and its siblings.
 :::
 
 ::: in-firmware Error codes from one list
-Devices report errors as numbers: "E17". In the firmware, there is an enum for it. On the display, there should be a text. In the manual, a table. And in the service program on the PC, there is the same list once more. If they are maintained separately, sooner or later E17 means "sensor missing" in one place, and "battery empty" in another. That is why one likes to keep such lists as an X-macro in a file of their own, `errors.def`. The firmware and the PC program include the same file, and even the table for the manual is printed by a small program out of it.
+Devices report errors as numbers: "E17". In the firmware, there is an enum for it. On the display, there should be a text. In the manual, a table. And in the service program on the PC, there is the same list once more. If they are maintained separately, sooner or later E17 means "sensor missing" in one place, and "battery empty" in another. That is why one likes to keep such lists as an X-macro in a file of their own, `errors.def` (how, is shown below). The firmware and the PC program include the same file, and even the table for the manual is printed by a small program out of it.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -333,14 +333,14 @@ comma.c:13:39: error: macro ‘PRINT_TWICE’ passed 2 arguments, but takes just
 
 **Why:** the preprocessor cuts the arguments at the commas. Commas in *round* brackets are protected. But it does not know braces.
 
-**Fixed:** round brackets around it, where that is possible, or a macro with `...`.
+**Fixed:** for a macro that has only one parameter anyway, write `#define PRINT_TWICE(...) __VA_ARGS__; __VA_ARGS__`. Then the commas do not matter. (This example would still not work: two variables `p` in the same block are not allowed. A macro that doubles a declaration is simply a bad idea.)
 
 **How to avoid it:** be suspicious if a message counts arguments that you have not written.
 :::
 
 Some shorter ones:
 
-- **`##` with something that gives no valid token**: `a ## +` is an error.
+- **`##` with something that gives no valid name, number or operator**: `a ## +`. GCC reports an error.
 - **A backslash with a space behind it.** The macro ends there. GCC warns: "backslash and newline separated by space".
 - **`LOG(text)` with a text from the user.** Then `text` is the format, and a `%s` in it is dangerous. Always `LOG("%s", text)`.
 - **Hiding a `return` or `goto` in a macro.** Nobody who reads the call expects the function to end there.

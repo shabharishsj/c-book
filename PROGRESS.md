@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Review 09-11 and 09-12** (drafted, both pass the check), then write 09-13.
+**Review 09-12 and 09-13** (drafted, both pass the check), then write 09-14.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat (v5, 09-99) starts from the solution of 08-99. No warm-up; include true stories.
 
@@ -83,6 +83,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 09-14, left-pad, 22 March 2016: blog.npmjs.org/post/141577284765/kik-left-pad-and-npm, en.wikipedia.org/wiki/Npm_left-pad_incident
+- 09-13, Parnas, On the Criteria To Be Used in Decomposing Systems into Modules, December 1972: cse.sc.edu/~mgv/csce330f24/ParnasCriteria.pdf
 - 09-12, CONFIG_CPU_HOTPLUG in place of CONFIG_HOTPLUG_CPU: blog.linuxplumbersconf.org/2014/ocw/system/presentations/1863/original/rothberg.pdf, www4.cs.fau.de/Publications/2010/sincero_tartler_eurosys-life.pdf
 - 09-11, X macros from the 1960s: drdobbs.com/the-new-c-x-macros/184401387
 - 09-10, Bournegol and the obfuscated C contest: research.swtch.com/shmacro, en.wikipedia.org/wiki/Bourne_shell, tuhs.org/pipermail/tuhs/2022-February/025450.html
@@ -614,7 +616,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 09-09-sharing-names-between-files | Sharing names between files | reviewed
   - Note: Teach full linkage together with multiple files.
 - 09-10-macros | Macros | reviewed
-- 09-11-clever-macros | Clever macros | todo
+- 09-11-clever-macros | Clever macros | reviewed
 - 09-12-conditional-compilation | Conditional compilation | todo
 - 09-13-designing-modules | Designing modules | todo
 - 09-14-making-libraries | Making libraries | todo

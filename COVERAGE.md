@@ -386,9 +386,9 @@ Before finishing a chapter, check its text against its lines here and update the
 09-10 | reviewed | do { } while (0)
 09-10 | reviewed | #undef
 09-10 | reviewed | macro vs function
-09-11 | todo | # and ## operators
-09-11 | todo | variadic macros
-09-11 | todo | X-macros
+09-11 | reviewed | # and ## operators
+09-11 | reviewed | variadic macros
+09-11 | reviewed | X-macros
 09-12 | todo | conditional compilation
 09-12 | todo | #error
 09-12 | todo | #line

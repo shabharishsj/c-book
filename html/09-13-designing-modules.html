@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Designing modules - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="09-13" data-slug="09-13-designing-modules">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 9: Larger programs and how they are built <i>/</i> <b>Designing modules</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 09-13</p>
+<h1>Designing modules</h1>
+<p>A weather station. Two teams have split the same program into files. This is the first division:</p>
+<ul>
+<li><code class="whole">input.c</code>: all functions that read something</li>
+<li><code class="whole">calculate.c</code>: all functions that calculate something</li>
+<li><code class="whole">output.c</code>: all functions that print something</li>
+<li><code class="whole">globals.h</code>: the variables that everybody needs</li>
+</ul>
+<p>And this is the second one:</p>
+<ul>
+<li><code class="whole">sensor.c</code>: everything about the sensor</li>
+<li><code class="whole">history.c</code>: everything about the stored values</li>
+<li><code class="whole">display.c</code>: everything about the display</li>
+</ul>
+<p>Both work. Both have about the same number of files. Now the boss comes in: &quot;The new sensor delivers the temperature in Fahrenheit, and as text.&quot; How many files does the first team have to touch? And the second one?</p>
+<p>The first division follows the <em>steps</em> of the program. A new sensor changes how one reads, how one converts, and what is in the global variables: three files, perhaps all four. The second one follows the <em>things</em> and their secrets. What the sensor delivers is known only to <code class="whole">sensor.c</code>. One file.</p>
+<p>No compiler reports a bad division. You only notice it when something changes. And something always changes.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Judge a division into modules by two questions</li>
+<li>Write a header file that is easy to use and hard to misuse</li>
+<li>Decide who owns the memory, and say it in the interface</li>
+<li>Recognise when a module should be split, or two should be joined</li>
+</ul>
+</section>
+
+<h2 id="two-questions">Two questions</h2>
+<p><strong>How much do the parts of a module belong together?</strong> This is called <strong>cohesion</strong>. A module with high cohesion can be described in one sentence without &quot;and&quot;: &quot;keeps the last twelve readings&quot;. A module <code class="whole">utils.c</code> with a random number, a date conversion and a sorting function has none.</p>
+<p><strong>How much does a module have to know about others?</strong> This is called <strong>coupling</strong>. Low coupling: <code class="whole">display.c</code> gets a number and shows it. High coupling: <code class="whole">display.c</code> reads the global variable of the sensor, and knows that -999 means &quot;broken&quot;.</p>
+<p>The goal is always the same: <strong>high cohesion, low coupling.</strong> What belongs together is close together. What is apart knows as little as possible about each other.</p>
+<p>There is a simple test for it. Ask for each decision in your program that could <em>change</em>: how many files must I touch?</p>
+<table>
+<thead>
+<tr>
+  <th>What changes</th>
+  <th>How many files should it be?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>a different sensor</td>
+  <td>1: <code class="whole">sensor.c</code></td>
+</tr>
+<tr>
+  <td>48 stored values in place of 12</td>
+  <td>1: <code class="whole">history.c</code></td>
+</tr>
+<tr>
+  <td>readings in a file in place of an array</td>
+  <td>1: <code class="whole">history.c</code></td>
+</tr>
+<tr>
+  <td>the display gets a second line</td>
+  <td>1: <code class="whole">display.c</code></td>
+</tr>
+<tr>
+  <td>a completely new function for the user</td>
+  <td>the new file, and the place that calls it</td>
+</tr>
+</tbody>
+</table>
+<p>So one does not cut along the steps of the program, but <strong>around the secrets</strong>. Each module has <em>one</em> decision that is nobody else's business. This is called <strong>information hiding</strong>, and you know the means for it already: <code class="whole">static</code>, opaque types, and a header file that says only what is necessary.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The kitchen appliances</span></p><p>A toaster has a lever and a dial. How it heats inside, you do not know, and you do not have to. If you buy a new one, the bread stays the same, and so do the table and the plug.</p>
+<p>Now imagine an appliance in which the toaster, the coffee machine and the light share one common heating wire. As long as everything works, it is even cheaper. But if you want to have a different toaster, you must rebuild the kitchen.</p>
+<p>The lever, the dial and the plug are the interface. The heating wire is the secret.</p>
+<p><strong>Where this breaks down:</strong> an appliance that you buy is finished. Your modules, you build yourself, and you may shift the border between them as long as nobody else uses them.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A module <code class="whole">tools.c</code> contains a function for dates, one for sorting and one for the LED. What is wrong with it?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It is too small</span><span class="fb" hidden>The size is not the problem.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>It has no cohesion: the parts have nothing to do with each other</span><span class="fb" hidden>Yes. Everybody who needs one of them depends on all.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It should have global variables</span><span class="fb" hidden>They would only make it worse.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>One sentence without &quot;and&quot; is not possible here.</p></details></fieldset>
+
+<h2 id="a-good-interface">A good interface</h2>
+<p>The header file is the contract with your users (most of the time, this is you, in half a year). Here is one for the stored values:</p>
+
+<figure class="code"><figcaption><span class="file">history.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> HISTORY_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> HISTORY_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Remembers the last HISTORY_SIZE readings.</span>
+</span><span class="ln" data-n="7"><span class="t-com">   Create it with {0}. Do not touch the members. */</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">enum</span> { HISTORY_SIZE = <span class="t-num">4</span> };
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">struct</span> history {
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> values[HISTORY_SIZE];
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> added;
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-com">/* Stores a value. If the history is full, the oldest one is forgotten. */</span>
+</span><span class="ln" data-n="17"><span class="t-key">void</span> <span class="t-fn">history_add</span>(<span class="t-key">struct</span> history *h, <span class="t-key">int</span> value);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-com">/* How many readings are stored? From 0 to HISTORY_SIZE. */</span>
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">history_count</span>(<span class="t-key">const</span> <span class="t-key">struct</span> history *h);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-com">/* Average of the stored readings, rounded towards zero.</span>
+</span><span class="ln" data-n="23"><span class="t-com">   Returns false, and does not touch *average, if there are none. */</span>
+</span><span class="ln" data-n="24"><span class="t-key">bool</span> <span class="t-fn">history_average</span>(<span class="t-key">const</span> <span class="t-key">struct</span> history *h, <span class="t-key">int</span> *average);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">history.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;history.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">void</span> <span class="t-fn">history_add</span>(<span class="t-key">struct</span> history *h, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    h-&gt;values[h-&gt;added % HISTORY_SIZE] = value;
+</span><span class="ln" data-n="6">    h-&gt;added++;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">history_count</span>(<span class="t-key">const</span> <span class="t-key">struct</span> history *h)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> h-&gt;added &lt; HISTORY_SIZE ? h-&gt;added : HISTORY_SIZE;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">bool</span> <span class="t-fn">history_average</span>(<span class="t-key">const</span> <span class="t-key">struct</span> history *h, <span class="t-key">int</span> *average)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">int</span> count = <span class="t-fn">history_count</span>(h);
+</span><span class="ln" data-n="17">    <span class="t-key">long</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (count == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="20">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="23">        sum += h-&gt;values[i];
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    *average = (<span class="t-key">int</span>)(sum / count);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre></figure>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">station.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;history.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">struct</span> history inside = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> average = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (!<span class="t-fn">history_average</span>(&amp;inside, &amp;average)) {
+</span><span class="ln" data-n="10">        <span class="t-fn">printf</span>(<span class="t-str">&quot;no readings yet\n&quot;</span>);
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">for</span> (<span class="t-key">int</span> t = <span class="t-num">200</span>; t &lt;= <span class="t-num">250</span>; t += <span class="t-num">10</span>) {
+</span><span class="ln" data-n="13">        <span class="t-fn">history_add</span>(&amp;inside, t);
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (<span class="t-fn">history_average</span>(&amp;inside, &amp;average)) {
+</span><span class="ln" data-n="16">        <span class="t-fn">printf</span>(<span class="t-str">&quot;average of %d readings: %d\n&quot;</span>, <span class="t-fn">history_count</span>(&amp;inside), average);
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic station.c history.c -o station</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic station.c history.c -o station">Copy</button></div><div class="cmd"><code>./station</code><button type="button" class="copy" data-copy="./station">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>no readings yet
+average of 4 readings: 235</samp></pre></figure></div></div></div>
+<p>What makes it good?</p>
+<ol>
+<li><strong>One prefix for all names.</strong> <code class="whole">history_add</code>, <code class="whole">history_count</code>. One sees at once where something belongs, and nothing collides.</li>
+<li><strong>The thing itself is the first parameter.</strong> So there can be two histories, one for inside and one for outside.</li>
+<li><strong>It says what happens in the special case.</strong> Empty? Full? This is in the comment, and not only in the code.</li>
+<li><strong>A failure cannot be overlooked.</strong> <code class="whole">history_average</code> hands back a <code class="whole">bool</code>. If it returned 0 for &quot;no values&quot;, nobody could tell it from a real average of 0.</li>
+<li><strong><code class="whole">const</code> where nothing is changed.</strong> The reader need not look it up.</li>
+<li><strong>It is small.</strong> Three functions. There is no <code class="whole">history_get_added</code> &quot;just in case&quot;.</li>
+</ol>
+<p>And one point where one could argue: the structure is open. That is a decision. As an opaque type, nobody could touch the members, but one would need <code class="whole">malloc</code>. For a small program, the sentence &quot;do not touch the members&quot; is enough.</p>
+
+<h2 id="hard-to-misuse">Hard to misuse</h2>
+<p>A good interface makes the right thing easy, and the wrong thing difficult. A few examples:</p>
+<table>
+<thead>
+<tr>
+  <th>Easy to misuse</th>
+  <th>Better</th>
+  <th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>void set_time(int, int, int);</code></td>
+  <td><code>void set_time(struct time t);</code></td>
+  <td>nobody can swap hour and minute without noticing</td>
+</tr>
+<tr>
+  <td><code class="whole">open(name, true, false)</code></td>
+  <td><code class="whole">open(name, OPEN_READ)</code></td>
+  <td>one can read the call</td>
+</tr>
+<tr>
+  <td><code class="whole">int get_level(void);</code> returns -1 for an error</td>
+  <td><code>bool get_level(int *level);</code></td>
+  <td>-1 could be a real value one day</td>
+</tr>
+<tr>
+  <td><code class="whole">char *name(void);</code></td>
+  <td><code class="whole">const char *name(void);</code>, with &quot;do not free&quot;</td>
+  <td>it is clear to whom it belongs</td>
+</tr>
+<tr>
+  <td>first <code class="whole">init</code>, then <code class="whole">start</code>, then <code class="whole">set_speed</code>, in this order</td>
+  <td>one function <code class="whole">motor_new(speed)</code></td>
+  <td>there is no wrong order any more</td>
+</tr>
+</tbody>
+</table>
+<p>And always say <strong>who owns the memory</strong>. There are only three possibilities, and each has its usual sentence:</p>
+<ul>
+<li>&quot;The caller must free the result with <code class="whole">free</code>.&quot; (handed over)</li>
+<li>&quot;The result is valid until the next call.&quot; or &quot;... as long as the list exists.&quot; (only borrowed)</li>
+<li>&quot;The caller provides the buffer.&quot; (<code>size_t f(char *buffer, size_t size)</code>)</li>
+</ul>
+<p>The third one is the most robust, and the most popular in firmware: nobody has to free anything.</p>
+
+<h2 id="where-do-i-cut">Where do I cut?</h2>
+<p>Nobody finds the right division at the first attempt. Begin with <em>one</em> file. If it becomes confusing, look for groups:</p>
+<ul>
+<li><strong>Same prefix?</strong> If six functions begin with <code class="whole">history_</code>, they want to move out.</li>
+<li><strong>Same variables?</strong> Functions that use the same <code class="whole">static</code> variable belong together, and nobody else to them.</li>
+<li><strong>Same reason for a change?</strong> What always has to be changed at the same time belongs into one file.</li>
+</ul>
+<p>The other way round, there are signs of a <em>bad</em> cut:</p>
+<ul>
+<li>A change always affects two files at the same time. → Perhaps they are one module.</li>
+<li>A module hands over so many details to another that both have to know everything. → The border is in the wrong place.</li>
+<li>Two header files include each other. → Something that both need is missing as a third module.</li>
+<li>You cannot test it without starting the whole program. → Too much coupling.</li>
+</ul>
+
+<figure class="diagram flow" role="img" aria-label="Can you say in one sentence without and what the module does? If no, split it. If yes: does a typical change affect only this file? If no, move the border. If yes, leave it as it is."><div aria-hidden="true"><div class="flow-row"><span class="node ask">one sentence without &quot;and&quot;?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">split it</span></div><div class="flow-row"><span class="node ask">one sentence without &quot;and&quot;?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node ask">does a typical change touch only this file?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">move the border</span></div><div class="flow-row"><span class="node ask">does a typical change touch only this file?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">leave it as it is</span></div></div></figure>
+<p><strong>A function pointer reverses the direction.</strong> Sometimes, a lower module has to tell an upper one something: &quot;a key was pressed&quot;. It must not include the header of the upper one, otherwise there is a circle. So it accepts a function: <code>void keyboard_on_press(void (*handler)(char key));</code>. It then calls &quot;something&quot;, without knowing what. You know this from <a href="06-08-function-pointers.html">Function pointers</a>.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Test it without hardware</span></p><p>In firmware, a good division pays off twice. If the calculations are in modules that know nothing about any register, you can translate and test them <em>on your PC</em>, in a second, with a debugger and sanitizers. Only the thin lowest layer, the drivers, needs the real board. A project in which a register is accessed in the middle of the control logic can only be tested by somebody standing beside the device with a thermometer.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">A module that everybody depends on</span></p><p>It begins harmlessly: <code class="whole">common.h</code>, with two constants. A year later, it contains 80 declarations, and every file includes it.</p>
+<p><strong>What you see:</strong> each change to it costs the translation of the whole program. And nobody dares to delete anything in it.</p>
+<p><strong>Why:</strong> &quot;common&quot; is not a topic. Everything fits into it.</p>
+<p><strong>Fixed:</strong> split it by topics. Constants belong to the module whose secret they are. What is really used everywhere is surprisingly little.</p>
+<p><strong>How to avoid it:</strong> no files with the names <code class="whole">common</code>, <code class="whole">utils</code>, <code class="whole">helpers</code>, <code class="whole">misc</code>. If you cannot think of a better name, you do not know yet what the module is supposed to be.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Asking for the inside in place of giving a task</span></p><div class="pair"><div><figure class="code"><figcaption><span class="file">ask.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> tank {
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> litres;
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> capacity;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* the user has to know how a tank works */</span>
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">fill_by_asking</span>(<span class="t-key">struct</span> tank *t, <span class="t-key">int</span> amount)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (t-&gt;litres + amount &lt;= t-&gt;capacity) {
+</span><span class="ln" data-n="12">        t-&gt;litres += amount;
+</span><span class="ln" data-n="13">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="14">        t-&gt;litres = t-&gt;capacity;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-com">/* the tank knows it itself: hands back how much was taken */</span>
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">tank_fill</span>(<span class="t-key">struct</span> tank *t, <span class="t-key">int</span> amount)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">int</span> room = t-&gt;capacity - t-&gt;litres;
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> taken = amount &lt; room ? amount : room;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    t-&gt;litres += taken;
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> taken;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-key">struct</span> tank a = {.litres = <span class="t-num">90</span>, .capacity = <span class="t-num">100</span>};
+</span><span class="ln" data-n="31">    <span class="t-key">struct</span> tank b = a;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-fn">fill_by_asking</span>(&amp;a, <span class="t-num">30</span>);
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, a.litres);
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-key">int</span> taken = <span class="t-fn">tank_fill</span>(&amp;b, <span class="t-num">30</span>);
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d taken, %d\n&quot;</span>, taken, b.litres);
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="40">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ask.c -o ask</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ask.c -o ask">Copy</button></div><div class="cmd"><code>./ask</code><button type="button" class="copy" data-copy="./ask">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>100
+10 taken, 100</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> both work.</p>
+<p><strong>Why it is a problem:</strong> the first form will appear at every place in which somebody fills a tank. If a safety limit of 95 percent is added one day, you must find all of them.</p>
+<p><strong>Fixed:</strong> a function that does the <em>whole</em> task, and says what came of it.</p>
+<p><strong>How to avoid it:</strong> if you write <code>if (thing-&gt;x ...) thing-&gt;y = ...</code> outside of the module of <code class="whole">thing</code>, a function is missing there.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>Dividing by kinds of code</strong>: <code class="whole">structs.h</code>, <code class="whole">enums.h</code>, <code class="whole">functions.c</code>. Then every topic is in every file.</li>
+<li><strong>Too many tiny modules.</strong> A file with one function of three lines is only a burden.</li>
+<li><strong>Planning for everything.</strong> Parameters and functions &quot;for later&quot; are hardly ever the ones that one needs later. They have to be tested and explained all the same.</li>
+<li><strong><code class="whole">printf</code> in the depths.</strong> A module that calculates should not print anything. It hands back a result, and the caller decides.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>How large should a module be?</strong> Often from 100 to 500 lines. But the topic counts, and not the number.</p>
+<p><strong>May a module consist of several <code class="whole">.c</code> files?</strong> Yes, if it becomes large. Then it has a public header file and an internal one. You have seen this in <a href="09-08-headers-in-bigger-programs.html">Headers in bigger programs</a>.</p>
+<p><strong>And if I notice later that I have cut wrongly?</strong> Then move the border. As long as the header file is only used by you, this is a matter of an hour, and the tests tell you whether everything still works.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Write the call first</span></p><p>Before you write a module, write a piece of the program that <em>uses</em> it, as if it already existed. Is the call easy to read? Does one have to know something that one should not need to know? You find mistakes in an interface most quickly by trying to use it, and at this moment, a correction does not cost anything.</p>
+</section>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">The same program, divided twice</span></p><p>In December 1972, David Parnas published a paper with only six pages. In it, he took a small program that sorts lines of text into an index, and divided it into modules twice.</p>
+<p>The first way was the one that every programmer would have chosen at that time. One draws the flow chart: read in, shift, sort, print. Each box becomes a module. The second way looked strange. Each module got <em>one design decision</em> that it kept secret from the others: how are the lines stored? When are they sorted?</p>
+<p>Then he asked the question from the beginning of this chapter: what happens if something changes? If the lines are no longer in the main memory, for example? With the first division, he had to touch <em>every</em> module. With the second one, only one.</p>
+<p>Parnas wrote that it is almost always wrong to begin with a flow chart. That was a provocation, because this was exactly what one was teaching everywhere. Today, the idea is called &quot;information hiding&quot;, and it is contained in every modern programming language, and in every good header file. The six pages are still worth reading.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="changing-an-interface-that-others-use">Changing an interface that others use</h2><span class="tag">Deeper</span></summary><p>As long as only you use a module, you may change everything. As soon as others do, every line of the header file is a promise. There are changes that do not hurt anybody, and others that break programs:</p>
+<table>
+<thead>
+<tr>
+  <th>Change</th>
+  <th>Do users notice it?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>a new function</td>
+  <td>no</td>
+</tr>
+<tr>
+  <td>make a function faster or repair it</td>
+  <td>no (unless somebody relied on the mistake)</td>
+</tr>
+<tr>
+  <td>a new member at the end of an <em>open</em> structure</td>
+  <td>everything must be translated again</td>
+</tr>
+<tr>
+  <td>the same in an <em>opaque</em> structure</td>
+  <td>no</td>
+</tr>
+<tr>
+  <td>one more parameter</td>
+  <td>no program can be translated any more</td>
+</tr>
+<tr>
+  <td>the same prototype with a different meaning</td>
+  <td>nobody notices it, and everything calculates wrongly: the worst case</td>
+</tr>
+</tbody>
+</table>
+<p>If you must change the meaning, change the <em>name</em> as well: <code class="whole">history_average_rounded</code>. Then everybody who uses the old one gets an error, and not a wrong result.</p>
+<p>Many projects use version numbers with three parts for it, as in 2.4.1. The last number: only repairs. The middle one: something was added. The first one: something has changed, and you must adapt your program. This is called <em>semantic versioning</em>.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><p>The C standard knows no modules. It only knows translation units and linkage. What this chapter says about them is experience, and not a rule of the language. Some things that the standard library itself shows, for better and for worse:</p>
+<ul>
+<li><code class="whole">FILE *</code> is an excellent opaque type. It has been working for more than forty years, on all systems.</li>
+<li><code class="whole">strtok</code> keeps a secret <em>state</em> in a <code class="whole">static</code> variable. That is why one cannot cut two texts at the same time. POSIX had to add <code class="whole">strtok_r</code>, with the state as a parameter.</li>
+<li><code>fgets(buffer, size, file)</code> has the file at the end, and <code class="whole">fprintf(file, ...)</code> at the beginning. Nobody can remember this.</li>
+<li><code class="whole">gets(buffer)</code> had no parameter for the size. It could not be used safely by anybody, and was the only function ever to be removed from the library (C11).</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/09-13/</code>, and check them from there with
+<code>python3 ../../tools/try.py 09-13 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>A module with one secret variable. What does the program print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-com">/* --- the module --- */</span>
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> current = <span class="t-num">1</span>;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">sequence_next</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> result = current;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    current *= <span class="t-num">2</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-com">/* --- the user --- */</span>
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> a = <span class="t-fn">sequence_next</span>();
+</span><span class="ln" data-n="18">    <span class="t-key">int</span> b = <span class="t-fn">sequence_next</span>();
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, a, b);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-com">/* a second sequence, please */</span>
+</span><span class="ln" data-n="23">    <span class="t-key">int</span> c = <span class="t-fn">sequence_next</span>();
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, c);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 2
+4</samp></pre></figure></details></section></div></div></div>
+<p>The user wanted a second sequence that begins at 1 again. Save it as <code class="whole">ex1.c</code>, and change the module so that there can be any number of sequences: with a <code class="whole">struct sequence</code>, whose address is the first parameter. The last line should be 1.</p>
+
+<details class="hint"><summary>Hint</summary><p>Which design mistake is this? You have read about it with <code class="whole">strtok</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code>struct sequence { int current; };</code> and <code>struct sequence first = {1};</code></p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-com">/* --- the module --- */</span>
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> sequence {
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> current;                <span class="t-com">/* begin with 1 */</span>
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">sequence_next</span>(<span class="t-key">struct</span> sequence *s)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> result = s-&gt;current;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    s-&gt;current *= <span class="t-num">2</span>;
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-com">/* --- the user --- */</span>
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">struct</span> sequence first = {<span class="t-num">1</span>};
+</span><span class="ln" data-n="20">    <span class="t-key">struct</span> sequence second = {<span class="t-num">1</span>};
+</span><span class="ln" data-n="21">    <span class="t-key">int</span> a = <span class="t-fn">sequence_next</span>(&amp;first);
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> b = <span class="t-fn">sequence_next</span>(&amp;first);
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, a, b);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">int</span> c = <span class="t-fn">sequence_next</span>(&amp;second);
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, c);
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 2
+1</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/09-13/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-13 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-13 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-13#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the module from its header</span></h3><p>The header file is the contract. Write <code class="whole">stock.c</code> so that it is fulfilled, special cases included. Work in the folder <code class="whole">ex2</code>, with <code class="whole">main.c</code>, <code class="whole">stock.h</code> and <code class="whole">stock.c</code>. (Write <code class="whole">#include &quot;stock.h&quot;</code>.)</p>
+
+<figure class="code"><figcaption><span class="file">ex2-stock.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> STOCK_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> STOCK_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* The stock of one article. Create it with {0}. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> stock {
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> pieces;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> reserved;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* Adds pieces. A negative number is ignored. */</span>
+</span><span class="ln" data-n="13"><span class="t-key">void</span> <span class="t-fn">stock_deliver</span>(<span class="t-key">struct</span> stock *s, <span class="t-key">int</span> pieces);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-com">/* Reserves pieces for a customer. Returns false, and changes nothing,</span>
+</span><span class="ln" data-n="16"><span class="t-com">   if fewer are free, or if the number is not positive. */</span>
+</span><span class="ln" data-n="17"><span class="t-key">bool</span> <span class="t-fn">stock_reserve</span>(<span class="t-key">struct</span> stock *s, <span class="t-key">int</span> pieces);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-com">/* Hands out up to pieces of the reserved ones. Returns how many it was. */</span>
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">stock_ship</span>(<span class="t-key">struct</span> stock *s, <span class="t-key">int</span> pieces);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-com">/* Pieces that are neither reserved nor shipped. */</span>
+</span><span class="ln" data-n="23"><span class="t-key">int</span> <span class="t-fn">stock_free</span>(<span class="t-key">const</span> <span class="t-key">struct</span> stock *s);
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;ex2-stock.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">struct</span> stock s = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">assert</span>(!<span class="t-fn">stock_reserve</span>(&amp;s, <span class="t-num">1</span>));
+</span><span class="ln" data-n="10">    <span class="t-fn">stock_deliver</span>(&amp;s, <span class="t-num">10</span>);
+</span><span class="ln" data-n="11">    <span class="t-fn">stock_deliver</span>(&amp;s, -<span class="t-num">5</span>);
+</span><span class="ln" data-n="12">    <span class="t-fn">assert</span>(<span class="t-fn">stock_free</span>(&amp;s) == <span class="t-num">10</span>);
+</span><span class="ln" data-n="13">    <span class="t-fn">assert</span>(<span class="t-fn">stock_reserve</span>(&amp;s, <span class="t-num">7</span>) &amp;&amp; <span class="t-fn">stock_free</span>(&amp;s) == <span class="t-num">3</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">assert</span>(!<span class="t-fn">stock_reserve</span>(&amp;s, <span class="t-num">4</span>) &amp;&amp; !<span class="t-fn">stock_reserve</span>(&amp;s, <span class="t-num">0</span>));
+</span><span class="ln" data-n="15">    <span class="t-fn">assert</span>(<span class="t-fn">stock_free</span>(&amp;s) == <span class="t-num">3</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">assert</span>(<span class="t-fn">stock_ship</span>(&amp;s, <span class="t-num">5</span>) == <span class="t-num">5</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">assert</span>(<span class="t-fn">stock_ship</span>(&amp;s, <span class="t-num">5</span>) == <span class="t-num">2</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">assert</span>(<span class="t-fn">stock_ship</span>(&amp;s, -<span class="t-num">1</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">assert</span>(s.pieces == <span class="t-num">3</span> &amp;&amp; <span class="t-fn">stock_free</span>(&amp;s) == <span class="t-num">3</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c ex2-stock.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c ex2-stock.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>All tests passed.</samp></pre></figure></div></div></div>
+<details class="hint"><summary>Hint</summary><p>Which rule always holds between the two members? <code class="whole">reserved</code> is never larger than <code class="whole">pieces</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>When shipping, both numbers become smaller.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="code"><figcaption><span class="file">ex2-stock.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;ex2-stock.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">void</span> <span class="t-fn">stock_deliver</span>(<span class="t-key">struct</span> stock *s, <span class="t-key">int</span> pieces)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">if</span> (pieces &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="6">        s-&gt;pieces += pieces;
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">bool</span> <span class="t-fn">stock_reserve</span>(<span class="t-key">struct</span> stock *s, <span class="t-key">int</span> pieces)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (pieces &lt;= <span class="t-num">0</span> || pieces &gt; <span class="t-fn">stock_free</span>(s)) {
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    s-&gt;reserved += pieces;
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">stock_ship</span>(<span class="t-key">struct</span> stock *s, <span class="t-key">int</span> pieces)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">int</span> shipped = pieces &lt; s-&gt;reserved ? pieces : s-&gt;reserved;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (shipped &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    s-&gt;pieces -= shipped;
+</span><span class="ln" data-n="27">    s-&gt;reserved -= shipped;
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> shipped;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">int</span> <span class="t-fn">stock_free</span>(<span class="t-key">const</span> <span class="t-key">struct</span> stock *s)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> s-&gt;pieces - s-&gt;reserved;
+</span><span class="ln" data-n="34">}
+</span></code></pre></figure></details></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the interface</span></h3><p>This module works, but its interface invites mistakes. The user has fallen into three traps. Change the <em>interface</em> so that these mistakes are no longer possible, and <code class="whole">main</code> accordingly. The program should print <code class="whole">12:30</code>, <code class="whole">no alarm</code>, <code class="whole">alarm 07:00</code>. Save everything in one file, <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> alarm_hour = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> alarm_minute;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* minute, hour */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">clock_print</span>(<span class="t-key">int</span> minute, <span class="t-key">int</span> hour)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%02d:%02d\n&quot;</span>, hour, minute);
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">alarm_set</span>(<span class="t-key">int</span> hour, <span class="t-key">int</span> minute)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    alarm_hour = hour;
+</span><span class="ln" data-n="15">    alarm_minute = minute;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-com">/* Returns the hour. Minutes are in *minute. If there is no alarm, -1. */</span>
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">alarm_get</span>(<span class="t-key">int</span> *minute)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    *minute = alarm_minute;
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> alarm_hour;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">int</span> minute = <span class="t-num">0</span>;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-fn">clock_print</span>(<span class="t-num">12</span>, <span class="t-num">30</span>);
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">int</span> hour = <span class="t-fn">alarm_get</span>(&amp;minute);
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;alarm &quot;</span>);
+</span><span class="ln" data-n="34">    <span class="t-fn">clock_print</span>(hour, minute);
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-fn">alarm_set</span>(<span class="t-num">7</span>, <span class="t-num">0</span>);
+</span><span class="ln" data-n="37">    hour = <span class="t-fn">alarm_get</span>(&amp;minute);
+</span><span class="ln" data-n="38">    <span class="t-fn">printf</span>(<span class="t-str">&quot;alarm &quot;</span>);
+</span><span class="ln" data-n="39">    <span class="t-fn">clock_print</span>(hour, minute);
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="41">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>A type <code>struct time { int hour; int minute; };</code> solves the confusion about the order everywhere.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code>bool alarm_get(struct time *t)</code>: <code class="whole">false</code> means that there is none. Then nobody can overlook the special case.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> time {
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> hour;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> minute;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">struct</span> time alarm_time;
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">bool</span> alarm_active;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">time_print</span>(<span class="t-key">struct</span> time t)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%02d:%02d\n&quot;</span>, t.hour, t.minute);
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">alarm_set</span>(<span class="t-key">struct</span> time t)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    alarm_time = t;
+</span><span class="ln" data-n="20">    alarm_active = <span class="t-key">true</span>;
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-com">/* Returns false, and does not touch *t, if no alarm is set. */</span>
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">alarm_get</span>(<span class="t-key">struct</span> time *t)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (!alarm_active) {
+</span><span class="ln" data-n="27">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    *t = alarm_time;
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">alarm_print</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">struct</span> time t = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-key">if</span> (<span class="t-fn">alarm_get</span>(&amp;t)) {
+</span><span class="ln" data-n="38">        <span class="t-fn">printf</span>(<span class="t-str">&quot;alarm &quot;</span>);
+</span><span class="ln" data-n="39">        <span class="t-fn">time_print</span>(t);
+</span><span class="ln" data-n="40">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="41">        <span class="t-fn">printf</span>(<span class="t-str">&quot;no alarm\n&quot;</span>);
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    <span class="t-fn">time_print</span>((<span class="t-key">struct</span> time){.hour = <span class="t-num">12</span>, .minute = <span class="t-num">30</span>});
+</span><span class="ln" data-n="48">    <span class="t-fn">alarm_print</span>();
+</span><span class="ln" data-n="49">    <span class="t-fn">alarm_set</span>((<span class="t-key">struct</span> time){.hour = <span class="t-num">7</span>});
+</span><span class="ln" data-n="50">    <span class="t-fn">alarm_print</span>();
+</span><span class="ln" data-n="51">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="52">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>12:30
+no alarm
+alarm 07:00</samp></pre></figure></div></div></div>
+<p>The old interface had everything that makes trouble: two different orders of the same parameters, a special value in place of an answer, and results through two channels.</p>
+</details><p>Save your program as <code>my-work/09-13/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-13 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-13 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-13#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Divide this program into modules. It reads the prices of articles, and prints a bill. At the moment, everything is in one function, and three decisions are mixed: how the articles are stored, how the discount is calculated, and what the bill looks like.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex4-before.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">char</span> names[<span class="t-num">20</span>][<span class="t-num">32</span>];
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> cents[<span class="t-num">20</span>];
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> pieces[<span class="t-num">20</span>];
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">long</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">while</span> (n &lt; <span class="t-num">20</span> &amp;&amp; <span class="t-fn">scanf</span>(<span class="t-str">&quot;%31s %d %d&quot;</span>, names[n], &amp;cents[n], &amp;pieces[n]) == <span class="t-num">3</span>) {
+</span><span class="ln" data-n="12">        n++;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; n; i++) {
+</span><span class="ln" data-n="15">        <span class="t-key">long</span> price = (<span class="t-key">long</span>)cents[i] * pieces[i];
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">        <span class="t-key">if</span> (pieces[i] &gt;= <span class="t-num">10</span>) {
+</span><span class="ln" data-n="18">            price = price * <span class="t-num">90</span> / <span class="t-num">100</span>;
+</span><span class="ln" data-n="19">        }
+</span><span class="ln" data-n="20">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%-10s %3d %8ld.%02ld\n&quot;</span>, names[i], pieces[i], price / <span class="t-num">100</span>, price % <span class="t-num">100</span>);
+</span><span class="ln" data-n="21">        total += price;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%-14s %8ld.%02ld\n&quot;</span>, <span class="t-str">&quot;total&quot;</span>, total / <span class="t-num">100</span>, total % <span class="t-num">100</span>);
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4-before.c -o ex4-before</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4-before.c -o ex4-before">Copy</button></div><div class="cmd"><code>./ex4-before</code><button type="button" class="copy" data-copy="./ex4-before">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>lamp 2500 2
+bulb 300 10
+lamp         2       50.00
+bulb        10       27.00
+total                77.00</samp></pre></figure></div></div></div>
+<p>Write, in the folder <code class="whole">ex4</code>:</p>
+<ul>
+<li><code class="whole">article.h</code>, <code class="whole">article.c</code>: the type for an article, <code class="whole">article_read</code>, and <code class="whole">article_price</code> (with the discount)</li>
+<li><code class="whole">bill.h</code>, <code class="whole">bill.c</code>: prints a bill for an array of articles. It knows nothing about the discount.</li>
+<li><code class="whole">main.c</code>: as short as possible</li>
+</ul>
+<p>The output must stay the same.</p>
+
+<details class="hint"><summary>Hint</summary><p><code>bool article_read(struct article *a)</code>, <code>long article_price(const struct article *a)</code>, <code>void bill_print(const struct article *articles, size_t count)</code></p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Check with the question from this chapter: if the discount begins at 20 pieces from tomorrow on, how many files must be touched? And if the bill gets a heading?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><p><code class="whole">article.h</code>:</p>
+
+<figure class="code"><figcaption><span class="file">ex4-article.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> ARTICLE_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> ARTICLE_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> article {
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> name[<span class="t-num">32</span>];
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> cents;                  <span class="t-com">/* for one piece */</span>
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> pieces;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* Reads &quot;name cents pieces&quot;. Returns false at the end of the input. */</span>
+</span><span class="ln" data-n="13"><span class="t-key">bool</span> <span class="t-fn">article_read</span>(<span class="t-key">struct</span> article *a);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-com">/* In cents, for all pieces, with the discount for large numbers. */</span>
+</span><span class="ln" data-n="16"><span class="t-key">long</span> <span class="t-fn">article_price</span>(<span class="t-key">const</span> <span class="t-key">struct</span> article *a);
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p><code class="whole">article.c</code>:</p>
+
+<figure class="code"><figcaption><span class="file">ex4-article.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;ex4-article.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { DISCOUNT_FROM = <span class="t-num">10</span>, DISCOUNT_PERCENT = <span class="t-num">10</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">bool</span> <span class="t-fn">article_read</span>(<span class="t-key">struct</span> article *a)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-fn">scanf</span>(<span class="t-str">&quot;%31s %d %d&quot;</span>, a-&gt;name, &amp;a-&gt;cents, &amp;a-&gt;pieces) == <span class="t-num">3</span>;
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">long</span> <span class="t-fn">article_price</span>(<span class="t-key">const</span> <span class="t-key">struct</span> article *a)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">long</span> price = (<span class="t-key">long</span>)a-&gt;cents * a-&gt;pieces;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (a-&gt;pieces &gt;= DISCOUNT_FROM) {
+</span><span class="ln" data-n="17">        price = price * (<span class="t-num">100</span> - DISCOUNT_PERCENT) / <span class="t-num">100</span>;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> price;
+</span><span class="ln" data-n="20">}
+</span></code></pre></figure>
+<p><code class="whole">bill.h</code>:</p>
+
+<figure class="code"><figcaption><span class="file">ex4-bill.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> BILL_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> BILL_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> article;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">bill_print</span>(<span class="t-key">const</span> <span class="t-key">struct</span> article *articles, size_t count);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p><code class="whole">bill.c</code>:</p>
+
+<figure class="code"><figcaption><span class="file">ex4-bill.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;ex4-bill.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;ex4-article.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_money</span>(<span class="t-key">long</span> cents)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot; %8ld.%02ld\n&quot;</span>, cents / <span class="t-num">100</span>, cents % <span class="t-num">100</span>);
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">void</span> <span class="t-fn">bill_print</span>(<span class="t-key">const</span> <span class="t-key">struct</span> article *articles, size_t count)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">long</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="16">        <span class="t-key">long</span> price = <span class="t-fn">article_price</span>(&amp;articles[i]);
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%-10s %3d&quot;</span>, articles[i].name, articles[i].pieces);
+</span><span class="ln" data-n="19">        <span class="t-fn">print_money</span>(price);
+</span><span class="ln" data-n="20">        total += price;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%-14s&quot;</span>, <span class="t-str">&quot;total&quot;</span>);
+</span><span class="ln" data-n="23">    <span class="t-fn">print_money</span>(total);
+</span><span class="ln" data-n="24">}
+</span></code></pre></figure>
+<p><code class="whole">main.c</code>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;ex4-article.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;ex4-bill.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">enum</span> { MAX = <span class="t-num">20</span> };
+</span><span class="ln" data-n="7">    <span class="t-key">struct</span> article articles[MAX];
+</span><span class="ln" data-n="8">    size_t count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">while</span> (count &lt; MAX &amp;&amp; <span class="t-fn">article_read</span>(&amp;articles[count])) {
+</span><span class="ln" data-n="11">        count++;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-fn">bill_print</span>(articles, count);
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c ex4-article.c ex4-bill.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c ex4-article.c ex4-bill.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>lamp 2500 2
+bulb 300 10
+lamp         2       50.00
+bulb        10       27.00
+total                77.00</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>total                 0.00</samp></pre></figure></div></div></div>
+<p>More lines than before, that is true. But each question now has <em>one</em> place at which the answer stands.</p>
+</details><p>Save your program as <code>my-work/09-13/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-13 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-13 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-13#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Exchange the inside</span></h3><p>Write a module for a set of whole numbers, with this header file:</p>
+
+<figure class="code"><figcaption><span class="file">ex5-set.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> SET_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> SET_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* A set of whole numbers. Each one is in it at most once. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> set;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">struct</span> set *<span class="t-fn">set_new</span>(<span class="t-key">void</span>);                      <span class="t-com">/* NULL if there is no memory */</span>
+</span><span class="ln" data-n="11"><span class="t-key">void</span> <span class="t-fn">set_free</span>(<span class="t-key">struct</span> set *s);                   <span class="t-com">/* NULL is allowed */</span>
+</span><span class="ln" data-n="12"><span class="t-key">bool</span> <span class="t-fn">set_add</span>(<span class="t-key">struct</span> set *s, <span class="t-key">int</span> value);         <span class="t-com">/* false: no memory */</span>
+</span><span class="ln" data-n="13"><span class="t-key">bool</span> <span class="t-fn">set_contains</span>(<span class="t-key">const</span> <span class="t-key">struct</span> set *s, <span class="t-key">int</span> value);
+</span><span class="ln" data-n="14">size_t <span class="t-fn">set_count</span>(<span class="t-key">const</span> <span class="t-key">struct</span> set *s);
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p>and with this <code class="whole">main.c</code>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;ex5-set.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">struct</span> set *seen = <span class="t-fn">set_new</span>();
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (seen == NULL) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">while</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%d&quot;</span>, &amp;value) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="13">        <span class="t-key">if</span> (<span class="t-fn">set_contains</span>(seen, value)) {
+</span><span class="ln" data-n="14">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d again\n&quot;</span>, value);
+</span><span class="ln" data-n="15">        } <span class="t-key">else</span> <span class="t-key">if</span> (!<span class="t-fn">set_add</span>(seen, value)) {
+</span><span class="ln" data-n="16">            <span class="t-fn">set_free</span>(seen);
+</span><span class="ln" data-n="17">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="18">        }
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu different ones\n&quot;</span>, <span class="t-fn">set_count</span>(seen));
+</span><span class="ln" data-n="21">    <span class="t-fn">set_free</span>(seen);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c ex5-set.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c ex5-set.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5 3 5 9 3 3 -2
+5 again
+3 again
+3 again
+4 different ones</samp></pre></figure></div></div></div>
+<p>First write the inside as a growing array that is searched from front to back. When everything works, write a <em>second</em> version of <code class="whole">set.c</code> with a sorted array and a binary search. Neither the header file nor <code class="whole">main.c</code> may be changed by a single character. That is the test of whether the interface is good.</p>
+
+<details class="hint"><summary>Hint</summary><p>For the sorted version: a private function <code>static size_t position(const struct set *s, int value)</code> finds the first place whose value is not smaller. Both <code class="whole">set_contains</code> and <code class="whole">set_add</code> need it.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>When inserting in the middle, <code class="whole">memmove</code> shifts the rest by one place.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><p>The second version. (The first one is the growing list that you already know several times over.)</p>
+
+<figure class="code"><figcaption><span class="file">ex5-set.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;ex5-set.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> set {
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> *values;                <span class="t-com">/* sorted, no duplicates */</span>
+</span><span class="ln" data-n="9">    size_t count;
+</span><span class="ln" data-n="10">    size_t capacity;
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* The first place whose value is not smaller. From 0 to count. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">static</span> size_t <span class="t-fn">position</span>(<span class="t-key">const</span> <span class="t-key">struct</span> set *s, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    size_t low = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">    size_t high = s-&gt;count;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">while</span> (low &lt; high) {
+</span><span class="ln" data-n="20">        size_t middle = low + (high - low) / <span class="t-num">2</span>;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">        <span class="t-key">if</span> (s-&gt;values[middle] &lt; value) {
+</span><span class="ln" data-n="23">            low = middle + <span class="t-num">1</span>;
+</span><span class="ln" data-n="24">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="25">            high = middle;
+</span><span class="ln" data-n="26">        }
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> low;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">struct</span> set *<span class="t-fn">set_new</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-fn">calloc</span>(<span class="t-num">1</span>, <span class="t-key">sizeof</span>(<span class="t-key">struct</span> set));
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">void</span> <span class="t-fn">set_free</span>(<span class="t-key">struct</span> set *s)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-key">if</span> (s != NULL) {
+</span><span class="ln" data-n="39">        <span class="t-fn">free</span>(s-&gt;values);
+</span><span class="ln" data-n="40">        <span class="t-fn">free</span>(s);
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">}
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44"><span class="t-key">bool</span> <span class="t-fn">set_contains</span>(<span class="t-key">const</span> <span class="t-key">struct</span> set *s, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="45">{
+</span><span class="ln" data-n="46">    size_t p = <span class="t-fn">position</span>(s, value);
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48">    <span class="t-key">return</span> p &lt; s-&gt;count &amp;&amp; s-&gt;values[p] == value;
+</span><span class="ln" data-n="49">}
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">grow</span>(<span class="t-key">struct</span> set *s)
+</span><span class="ln" data-n="52">{
+</span><span class="ln" data-n="53">    size_t capacity = s-&gt;capacity == <span class="t-num">0</span> ? <span class="t-num">8</span> : s-&gt;capacity * <span class="t-num">2</span>;
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55">    <span class="t-key">if</span> (capacity &gt; SIZE_MAX / <span class="t-key">sizeof</span> *s-&gt;values) {
+</span><span class="ln" data-n="56">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59">    <span class="t-key">int</span> *larger = <span class="t-fn">realloc</span>(s-&gt;values, capacity * <span class="t-key">sizeof</span> *larger);
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61">    <span class="t-key">if</span> (larger == NULL) {
+</span><span class="ln" data-n="62">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="63">    }
+</span><span class="ln" data-n="64">    s-&gt;values = larger;
+</span><span class="ln" data-n="65">    s-&gt;capacity = capacity;
+</span><span class="ln" data-n="66">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="67">}
+</span><span class="ln" data-n="68"> 
+</span><span class="ln" data-n="69"><span class="t-key">bool</span> <span class="t-fn">set_add</span>(<span class="t-key">struct</span> set *s, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="70">{
+</span><span class="ln" data-n="71">    size_t p = <span class="t-fn">position</span>(s, value);
+</span><span class="ln" data-n="72"> 
+</span><span class="ln" data-n="73">    <span class="t-key">if</span> (p &lt; s-&gt;count &amp;&amp; s-&gt;values[p] == value) {
+</span><span class="ln" data-n="74">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="75">    }
+</span><span class="ln" data-n="76">    <span class="t-key">if</span> (s-&gt;count == s-&gt;capacity &amp;&amp; !<span class="t-fn">grow</span>(s)) {
+</span><span class="ln" data-n="77">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="78">    }
+</span><span class="ln" data-n="79">    <span class="t-fn">memmove</span>(s-&gt;values + p + <span class="t-num">1</span>, s-&gt;values + p, (s-&gt;count - p) * <span class="t-key">sizeof</span> *s-&gt;values);
+</span><span class="ln" data-n="80">    s-&gt;values[p] = value;
+</span><span class="ln" data-n="81">    s-&gt;count++;
+</span><span class="ln" data-n="82">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="83">}
+</span><span class="ln" data-n="84"> 
+</span><span class="ln" data-n="85">size_t <span class="t-fn">set_count</span>(<span class="t-key">const</span> <span class="t-key">struct</span> set *s)
+</span><span class="ln" data-n="86">{
+</span><span class="ln" data-n="87">    <span class="t-key">return</span> s-&gt;count;
+</span><span class="ln" data-n="88">}
+</span></code></pre></figure>
+<p>In Part 14, you could write a third version with a hash table, which is faster still. <code class="whole">main.c</code> would not notice this one either.</p>
+</details></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which sentence describes a good module?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>It contains all functions of the same kind, for example all that print</span><span class="fb" hidden>This is a division by steps, and every change affects many files.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>It knows one secret, and everybody else needs to know as little as possible about it</span><span class="fb" hidden>Yes. High cohesion, low coupling.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>It is as small as possible</span><span class="fb" hidden>Too small is also a burden. The topic counts.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>One cuts around decisions that can change.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A function returns -1 if there is no value. What is the danger?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>-1 is slower than <code class="whole">false</code></span><span class="fb" hidden>The speed is the same.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The compiler reports an error</span><span class="fb" hidden>It does not report anything. That is exactly the problem.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The caller forgets to check, and calculates on with -1</span><span class="fb" hidden>Yes. Or -1 becomes a real value one day.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">bool f(int *result)</code> makes the special case visible.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does a comment in the header file have to say if a function hands back a pointer?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>How the function works inside</span><span class="fb" hidden>This is a secret of the module.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>Whether the caller must free it, and how long it is valid</span><span class="fb" hidden>Yes. The type does not say this.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>How many bytes a pointer has</span><span class="fb" hidden>Everybody can find this out.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Ownership is part of the contract.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You have changed the meaning of a function that others use, but not its prototype. Why is this the worst case?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The linker reports many errors</span><span class="fb" hidden>It would be good if it did.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The header file must be longer now</span><span class="fb" hidden>This is no problem.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>Nobody gets a message, and all the old programs calculate wrongly</span><span class="fb" hidden>Yes. So change the name as well.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>An error while translating is a gift. A silent change is a trap.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Cut around the decisions that can change, and not along the steps of the program.</li>
+<li>High cohesion: one sentence without &quot;and&quot;. Low coupling: know as little as possible about others.</li>
+<li>Test question: how many files does a change touch?</li>
+<li>An interface: one prefix, the thing first, special cases in the comment, failures that cannot be overlooked, small.</li>
+<li>Always say who owns the memory.</li>
+<li>Do not ask for the inside, but give a task.</li>
+<li>As soon as others use it, the header file is a promise.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Instead of</th>
+  <th>Better</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>special value as an error</td>
+  <td><code class="whole">bool f(..., int *result)</code></td>
+</tr>
+<tr>
+  <td>three <code class="whole">int</code> in a row</td>
+  <td>a structure</td>
+</tr>
+<tr>
+  <td><code class="whole">true, false, true</code></td>
+  <td>flags or enums with names</td>
+</tr>
+<tr>
+  <td>secret state</td>
+  <td>a structure as the first parameter</td>
+</tr>
+<tr>
+  <td><code class="whole">utils.c</code></td>
+  <td>a module for each topic</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>A good module is too good for only one program. How do you pass it on, without everybody having to copy your <code class="whole">.c</code> files? One packs it into a library. How this is done, with a static and with a shared one, comes in the next chapter.</p>
+
+<label class="tick read"><input type="checkbox" data-read="09-13-designing-modules"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="09-12-conditional-compilation.html"><small>Previous</small>Conditional compilation</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
