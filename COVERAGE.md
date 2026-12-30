@@ -444,10 +444,10 @@ Before finishing a chapter, check its text against its lines here and update the
 10-04 | reviewed | math.h
 10-04 | reviewed | rounding functions
 10-04 | reviewed | math errors
-10-05 | todo | random numbers
-10-05 | todo | rand limits and seeds
-10-05 | todo | fair ranges
-10-05 | todo | when rand is not safe
+10-05 | reviewed | random numbers
+10-05 | reviewed | rand limits and seeds
+10-05 | reviewed | fair ranges
+10-05 | reviewed | when rand is not safe
 10-06 | todo | qsort
 10-06 | todo | bsearch
 10-06 | todo | comparison functions that do not overflow

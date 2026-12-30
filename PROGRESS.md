@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 10-05** (random numbers).
+**Write 10-06** (sorting and searching with the library).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 The next thermostat (v6, 10-99: timestamps and a statistics report) starts from the solution of 09-99, which has five modules. No warm-up; include true stories.
 
@@ -85,6 +85,9 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 10-05, online poker, ASF Software, 1999: datamation.com/applications/how-to-cheat-at-online-poker-a-study-in-software-security, diswww.mit.edu/menelaus/bt/11717
+- 10-05, A Million Random Digits, 1955: rand.org/pubs/monograph_reports/MR1418.html, en.wikipedia.org/wiki/A_Million_Random_Digits_with_100,000_Normal_Deviates
+- 10-05, weak keys in network devices, 2012 (read): factorable.net
 - 10-04, the Greens and 4.97 percent, Schleswig-Holstein, 5 April 1992 (read): mate.uprh.edu/~pnegron/notas4061/parliament.htm (Debora Weber-Wulff, 7 April 1992), en.wikipedia.org/wiki/1992_Schleswig-Holstein_state_election
 - 10-03, PHP and 2.2250738585072011e-308, January 2011: bugs.php.net/bug.php?id=53632, nvd.nist.gov/vuln/detail/CVE-2010-4645, exploringbinary.com
 - 10-03, size of strtod on a Cortex-M3 (newlib-nano, -Os): measured with arm-none-eabi-size on 2026-12-30
@@ -335,6 +338,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | ctype | a row of 256 numbered hooks with cards | there is one more hook for -1, `EOF` | 10-02 |
 | `strtol` and `atoi` | a coin counting machine that stops at a button | with digits, the order matters | 10-03 |
 | radians | a string laid along the rim of a round table | nobody can lay 6.28 strings exactly | 10-04 |
+| `rand` and its seed | a thick book full of digits; the seed is the page | it is calculated; who knows the book finds the page | 10-05 |
 | fixing the first error | following directions through a town; after one wrong turn all later steps look wrong | GCC tries to find its way back | 01-05 |
 | binary | light switches with 8, 4, 2, 1 painted above | memory loses its bits without power; bits do not say what they mean | 01-06 |
 | planning | a drawing before the house | code is easier to change than a house | 01-07, 01-99 |
@@ -452,6 +456,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 10-02 | `isxdigit`, `isblank`, `isprint`, `isgraph`, `iscntrl`, control character, set of characters, `strspn`, `strcspn`, `strpbrk`, trimming, [Deeper] `strtok_r`, `strcoll`, `strxfrm` |
 | 10-03 | `strtoll`, `strtoul`, `strtoull`, `strtof`, `strtold`, `atoi`, base 0, `HUGE_VAL`, `SCNu8`, `INT64_C`, `intmax_t`, `%jd`, `strtoimax`, [Deeper] `%.17g` and `%a` round trip, `0b` in C23 |
 | 10-04 | `sqrt`, `cbrt`, `pow`, `hypot`, `fmod`, `fmax`, `fmin`, `log`, `log10`, `log2`, `exp`, sine, cosine, radians, `asin`, `floor`, `ceil`, `trunc`, `round`, `lround`, `nearbyint`, domain error, range error, `EDOM`, [Deeper] `log1p`, `expm1`, `fma`, `atan2`, `modf`, `frexp`, `ldexp`, `copysign`, `nextafter`, `remainder` |
+| 10-05 | `rand`, `srand`, seed, state, pseudo-random, `RAND_MAX`, `time(NULL)`, modulo bias, `random_below`, `random_between`, shuffling, `getrandom`, [Deeper] Monte Carlo, xorshift |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -559,6 +564,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 10-02 | `(unsigned char)` before every `ctype.h` call; skip the gaps, measure the word | the second argument of `strcspn` is a word; `isalpha` hands back 1 | question |
 | 10-03 | value and place: anything used, anything left, in my range? | `strtoul` refuses `-1`; `atoi` reports errors | real bug |
 | 10-04 | choose the kind of rounding by what the result is for; decide with the exact value | a cast to `int` rounds; `sin` takes degrees | question |
+| 10-05 | the seed decides the whole sequence; throw left-over numbers away | `srand` belongs in front of every `rand`; `rand` is good enough for passwords | demo |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -723,7 +729,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 10-02-testing-characters-and-text | Testing characters and text | reviewed
 - 10-03-numbers-from-text | Numbers from text | reviewed
 - 10-04-math | Math | reviewed
-- 10-05-random-numbers | Random numbers | todo
+- 10-05-random-numbers | Random numbers | reviewed
 - 10-06-sorting-and-searching-with-the-library | Sorting and searching with the library | todo
 - 10-07-time | Time | todo
 - 10-08-ending-a-program | Ending a program | todo
