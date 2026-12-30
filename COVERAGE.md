@@ -451,10 +451,10 @@ Before finishing a chapter, check its text against its lines here and update the
 10-06 | reviewed | qsort
 10-06 | reviewed | bsearch
 10-06 | reviewed | comparison functions that do not overflow
-10-07 | todo | time.h
-10-07 | todo | the year 2038 problem
-10-07 | todo | strftime
-10-07 | todo | measuring with clock
+10-07 | reviewed | time.h
+10-07 | reviewed | the year 2038 problem
+10-07 | reviewed | strftime
+10-07 | reviewed | measuring with clock
 10-08 | todo | exit
 10-08 | todo | quick_exit
 10-08 | todo | atexit
