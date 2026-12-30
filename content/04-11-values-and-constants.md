@@ -222,8 +222,8 @@ Lumiere: 456.00
 
 A line that begins with `#`, you know from `#include`. Such lines are not for the compiler proper, but for a step that comes before it, the **preprocessor**. It works only on the *text* of your program. `#define SEATS 48` tells it: "From here on, replace the word `SEATS` by `48`, everywhere outside of quotes." (Only the whole word is replaced. `SEATS_PER_ROW` would stay as it is.)
 
-```flow alt="Your source code goes through the preprocessor, which replaces SEATS by 48 as text. Only then does the compiler see it."
-your source code -> preprocessor: SEATS becomes 48 -> compiler sees 48 * 9.50
+```flow alt="You write SEATS times TICKET_PRICE. The preprocessor replaces the words by the text from the define lines: 48 times 9.50. The compiler sees only 48 times 9.50. It has never heard of SEATS."
+You write: `SEATS * TICKET_PRICE` -> The preprocessor replaces the words, as in a text editor -> The compiler sees only: `48 * 9.50` -> The result: 456.00
 ```
 
 A name that is defined like this is called a **macro**. Because it is only a replacement of text, it works for everything: whole numbers, `double`s, texts. But it also knows nothing about C, and that causes two classic mistakes. Look at them carefully:
@@ -275,9 +275,13 @@ This surprises many people. Is `family` not constant? For C, `const` means only 
 
 So this is a simple rule for choosing:
 
-1. A whole number that is fixed, such as a number of seats: **`enum`**.
-2. A fixed `double`, or a value that is known only at run time: **`const`**.
-3. **`#define`** when nothing else works, for example for texts, or when the project does it that way. For the ticket price in `define.c`, a `const double` would have been the better choice.
+```flow alt="Is it a whole number that is fixed in the source code? Yes: enum. No: is it a value of some other type, or one that is known only when the program runs? Yes: const. No, for example a text: define."
+A whole number, fixed in the source code? -yes-> `enum`
+A whole number, fixed in the source code? -no-> A `double`, or known only at run time? -yes-> `const`
+A `double`, or known only at run time? -no-> `#define`, for example for a text
+```
+
+You will also use `#define` if the project does it that way. For the ticket price in `define.c`, a `const double` would have been the better choice.
 
 In C23, there is a fourth way that combines all advantages, `constexpr`. It is in [Part 13](13-18-c23-new-keywords.md).
 
@@ -392,9 +396,11 @@ If you have to change a magic number in an old program, do not replace all of th
 :::
 
 ::: fun-fact When a parliament wanted to change a constant
-In 1897, the lower house of the US state of Indiana voted on a bill about mathematics. Its author, a doctor, believed that he had found a new truth about the circle. If one followed his text, the number pi would have been 3.2, among other values. Not one member voted against it.
+The number pi is about 3.14159. You need it to calculate with circles. In 1897, a doctor in the US state of Indiana believed that he had found something new about the circle, and that all mathematicians were wrong. He wanted his discovery to become a law, and wrote a text for the parliament. If one followed it, pi would have been 3.2, among other values.
 
-By chance, a professor of mathematics, Clarence Waldo, was in the building that day. He was horrified, and explained the matter to the members of the Senate. There, the bill was put aside and never became law. Some constants cannot be changed, not even with a majority. In C, you would write `const double pi = 3.14159265358979;`.
+In the first of the two houses of the parliament, nobody understood the text, and not one member voted against it. By chance, a professor of mathematics, Clarence Waldo, was in the building that day. He was horrified, and explained the matter to the members of the second house. They put the text aside, and it never became law.
+
+Some constants cannot be changed, not even with a majority. In C, you would write `const double pi = 3.14159265358979;`.
 :::
 
 ## Constant expressions in detail [Deeper]
