@@ -83,10 +83,11 @@ These places all follow the same idea:
 | in the head of a `for` | the head and the body of the loop |
 | outside of all functions | from there to the end of the file |
 
-```layers alt="Three levels of scope, from outside to inside: the file, the function with its parameters and variables, and the inner block. Inner levels see the outer ones."
-the file | names outside of all functions | seen from everywhere below
-the function | parameters and variables of the function | seen in its whole body
-the inner block | variables of an if or a loop | seen only there
+In a picture, each scope lies inside of a larger one. From the inside, you can use everything that is further outside:
+
+```flow tree alt="The file contains the functions. The function main contains a block of an if. In the block, you can use the variables of the block, those of main, and names that belong to the file. In main, you cannot use the variables of the block."
+The file: names outside of all functions -> `main`: its own variables, and the names of the file -> A block in `main`: its own variables, those of `main`, and the names of the file
+The file: names outside of all functions -> Another function: its own variables, and the names of the file
 ```
 
 That is why many functions can use `i` or `n` or `result` without knowing of each other. It is one of the reasons why functions make large programs possible.
@@ -275,10 +276,11 @@ With parameters and return values, you see at the call what goes in and what com
 So keep to this rule: **values travel through parameters and return values. A global variable is the exception, and it needs a reason.** Good reasons are rare: something that really exists only once and that nearly everything needs.
 
 ::: bug-story More than ten thousand global variables
-In 2013, a court in the USA had to decide about an accident in which a car had accelerated without the driver wanting it. One person had died. An expert for the plaintiffs had studied the software of the engine control for many months. The court heard, among other things, that it contained more than 11,000 global variables, and that the code was so tangled that nobody could test it
-completely. The jury found against the car maker, Toyota.
+In 2007, a car made by Toyota sped up on a road in the USA, although the driver wanted to stop. In the accident, one person died. Was the driver at fault, or the car? In a modern car, a program decides how much power the engine gives. So in 2013, a court had to look at this program.
 
-Whether the software really caused this accident was never proved beyond doubt. But one thing is clear: if thousands of variables can be changed from anywhere, nobody can say any more what influences what.
+An expert had studied it for many months. He told the court that it contained more than 11,000 global variables. Any part of the program could change them, so nobody could say with certainty which part influenced which other part, and nobody could test the program completely. The court decided against Toyota.
+
+Whether the program really caused this accident was never proved beyond doubt. But the expert's argument holds for every program: the more global variables there are, the less anybody can say about it.
 :::
 
 ::: in-firmware Why firmware has more of them

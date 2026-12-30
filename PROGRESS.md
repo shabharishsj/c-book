@@ -57,6 +57,9 @@ The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10
 - Permission rules for the check and build scripts: suggested, not yet approved.
 
 ## Decisions
+- 2026-12-30: Two wrong statements about C23 corrected. C23 fixed two's complement for *storing*, but (1) converting a value that
+  does not fit into a signed type is still implementation-defined (02-08), and (2) `<<` of a negative number is still undefined
+  (04-12). Source: open-std.org WG14 issues c23/issue1063 and issue1067. The rules differ from C++20.
 - 2026-12-30: tools/diagrams.py draws all diagrams. It arranges a flow block by itself (KIT.md, Diagrams), so the 111
   old blocks stayed as they were, apart from [good]/[bad] marks. Arrows written `-->` (Parts 8, 9) were not understood
   before, and those diagrams were shown as one long box. Now they are right.

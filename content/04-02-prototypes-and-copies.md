@@ -46,7 +46,22 @@ The variable gets a value, and nobody ever uses it. How can that be? `main` prin
 
 What happens in the line `reset(points);`? The value of `points` is worked out. It is 42. Then the function gets this *value*. Its parameter is a **new variable** that starts with a copy of it.
 
-That both variables are called `points` means nothing. They are two different lockers in two different rooms, one room for each function. The function changes its own one, and at the closing brace, that one is gone.
+That both variables are called `points` means nothing. They are two different lockers in two different rooms, one room for each function:
+
+```memory-diagram for=reset.c title="Two variables with the same name"
+# reset has just begun: its points is a copy | 5
+[main]
+points | 0x7fffffffe54c | 42
+[reset]
+points | 0x7fffffffe52c | 42
+# After points = 0: only the copy has changed | 6
+[main]
+points | 0x7fffffffe54c | 42
+[reset]
+points | 0x7fffffffe52c | 0
+```
+
+(The long numbers are the places in memory. They are different, so these are two different variables.) The function changes its own one, and at the closing brace, that one is gone. Here is the whole way, line by line:
 
 ```step-through for=reset.c vars="main::points, reset::points"
 12 | Before the call. Only the variable in `main` exists. | main::points = 42 ; reset::points = -
@@ -169,8 +184,8 @@ With the prototype, the compiler can check each call: is the number of arguments
 
 Now you also know what is in `stdio.h`: among other things, the prototypes of `printf`, `scanf` and `getchar`. That is what `#include` brings into your program. The bodies are in the library, already translated.
 
-```flow alt="The prototype announces the function. The compiler checks each call against it. The definition is found later, further down or in a library."
-Prototype -> Compiler checks each call -> The definition follows later
+```flow alt="GCC reads prototype.c from top to bottom. Line 3, the prototype: square takes an int and hands back an int. Line 7, the call: does square(12) fit to the prototype? Yes. Line 11, the definition: here is the body."
+Line 3, the prototype: "`square` takes an `int` and hands back an `int`" -> Line 7, the call: does `square(12)` fit to that -> It does. GCC does not need the body yet -> Line 11, the definition: here is the body [good]
 ```
 
 The names of the parameters are optional in a prototype. `int square(int);` is enough for the compiler. Write them all the same, because they help the reader: `int days_in_month(int month, int year);` explains itself, and `int days_in_month(int, int);` does not.

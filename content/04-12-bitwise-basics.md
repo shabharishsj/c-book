@@ -121,7 +121,7 @@ Shifting has stricter rules than you might think:
 |---|---|
 | shift by a negative number, or by the width of the type or more | **undefined** |
 | `<<` of a signed number, if the result does not fit | **undefined** |
-| `<<` of a negative number | **undefined** (before C23) |
+| `<<` of a negative number | **undefined**, also in C23 |
 | `>>` of a negative number | implementation-defined |
 | unsigned numbers, with a distance from 0 to the width minus 1 | always fine; what falls off is gone |
 

@@ -79,6 +79,8 @@ What happened in `more.c`? The two questions were answered in two different ways
 | How? | It really added 1. The correct result does not fit into the 32 bits of an `int`. The bits that came out stand for a large negative number. ([Part 4](04-07-how-integers-are-stored.md) explains why.) | GCC thought: "Overflow never happens in a correct program. So a number plus one is always larger. I do not have to calculate." |
 | Answer | a negative number is not larger than `people`: 0 | 1 |
 
+Why did GCC treat the two lines differently? In the second line, it sees at one glance "a number plus one, compared with the same number". In the first one, the sum was put into a variable, and without a special option, GCC does not look back at where `more` came from.
+
 Both ways are allowed, because the program had left the guarantee. You cannot rely on seeing these two answers either. Another compiler, or the next version of GCC, may give others.
 
 ::: mistake "But I tested it"
@@ -124,7 +126,7 @@ why: C does not promise the result. So nobody can rely on it, however often it a
 
 ## Two harmless relatives [Core]
 
-Not everything that the standard leaves open is dangerous. There are two more words, and you will meet all three again and again in this book.
+Not everything that the standard leaves open is dangerous. Beside "undefined", there are two more words, "implementation-defined" and "unspecified". You will meet all three again and again in this book.
 
 **Implementation-defined** means: each compiler may choose, but it must choose *something sensible, always the same, and write it down*. One example is the largest `int`. It is 2,147,483,647 with GCC on a PC, and it may be only 32,767 on a small chip.
 
@@ -147,7 +149,8 @@ int main(void)
 -56
 ```
 
-A `char` has eight bits. The same eight bits that mean 200 in one range mean 200 - 256 = -56 in the other. This is the same program with the other choice:
+Why -56? A `char` has eight bits, so there are 256 patterns, and the compiler decides which numbers they stand for. If the numbers go from 0 to 255, the pattern `11001000` means 200. If they go from -128 to 127, the upper half of the patterns is used for the negative numbers, and each of them means 256 less: 200 - 256 = -56. This is the same program with the other
+choice:
 
 ```console
 $ gcc -std=c17 -Wall -Wextra -Wpedantic -funsigned-char big-char.c -o big-char
@@ -175,7 +178,9 @@ first
 6 7
 ```
 
-Did you expect "first" to come first? C does not say in which order the values after the commas are worked out. Here, GCC began with the last one. Another compiler may begin with the first. Both follow the rules. So never write code where that order matters.
+The 6 and the 7 are the numbers that the two inner `printf`s hand back: "first" has five letters and a new line, and "second" has six and a new line. They are printed in the order in which they stand in the line.
+
+But did you expect "first" to be printed before "second"? C does not say in which order the values after the commas are worked out. Here, GCC began with the last one. Another compiler may begin with the first. Both follow the rules. So never write code where that order matters.
 
 Here are all three side by side:
 
@@ -209,25 +214,26 @@ There are two reasons, and both come from [the time when C was made](01-08-the-s
 
 **Many different computers.** A division by zero stops the program on one processor and gives 0 on another. If the standard demanded one of these, the other processor would need extra code for every division. So the standard leaves it open.
 
-There is a third effect, and it surprises even experienced people. Compilers *use* the freedom. They reason like a detective: "A correct program never divides by zero. Here the program divides by `n`. So `n` is not 0, and I can remove the check for 0 that comes later." This makes correct programs faster. And it makes broken programs behave in
+There is a third effect, and it surprises even experienced people. Compilers *use* the freedom. They reason like a detective. Suppose that a program first calculates `100 / n`, and asks only afterwards whether `n == 0`. GCC may think: "A correct program never divides by zero. Here it has divided by `n`. So `n` is not 0. I need not ask, the answer is always no." This makes correct programs faster. And it makes broken programs behave in
 very strange ways.
 
 ::: bug-story The check that disappeared
 In 2009, a mistake was found in Linux, in a part that handles network connections. In plain words, the source code said:
 
 1. Read something from a certain place in memory.
-2. Does this place exist at all? If not, stop here.
+2. Is there really such a place? If not, stop here.
 3. Go on, and work with the place.
 
-Steps 1 and 2 are the wrong way round. If the place does not exist, step 1 is already undefined behaviour. But the programmers thought that it was harmless, because the check was there.
+(Every place in memory has a number. The number 0 is used as a sign for "there is no such place". So step 2 asks whether the number is 0.) Steps 1 and 2 are the wrong way round. If there is no such place, step 1 is already undefined behaviour. But the programmers thought that it was harmless, because the check was there.
 
 Then GCC translated the code:
 
 ```flow alt="GCC reads step 1: the place is used. It reasons: in a correct program, the place exists. Then it comes to step 2: does the place exist? The answer must always be yes, so the check is not needed. The finished program contains only steps 1 and 3."
-Step 1: the place is used -> GCC: "In a correct program, the place exists" -> Step 2: does the place exist -> GCC: "The answer is always yes. I leave this check out." -> The finished program: only steps 1 and 3 [bad]
+Step 1: the place is used -> GCC: "In a correct program, the place exists" -> Step 2: is there really such a place -> GCC: "The answer is always yes. I leave this check out." -> The finished program: only steps 1 and 3 [bad]
 ```
 
-So the finished program never stopped at step 2. An attacker with an ordinary account could arrange that the place did not exist. Linux went on all the same, and with some more tricks, the attacker became the administrator of the computer.
+So the finished program never stopped at step 2. Somebody who was allowed to use the computer as an ordinary user could take advantage of this. They made sure that the number of the place was 0, and put data of their own at the place 0 in memory. That was possible at that time. Linux should have stopped at step 2. Instead, it went on and worked with the data of the
+attacker. In the end, the attacker was the administrator of the computer.
 
 In the source code, everybody could see the check. In the finished program, it did not exist. The programmers then put the steps into the right order, and Linux is now compiled with an option that tells GCC to keep such checks.
 :::
@@ -255,12 +261,14 @@ more.c:6:9: runtime error: signed integer overflow: 2147483647 + 1 cannot be rep
 
 It names the file, the line, the column and the reason. "Signed integer" is the general name for whole number types that can be negative, such as `int`. "Cannot be represented" means that the result does not fit.
 
+It reports only line 6. The sum in line 9 is never really calculated, because GCC already knew the answer. To see this report yourself, compile with `gcc -std=c17 -Wall -Wextra -Wpedantic -fsanitize=undefined more.c -o more`, and run `./more`.
+
 This helper is called the *undefined behaviour sanitizer*. It has a relative, `-fsanitize=address`, that watches over the memory. You will need that one from Part 5 on. The script `try.py` has been using both for your exercises all the time.
 
 But remember: the sanitizer sees only what really happens while the program runs. If your test never divides by zero, it says nothing. **No report does not mean that the program is correct.**
 
 ::: tip Three questions for a strange program
-GCC reasoned about `more.c` even without a special option. It does so much more with `-O2`, which asks for a faster program: `gcc -std=c17 -Wall -Wextra -Wpedantic -O2 more.c -o more`. This is called *optimising*. So if a program behaves strangely, ask: does it behave differently with `-O2`? Does it change when I add a `printf` that has nothing to do with the problem? Does it work on one computer and not on another? If one answer is yes, look for undefined behaviour first.
+GCC reasoned about `more.c` even without a special option. It does so much more with `-O2`, which asks for a faster program (that is a capital letter O, not a zero): `gcc -std=c17 -Wall -Wextra -Wpedantic -O2 more.c -o more`. This is called *optimising*. So if a program behaves strangely, ask: does it behave differently with `-O2`? Does it change when I add a `printf` that has nothing to do with the problem? Does it work on one computer and not on another? If one answer is yes, look for undefined behaviour first.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -284,17 +292,17 @@ int main(void)
 too-large.c:7:9: runtime error: signed integer overflow: 2592000 * 1000 cannot be represented in type 'int'
 ```
 
-**What you see:** without the sanitizer, usually a negative number, and no warning. With 20 days, everything was still right.
+**What you see:** without the sanitizer, usually a negative number, and no warning. If you change the 30 days to 20, the result is right.
 
 **Why:** 30 days have 2,592,000,000 milliseconds. That is more than an `int` can hold.
 
-**Fixed:** stay with the seconds. 2,592,000 fits easily. If you really need milliseconds, calculate with a `double`: `double milliseconds = seconds * 1000.0;`. The literal needs its point, because otherwise two `int`s are multiplied first. In [Part 4](04-06-integer-types-and-limits.md), you will get larger whole number types.
+**Fixed:** stay with the seconds. 2,592,000 fits easily. If you really need milliseconds, calculate with a `double`: `double milliseconds = seconds * 1000.0;`, and print it with `%.0f`. The literal needs its point, because otherwise two `int`s are multiplied first. In [Part 4](04-06-integer-types-and-limits.md), you will get larger whole number types.
 
 **How to avoid it:** estimate. If a result can reach two billion, an `int` is the wrong type.
 :::
 
 ::: mistake Looking for a rule in the output
-**What you see:** somebody writes a small program to find out "what C does" with an uninitialised variable or with `a = a++`. They run it, note the result, and use it as a rule.
+**What you see:** somebody writes a small program to find out "what C does" with an uninitialised variable or with a strange statement such as `a = a++;`, for which the standard makes no promise either. They run it, note the result, and use it as a rule.
 
 **Why it is wrong:** the program shows what *this* compiler did *today*. For undefined behaviour, there is no rule to find.
 
@@ -319,18 +327,18 @@ Some shorter ones:
 
 ## The words of the standard [Deeper]
 
-There is a common misunderstanding: that undefined behaviour affects only the one line in which it happens. The standard goes further. If a program does something undefined during a run, it makes no promise about *that whole run*. So even the lines before it may behave differently, because the compiler may
-rearrange the code. In practice, output that has already reached the screen stays there. But do not use the last line on the screen as proof that everything up to there was right.
+There is a common misunderstanding: that undefined behaviour affects only the one line in which it happens. The standard goes further. If a program does something undefined during a run, it makes no promise about *that whole run*. A compiler may carry out statements in another order, if a correct program does not notice it. So something that stands *below* the first undefined line may happen early, and something that stands *above* it may be missing. So do not use the last line on
+the screen as proof that everything up to there was right.
 
-The standard also uses the word *constraint*. If you break one of those rules, for example with a missing declaration, the compiler has to tell you. For undefined behaviour, it does not have to say anything.
+Some rules of the standard are called *constraints*. An example: you must declare a variable before you use it. If you break a constraint, the compiler has to give you a message. For undefined behaviour, it does not have to say anything.
 
-Annex J of the standard contains lists of all three kinds. It is a useful place to look something up, but it is not easy to read.
+At the end of the standard, in the part called Annex J, there are lists of everything that is undefined, unspecified or implementation-defined. It is a useful place to look something up, but it is not easy to read.
 
 ## Overflow is not always undefined [Expert]
 
 What you learned here about overflow holds for signed types such as `int`. For *unsigned* types, which have no negative numbers, the standard promises something exact: the result goes round like a clock. After the largest value comes 0. You will meet these types in [Part 4](04-06-integer-types-and-limits.md).
 
-And the conversion of 200 into a `char` in `big-char.c` is not an overflow in this sense. No calculation went wrong. A value was put into a type that is too small. For signed types, the result of such a conversion is implementation-defined. GCC documents that it keeps the lowest bits. From C23 on, all compilers must do it like this.
+And the conversion of 200 into a `char` in `big-char.c` is not an overflow in this sense. No calculation went wrong. A value was put into a type that is too small. For signed types, the result of such a conversion is implementation-defined, and C23 has not changed that. GCC documents what it does: it keeps the bits on the right that have room in the new type.
 
 GCC has an option, `-fwrapv`, that gives overflow of `int` a fixed meaning. Some large projects, including the Linux kernel, use options of this kind. Then the program is no longer written in standard C, but in "C with this option", and it must never be compiled without it.
 
@@ -340,7 +348,7 @@ Save your answers in `my-work/02-08/`, and check them from there with
 `python3 ../../tools/try.py 02-08 1`.
 
 ::: exercise 1 Surprising or undefined?
-This program has no undefined behaviour at all. Every line follows a clear rule from this part. Predict the output, then save the program as `ex1.c` and run it.
+This program has no undefined behaviour at all. Every line follows a clear rule from this part. Predict the output, then save the program as `ex1.c` and run it. (`-n` is the negative of `n`, and it is worked out before the division. `'A'` is 65.)
 
 ```c file=ex1-start.c
 #include <stdio.h>
@@ -406,7 +414,7 @@ With `n` equal to 0, the last line would divide by zero. `0 / n` is fine as long
 :::
 
 ::: exercise 2 Complete the sum
-This program should add 10, 20 and 30, and print `sum: 60`. Two things are missing: the 30, and something that makes the program undefined. Save it as `ex2.c`, compile it with all warnings, and complete it.
+This program should add 10, 20 and 30, and print `sum: 60`. Two things are missing. One is the 30. The other one is something that every variable needs, and without it, the program is undefined. Save it as `ex2.c`, compile it with all warnings, and complete it.
 
 ```c file=ex2-starter.c starter
 #include <stdio.h>
@@ -463,7 +471,7 @@ hours in 1000 years: 8766000
 average: no data
 ```
 
-There are no measurements, so there is no average. The last line should only print the text, without a calculation. A year has 365.25 days on average, so 8766 hours.
+There are no measurements, so there is no average. So replace the last calculation by a `printf` that only prints the text, and delete the variables that you no longer need. A year has 365.25 days on average, so 8766 hours.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>

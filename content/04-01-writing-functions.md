@@ -2,7 +2,7 @@
 
 In your thermostat, the line that prints the status stands in the program twice. If you want to change it, you have to find both places. And `main` has grown so long that you can no longer see all of it at once.
 
-You have been using the cure since the first chapter. `printf` is a *function*: somebody wrote it once, gave it a name, and since then, millions of programs have used it without looking inside. Now you will write functions of your own.
+You have been using the solution since the first chapter. `printf` is a *function*: somebody wrote it once, gave it a name, and since then, millions of programs have used it without looking inside. Now you will write functions of your own.
 
 ```c file=stars.c
 #include <stdio.h>
@@ -169,8 +169,8 @@ The word in front of the name is now `int`. It is the **return type**: the type 
 
 A call to such a function is an expression. Its value is the returned one. So you can write it wherever a value fits: in an assignment, in a calculation, as an argument of another function, or in a condition.
 
-```flow alt="main calls larger with 17 and 42. The parameters a and b get these values. return b hands back 42, and the call has the value 42."
-larger(17, 42) -> a = 17, b = 42 -> return b -> the call has the value 42
+```flow alt="In main: int best = larger(17, 42). main waits, and larger begins with a = 17 and b = 42. Is a greater than b? No, so return b hands back 42. Back in main, 42 stands in the place of the call, and best becomes 42."
+`main`: `int best = larger(17, 42);` -> `main` waits. `larger` begins: `a = 17`, `b = 42` -> `17 > 42` is false: skip the `if` -> `return b;` hands back 42, and `larger` ends -> `main` goes on: 42 stands in place of the call -> `best` becomes 42
 ```
 
 ::: mental-model A specialist with a counter
@@ -286,10 +286,12 @@ Before you write a function, write down how you would like to use it: `if (is_pr
 :::
 
 ::: fun-fact A library of paper tapes
-In 1949, one of the first computers that could store its own program began to work in Cambridge: the EDSAC. David Wheeler, a student there, noticed that the same pieces of code were needed again and again. He found a way to jump into such a piece and to come back to the place where one had left. That was not easy, because the machine had no instruction for it. The trick is
-still called the "Wheeler jump".
+In 1949, one of the first modern computers began to work in Cambridge, the EDSAC. The people who wrote programs for it noticed that they needed the same pieces of code again and again, for example for a square root. It was a waste of time to write them anew each time.
 
-The pieces were called *subroutines*. They were punched into paper tapes, and the tapes were kept in a cabinet. Whoever needed one took a copy. That was a library in the true sense of the word, and we still use the name.
+But how can a program use a piece that stands somewhere else? It has to jump there, and at the end, it has to come back to the place where it left. The machine had no instruction for this "coming back". David Wheeler, a student there, found a trick: before the jump, the program notes where it is, and the piece uses this note for the way back. This is what happens in every
+function call today.
+
+Such pieces were stored as holes in paper tapes, and the tapes were kept in a cabinet. If you needed one, you took it out and made a copy. It was a library in the true sense of the word, and that is why we still say *standard library*.
 :::
 
 ::: in-firmware A call is not free, but cheap
