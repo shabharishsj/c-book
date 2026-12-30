@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compatible types and _Generic - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="13-05" data-slug="13-05-compatible-types-and-generic">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 13: Advanced C <i>/</i> <b>Compatible types and _Generic</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 13-05</p>
+<h1>Compatible types and _Generic</h1>
+<p>Two people write a program together. One of them stores a total, in the file <code class="whole">counter.c</code>:</p>
+
+<figure class="code"><figcaption><span class="file">counter.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> total = <span class="t-num">7</span>;
+</span><span class="ln" data-n="2"><span class="t-key">int</span> next = <span class="t-num">9</span>;
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">void</span> <span class="t-fn">add</span>(<span class="t-key">int</span> n)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    total += n;
+</span><span class="ln" data-n="7">}
+</span></code></pre></figure>
+<p>The other one uses it, in the file <code class="whole">shop.c</code>. &quot;It was a <code class="whole">long</code>, wasn't it?&quot;</p>
+
+<figure class="code"><figcaption><span class="file">shop.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">extern</span> <span class="t-key">long</span> total;
+</span><span class="ln" data-n="4"><span class="t-key">void</span> <span class="t-fn">add</span>(<span class="t-key">int</span> n);
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-fn">add</span>(<span class="t-num">3</span>);
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld\n&quot;</span>, total);
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre></figure>
+<p>7 plus 3 is 10. The compiler has no objections, and neither has the linker:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -Wall -Wextra -Wpedantic shop.c counter.c -o shop</kbd>
+<kbd>$ ./shop</kbd>
+38654705674</samp></pre></figure>
+<p>Where does this number come from? <code class="whole">main</code> has read 8 bytes at the place of <code class="whole">total</code>, but the variable has only 4. The other four belong to <code class="whole">next</code>, which happens to lie behind it. The lowest byte comes first, so the 9 in <code class="whole">next</code> became the upper half of the <code class="whole">long</code>: 9 times 4,294,967,296 (2 to the power of 32), plus 10.</p>
+<p>Each of the two files is correct by itself. The mistake lies <em>between</em> them. In this chapter, you learn when two types count as the same for C, and why nobody has complained here. And you get to know the only tool of C that can choose according to a type.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say when two types are compatible, and what happens if they are not</li>
+<li>Find different opinions between two files</li>
+<li>Write a macro with <code class="whole">_Generic</code> that treats each type in its own way</li>
+<li>Know why <code class="whole">'a'</code> is an <code class="whole">int</code>, and what this means for the choice</li>
+</ul>
+</section>
+
+<h2 id="two-files-two-opinions">Two files, two opinions</h2>
+<p>The compiler looks at one <code class="whole">.c</code> file at a time. In <code class="whole">shop.c</code>, it sees only <code class="whole">extern long total;</code> and believes it. The linker then joins names: <code class="whole">total</code> here, <code class="whole">total</code> there, fine. An ordinary object file of a C program contains <strong>no information about the types</strong>. So the linker cannot compare anything.</p>
+<p>The standard says: all declarations of the same variable or function must have <strong>compatible types</strong>. If they do not, the behaviour is undefined. If both declarations are in the <em>same</em> file, the compiler must report the contradiction. If they are in two files, neither the compiler nor the linker has to report anything.</p>
+<p>From this follows the most important rule for programs with several files, and you have followed it since Part 9:</p>
+
+<figure class="diagram flow" role="img" aria-label="The declaration stands only once, in a header. The file that defines the variable includes the header, too. So the compiler sees the declaration and the definition together, and reports a contradiction."><div aria-hidden="true"><div class="chart"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>The declaration stands only <em>once</em>, in a header</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node "><span><em>All</em> files include it, also the one that contains the definition</span></span></div><div class="down" style="grid-area:4/1/5/2"></div><div class="at" style="grid-area:5/1/6/2"><span class="node "><span>There, the compiler sees both together</span></span></div><div class="down" style="grid-area:6/1/7/2"></div><div class="at" style="grid-area:7/1/8/2"><span class="node good"><span>Each contradiction is an error</span></span></div></div></div></figure>
+<p>With the header, the mistake is found at once. Suppose that <code class="whole">counter.c</code> begins with <code class="whole">#include &quot;counter.h&quot;</code>, as it should. (The first command makes such a version of the file: the line with the <code class="whole">#include</code>, and then everything from <code class="whole">counter.c</code>.)</p>
+
+<figure class="code"><figcaption><span class="file">counter.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> COUNTER_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> COUNTER_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">extern</span> <span class="t-key">long</span> total;
+</span><span class="ln" data-n="5"><span class="t-key">void</span> <span class="t-fn">add</span>(<span class="t-key">int</span> n);
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ (echo &#x27;#include &quot;counter.h&quot;&#x27;; cat counter.c) &gt; with-header.c</kbd>
+<kbd>$ gcc -std=c17 -c with-header.c 2&gt;&amp;1 | grep error</kbd>
+with-header.c:2:5: error: conflicting types for ‘total’; have ‘int’</samp></pre></figure>
+<p>Now somebody has to decide which of the two is right, and change the header or the variable. This is the reason why a module always includes its <em>own</em> header. And there is a second possibility: with <code class="whole">-flto</code> (&quot;link-time optimisation&quot;), GCC writes the types into the object files, and compares them when it links:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O2 -flto shop.c counter.c -o shop 2&gt;&amp;1 | grep warning</kbd>
+shop.c:3:13: warning: type of ‘total’ does not match original declaration [-Wlto-type-mismatch]</samp></pre></figure>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Two halves of a contract</span></p><p>Two people sign a contract, each on their own sheet, in two different rooms. Nobody lays the sheets next to each other. As long as the same thing stands on both, all goes well. If &quot;4 bytes&quot; stands on one, and &quot;8 bytes&quot; on the other, each one acts correctly according to their own sheet, and the result is still wrong.</p>
+<p>The header is <em>one</em> sheet for both.</p>
+<p><strong>Where this breaks down:</strong> with people, a different opinion comes to light when they talk. Two object files never talk about types.</p>
+</section>
+
+<h2 id="when-are-types-compatible">When are types compatible?</h2>
+<p>&quot;Compatible&quot; does not mean &quot;can be converted&quot;. An <code class="whole">int</code> can be converted into a <code class="whole">double</code>, and still, they are not compatible. It means: for C, they are <em>the same type</em>, perhaps with parts that are still open.</p>
+<table>
+<thead>
+<tr>
+  <th>Type 1</th>
+  <th>Type 2</th>
+  <th>Compatible?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">int</code></td>
+  <td><code class="whole">signed int</code>, or a <code class="whole">typedef</code> for it</td>
+  <td>yes, only another name</td>
+</tr>
+<tr>
+  <td><code class="whole">int</code></td>
+  <td><code class="whole">long</code></td>
+  <td><strong>no</strong>, even where they have the same size</td>
+</tr>
+<tr>
+  <td><code class="whole">long</code></td>
+  <td><code class="whole">long long</code></td>
+  <td><strong>no</strong>, although both have 64 bits here</td>
+</tr>
+<tr>
+  <td><code class="whole">char</code></td>
+  <td><code class="whole">signed char</code></td>
+  <td><strong>no</strong>. <code class="whole">char</code>, <code class="whole">signed char</code> and <code class="whole">unsigned char</code> are three different types.</td>
+</tr>
+<tr>
+  <td><code class="whole">int</code></td>
+  <td><code class="whole">const int</code></td>
+  <td><strong>no</strong></td>
+</tr>
+<tr>
+  <td><code class="whole">int *</code></td>
+  <td><code class="whole">const int *</code></td>
+  <td><strong>no</strong> (but the first one may be assigned to the second one)</td>
+</tr>
+<tr>
+  <td><code class="whole">int[10]</code></td>
+  <td><code class="whole">int[]</code></td>
+  <td>yes: the size is still open</td>
+</tr>
+<tr>
+  <td><code class="whole">int[10]</code></td>
+  <td><code class="whole">int[20]</code></td>
+  <td><strong>no</strong></td>
+</tr>
+<tr>
+  <td><code class="whole">int (int)</code></td>
+  <td><code class="whole">int ()</code></td>
+  <td>yes in C17: the parameters are still open</td>
+</tr>
+<tr>
+  <td><code class="whole">enum color</code></td>
+  <td>an integer type</td>
+  <td>yes, with <em>one</em> of them. The compiler chooses which.</td>
+</tr>
+<tr>
+  <td><code class="whole">struct point</code> in two files</td>
+  <td>with the same tag and the same members</td>
+  <td>yes</td>
+</tr>
+<tr>
+  <td>two structures with equal members in the <em>same</em> file</td>
+  <td>but different tags</td>
+  <td><strong>no</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Three of these lines need a sentence more.</p>
+<ul>
+<li><strong><code class="whole">int</code> and <code class="whole">long</code>.</strong> On a Cortex-M, both have 32 bits. So our shop would print 10 there, although its behaviour is just as undefined. The mistake shows itself only when the program moves to a PC.</li>
+<li><strong><code class="whole">int32_t</code></strong> is a <code class="whole">typedef</code>. On a PC, it is an <code class="whole">int</code>. With the compiler for Cortex-M, it is a <code class="whole">long</code>. So <code class="whole">int *</code> and <code class="whole">int32_t *</code> are compatible on the one, and not on the other. That is why such mixtures give warnings only when you build for the chip.</li>
+<li><strong><code class="whole">enum</code>.</strong> GCC chooses <code class="whole">unsigned int</code> if no constant is negative. So the <code class="whole">enum</code> type is compatible with <code class="whole">unsigned int</code>, and not with <code class="whole">int</code>. The constants themselves are always <code class="whole">int</code>.</li>
+</ul>
+
+<h3 id="two-descriptions-become-one">Two descriptions become one</h3>
+<p>If there are two compatible declarations, and one knows more than the other, C puts them together. The result is called the <strong>composite type</strong>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">composite.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">extern</span> <span class="t-key">int</span> table[];                     <span class="t-com">/* how many? Not known yet. */</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> table[<span class="t-num">5</span>] = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">4</span>, <span class="t-num">5</span>};
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu\n&quot;</span>, <span class="t-key">sizeof</span> table / <span class="t-key">sizeof</span> table[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic composite.c -o composite</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic composite.c -o composite">Copy</button></div><div class="cmd"><code>./composite</code><button type="button" class="copy" data-copy="./composite">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5</samp></pre></figure></div></div></div>
+<p>Directly after the line with <code class="whole">extern</code>, <code class="whole">sizeof table</code> would be an error, because the size is missing. After the definition, the type is complete: <code class="whole">int[5]</code>. This is why one can write <code class="whole">extern int table[];</code> into a header, although only one <code class="whole">.c</code> file knows the size. (All other files can use the elements of <code class="whole">table</code>, but not <code class="whole">sizeof table</code>.)</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>In <code class="whole">a.c</code> stands <code class="whole">int speed;</code>, and in <code class="whole">b.c</code> stands <code>extern unsigned int speed;</code>. What does the standard say?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>Fine, both have 32 bits</span><span class="fb" hidden>The size is not the question.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>The types are not compatible, so the behaviour is undefined</span><span class="fb" hidden>Yes. Mostly, it &quot;works&quot;. But nobody promises it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The linker reports an error</span><span class="fb" hidden>It does not know any types.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Each declaration belongs into a header that both files include.</p></details></fieldset>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">When a missing line became an error</span></p><p>In the first C, one could call a function that nobody had declared. The compiler then simply assumed: it returns an <code class="whole">int</code>. This was convenient, and on the machines of that time, an address and an <code class="whole">int</code> often had the same size.</p>
+<p>On 64-bit computers, it became a trap. If somebody forgot <code class="whole">#include &lt;stdlib.h&gt;</code> and wrote <code class="whole">int *p = malloc(100);</code>, the compiler took the address for an <code class="whole">int</code>. Only 32 of its 64 bits arrived, and the program crashed, but only if the address was large enough.</p>
+<p>C99 forbade this in 1999. But GCC went on giving only a warning, so that old programs could still be built, and many people did not read the warning. With GCC 14, this ended. Now it is an error, and there is no program at all. Since then, it is also an error to assign a pointer to an <code class="whole">int</code>, or to a pointer of another type without a cast. The makers of GCC wrote a guide of several pages about how to repair old programs.</p>
+</section>
+
+<h2 id="choosing-by-type-_generic">Choosing by type: _Generic</h2>
+<p>In <a href="09-10-macros.html">Macros</a>, you saw a first example of <code class="whole">_Generic</code>. Now we look at it properly. It is a kind of <code class="whole">switch</code>, but for <em>types</em>, and it is decided while translating:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">names.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> <span class="t-fn">TYPE_NAME</span>(x) <span class="t-key">_Generic</span>((x), \
+</span><span class="ln" data-n="4">    <span class="t-key">char</span>: <span class="t-str">&quot;char&quot;</span>,                  \
+</span><span class="ln" data-n="5">    <span class="t-key">int</span>: <span class="t-str">&quot;int&quot;</span>,                    \
+</span><span class="ln" data-n="6">    <span class="t-key">unsigned</span> <span class="t-key">int</span>: <span class="t-str">&quot;unsigned int&quot;</span>,  \
+</span><span class="ln" data-n="7">    <span class="t-key">long</span>: <span class="t-str">&quot;long&quot;</span>,                  \
+</span><span class="ln" data-n="8">    <span class="t-key">float</span>: <span class="t-str">&quot;float&quot;</span>,                \
+</span><span class="ln" data-n="9">    <span class="t-key">double</span>: <span class="t-str">&quot;double&quot;</span>,              \
+</span><span class="ln" data-n="10">    <span class="t-key">char</span> *: <span class="t-str">&quot;char *&quot;</span>,              \
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> *: <span class="t-str">&quot;int *&quot;</span>,                \
+</span><span class="ln" data-n="12">    <span class="t-key">default</span>: <span class="t-str">&quot;something else&quot;</span>)
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">char</span> letter = <span class="t-str">&#x27;a&#x27;</span>;
+</span><span class="ln" data-n="17">    <span class="t-key">const</span> <span class="t-key">int</span> fixed = <span class="t-num">5</span>;
+</span><span class="ln" data-n="18">    <span class="t-key">short</span> small = <span class="t-num">1</span>;
+</span><span class="ln" data-n="19">    <span class="t-key">int</span> list[<span class="t-num">3</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">TYPE_NAME</span>(letter));
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">TYPE_NAME</span>(fixed));
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">TYPE_NAME</span>(small));
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">TYPE_NAME</span>(small + small));
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">TYPE_NAME</span>(list));
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">TYPE_NAME</span>(<span class="t-str">&quot;text&quot;</span>));
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">TYPE_NAME</span>(<span class="t-str">&#x27;a&#x27;</span>));
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">TYPE_NAME</span>(letter == <span class="t-str">&#x27;a&#x27;</span>));
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic names.c -o names</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic names.c -o names">Copy</button></div><div class="cmd"><code>./names</code><button type="button" class="copy" data-copy="./names">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>char
+int
+something else
+int
+int *
+char *
+int
+int</samp></pre></figure></div></div></div>
+<p>The form is <code>_Generic(expression, type: result, type: result, default: result)</code>. The compiler determines the type of the expression, looks for the <em>compatible</em> type in the list, and puts its result in place of the whole thing. The expression itself is <strong>never calculated</strong>. <code class="whole">_Generic(i++, ...)</code> does not change <code class="whole">i</code>.</p>
+<p>Look at the output. It is a good test of what you know about types:</p>
+<ul>
+<li><code class="whole">fixed</code> is found as <code class="whole">int</code>. The type of the <em>value</em> counts, and a value has no <code class="whole">const</code>. (This is only about the variable itself. A <code class="whole">const char *</code> stays a <code class="whole">const char *</code>, because there, <code class="whole">const</code> belongs to the characters that it points to.)</li>
+<li><code class="whole">small + small</code> is an <code class="whole">int</code>: small types become <code class="whole">int</code> when one calculates. You know this from <a href="04-08-integer-conversions.html">Integer conversions</a>.</li>
+<li><code class="whole">list</code> becomes a pointer to its first element, as nearly everywhere.</li>
+<li><strong><code class="whole">'a'</code> is an <code class="whole">int</code></strong>, and not a <code class="whole">char</code>. This is so in C, and different in C++.</li>
+<li>A comparison gives an <code class="whole">int</code> as well, and not a <code class="whole">bool</code>.</li>
+</ul>
+<p>Nothing is converted for the choice. A <code class="whole">short</code> does not land at <code class="whole">int</code>, although it would fit. It lands at <code class="whole">default</code>. If there is no <code class="whole">default</code>, and no type fits, you get an error. Often, this is just what you want: an unknown type should <em>not</em> pass.</p>
+
+<h3 id="choosing-a-function">Choosing a function</h3>
+<p>The most frequent use is one name for several functions:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">show.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show_int</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, x);
+</span><span class="ln" data-n="6">}
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show_double</span>(<span class="t-key">double</span> x)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.2f\n&quot;</span>, x);
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show_text</span>(<span class="t-key">const</span> <span class="t-key">char</span> *x)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\&quot;%s\&quot;\n&quot;</span>, x);
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-pre">#define</span> <span class="t-fn">SHOW</span>(x) <span class="t-key">_Generic</span>((x),  \
+</span><span class="ln" data-n="19">    <span class="t-key">int</span>: show_int,             \
+</span><span class="ln" data-n="20">    <span class="t-key">double</span>: show_double,       \
+</span><span class="ln" data-n="21">    <span class="t-key">char</span> *: show_text,         \
+</span><span class="ln" data-n="22">    <span class="t-key">const</span> <span class="t-key">char</span> *: show_text)(x)
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">const</span> <span class="t-key">char</span> *name = <span class="t-str">&quot;Ada&quot;</span>;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-fn">SHOW</span>(<span class="t-num">42</span>);
+</span><span class="ln" data-n="29">    <span class="t-fn">SHOW</span>(<span class="t-num">2.5</span>);
+</span><span class="ln" data-n="30">    <span class="t-fn">SHOW</span>(<span class="t-str">&quot;text&quot;</span>);
+</span><span class="ln" data-n="31">    <span class="t-fn">SHOW</span>(name);
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion show.c -o show</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion show.c -o show">Copy</button></div><div class="cmd"><code>./show</code><button type="button" class="copy" data-copy="./show">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>42
+2.50
+&quot;text&quot;
+&quot;Ada&quot;</samp></pre></figure></div></div></div>
+<p>Look at the end of the macro: <code class="whole">)(x)</code>. <code class="whole">_Generic</code> chooses only the <em>name</em> of the function. After that comes the call, once for all of them. Why not write <code>int: show_int(x), char *: show_text(x)</code>? Because <strong>all</strong> entries must be correct C, also those that are not chosen. With <code class="whole">x = 42</code>, the line <code class="whole">show_text(42)</code> would be an error, although nobody ever wants to carry it out.</p>
+<p><code class="whole">char *</code> and <code class="whole">const char *</code> are two types, so both must be in the list. A text in quotes has the type <code class="whole">char *</code> in C, although one must not change it. (<code class="whole">const</code> came into the language only later.) And <code class="whole">name</code> is a <code class="whole">const char *</code>.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">When is it worth it?</span></p><p>Not often. Three functions with good names, <code class="whole">show_int</code>, <code class="whole">show_double</code> and <code class="whole">show_text</code>, are easier to read and to search for. <code class="whole">_Generic</code> is worth it if many callers would otherwise choose the wrong function: for absolute values, for test macros, for logging. Then a wrong type becomes an error, where before there was a silent conversion.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Registers of three sizes</span></p><p>The registers of a chip have 8, 16 or 32 bits, and each one must be written in its own size. If a register with 8 bits is written with 32, the three bytes behind it are changed as well, and these are other registers. Some teams therefore use a macro that chooses the size by the type of the pointer:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#define</span> <span class="t-fn">REG_WRITE</span>(address, value) <span class="t-key">_Generic</span>((address), \
+</span><span class="ln" data-n="2">    <span class="t-key">volatile</span> uint8_t *: write8,                       \
+</span><span class="ln" data-n="3">    <span class="t-key">volatile</span> uint16_t *: write16,                     \
+</span><span class="ln" data-n="4">    <span class="t-key">volatile</span> uint32_t *: write32)((address), (value))
+</span></code></pre></figure>
+<p>If somebody hands over an ordinary number in place of a pointer, there is no fitting entry, and the program is not translated.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Two entries for the same type</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">twice.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> <span class="t-fn">KIND</span>(x) <span class="t-key">_Generic</span>((x),       \
+</span><span class="ln" data-n="5">    <span class="t-key">unsigned</span> <span class="t-key">long</span>: <span class="t-str">&quot;unsigned long&quot;</span>, \
+</span><span class="ln" data-n="6">    size_t: <span class="t-str">&quot;size_t&quot;</span>,               \
+</span><span class="ln" data-n="7">    <span class="t-key">default</span>: <span class="t-str">&quot;other&quot;</span>)
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">KIND</span>(<span class="t-key">sizeof</span>(<span class="t-key">int</span>)));
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic twice.c -o twice</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic twice.c -o twice">Copy</button></div><div class="cmd"><code>./twice</code><button type="button" class="copy" data-copy="./twice">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>twice.c: In function ‘main’:
+twice.c:6:5: error: ‘_Generic’ specifies two compatible types
+    6 |     size_t: &quot;size_t&quot;,               \
+      |     ^~~~~~
+twice.c:11:20: note: in expansion of macro ‘KIND’
+   11 |     printf(&quot;%s\n&quot;, KIND(sizeof(int)));
+      |                    ^~~~
+twice.c:5:5: note: compatible type is here
+    5 |     unsigned long: &quot;unsigned long&quot;, \
+      |     ^~~~~~~~
+twice.c:11:20: note: in expansion of macro ‘KIND’
+   11 |     printf(&quot;%s\n&quot;, KIND(sizeof(int)));
+      |                    ^~~~
+twice.c:6:5: error: ‘_Generic’ selector matches multiple associations
+    6 |     size_t: &quot;size_t&quot;,               \
+      |     ^~~~~~
+twice.c:11:20: note: in expansion of macro ‘KIND’
+   11 |     printf(&quot;%s\n&quot;, KIND(sizeof(int)));
+      |                    ^~~~
+twice.c:5:5: note: other match is here
+    5 |     unsigned long: &quot;unsigned long&quot;, \
+      |     ^~~~~~~~
+twice.c:11:20: note: in expansion of macro ‘KIND’
+   11 |     printf(&quot;%s\n&quot;, KIND(sizeof(int)));
+      |                    ^~~~</samp></pre></figure></div></div></div>
+<p>(The <em>selector</em> is the expression that decides, and an <em>association</em> is one entry of the list.)</p>
+<p><strong>What you see:</strong> an error on 64-bit Linux. For a Cortex-M, the same file is translated without a word.</p>
+<p><strong>Why:</strong> <code class="whole">size_t</code> is only another name, on 64-bit Linux for <code class="whole">unsigned long</code>. So the same type would stand in the list twice. On the chip, <code class="whole">size_t</code> is an <code class="whole">unsigned int</code>, and there, they are two types.</p>
+<p><strong>Fixed:</strong> list only the basic types: <code class="whole">unsigned int</code>, <code class="whole">unsigned long</code>, <code class="whole">unsigned long long</code>. Then every <code class="whole">size_t</code> is among them.</p>
+<p><strong>How to avoid it:</strong> never put a basic type and a <code class="whole">typedef</code> name into the same list. A list of nothing but <code class="whole">uint8_t</code>, <code class="whole">uint16_t</code> and <code class="whole">uint32_t</code> is fine, because these three are always different from each other.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">A declaration written by hand</span></p><p>&quot;I need only one function from this module. I will not include the whole header for it.&quot;</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">extern</span> <span class="t-key">int</span> <span class="t-fn">sensor_read</span>(<span class="t-key">int</span> channel);        <span class="t-com">/* in main.c */</span>
+</span></code></pre></figure>
+<p><strong>What you see:</strong> it works. A year later, somebody changes the function so that it returns a <code class="whole">float</code>, in <code class="whole">sensor.c</code> and in <code class="whole">sensor.h</code>. All files are translated without any message, and <code class="whole">main.c</code> calculates with nonsense.</p>
+<p><strong>Why:</strong> the line in <code class="whole">main.c</code> is a second sheet of the contract, and nobody has updated it.</p>
+<p><strong>How to avoid it:</strong> never declare functions of other modules by hand. If you search for <code class="whole">extern</code> in all <code class="whole">.c</code> files, you find such lines.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>Expecting <code class="whole">'a'</code> to go to <code class="whole">char:</code>.</strong> It is an <code class="whole">int</code>. Only a <em>variable</em> of the type <code class="whole">char</code> gets there.</li>
+<li><strong><code class="whole">float</code> forgotten.</strong> <code class="whole">2.5f</code> is a <code class="whole">float</code>, and is not converted into a <code class="whole">double</code> for the choice.</li>
+<li><strong><code class="whole">bool</code> and comparisons.</strong> <code class="whole">x &gt; 3</code> is an <code class="whole">int</code>. If you want to have a <code class="whole">bool</code>, write <code class="whole">(bool)(x &gt; 3)</code>.</li>
+<li><strong><code class="whole">int f();</code> for a function without parameters.</strong> In C17, this says <em>nothing</em> about the parameters, and is compatible with nearly everything. Write <code class="whole">int f(void);</code>. (In C23, <code class="whole">int f();</code> means the same as <code class="whole">int f(void);</code>.)</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Is <code class="whole">_Generic</code> a function?</strong> No. While the program is running, nothing is left of it. It is gone after translating, like a macro.</p>
+<p><strong>Can one do this with C++ or Rust more nicely?</strong> Yes. There, a function can exist several times with different parameters (<em>overloading</em>), or be written once for all types. C has only this small tool.</p>
+<p><strong>Why this ugly name?</strong> Names that begin with an underscore and a capital letter have always been reserved for the language. So no existing program could contain a variable with this name when it was introduced in C11.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="more-about-the-choice">More about the choice</h2><span class="tag">Deeper</span></summary><p>One can use <code class="whole">_Generic</code> to <em>check</em> a type. This macro does not translate if its argument is anything other than an <code class="whole">int *</code>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">check-type.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> <span class="t-fn">IS_INT_POINTER</span>(p) <span class="t-key">_Generic</span>((p), <span class="t-key">int</span> *: <span class="t-num">1</span>, <span class="t-key">default</span>: <span class="t-num">0</span>)
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> <span class="t-fn">COUNT</span>(array) \
+</span><span class="ln" data-n="6">    (<span class="t-key">sizeof</span>(array) / <span class="t-key">sizeof</span>((array)[<span class="t-num">0</span>]) \
+</span><span class="ln" data-n="7">     + <span class="t-num">0</span> * <span class="t-key">sizeof</span>(<span class="t-key">char</span>[<span class="t-key">_Generic</span>(&amp;(array), <span class="t-key">int</span> (*)[<span class="t-key">sizeof</span>(array) / <span class="t-key">sizeof</span>(<span class="t-key">int</span>)]: <span class="t-num">1</span>)]))
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> list[<span class="t-num">7</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> *p = list;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, <span class="t-fn">IS_INT_POINTER</span>(p), <span class="t-fn">IS_INT_POINTER</span>(<span class="t-num">2.5</span>));
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu\n&quot;</span>, <span class="t-fn">COUNT</span>(list));
+</span><span class="ln" data-n="16">    <span class="t-com">/* printf(&quot;%zu\n&quot;, COUNT(p));          does not compile: p is no array */</span>
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic check-type.c -o check-type</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic check-type.c -o check-type">Copy</button></div><div class="cmd"><code>./check-type</code><button type="button" class="copy" data-copy="./check-type">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 0
+7</samp></pre></figure></div></div></div>
+<p><code class="whole">COUNT</code> is the well-known macro for the number of elements, and its second line is a guard. Read it from the inside to the outside:</p>
+<ul>
+<li><code class="whole">int (*)[7]</code> means &quot;pointer to an array of 7 <code class="whole">int</code>&quot;. This is the type of <code class="whole">&amp;list</code>. So the entry fits, and <code class="whole">_Generic</code> gives 1.</li>
+<li><code class="whole">sizeof(char[1])</code> is 1, and 0 times 1 is 0. So the guard adds nothing to the result. It is only there so that the compiler has to look at the <code class="whole">_Generic</code>.</li>
+<li><code class="whole">&amp;p</code> is an <code class="whole">int **</code>. No entry fits, and there is no <code class="whole">default</code>. So the most frequent mistake with this macro becomes an error of the compiler. (This one works only for arrays of <code class="whole">int</code>. For all types, one needs <code class="whole">typeof</code>, which belongs to the language from C23 on.)</li>
+</ul>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li>Compatible types are described in 6.2.7 of the standard, and for the single kinds in 6.7.2 to 6.7.6.</li>
+<li>For structures in <em>different</em> files, the tag must be the same, and the members must correspond in number, order, name and type. In the same file, each structure with a tag of its own is a new type. (C23 has relaxed this: two complete declarations with the same tag and the same content in one file are now allowed, and compatible.)</li>
+<li>Pointers are compatible if the types that they point to are, and if both have the same qualifiers (<code class="whole">const</code>, <code class="whole">volatile</code>, <code class="whole">restrict</code>). Functions are compatible if their return types are, and their parameters in number and type. For this, <code class="whole">const</code> at a parameter itself is not counted: <code class="whole">void f(int)</code> and <code class="whole">void f(const int)</code> are compatible.</li>
+<li>In <code class="whole">_Generic</code>, the expression loses its qualifiers, arrays become pointers, and functions become pointers to functions. This was clarified after C11. Early compilers did it differently.</li>
+<li>In the next version of the standard, called C2Y for the time being, a type may stand in the first place of <code class="whole">_Generic</code> as well.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/13-05/</code>, and check them from there with
+<code>python3 ../../tools/try.py 13-05 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>What does this program print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> <span class="t-fn">KIND</span>(x) <span class="t-key">_Generic</span>((x), <span class="t-key">int</span>: <span class="t-str">&quot;whole&quot;</span>, <span class="t-key">double</span>: <span class="t-str">&quot;with a point&quot;</span>, <span class="t-key">default</span>: <span class="t-str">&quot;unknown&quot;</span>)
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">float</span> f = <span class="t-num">1.0f</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> c = <span class="t-str">&#x27;x&#x27;</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">KIND</span>(<span class="t-num">10</span> / <span class="t-num">4</span>));
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">KIND</span>(<span class="t-num">10</span> / <span class="t-num">4.0</span>));
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">KIND</span>(f));
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">KIND</span>(f * <span class="t-num">2.0</span>));
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">KIND</span>(c));
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">KIND</span>(c + <span class="t-num">1</span>));
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>whole
+with a point
+unknown
+with a point
+unknown
+whole</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>, and change <code class="whole">KIND</code> so that <code class="whole">float</code> counts as <code class="whole">with a point</code>, and <code class="whole">char</code> as <code class="whole">letter</code>. Then the third line and the fifth one are different.</p>
+
+<details class="hint"><summary>Hint</summary><p>Each type needs its own entry, even if the result is the same.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> <span class="t-fn">KIND</span>(x) <span class="t-key">_Generic</span>((x),  \
+</span><span class="ln" data-n="4">    <span class="t-key">char</span>: <span class="t-str">&quot;letter&quot;</span>,            \
+</span><span class="ln" data-n="5">    <span class="t-key">int</span>: <span class="t-str">&quot;whole&quot;</span>,              \
+</span><span class="ln" data-n="6">    <span class="t-key">float</span>: <span class="t-str">&quot;with a point&quot;</span>,     \
+</span><span class="ln" data-n="7">    <span class="t-key">double</span>: <span class="t-str">&quot;with a point&quot;</span>,    \
+</span><span class="ln" data-n="8">    <span class="t-key">default</span>: <span class="t-str">&quot;unknown&quot;</span>)
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">float</span> f = <span class="t-num">1.0f</span>;
+</span><span class="ln" data-n="13">    <span class="t-key">char</span> c = <span class="t-str">&#x27;x&#x27;</span>;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">KIND</span>(<span class="t-num">10</span> / <span class="t-num">4</span>));
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">KIND</span>(<span class="t-num">10</span> / <span class="t-num">4.0</span>));
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">KIND</span>(f));
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">KIND</span>(f * <span class="t-num">2.0</span>));
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">KIND</span>(c));
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">KIND</span>(c + <span class="t-num">1</span>));
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>whole
+with a point
+with a point
+with a point
+letter
+whole</samp></pre></figure></div></div></div>
+<p><code class="whole">f * 2.0</code> is a <code class="whole">double</code>, because 2.0 is one, and the larger type wins. <code class="whole">c + 1</code> is an <code class="whole">int</code>.</p>
+</details><p>Save your program as <code>my-work/13-05/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-05 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-05 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-05#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the largest one</span></h3><p>The usual macro <code class="whole">MAX(a, b)</code> calculates one of its arguments twice. A function does not do that. With <code class="whole">_Generic</code>, one name can call the right function for each type. Complete the macro so that it calls the right one of the three functions, by the type of the <em>first</em> argument. For any other type, there should be an error. Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">max_int</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> a &gt; b ? a : b;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">double</span> <span class="t-fn">max_double</span>(<span class="t-key">double</span> a, <span class="t-key">double</span> b)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> a &gt; b ? a : b;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-com">/* The one that comes later in the dictionary. */</span>
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">max_text</span>(<span class="t-key">const</span> <span class="t-key">char</span> *a, <span class="t-key">const</span> <span class="t-key">char</span> *b)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-fn">strcmp</span>(a, b) &gt; <span class="t-num">0</span> ? a : b;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-pre">#define</span> <span class="t-fn">MAX</span>(a, b) <span class="t-fn">max_int</span>(<span class="t-num">0</span>, <span class="t-num">0</span>)     <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">int</span> i = <span class="t-num">5</span>;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%g\n&quot;</span>, (<span class="t-key">double</span>)<span class="t-fn">MAX</span>(i++, <span class="t-num">3</span>));
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, i);
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%g\n&quot;</span>, (<span class="t-key">double</span>)<span class="t-fn">MAX</span>(<span class="t-num">2.5</span>, <span class="t-num">2.75</span>));
+</span><span class="ln" data-n="29">    (<span class="t-key">void</span>)max_double;
+</span><span class="ln" data-n="30">    (<span class="t-key">void</span>)max_text;
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>It should print 5, 6 and 2.75. Then delete the two lines with <code class="whole">(void)</code>, and add a line that prints the later one of <code class="whole">&quot;Ada&quot;</code> and <code class="whole">&quot;Grace&quot;</code> with <code class="whole">%s</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>First choose only the name of the function. The call <code class="whole">((a), (b))</code> stands behind <code class="whole">_Generic</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Which type has <code class="whole">&quot;Ada&quot;</code> for the choice? And which one would a variable <code class="whole">const char *name</code> have?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">max_int</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> a &gt; b ? a : b;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">double</span> <span class="t-fn">max_double</span>(<span class="t-key">double</span> a, <span class="t-key">double</span> b)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> a &gt; b ? a : b;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-com">/* The one that comes later in the dictionary. */</span>
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">max_text</span>(<span class="t-key">const</span> <span class="t-key">char</span> *a, <span class="t-key">const</span> <span class="t-key">char</span> *b)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-fn">strcmp</span>(a, b) &gt; <span class="t-num">0</span> ? a : b;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-pre">#define</span> <span class="t-fn">MAX</span>(a, b) <span class="t-key">_Generic</span>((a), \
+</span><span class="ln" data-n="21">    <span class="t-key">int</span>: max_int,               \
+</span><span class="ln" data-n="22">    <span class="t-key">double</span>: max_double,         \
+</span><span class="ln" data-n="23">    <span class="t-key">char</span> *: max_text,           \
+</span><span class="ln" data-n="24">    <span class="t-key">const</span> <span class="t-key">char</span> *: max_text)((a), (b))
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">int</span> i = <span class="t-num">5</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%g\n&quot;</span>, (<span class="t-key">double</span>)<span class="t-fn">MAX</span>(i++, <span class="t-num">3</span>));
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, i);
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%g\n&quot;</span>, (<span class="t-key">double</span>)<span class="t-fn">MAX</span>(<span class="t-num">2.5</span>, <span class="t-num">2.75</span>));
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">MAX</span>(<span class="t-str">&quot;Ada&quot;</span>, <span class="t-str">&quot;Grace&quot;</span>));
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5
+6
+2.75
+Grace</samp></pre></figure></div></div></div>
+<p><code class="whole">i++</code> is carried out exactly once, although <code class="whole">a</code> stands in the macro twice: <code class="whole">_Generic</code> does not calculate its first part. One weakness remains: <code class="whole">MAX(1, 2.5)</code> chooses <code class="whole">max_int</code>, and cuts off the 2.5. <code class="whole">_Generic((a) + (b), ...)</code> would be better for numbers, but this does not work with texts.</p>
+</details><p>Save your program as <code>my-work/13-05/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-05 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-05 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-05#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The wrong line</span></h3><p>This log macro should write each value with its kind: <code class="whole">int</code> for all whole numbers, <code class="whole">real</code>, <code class="whole">letter</code>, or <code class="whole">flag</code> with <code class="whole">yes</code> or <code class="whole">no</code> for a <code class="whole">bool</code>. But three of the five lines are wrong. Repair the macro and the functions, and add a function if you need one. <code class="whole">main</code> must stay as it is. Save the program as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">log_int</span>(<span class="t-key">int</span> x) { <span class="t-fn">printf</span>(<span class="t-str">&quot;int %d\n&quot;</span>, x); }
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">log_real</span>(<span class="t-key">double</span> x) { <span class="t-fn">printf</span>(<span class="t-str">&quot;real %.1f\n&quot;</span>, x); }
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">log_letter</span>(<span class="t-key">char</span> x) { <span class="t-fn">printf</span>(<span class="t-str">&quot;letter %c\n&quot;</span>, x); }
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-pre">#define</span> <span class="t-fn">LOG</span>(x) <span class="t-key">_Generic</span>((x), \
+</span><span class="ln" data-n="9">    <span class="t-key">double</span>: log_real,        \
+</span><span class="ln" data-n="10">    <span class="t-key">char</span>: log_letter,        \
+</span><span class="ln" data-n="11">    <span class="t-key">default</span>: log_int)(x)
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">char</span> grade = <span class="t-str">&#x27;b&#x27;</span>;
+</span><span class="ln" data-n="16">    <span class="t-key">bool</span> ready = <span class="t-key">true</span>;
+</span><span class="ln" data-n="17">    <span class="t-key">float</span> level = <span class="t-num">0.5f</span>;
+</span><span class="ln" data-n="18">    <span class="t-key">long</span> distance = <span class="t-num">5000000000</span>;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-fn">LOG</span>(<span class="t-num">7</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">LOG</span>(grade);
+</span><span class="ln" data-n="22">    <span class="t-fn">LOG</span>(ready);
+</span><span class="ln" data-n="23">    <span class="t-fn">LOG</span>(level);
+</span><span class="ln" data-n="24">    <span class="t-fn">LOG</span>(distance);
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<p>It should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">int 7
+</span><span class="ln" data-n="2">letter b
+</span><span class="ln" data-n="3">flag yes
+</span><span class="ln" data-n="4">real 0.5
+</span><span class="ln" data-n="5">int 5000000000
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">default</code> has swallowed everything that is not in the list. Leave it out, and see what the compiler says.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">log_int</span>(<span class="t-key">long</span> <span class="t-key">long</span> x) { <span class="t-fn">printf</span>(<span class="t-str">&quot;int %lld\n&quot;</span>, x); }
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">log_real</span>(<span class="t-key">double</span> x) { <span class="t-fn">printf</span>(<span class="t-str">&quot;real %.1f\n&quot;</span>, x); }
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">log_letter</span>(<span class="t-key">char</span> x) { <span class="t-fn">printf</span>(<span class="t-str">&quot;letter %c\n&quot;</span>, x); }
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">log_flag</span>(<span class="t-key">bool</span> x) { <span class="t-fn">printf</span>(<span class="t-str">&quot;flag %s\n&quot;</span>, x ? <span class="t-str">&quot;yes&quot;</span> : <span class="t-str">&quot;no&quot;</span>); }
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-pre">#define</span> <span class="t-fn">LOG</span>(x) <span class="t-key">_Generic</span>((x), \
+</span><span class="ln" data-n="10">    <span class="t-key">float</span>: log_real,         \
+</span><span class="ln" data-n="11">    <span class="t-key">double</span>: log_real,        \
+</span><span class="ln" data-n="12">    <span class="t-key">char</span>: log_letter,        \
+</span><span class="ln" data-n="13">    <span class="t-key">bool</span>: log_flag,          \
+</span><span class="ln" data-n="14">    <span class="t-key">int</span>: log_int,            \
+</span><span class="ln" data-n="15">    <span class="t-key">long</span>: log_int,           \
+</span><span class="ln" data-n="16">    <span class="t-key">long</span> <span class="t-key">long</span>: log_int)(x)
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">char</span> grade = <span class="t-str">&#x27;b&#x27;</span>;
+</span><span class="ln" data-n="21">    <span class="t-key">bool</span> ready = <span class="t-key">true</span>;
+</span><span class="ln" data-n="22">    <span class="t-key">float</span> level = <span class="t-num">0.5f</span>;
+</span><span class="ln" data-n="23">    <span class="t-key">long</span> distance = <span class="t-num">5000000000</span>;
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-fn">LOG</span>(<span class="t-num">7</span>);
+</span><span class="ln" data-n="26">    <span class="t-fn">LOG</span>(grade);
+</span><span class="ln" data-n="27">    <span class="t-fn">LOG</span>(ready);
+</span><span class="ln" data-n="28">    <span class="t-fn">LOG</span>(level);
+</span><span class="ln" data-n="29">    <span class="t-fn">LOG</span>(distance);
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>int 7
+letter b
+flag yes
+real 0.5
+int 5000000000</samp></pre></figure></div></div></div>
+<p>The <code class="whole">float</code> was converted into an <code class="whole">int</code>, and lost everything behind the point. The <code class="whole">long</code> lost its upper half. A <code class="whole">default</code> with a function is dangerous, because C then converts without asking. Without <code class="whole">default</code>, a missing type is an error.</p>
+</details><p>Save your program as <code>my-work/13-05/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-05 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-05 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-05#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>A list should contain values of different types. In <a href="08-05-unions.html">Unions</a>, you have built a structure with a label for this. Now, a macro should set the label by itself.</p>
+<p>Write <code class="whole">ex4.c</code> with</p>
+<ul>
+<li>a type <code class="whole">struct value</code> that contains a whole number (<code class="whole">long long</code>), a <code class="whole">double</code> or a text (<code class="whole">const char *</code>), and a label,</li>
+<li>a macro <code class="whole">VALUE(x)</code> that turns an <code class="whole">int</code>, <code class="whole">long</code>, <code class="whole">long long</code>, <code class="whole">float</code>, <code class="whole">double</code>, <code class="whole">char *</code> or <code class="whole">const char *</code> into a <code class="whole">struct value</code>,</li>
+<li>a function <code>static void value_print(const struct value *v)</code>: whole numbers with <code class="whole">%lld</code>, <code class="whole">double</code> with <code class="whole">%g</code>, and texts in quotes.</li>
+</ul>
+<p>The program contains this array, and prints all of it on one line:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">const</span> <span class="t-key">struct</span> value list[] = {<span class="t-fn">VALUE</span>(<span class="t-num">1</span>), <span class="t-fn">VALUE</span>(<span class="t-num">2.5</span>), <span class="t-fn">VALUE</span>(<span class="t-str">&quot;three&quot;</span>), <span class="t-fn">VALUE</span>(<span class="t-num">4000000000</span>)};
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">[1, 2.5, <span class="t-str">&quot;three&quot;</span>, 4000000000]
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>Three small functions, <code class="whole">value_from_int</code>, <code class="whole">value_from_real</code> and <code class="whole">value_from_text</code>, each return a <code class="whole">struct value</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The array lies in <code class="whole">main</code>, so its elements may be calculated by functions. It would not work outside of functions.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> value_kind { VALUE_INT, VALUE_REAL, VALUE_TEXT };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> value {
+</span><span class="ln" data-n="6">    <span class="t-key">enum</span> value_kind kind;
+</span><span class="ln" data-n="7">    <span class="t-key">union</span> {
+</span><span class="ln" data-n="8">        <span class="t-key">long</span> <span class="t-key">long</span> number;
+</span><span class="ln" data-n="9">        <span class="t-key">double</span> real;
+</span><span class="ln" data-n="10">        <span class="t-key">const</span> <span class="t-key">char</span> *text;
+</span><span class="ln" data-n="11">    };
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">struct</span> value <span class="t-fn">value_from_int</span>(<span class="t-key">long</span> <span class="t-key">long</span> x)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> (<span class="t-key">struct</span> value){.kind = VALUE_INT, .number = x};
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">struct</span> value <span class="t-fn">value_from_real</span>(<span class="t-key">double</span> x)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> (<span class="t-key">struct</span> value){.kind = VALUE_REAL, .real = x};
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">struct</span> value <span class="t-fn">value_from_text</span>(<span class="t-key">const</span> <span class="t-key">char</span> *x)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> (<span class="t-key">struct</span> value){.kind = VALUE_TEXT, .text = x};
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-pre">#define</span> <span class="t-fn">VALUE</span>(x) <span class="t-key">_Generic</span>((x),     \
+</span><span class="ln" data-n="30">    <span class="t-key">int</span>: value_from_int,           \
+</span><span class="ln" data-n="31">    <span class="t-key">long</span>: value_from_int,          \
+</span><span class="ln" data-n="32">    <span class="t-key">long</span> <span class="t-key">long</span>: value_from_int,     \
+</span><span class="ln" data-n="33">    <span class="t-key">float</span>: value_from_real,        \
+</span><span class="ln" data-n="34">    <span class="t-key">double</span>: value_from_real,       \
+</span><span class="ln" data-n="35">    <span class="t-key">char</span> *: value_from_text,       \
+</span><span class="ln" data-n="36">    <span class="t-key">const</span> <span class="t-key">char</span> *: value_from_text)(x)
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">value_print</span>(<span class="t-key">const</span> <span class="t-key">struct</span> value *v)
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    <span class="t-key">switch</span> (v-&gt;kind) {
+</span><span class="ln" data-n="41">    <span class="t-key">case</span> VALUE_INT:
+</span><span class="ln" data-n="42">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%lld&quot;</span>, v-&gt;number);
+</span><span class="ln" data-n="43">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="44">    <span class="t-key">case</span> VALUE_REAL:
+</span><span class="ln" data-n="45">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%g&quot;</span>, v-&gt;real);
+</span><span class="ln" data-n="46">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="47">    <span class="t-key">case</span> VALUE_TEXT:
+</span><span class="ln" data-n="48">        <span class="t-fn">printf</span>(<span class="t-str">&quot;\&quot;%s\&quot;&quot;</span>, v-&gt;text);
+</span><span class="ln" data-n="49">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">}
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="54">{
+</span><span class="ln" data-n="55">    <span class="t-key">const</span> <span class="t-key">struct</span> value list[] = {<span class="t-fn">VALUE</span>(<span class="t-num">1</span>), <span class="t-fn">VALUE</span>(<span class="t-num">2.5</span>), <span class="t-fn">VALUE</span>(<span class="t-str">&quot;three&quot;</span>), <span class="t-fn">VALUE</span>(<span class="t-num">4000000000</span>)};
+</span><span class="ln" data-n="56">    size_t count = <span class="t-key">sizeof</span> list / <span class="t-key">sizeof</span> list[<span class="t-num">0</span>];
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58">    <span class="t-fn">printf</span>(<span class="t-str">&quot;[&quot;</span>);
+</span><span class="ln" data-n="59">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="60">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s&quot;</span>, i == <span class="t-num">0</span> ? <span class="t-str">&quot;&quot;</span> : <span class="t-str">&quot;, &quot;</span>);
+</span><span class="ln" data-n="61">        <span class="t-fn">value_print</span>(&amp;list[i]);
+</span><span class="ln" data-n="62">    }
+</span><span class="ln" data-n="63">    <span class="t-fn">printf</span>(<span class="t-str">&quot;]\n&quot;</span>);
+</span><span class="ln" data-n="64">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="65">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>[1, 2.5, &quot;three&quot;, 4000000000]</samp></pre></figure></div></div></div>
+<p>The label and the content can no longer contradict each other, because nobody sets them by hand. This is how programs for formats such as JSON often look on the inside.</p>
+</details><p>Save your program as <code>my-work/13-05/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-05 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-05 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-05#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The judge of types</span></h3><p>Write <code class="whole">ex5.c</code>. It reads two lines from the standard input. Each one describes a type in words, from the outside to the inside:</p>
+<table>
+<thead>
+<tr>
+  <th>Description</th>
+  <th>in C</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">int</code>, <code class="whole">unsigned</code>, <code class="whole">long</code>, <code class="whole">char</code></td>
+  <td>the type itself</td>
+</tr>
+<tr>
+  <td><code class="whole">signed</code></td>
+  <td><code class="whole">signed int</code>, so the same as <code class="whole">int</code></td>
+</tr>
+<tr>
+  <td><code class="whole">const T</code></td>
+  <td>a T that nobody may change</td>
+</tr>
+<tr>
+  <td><code class="whole">pointer to T</code></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="whole">array 5 of T</code></td>
+  <td>an array with 5 elements</td>
+</tr>
+<tr>
+  <td><code class="whole">array ? of T</code></td>
+  <td>an array whose size is open</td>
+</tr>
+</tbody>
+</table>
+<p>T is again such a description. The program prints <code class="whole">not compatible</code>, or <code class="whole">compatible: </code> and the composite type, in the same language, and with <code class="whole">int</code> in place of <code class="whole">signed</code>. For</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">array ? of pointer to signed
+</span><span class="ln" data-n="2">array 3 of pointer to int
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">compatible: array 3 of pointer to int
+</span></code></pre></figure>
+<ul>
+<li>Each line has at most 30 words and 199 characters, and is well formed. Between two words, there is exactly one space.</li>
+<li>The sizes of arrays are written without leading zeros.</li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p>In C, one would need recursion for such types. In our language of descriptions, there is a trick: because everything is described from the outside to the inside, you can go through both lines <em>word by word</em>, at the same time.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>When may two words be different, and it still fits? There are only two cases: <code class="whole">?</code> against a number, and <code class="whole">signed</code> against <code class="whole">int</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { LINE = <span class="t-num">200</span>, MAX_WORDS = <span class="t-num">30</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* Cuts the line into words, in place. Returns how many there are. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">split</span>(<span class="t-key">char</span> *line, <span class="t-key">const</span> <span class="t-key">char</span> *words[MAX_WORDS])
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">for</span> (<span class="t-key">char</span> *w = <span class="t-fn">strtok</span>(line, <span class="t-str">&quot; \n&quot;</span>); w != NULL &amp;&amp; count &lt; MAX_WORDS;
+</span><span class="ln" data-n="13">         w = <span class="t-fn">strtok</span>(NULL, <span class="t-str">&quot; \n&quot;</span>)) {
+</span><span class="ln" data-n="14">        words[count] = <span class="t-fn">strcmp</span>(w, <span class="t-str">&quot;signed&quot;</span>) == <span class="t-num">0</span> ? <span class="t-str">&quot;int&quot;</span> : w;
+</span><span class="ln" data-n="15">        count++;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> count;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-com">/* The word for the composite type, or NULL if the two do not fit. */</span>
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">join</span>(<span class="t-key">const</span> <span class="t-key">char</span> *a, <span class="t-key">const</span> <span class="t-key">char</span> *b, <span class="t-key">bool</span> is_size)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(a, b) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> a;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (is_size &amp;&amp; <span class="t-fn">strcmp</span>(a, <span class="t-str">&quot;?&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="27">        <span class="t-key">return</span> b;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">if</span> (is_size &amp;&amp; <span class="t-fn">strcmp</span>(b, <span class="t-str">&quot;?&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="30">        <span class="t-key">return</span> a;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">char</span> line1[LINE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="38">    <span class="t-key">char</span> line2[LINE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="39">    <span class="t-key">const</span> <span class="t-key">char</span> *a[MAX_WORDS] = {NULL};
+</span><span class="ln" data-n="40">    <span class="t-key">const</span> <span class="t-key">char</span> *b[MAX_WORDS] = {NULL};
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-key">if</span> (<span class="t-fn">fgets</span>(line1, <span class="t-key">sizeof</span> line1, stdin) == NULL
+</span><span class="ln" data-n="43">        || <span class="t-fn">fgets</span>(line2, <span class="t-key">sizeof</span> line2, stdin) == NULL) {
+</span><span class="ln" data-n="44">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47">    <span class="t-key">int</span> count = <span class="t-fn">split</span>(line1, a);
+</span><span class="ln" data-n="48">    <span class="t-key">bool</span> compatible = <span class="t-fn">split</span>(line2, b) == count;
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; compatible &amp;&amp; i &lt; count; i++) {
+</span><span class="ln" data-n="51">        <span class="t-key">bool</span> is_size = i &gt; <span class="t-num">0</span> &amp;&amp; <span class="t-fn">strcmp</span>(a[i - <span class="t-num">1</span>], <span class="t-str">&quot;array&quot;</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53">        a[i] = <span class="t-fn">join</span>(a[i], b[i], is_size);
+</span><span class="ln" data-n="54">        compatible = a[i] != NULL;
+</span><span class="ln" data-n="55">    }
+</span><span class="ln" data-n="56">    <span class="t-key">if</span> (!compatible) {
+</span><span class="ln" data-n="57">        <span class="t-fn">printf</span>(<span class="t-str">&quot;not compatible\n&quot;</span>);
+</span><span class="ln" data-n="58">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="59">    }
+</span><span class="ln" data-n="60">    <span class="t-fn">printf</span>(<span class="t-str">&quot;compatible:&quot;</span>);
+</span><span class="ln" data-n="61">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="62">        <span class="t-fn">printf</span>(<span class="t-str">&quot; %s&quot;</span>, a[i]);
+</span><span class="ln" data-n="63">    }
+</span><span class="ln" data-n="64">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="65">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="66">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>array ? of pointer to signed
+array 3 of pointer to int
+compatible: array 3 of pointer to int</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>pointer to const int
+pointer to int
+not compatible</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>array 3 of int
+array 4 of int
+not compatible</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>pointer to array ? of array 4 of long
+pointer to array 2 of array 4 of long
+compatible: pointer to array 2 of array 4 of long</samp></pre></figure></div></div></div>
+<p>The compiler does the same with its own description of types: it goes through both at the same time, from the outside to the inside. (Real C has functions as well, and there, the description branches out: one branch for each parameter. Then one does need recursion.)</p>
+</details><p>Save your program as <code>my-work/13-05/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-05 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-05 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-05#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does the linker say nothing if <code class="whole">total</code> is an <code class="whole">int</code> in one file, and a <code class="whole">long</code> in the other?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Because both are whole numbers</span><span class="fb" hidden>It would not say anything about a <code class="whole">double</code> either.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>Because object files contain names, but no types</span><span class="fb" hidden>Yes. Only <code class="whole">-flto</code> changes this.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Because <code class="whole">long</code> is large enough</span><span class="fb" hidden>This is just what makes the program read too much.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The compiler checks types, file by file. The linker only joins names.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What protects best against different opinions between two files?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The module includes its own header</span><span class="fb" hidden>Yes. Then the compiler sees the declaration and the definition together.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>A comment beside the variable</span><span class="fb" hidden>Nobody reads it at the right moment.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">extern</code> in both files</span><span class="fb" hidden>Then there is no definition at all.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>One sheet for everybody.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the type of <code class="whole">'a'</code> in C?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">char</code></span><span class="fb" hidden>This is so in C++.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span><code class="whole">int</code></span><span class="fb" hidden>Yes. <code class="whole">sizeof 'a'</code> is 4 on your PC.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">unsigned char</code></span><span class="fb" hidden>No character constant without a prefix has this type.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code>_Generic('a', char: 1, default: 0)</code> gives 0.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>_Generic((x), int: f(x), char *: g(x))</code> with <code class="whole">x = 5</code> is not translated, if <code class="whole">g</code> expects a <code class="whole">char *</code>. Why not?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">_Generic</code> must have a <code class="whole">default</code></span><span class="fb" hidden>Only if no other entry fits.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>The entries that are not chosen must be correct C as well</span><span class="fb" hidden>Yes, and <code class="whole">g(5)</code> is not.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">f</code> must stand at the end</span><span class="fb" hidden>The order plays no role.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Choose only the name, and call it behind the bracket.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which pair is compatible?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span><code class="whole">long</code> and <code class="whole">long long</code>, if both have 64 bits</span><span class="fb" hidden>They are two different types.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span><code class="whole">char</code> and <code class="whole">signed char</code>, if <code class="whole">char</code> has a sign</span><span class="fb" hidden>They are different all the same.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span><code class="whole">int[]</code> and <code class="whole">int[8]</code></span><span class="fb" hidden>Yes. The first one only leaves the size open.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Compatible means &quot;the same type&quot;, and not &quot;the same size&quot;.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>All declarations of the same thing must have compatible types. Between two files, neither compiler nor linker checks it, unless you use <code class="whole">-flto</code>.</li>
+<li>So: one header, and the module includes it itself. Never declare foreign functions by hand.</li>
+<li>Compatible means &quot;the same type, perhaps with open parts&quot;. The same size is not enough.</li>
+<li>Two compatible declarations are joined to the composite type: <code class="whole">int[]</code> and <code class="whole">int[5]</code> become <code class="whole">int[5]</code>.</li>
+<li><code class="whole">_Generic</code> chooses by the type, while translating. It converts nothing, and calculates nothing.</li>
+<li>All entries must be correct C. So choose functions, and call them behind it.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>choose by type</td>
+  <td><code>_Generic((x), int: a, double: b, default: c)</code></td>
+</tr>
+<tr>
+  <td>choose a function</td>
+  <td><code>_Generic((x), int: f, double: g)(x)</code></td>
+</tr>
+<tr>
+  <td>for texts</td>
+  <td>both entries: <code class="whole">char *:</code> and <code class="whole">const char *:</code></td>
+</tr>
+<tr>
+  <td>forbid unknown types</td>
+  <td>leave out <code class="whole">default</code></td>
+</tr>
+<tr>
+  <td>compare types while linking</td>
+  <td><code class="whole">gcc -O2 -flto ...</code></td>
+</tr>
+<tr>
+  <td>an array in a header</td>
+  <td><code class="whole">extern int table[];</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>From types, back to single bits. You know masks and shifts since Part 4. In the next chapter, you learn the tricks with which one can count bits, find the highest one, and turn a number round, sometimes without a single loop.</p>
+
+<label class="tick read"><input type="checkbox" data-read="13-05-compatible-types-and-generic"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="13-04-strict-aliasing.html"><small>Previous</small>Strict aliasing</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

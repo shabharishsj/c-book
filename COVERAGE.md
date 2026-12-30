@@ -566,8 +566,8 @@ Before finishing a chapter, check its text against its lines here and update the
 13-04 | reviewed | effective type
 13-04 | reviewed | strict aliasing
 13-04 | reviewed | -fno-strict-aliasing
-13-05 | todo | compatible and composite types
-13-05 | todo | _Generic
+13-05 | reviewed | compatible and composite types
+13-05 | reviewed | _Generic
 13-06 | todo | advanced bitwise work
 13-06 | todo | fields, counts and rotations
 13-06 | todo | power-of-two tricks

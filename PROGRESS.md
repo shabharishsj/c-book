@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 13-05 (Compatible types and _Generic)**. Draft exists; story: GCC 14 turns missing declarations into errors (read: gcc.gnu.org/gcc-14/porting_to.html).
+**Write 13-06 (Advanced bitwise work)**. Draft exists; story: Kaissa and bitboards (read: en.wikipedia.org/wiki/Bitboard, en.wikipedia.org/wiki/Kaissa).
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). Its content file is made by tools/tmp/p12/99/gen.py from tmpl.md and 11-99.
@@ -119,6 +119,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 13-05, GCC 14 makes missing declarations an error (read): gcc.gnu.org/gcc-14/porting_to.html. The page of Debian about implicit pointer conversions is gone (404).
 - 13-04, Python and PEP 3123, 27 April 2007 (read): peps.python.org/pep-3123
 - 13-03, Excel 2007 and 77.1 times 850, September 2007 (read): joelonsoftware.com/2007/09/26/explaining-the-excel-bug (the number 12 is quoted there from Microsoft)
 - 13-02, h264ref and GCC 4.8, April 2012 (read): gcc.gnu.org/gcc-4.8/changes.html; bug 53073 only through the search result (inbox.sourceware.org/gcc-bugs, gcc.gnu.org/ml/gcc-bugs/2012-04/msg01845.html)
@@ -453,6 +454,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | the optimiser | a detective who believes every word of the witness | a compiler does not ask back | 13-02 |
 | object representation | a letter: text, margins and a coffee stain | nobody who works with the value sees the stain | 13-03 |
 | strict aliasing | drawers with labels, and a fast assistant who relies on them; the caretaker `unsigned char` opens all | memory has no labels, only the compiler does | 13-04 |
+| compatible types | two halves of a contract, signed in two rooms | object files never talk about types | 13-05 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -596,6 +598,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-02 | catalogue of undefined behaviour, check before the operation, `__builtin_add_overflow`, `INT_MIN / -1`, `-fno-aggressive-loop-optimizations`, [Deeper] `__builtin_unreachable`, value ranges, [Expert] constraint, Annex L |
 | 13-03 | object representation, type punning, parts of a `float`, trap representation (C23: non-value representation), [Deeper] next `double`, ULP, `nextafter`, [Expert] value bits, padding bits |
 | 13-04 | alias, strict aliasing, effective type, first member rule, `-fno-strict-aliasing`, `-Wstrict-aliasing=2`, [Expert] `may_alias`, TypeSanitizer (name) |
+| 13-05 | compatible types, composite type, `-flto` for comparing types, `_Generic` in detail, [Deeper] checking a type, guarded `COUNT`, [Expert] rules for structures in two files |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -736,6 +739,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-02 | undefined behaviour is information that the compiler uses everywhere | only reading one too many is harmless | code with a surprise |
 | 13-03 | bytes only through `unsigned char`; compare structures member by member | equal values have equal bytes | riddle |
 | 13-04 | read bytes as another type with `memcpy`, never through a cast pointer | a cast makes it right; it works with -O0 | question at the start |
+| 13-05 | one header for all; `_Generic` chooses, converts nothing, calculates nothing | the same size means the same type | two files that do not fit |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -942,7 +946,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 13-02-undefined-behaviour-in-depth | Undefined behaviour in depth | reviewed
 - 13-03-bytes-behind-the-values | Bytes behind the values | reviewed
 - 13-04-strict-aliasing | Strict aliasing | reviewed
-- 13-05-compatible-types-and-generic | Compatible types and _Generic | todo
+- 13-05-compatible-types-and-generic | Compatible types and _Generic | reviewed
 - 13-06-advanced-bitwise-work | Advanced bitwise work | todo
 - 13-07-volatile | Volatile | todo
 - 13-08-restrict-and-inline-rules | Restrict and inline rules | todo
