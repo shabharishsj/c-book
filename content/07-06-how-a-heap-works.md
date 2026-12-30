@@ -56,10 +56,10 @@ A single byte costs 32. And 24 bytes cost just as much, while 25 cost 48. Where 
 The heap must know for each piece: how large is it, and is it free? The simplest solution is to write this down *directly in front of the piece*. This note is called a **header**. `malloc` hands back the address behind it:
 
 ```layers alt="The heap as a row of blocks. Each block consists of a header with its size and whether it is used, followed by the data."
-header: 24 bytes, used | data (this address you get) |
-header: 40 bytes, free | nobody uses this |
-header: 16 bytes, used | data |
-header: 900 bytes, free | nobody uses this |
+header: "my block has 24 bytes, used" | data (this address you get) |
+header: "my block has 40 bytes, free" | nobody uses this |
+header: "my block has 16 bytes, used" | data |
+header: "my block has 900 bytes, free" | nobody uses this |
 ```
 
 If you know where a block begins and how large it is, you also know where the next one begins. So the whole heap can be walked through, from block to block, without any further list.
@@ -228,11 +228,11 @@ why: With `p + 1`, `free` would look at a wrong place and take your data for a h
 
 Now comes the weakness that no heap can avoid completely. What if there is enough memory, but not in *one* piece?
 
-Imagine a heap with 32 words. You request eight small pieces, and then give back every second one. Half of the heap is free again. But the free places lie scattered:
+Imagine a heap with 32 words. You request eight small pieces of 3 words each, and then give back every second one. With their headers, 16 words are free again, half of the heap. But the free places lie scattered:
 
 `H###H...H###H...H###H...H###H...`
 
-A request for 8 words fails, although 12 are free. This is called **fragmentation**. (More exactly: *external* fragmentation. If a block is larger than what was requested, because of rounding, this is called *internal* fragmentation.)
+A request for 8 words fails, although twice as many are free. No single gap is larger than 4. This is called **fragmentation**. (More exactly: *external* fragmentation. If a block is larger than what was requested, because of rounding, this is called *internal* fragmentation.)
 
 Could one not simply push everything together? No. The program has stored the addresses in its pointers. If the heap moved a block, all these pointers would be wrong, and the heap does not know where they are.
 
@@ -289,19 +289,19 @@ int main(void)
 useful 2000, real 32000
 ```
 
-**What you see:** for 2000 bytes of data, 32,000 bytes would be needed. (`malloc_usable_size` is a function of glibc and says how much room a block really has. The 8 are for the header.)
+**What you see:** if a program kept 1000 such pieces at the same time, it would need 32,000 bytes for 2000 bytes of data. (Here, each one is given back at once. We only add up their sizes.) (`malloc_usable_size` is a function of glibc and says how much room a block really has. The 8 are for the header.)
 
 **Why:** each piece needs a header and is rounded up.
 
 **Better:** one large piece for all.
 
-**How to avoid it:** do not request single characters or numbers. Request rows.
+**How to avoid it:** do not request single characters or numbers. Request whole arrays.
 :::
 
 ::: mistake Expecting free to make the program smaller
 You look at a program in the task manager. It has requested 500 MB and given everything back, and still it occupies 500 MB.
 
-**Why:** the heap keeps freed memory for the next request, because asking the system is slow. In addition, it can return only whole pages of 4096 bytes, and one single used block in it is enough to keep it.
+**Why:** the heap keeps freed memory for the next request, because asking the system is slow. In addition, it can return memory only in large units, and one single used block at a bad place is enough to keep a lot of it.
 
 **How to recognise a real leak:** the memory grows *again and again*, with every repetition of the same work. If it grows once and then stays, that is mostly normal.
 :::
@@ -311,12 +311,11 @@ Some shorter ones:
 - **Writing a heap of your own for a normal program.** The one of the system is better: faster, tested for decades, and with protection against mistakes.
 - **Relying on the address.** That `d == b` in our example says something about *our* heap. With another one, it can be different.
 - **Measuring the speed with a fresh heap.** After an hour with a million blocks, it looks different.
-- **`free` in an interrupt.** On a chip, a heap can be in the middle of its work at this moment. ([Part 18](18-03-sharing-data-with-interrupts.md))
 
 ::: wondering
 **Where does the heap itself get its memory from?** From the operating system. On Linux, there are two ways: `sbrk` moves the end of the heap upwards, and `mmap` provides new areas. `malloc` fetches large portions and divides them.
 
-**How does glibc search so quickly?** It keeps lists of free blocks, sorted by size. For a request of 24 bytes, it takes the first one from the list "32", without any search.
+**How does glibc search so quickly?** It keeps additional lists of free blocks, sorted by size. The addresses for these lists are stored in the free blocks themselves, where nobody needs the room. For a request of 24 bytes, it takes the first one from the list "32", without any search.
 
 **Is first fit the best way?** There is also *best fit*, the smallest gap that is large enough. It sounds better, but it leaves many tiny leftovers. No rule is the best one for all programs.
 :::
@@ -352,7 +351,7 @@ There are other heaps, for example *jemalloc*, *tcmalloc* and *mimalloc*. One ca
 ## What our heap lacks [Expert]
 
 - **Alignment.** Our addresses are divisible by 8. A real `malloc` must be suitable for *every* basic type, and on a 64-bit PC, that means 16. The next chapter explains it.
-- **Types.** By the strict rules of C, one must not store an `int` in an array of the type `size_t`. Texts are allowed, because `char` may do it. A heap in standard C is therefore not entirely possible. Those who write one use compiler options such as `-fno-strict-aliasing`, or an area that was not declared as an array.
+- **Types.** Our heap is good for texts. For other types, it is not quite legal: by the strict rules of C, one must not store a `double` in an array that was declared as `size_t`. ([Strict aliasing](13-04-strict-aliasing.md)) Those who write a real heap get their memory from the system, and not from an array.
 - **Speed.** Our `heap_free` walks through everything. With a copy of the size at the *end* of each block (*boundary tag*), one finds the neighbour in front at once.
 - **Protection.** Modern heaps check whether their lists are still plausible, and hide addresses in them (*safe linking*). The message "double free detected" comes from such a check.
 - **Several threads.** Two calls at the same time would destroy the headers. glibc uses locks, and a small supply for each thread.
@@ -464,7 +463,7 @@ int main(void)
 ```
 
 ::: hint
-Walk from header to header, as in `heap_show`: `i += size_of(area[i])`.
+Walk from header to header, as in `heap_show`. Here, `size_of` and `is_used` get the header itself and not its place, so: `i += size_of(area[i])`.
 :::
 
 ::: hint

@@ -261,10 +261,11 @@ int main(void)
 }
 ```
 
-```output for=still-there.c tool=compiler
+```output for=still-there.c
+back in main
 ```
 
-**What you see:** here, GCC warns. In a longer program, it often does not. And if you looked at `*place`, in a small test, 1234 would very probably still be there.
+**What you see:** nothing at all, not even a warning. The small detour through the variable `place` was enough for GCC to lose track. And if you looked at `*place` directly after the call, 1234 would very probably still be there.
 
 **Why:** when a function ends, nothing is deleted. The number stays in the old frame until another call overwrites it. So passwords and keys also remain lying on the stack for a while, and attackers have made use of that.
 
