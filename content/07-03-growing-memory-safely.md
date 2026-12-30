@@ -75,8 +75,8 @@ int main(void)
 Learn these three steps like a sentence: **into a new variable, check, only then take it over.**
 
 ```flow alt="Call realloc and store the result in a new variable. Is it NULL? Then the old piece is still valid: report the error, and go on with the old one or free it. If not, take over the new address. The old one must not be used any more."
-larger = realloc(list, size) -> is larger NULL? -yes-> list is still valid: report it
-is larger NULL? -no-> list = larger; the old address is dead
+larger = realloc(list, size) -> is larger NULL? -yes-> list is still valid: report it [bad]
+is larger NULL? -no-> list = larger; the old address is dead [good]
 ```
 
 After success, the *old* address is dead, even if it happens to be the same number. Other pointers into the old piece are dangling as well. Remember this for later: whoever stores an address *in* a growing list stores something with an expiry date. Store the index instead.

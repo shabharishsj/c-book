@@ -189,9 +189,22 @@ names: EN IE - - ST - CK GO
 ## Diagrams [Core]
 
 ```flow alt="hello.c goes into the compiler, which makes a program that you run"
-hello.c -> Compiler -> Program -> Run
+hello.c -> Compiler -> Program -> x > 3?
 x > 3? -yes-> Print "big" -> End
 x > 3? -no-> End
+```
+
+```flow alt="A value is used only if it is inside of the range"
+value -> below the smallest? -yes-> refuse it [bad]
+below the smallest? -no-> above the largest? -yes-> refuse it
+above the largest? -no-> use it [good]
+```
+
+```memory-map key alt="The stack above, free space, the heap below"
+stack grows | Stack | local variables | x = 5; p | int x = 5; / int *p;
+free | free space
+heap grows | Heap | memory that you ask for | | malloc(100)
+static | Data | static variables | | static int n = 1;
 ```
 
 ```layers alt="Memory from high to low addresses: stack, heap, global data, code"

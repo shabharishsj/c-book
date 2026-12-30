@@ -55,11 +55,15 @@ A single byte costs 32. And 24 bytes cost just as much, while 25 cost 48. Where 
 
 The heap must know for each piece: how large is it, and is it free? The simplest solution is to write this down *directly in front of the piece*. This note is called a **header**. `malloc` hands back the address behind it:
 
-```layers alt="The heap as a row of blocks. Each block consists of a header with its size and whether it is used, followed by the data."
-header: "my block has 24 bytes, used" | data (this address you get) |
-header: "my block has 40 bytes, free" | nobody uses this |
-header: "my block has 16 bytes, used" | data |
-header: "my block has 900 bytes, free" | nobody uses this |
+```memory-map top="the heap begins here" bottom="the heap ends here" alt="The heap as a row of blocks. Each block consists of a header with its size and whether it is used, followed by the data. The arrow shows that malloc hands back the address behind the header."
+heap | header | 24 bytes, used
+heap | data | your 24 bytes | | malloc hands back this address
+heap | header | 40 bytes, free
+free | nobody uses this
+heap | header | 16 bytes, used
+heap | data | your 16 bytes | | malloc hands back this address
+heap | header | 900 bytes, free
+free | nobody uses this
 ```
 
 If you know where a block begins and how large it is, you also know where the next one begins. So the whole heap can be walked through, from block to block, without any further list.

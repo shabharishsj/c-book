@@ -232,8 +232,8 @@ word 3 cannot be converted
 Limits need special care here. With `mbstowcs`, a result that is equal to the room means: the text was cut off, and the end mark is missing. With `wcstombs`, it is worse. If a character with 2 bytes no longer fits into the last place, the function stops *before* it, and hands back a smaller number. You cannot tell from it that something is missing. So `capitalise` first converts into an array that is certainly large enough, and only then compares with the room in `to`.
 
 ```flow alt="UTF-8 text comes in. mbstowcs makes wide characters out of it. The program changes them. wcstombs makes UTF-8 out of them again. In case of invalid bytes, the conversion fails."
-UTF-8 from outside -> mbstowcs: valid? -yes-> change wide characters -> wcstombs -> UTF-8 to the outside
-mbstowcs: valid? -no-> report an error
+UTF-8 from outside -> mbstowcs: valid? -yes-> change wide characters -> wcstombs -> UTF-8 to the outside [good]
+mbstowcs: valid? -no-> report an error [bad]
 ```
 
 ```quiz

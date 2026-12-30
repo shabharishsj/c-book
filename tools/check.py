@@ -170,7 +170,7 @@ class Checker:
             lacks.append("tip or fun-fact box")
         if not self.ch.fences("quiz"):
             lacks.append("quiz")
-        if not self.ch.fences("memory-diagram", "flow", "layers", "timeline"):
+        if not self.ch.fences("memory-diagram", "flow", "layers", "timeline", "memory-map"):
             lacks.append("diagram")
         if lacks:
             self.fails.append((0, f"FAIL {self.ch.id}: missing {', '.join(lacks)}"))

@@ -289,10 +289,10 @@ READ of size 4 at 0x720feecf0020 thread T0
 `inside` lives only until the closing brace. After it, `p` contains the number of a locker that already belongs to somebody else. GCC sees it in this small example. In larger programs, it often does not. Without the warning and the sanitizer, you would probably see 42, and believe that everything is fine.
 
 ```flow alt="Before you follow a pointer, ask three questions. Has it got a value? Is it different from NULL? Does its target still exist? Only then follow it."
-has p got a value? -yes-> is it not NULL? -yes-> does the target still exist? -yes-> *p is allowed
-has p got a value? -no-> undefined behaviour
-is it not NULL? -no-> undefined behaviour
-does the target still exist? -no-> undefined behaviour
+has p got a value? -yes-> is it not NULL? -yes-> does the target still exist? -yes-> *p is allowed [good]
+has p got a value? -no-> undefined behaviour [bad]
+is it not NULL? -no-> undefined behaviour [bad]
+does the target still exist? -no-> undefined behaviour [bad]
 ```
 
 The program can check only the second question by itself. The first and the third are up to you. That is why the most important rule for pointers is: **know what they point to, and how long it lives.**

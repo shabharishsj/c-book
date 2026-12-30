@@ -56,9 +56,9 @@ And what does *not* belong to it?
 Now the delay loop is clear. It prints nothing. That it *takes time* is not observable in the sense of the contract. So the empty function is a perfect translation.
 
 ```flow alt="The compiler wants to change something. Is the output the same on the abstract machine for every input without undefined behaviour? If yes, it may do it. If no, it must not."
-is the observable behaviour still the same? -yes-> allowed
-is the observable behaviour still the same? -no-> is it different only in runs with undefined behaviour? -yes-> allowed
-is it different only in runs with undefined behaviour? -no-> forbidden
+is the observable behaviour still the same? -yes-> allowed [good]
+is the observable behaviour still the same? -no-> is it different only in runs with undefined behaviour? -yes-> allowed [good]
+is it different only in runs with undefined behaviour? -no-> forbidden [bad]
 ```
 
 ::: mental-model The menu and the kitchen

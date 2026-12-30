@@ -290,11 +290,11 @@ The third point is the most important one. "Number of elements: 60000", but the 
 The rule: **every length that comes from outside is a claim, and not a fact.**
 
 ```flow alt="Data from outside. Is it long enough for the head? Is the identification right? Is the version known? Do the lengths fit the real size and our memory? Is the checksum right? If any answer is no, refuse with a reason."
-long enough for the head? -yes-> identification and version known? -yes-> lengths fit the real size? -yes-> checksum right? -yes-> use it
-long enough for the head? -no-> refuse, with a reason
-identification and version known? -no-> refuse, with a reason
-lengths fit the real size? -no-> refuse, with a reason
-checksum right? -no-> refuse, with a reason
+long enough for the head? -yes-> identification and version known? -yes-> lengths fit the real size? -yes-> checksum right? -yes-> use it [good]
+long enough for the head? -no-> refuse, with a reason [bad]
+identification and version known? -no-> refuse, with a reason [bad]
+lengths fit the real size? -no-> refuse, with a reason [bad]
+checksum right? -no-> refuse, with a reason [bad]
 ```
 
 ## When the format changes [Core]

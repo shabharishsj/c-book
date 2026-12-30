@@ -251,8 +251,8 @@ scanf("%4s", name);    /* at most 4 letters, plus the end mark */
 The remaining letters are not lost. They wait for the next `scanf`. In [the next chapter](05-06-strings-by-hand.md), you will do this for real.
 
 ```flow alt="A text wants to go into a buffer. Is its length plus one at most the size of the buffer? If yes, copy. If no, cut it or refuse it."
-new text -> length + 1 fits into the buffer? -yes-> store it
-length + 1 fits into the buffer? -no-> cut it off, or refuse it
+new text -> length + 1 fits into the buffer? -yes-> store it [good]
+length + 1 fits into the buffer? -no-> cut it off, or refuse it [bad]
 ```
 
 ::: bug-story The worm of 1988

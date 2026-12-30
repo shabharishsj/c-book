@@ -120,9 +120,9 @@ Go through the three cases. "Peter" has 5 letters and fits exactly. "Christopher
 `size - 1` leaves one place free for the end mark. This `- 1` is the most frequently forgotten one in the whole world of C.
 
 ```flow alt="Copy: is the source at its end? Then set the end mark, everything fitted. If not: is there still room for this character and the end mark? If yes, copy it and go on. If no, set the end mark and report that something was cut off."
-end of the source? -yes-> set the end mark: everything fitted
+end of the source? -yes-> set the end mark: everything fitted [good]
 end of the source? -no-> room for one more? -yes-> copy one character -> end of the source?
-room for one more? -no-> set the end mark: cut off
+room for one more? -no-> set the end mark: cut off [bad]
 ```
 
 ::: mental-model Writing on a label

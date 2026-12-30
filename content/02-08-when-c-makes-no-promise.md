@@ -181,9 +181,9 @@ Here are all three side by side:
 | **undefined** | nobody | on nothing at all | dividing an `int` by 0 |
 
 ```flow alt="Does the standard say exactly what happens? If yes, all is well. If no, does it say that the compiler must choose one of several ways? If yes, it is implementation-defined or unspecified. If no, it is undefined."
-Does C say what happens? -yes-> You can rely on it
+Does C say what happens? -yes-> You can rely on it [good]
 Does C say what happens? -no-> Must the compiler choose a sensible way? -yes-> Implementation-defined or unspecified
-Must the compiler choose a sensible way? -no-> Undefined: stay away
+Must the compiler choose a sensible way? -no-> Undefined: stay away [bad]
 ```
 
 ```quiz

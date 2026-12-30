@@ -271,9 +271,9 @@ Both are fine. Keep to what the project does, and do not mix them.
 One thing, however, is discouraged by nearly everybody: **hiding a pointer in a `typedef`**. After `typedef struct point *PointPtr;`, one no longer sees that `PointPtr a = b;` copies only an address. And `const PointPtr p` does not mean what you think (see below).
 
 ```flow alt="Should I use typedef? For function pointers: yes. For a pointer to a structure: no. For an ordinary structure: do as the project does."
-what is the type? --> a function or function pointer --> typedef
-what is the type? --> a structure --> as the project does
-what is the type? --> a pointer to data --> no typedef
+what is the type? -a function-> typedef
+what is the type? -a structure-> as the project does
+what is the type? -a pointer to data-> no typedef
 ```
 
 ::: in-firmware Configurations in the program

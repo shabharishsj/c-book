@@ -126,9 +126,9 @@ Start the same program twice at the same time. In GDB, both of them have a varia
 The addresses that a program sees are **virtual**. For each access, the processor translates them into a **physical** address, that of the real memory chip. For this, there is a table for each process. It is divided into **pages** of 4096 bytes:
 
 ```flow alt="A program uses a virtual address. The page table of this process says in which physical page it lies. If there is an entry, the access is made. If not, the operating system decides: provide a page, or stop the program."
-virtual address -> page table of this process: is there an entry? -yes-> physical address in the RAM
+virtual address -> page table of this process: is there an entry? -yes-> physical address in the RAM [good]
 page table of this process: is there an entry? -no-> was this area promised to the program? -yes-> provide a page
-was this area promised to the program? -no-> SIGSEGV
+was this area promised to the program? -no-> SIGSEGV [bad]
 ```
 
 This explains many things that you have already seen:

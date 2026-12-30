@@ -75,11 +75,11 @@ Each running call has a piece of the stack for itself, its **stack frame**. In i
 
 The frames lie one next to the other, in the order of the calls. While `square` is running, there are three:
 
-```layers alt="Three stack frames. At the top, with the highest addresses, main. Below it sum_of_squares, with a, b and sum. At the bottom square, with x and result. The stack grows downwards."
-main | return address | no variables
-sum_of_squares | return address | a = 3, b = 4, sum
-square | return address | x = 3, result
-(free) | |
+```memory-map alt="Three stack frames. At the top, with the highest addresses, main. Below it sum_of_squares, with a, b and sum. At the bottom square, with x and result. Below that is free space, into which the stack grows."
+stack | main | return address; no variables
+stack | sum_of_squares | return address into main | a = 3; b = 4; sum
+stack grows | square | return address into sum_of_squares | x = 3; result
+free | free space | the next call would go here
 ```
 
 The list that `backtrace` prints is nothing but a walk through these frames, from the newest one to `main`. GDB finds each return address, and looks up in the table that [`-g`](05-01-find-your-crash.md) has stored to which line it belongs.

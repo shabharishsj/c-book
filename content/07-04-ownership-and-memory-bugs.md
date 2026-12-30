@@ -167,10 +167,10 @@ Between the two calls, somebody else could have got the memory. Then the second 
 This is a rule worth remembering: **if a program crashes inside `malloc` or `free`, the mistake is somewhere else.** The heap was damaged before.
 
 ```flow alt="A piece of memory in four questions. Has it been freed? Then using it is a use after free, and freeing it is a double free. Is the access inside its size? If not, it is beyond the edge. Does anybody still have its address? If not, it is a leak."
-already freed? -yes-> using it: use after free. Freeing it: double free
-already freed? -no-> inside its size? -no-> beyond the edge
-inside its size? -yes-> does somebody still know its address? -no-> a leak
-does somebody still know its address? -yes-> fine, as long as this somebody frees it at the end
+already freed? -yes-> using it: use after free. Freeing it: double free [bad]
+already freed? -no-> inside its size? -no-> beyond the edge [bad]
+inside its size? -yes-> does somebody still know its address? -no-> a leak [bad]
+does somebody still know its address? -yes-> fine, as long as this somebody frees it at the end [good]
 ```
 
 ```quiz

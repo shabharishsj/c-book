@@ -151,9 +151,9 @@ $ objdump -d -M intel use-parts | grep 'call.*<square>'
 The gap is filled, and the note has gone. That is all that a linker does with the code: put blocks one behind the other, look up names, enter numbers.
 
 ```flow alt="The linker reads all object files. It puts all offered names on a list. If a name is offered twice, it reports multiple definition. Then it looks for each searched name. If it is missing, it looks in the libraries. If it is not there either: undefined reference. Otherwise it fills in the address."
-collect all offers --> is a name offered twice? -yes-> multiple definition
-is a name offered twice? -no-> look at each search --> is there an offer in the files or libraries? -yes-> fill in the address
-is there an offer in the files or libraries? -no-> undefined reference
+collect all offers --> is a name offered twice? -yes-> multiple definition [bad]
+is a name offered twice? -no-> look at each search --> is there an offer in the files or libraries? -yes-> fill in the address [good]
+is there an offer in the files or libraries? -no-> undefined reference [bad]
 ```
 
 ```quiz

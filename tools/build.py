@@ -16,6 +16,7 @@ from html import escape
 from pathlib import Path
 
 import booklib as lib
+import diagrams
 from booklib import BookError
 
 sys.path[:0] = [str(p) for p in (lib.ROOT / "tools/.venv").glob("lib/python*/site-packages")]
@@ -61,6 +62,7 @@ LABELS = {                                          # box -> (icon as an SVG pat
 TOOL_LABELS = {"compiler": "Compiler message", "sanitizer": "Sanitizer report",
                "tsan": "ThreadSanitizer report", "valgrind": "Valgrind report",
                "O2": "Output when built with -O2"}
+AREAS = {"heap": "heap", "static": "static"}       # any other group is on the stack
 C_WORDS = set("""auto break case char const continue default do double else enum extern float for
 goto if inline int long register restrict return short signed sizeof static struct switch typedef
 union unsigned void volatile while _Alignas _Alignof _Atomic _Bool _Generic _Noreturn
@@ -211,7 +213,8 @@ class Page:
         method = {"output": self.output, "console": self.console, "quiz": self.quiz,
                   "step-through": self.steps, "memory-diagram": self.memory,
                   "find-bug": self.find_bug, "reorder": self.reorder, "bits": self.bits,
-                  "flow": self.flow, "layers": self.layers, "timeline": self.timeline}
+                  "flow": self.flow, "layers": self.layers, "timeline": self.timeline,
+                  "memory-map": self.memory_map}
         return method.get(n.name, self.code)(n)
 
     def code(self, n):
@@ -328,7 +331,8 @@ class Page:
                     f'<td class="addr">{escape(cell.address)}</td>'
                     f'<td class="val">{escape(cell.value)}{arrow}</td></tr>')
             tables = "".join(
-                f'<table><caption>{escape(name) or "Memory"}</caption><thead><tr><th>Name</th>'
+                f'<table class="{AREAS.get(name, "stack" if name else "static")}">'
+                f'<caption>{escape(name) or "Memory"}</caption><thead><tr><th>Name</th>'
                 f'<th>Address</th><th>Value</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
                 for name, rows in groups)
             stages.append(f'<div class="stage" data-stage="{number}"><p class="stage-cap">'
@@ -383,38 +387,18 @@ class Page:
                 f'<div aria-hidden="true">{inside}</div></figure>')
 
     def flow(self, n):
-        rows = []
-        for row in lib.parse_flow(n):
-            items = []
-            for i, (label, text) in enumerate(row):
-                if i:
-                    items.append(f'<span class="arrow">{f"<i>{escape(label)}</i>" if label else ""}'
-                                 f'<b>→</b></span>')
-                ask = " ask" if text.endswith("?") else ""
-                items.append(f'<span class="node{ask}">{inline(text)}</span>')
-            rows.append(f'<div class="flow-row">{"".join(items)}</div>')
-        return self.diagram(n, "flow", "".join(rows))
+        rows, kinds = lib.parse_flow(n)
+        return self.diagram(n, "flow", diagrams.Flow(n.line, rows, kinds, inline).html())
 
     def layers(self, n):
-        data = lib.parse_layers(n)
-        rows = "".join(f'<div class="layer"><b>{inline(r[0])}</b>'
-                       + "".join(f"<span>{inline(c)}</span>" for c in r[1:]) + "</div>"
-                       for r in data)
-        columns = max(1, max(map(len, data), default=1) - 1)    # all but the last, which is wide
-        return self.diagram(n, "layers", f'<div class="grid" style="--cols:{columns}">{rows}</div>')
+        return self.diagram(n, "layers", diagrams.layers(lib.parse_layers(n), inline))
 
     def timeline(self, n):
-        unit, end, lanes = lib.parse_timeline(n)
-        rows = ""
-        for name, spans in lanes:
-            bars = "".join(f'<span class="bar" style="left:{a / end:.2%};width:{(b - a) / end:.2%}"'
-                           f'>{escape(label)}</span>' for a, b, label in spans)
-            rows += f'<div class="lane"><b>{escape(name)}</b><div class="track">{bars}</div></div>'
-        marks = sorted({x for _, spans in lanes for a, b, _ in spans for x in (a, b)})
-        ticks = "".join(f'<span style="left:{m / end:.2%}">{m:g}</span>' for m in marks)
-        rows += (f'<div class="lane ticks"><b>Time {f"({escape(unit)})" if unit else ""}</b>'
-                 f'<div class="track">{ticks}</div></div>')
-        return self.diagram(n, "timeline", rows)
+        return self.diagram(n, "timeline", diagrams.timeline(*lib.parse_timeline(n)))
+
+    def memory_map(self, n):
+        inside = diagrams.memory_map(lib.parse_memory_map(n), n.opts, inline)
+        return self.diagram(n, "memory-map", inside)
 
 
 def shuffled(count, seed):

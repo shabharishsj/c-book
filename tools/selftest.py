@@ -83,6 +83,10 @@ class Tools(unittest.TestCase):
         self.assertIn("Hello, &lt;C&gt; &amp; &quot;you&quot;!", page)
         self.assertIn("c || d", page)
         self.assertNotRegex(page, r"https?://|\{\{|<script type=.module")
+        self.assertEqual(page.count('class="node ask"'), 3)
+        self.assertEqual(page.count('class="node bad"'), 2)
+        for area in ("stack grows", "free", "heap grows", "static"):
+            self.assertIn(f'class="area {area}"', page)
         ids = re.findall(r'\sid="([^"]+)"', page)
         self.assertEqual(len(ids), len(set(ids)))
         for font in re.findall(r'url\("([^"]+)"\)', (lib.KIT / "style.css").read_text()):

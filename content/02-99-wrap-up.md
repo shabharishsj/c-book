@@ -26,9 +26,11 @@ Which type for which value? These questions cover nearly everything so far:
 
 ```flow alt="Is it a yes or no? Then bool. Is it a single character? Then char. Do you count it? Then int. Do you measure it? Then double."
 Yes or no? -yes-> bool
+Yes or no? -no-> A single character?
 A single character? -yes-> char
+A single character? -no-> Do you count it?
 Do you count it? -yes-> int
-Do you measure it? -yes-> double
+Do you count it? -no-> you measure it: double
 ```
 
 If you measure something, but only in whole units, such as full minutes or whole centimetres, an `int` is fine as well. Then you can also use `/` and `%` to split it.

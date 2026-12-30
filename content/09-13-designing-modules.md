@@ -207,7 +207,7 @@ The other way round, there are signs of a *bad* cut:
 ```flow alt="Can you say in one sentence without and what the module does? If no, split it. If yes: does a typical change affect only this file? If no, move the border. If yes, leave it as it is."
 one sentence without "and"? -no-> split it
 one sentence without "and"? -yes-> does a typical change touch only this file? -no-> move the border
-does a typical change touch only this file? -yes-> leave it as it is
+does a typical change touch only this file? -yes-> leave it as it is [good]
 ```
 
 **A function pointer reverses the direction.** Sometimes, a lower module has to tell an upper one something: "a key was pressed". It must not include the header of the upper one, otherwise there is a circle. So it accepts a function: `void keyboard_on_press(void (*handler)(char key));`. It then calls "something", without knowing what. You know this from [Function pointers](06-08-function-pointers.md).

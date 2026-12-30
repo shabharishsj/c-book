@@ -263,8 +263,8 @@ if (day >= 1 && day <= DAYS) {
 ```
 
 ```flow alt="An index comes from outside. Is it at least 0 and smaller than the size? If yes, use the element. If no, refuse it."
-index from outside -> 0 or more, and smaller than the size? -yes-> use the element
-0 or more, and smaller than the size? -no-> refuse it
+index from outside -> 0 or more, and smaller than the size? -yes-> use the element [good]
+0 or more, and smaller than the size? -no-> refuse it [bad]
 ```
 
 ::: bug-story The letter that asked for too much

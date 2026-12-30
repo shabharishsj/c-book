@@ -85,7 +85,18 @@ use lines with one right order.
 
 ## Diagrams (each needs `alt="text description"`)
 - `flow`: `Source -> Compiler -> Program`, `x > 3? -yes-> Print`. A box ending in ? is a question.
-- `layers`: `Name | detail | detail`, top to bottom.
+  - The same text is the same box, so a question with two answers takes two rows. The longest way
+    is drawn from top to bottom, the other answers go to the right.
+  - End a box in `[good]` or `[bad]` if it is a right or a wrong end: `-no-> refuse it [bad]`.
+  - A box beside the column cannot have two answers. Ask the questions one after the other.
+  - An arrow back to an earlier box becomes a note, "back to: ...". Short labels: 1 to 3 words.
+  - Several rows into one box: they come in from the right. Branches without any question are
+    drawn as an indented tree.
+- `memory-map`: areas of memory, high addresses first: `stack grows | Stack | note | x = 5; p |
+  int x = 5; / int *p;`. That is kind, title, note, values in it (`;` between them), code that
+  points to it (` / ` for a new line). Kinds: stack, heap (both also with `grows`), static, free.
+  Options: `key` explains the colours; `top=` and `bottom=` replace "high/low addresses".
+- `layers`: `Name | detail | detail`, top to bottom. For memory, use `memory-map`.
 - `timeline`: `unit: ms`, then `main | 0-4 work, 6-9 work`.
 
 ## Tools (run from the book folder)
@@ -93,7 +104,7 @@ use lines with one right order.
 - `wsl -- python3 tools/build.py`, `--reader-view 06-02` or `--sample`.
 - `wsl -- python3 tools/try.py 06-02 3` reads my-work/06-02/ex3.c, or all of .../ex3/.
 - `wsl -- python3 tools/selftest.py` proves the scripts, including 16 planted faults.
-- booklib.py is shared code. build.py needs mistune: `python3 -m venv tools/.venv &&
+- booklib.py is shared code; diagrams.py draws the diagrams. build.py needs mistune: `python3 -m venv tools/.venv &&
   tools/.venv/bin/pip install mistune`.
 - Chapters outside content/ are extracted to tools/tmp/code/, never to code/.
 - `check` also fails a normal chapter that lacks a required part of the template.
@@ -103,8 +114,11 @@ use lines with one right order.
   Space and type do the work. Before adding a border, a tint or a colour, try without it.
 - Layout: contents on the left, chapter in the middle, progress, sections and exercises as plain
   text on the right. Light and dark mode; colours are variables at the top of style.css.
-- One accent, blue: things to click, the current place, progress, and what changed or points in
-  a diagram. Green is right, red is wrong or broken. Code uses three quiet colours.
+- One accent, blue: things to click, the current place, progress, and what changed. Green is right,
+  red is wrong or broken. Code uses three quiet colours.
+- Everything visual (diagrams, memory, step-through, bits) has the "version A" style, approved
+  2026-12-30: soft fills, thin outlines, dark arrows. Blue is a question or the stack, orange the
+  heap, red a wrong end, green a right end, grey everything else. Samples: ui-kit/samples/.
 - All boxes share one soft grey surface and differ by line icon and label (LABELS in build.py).
   Exercises and mistakes stand on the page under a thin line, because they hold code.
 - A tab in code or output is eight places wide, as in a terminal.

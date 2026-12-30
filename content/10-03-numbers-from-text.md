@@ -283,10 +283,10 @@ Three details are worth copying:
 Here is the order of the questions for all functions of this family:
 
 ```flow alt="Did it use at least one character? If no: not a number. If yes: is anything left over? If yes: rubbish behind the number. If no: ERANGE or outside of my range? If yes: too large or too small. If no: use it."
-strto...: read -> used at least one character? -no-> not a number
-used at least one character? -yes-> anything left over? -yes-> rubbish behind it
-anything left over? -no-> ERANGE, or outside of my range? -yes-> too large or too small
-ERANGE, or outside of my range? -no-> use the value
+strto...: read -> used at least one character? -no-> not a number [bad]
+used at least one character? -yes-> anything left over? -yes-> rubbish behind it [bad]
+anything left over? -no-> ERANGE, or outside of my range? -yes-> too large or too small [bad]
+ERANGE, or outside of my range? -no-> use the value [good]
 ```
 
 ## Numbers with a point: strtod [Core]

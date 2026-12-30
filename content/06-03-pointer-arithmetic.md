@@ -235,9 +235,9 @@ What makes sense, and what does not?
 And one condition holds for `-`, `<`, `>`, `<=` and `>=`: both must belong to **the same array** (the place behind the end counts as well). For pointers to different variables, these operations are undefined. Only `==` and `!=` are allowed for all.
 
 ```flow alt="May I calculate with this pointer? The new address must lie between the first element and the place behind the last one. Then the address is allowed. If it is not the place behind the last one, the star is allowed as well."
-new address p + n -> outside of the array? -yes, by more than one place-> undefined, even without a star
+new address p + n -> outside of the array? -yes, by more than one place-> undefined, even without a star [bad]
 outside of the array? -directly behind the last element-> compare only, no star
-outside of the array? -no-> the star is allowed
+outside of the array? -no-> the star is allowed [good]
 ```
 
 ::: in-firmware Walking over the registers

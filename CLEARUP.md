@@ -4,7 +4,7 @@ Asked for on 2026-12-30: go through all finished chapters, one by one, so that t
 understand. Redo every diagram on the way in the approved "version A" style.
 Tick a chapter only when it is committed. The number in brackets is how many diagrams it has now.
 
-## Step 0: build the new look (once, before 01-01)
+## Step 0: build the new look (DONE 2026-12-30; point 6 stays open)
 Approved by the reader, light and dark: `ui-kit/samples/flow.html` and `ui-kit/samples/memory.html`.
 Open them in a browser. The colours and sizes are in the <style> of each file.
 1. **Flow diagrams.** Change how build.py draws `flow` blocks, not the 111 blocks themselves:
@@ -50,7 +50,9 @@ Open them in a browser. The colours and sizes are in the <style> of each file.
 - `--fill` does not refresh outputs marked varying-output: blank them first.
 - After --fill, read the values of each step-through. The debugger can stop in another call.
 - No backticks in the options of a block: everything after it is then read wrongly.
-- Four checks may run side by side: `xargs -P 4`. All 119 chapters take about 2 minutes.
+- Check all chapters in the background with `xargs -P 8` (16 cores): about 90 seconds. One check already
+  uses 8 threads, so more jobs do not help.
+- A flow box that was written twice on purpose is now one box. Look at each drawn diagram once.
 
 ## After Part 9
 Part 10 has clear text already. Only its diagrams are missing: 10-06 (qsort walking out of the

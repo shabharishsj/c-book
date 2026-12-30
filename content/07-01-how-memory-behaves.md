@@ -60,14 +60,14 @@ To understand this, you have to know that memory is not one big box in which eve
 
 When Linux starts a program, it gives it a memory of its own, and sets up these areas in it:
 
-```layers alt="The areas of memory from low to high addresses: code, read-only data, data, BSS, heap, a large free space, and the stack at the top."
-stack | local variables and parameters | grows downwards
-(free space) | |
-heap | memory that you ask for | grows upwards
-BSS | static variables that begin with 0 |
-data | static variables with another start value |
-read-only data | texts in quotes, constant tables |
-code | the machine instructions |
+```memory-map key alt="The areas of memory from high to low addresses. At the top the stack, which grows down, with x and p. Then a large free space. Then the heap, which grows up, with the bytes from malloc. Then BSS with count, data with limit, read-only data with the text Hello, and at the bottom the code with main."
+stack grows | Stack | local variables and parameters | x = 5; p | int x = 5; / int *p;
+free | free space | very large
+heap grows | Heap | memory that you ask for | | malloc(100)
+static | BSS | static variables that begin with 0 | | static int count;
+static | Data | static variables with another start value | | static int limit = 50;
+static | Read-only data | texts in quotes, constant tables | | "Hello"
+static | Code | the machine instructions | | main
 ```
 
 High addresses are at the top of this picture, and low ones at the bottom. (The order is that of Linux on a PC. The C standard says nothing about areas. It knows only [storage durations](04-15-storage-durations.md). But nearly all systems work in this way.)

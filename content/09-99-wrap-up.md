@@ -138,8 +138,8 @@ The results stand for five different situations, and `main` reacts differently t
 
 ```flow alt="Is there a file? No: use the start values. Is its version newer? Yes: stop, do not touch it. Are all lines usable? Yes: use the settings. No: warn, and use the start value for each bad line."
 is there a file? -no-> start values
-is there a file? -yes-> is the version newer? -yes-> stop, do not touch it
-is the version newer? -no-> are all lines usable? -yes-> use the settings
+is there a file? -yes-> is the version newer? -yes-> stop, do not touch it [bad]
+is the version newer? -no-> are all lines usable? -yes-> use the settings [good]
 are all lines usable? -no-> warn, start values for the bad lines
 ```
 

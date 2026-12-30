@@ -21,9 +21,9 @@ The most important idea of this chapter is a separation:
 2. Take the text apart **in memory**. There, you can look at it as often as you like, and nobody has to wait.
 
 ```flow alt="Ask. Read a whole line with fgets. End of input? Then give up. Turn the text into a number with strtol. Is it a number, nothing else, and in the range? If yes, finished. If no, say what is wrong and ask again."
-ask -> read a whole line -> end of the input? -yes-> give up
+ask -> read a whole line -> end of the input? -yes-> give up [bad]
 end of the input? -no-> only a number, and in the range?
-only a number, and in the range? -yes-> finished
+only a number, and in the range? -yes-> finished [good]
 only a number, and in the range? -no-> say what is wrong -> ask
 ```
 

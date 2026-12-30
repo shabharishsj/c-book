@@ -142,7 +142,7 @@ as digit: 3
 ```
 
 ```flow alt="The character 7 has the value 55. Subtract the character 0, which is 48, and you get the number 7. Add 48 to go back."
-'7' (55) -> minus '0' (48) -> 7 -> plus '0' (48) -> '7' (55)
+'7' (55) -> minus '0' (48) -> 7 -> plus '0' (48) -> '7' (55) again
 ```
 
 This works for one digit, from 0 to 9. Longer numbers such as "42" consist of several characters. You will put one together in the last exercise.

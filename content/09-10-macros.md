@@ -276,9 +276,9 @@ int main(void)
 This one is safe: `sizeof` does not calculate its operand. And a function could not do it, because an array arrives there as an address.
 
 ```flow alt="Do I need a macro? Is it a constant? Then enum or static const, or define for if-directives. Is it a calculation that a function can do? Then static inline. Does it need a type, the text of the call, or must it work for any type? Then a macro, with all brackets."
-is it a constant? -yes-> needed in #if or with -D? -yes-> #define
-needed in #if or with -D? -no-> enum or static const
-is it a constant? -no-> can a function do it? -yes-> static inline
+is it a constant for #if or -D? -yes-> #define
+is it a constant for #if or -D? -no-> is it any other constant? -yes-> enum or static const
+is it any other constant? -no-> can a function do it? -yes-> static inline
 can a function do it? -no-> macro, with all brackets
 ```
 

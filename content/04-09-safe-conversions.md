@@ -52,7 +52,7 @@ int main(void)
 The pattern is always the same: **compare with the smallest and the largest value of the target type, and only then convert, with a cast.** After the check, the cast is honest. It says: "I know that it fits."
 
 ```flow alt="A value in the large type. Is it at least the smallest and at most the largest value of the small type? If yes, convert with a cast. If no, decide what to do."
-value -> not below the smallest? -yes-> not above the largest? -yes-> convert with a cast
+value -> not below the smallest? -yes-> not above the largest? -yes-> convert with a cast [good]
 not below the smallest? -no-> decide what to do
 not above the largest? -no-> decide what to do
 ```

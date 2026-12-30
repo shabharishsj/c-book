@@ -30,7 +30,7 @@ BOXES = {"mental-model", "tip", "fun-fact", "mistake", "under-the-hood", "in-fir
          "exercise", "challenge", "project"}
 TASKS = {"exercise": 10, "challenge": 20, "project": 50}   # box -> points
 ACTIVITIES = {"quiz", "step-through", "memory-diagram", "find-bug", "reorder", "bits",
-              "flow", "layers", "timeline"}
+              "flow", "layers", "timeline", "memory-map"}
 RUN_OPTS = {"args", "env", "input", "exit"}
 C_OPTS = RUN_OPTS | {"file", "compiler", "std", "flags", "drop", "with", "needs", "part",
                      "build-only", "should-fail", "varying-output", "not-tested", "quiet",
@@ -44,6 +44,7 @@ OPTS = {
     "memory-diagram": RUN_OPTS | {"for", "title"},
     "find-bug": {"for", "line"}, "reorder": {"for", "lines"},
     "flow": {"alt"}, "layers": {"alt"}, "timeline": {"alt"},
+    "memory-map": {"alt", "key", "top", "bottom"},
 }
 OUTPUT_TOOLS = {"compiler", "sanitizer", "tsan", "valgrind", "O2"}
 NEEDS_FOR = {"step-through", "find-bug", "reorder", "output"}
@@ -109,7 +110,7 @@ def parse_opts(line, info):
             raise BookError(line, f"option '{key}' needs a value")
     if name in NEEDS_FOR and "for" not in opts:
         raise BookError(line, f"a {name} block needs for=FILE")
-    if name in ("flow", "layers", "timeline") and "alt" not in opts:
+    if name in ("flow", "layers", "timeline", "memory-map") and "alt" not in opts:
         raise BookError(line, f"a {name} block needs alt=\"text description\"")
     if name == "output" and opts.get("tool") not in OUTPUT_TOOLS | {None}:
         raise BookError(line, f"unknown tool '{opts['tool']}'")
@@ -363,16 +364,36 @@ def parse_quiz(node):
 
 
 def parse_flow(node):
-    """Rows of boxes: [[(arrow label, box text)]]."""
-    rows = []
+    """Rows of boxes [[(arrow label, box text)]], and {box text: "good" or "bad"}."""
+    rows, kinds = [], {}
+
+    def box(text):
+        m = re.fullmatch(r"(.+?)\s+\[(good|bad)\]", text.strip())
+        if m:
+            kinds[m[1]] = m[2]
+        return m[1] if m else text.strip()
     for _, text in data_lines(node):
-        parts = re.split(r"\s+-(?:([^->]+)-)?>\s+", text)
-        rows.append([("", parts[0])] + list(zip([p or "" for p in parts[1::2]], parts[2::2])))
-    return rows
+        parts = re.split(r"\s+-(?:([^->]*(?<!\s))-)?>\s+", text)
+        rows.append([("", box(parts[0]))]
+                    + [(p or "", box(t)) for p, t in zip(parts[1::2], parts[2::2])])
+    return rows, kinds
 
 
 def parse_layers(node):
     return [[p.strip() for p in text.split("|")] for _, text in data_lines(node)]
+
+
+def parse_memory_map(node):
+    """Rows of (kind, title, note, values, code), from high to low addresses."""
+    rows = []
+    for no, text in data_lines(node):
+        parts = [p.strip() for p in text.split("|")]
+        if not re.fullmatch("stack( grows)?|heap( grows)?|free|static", parts[0]) or not 2 <= len(parts) <= 5:
+            raise BookError(no, "a row looks like: stack grows | title | note | x = 5; p | int x")
+        rows.append(parts + [""] * (5 - len(parts)))
+    if not rows:
+        raise BookError(node.line, "this memory map is empty")
+    return rows
 
 
 def parse_timeline(node):
@@ -441,7 +462,7 @@ def validate(chapter):
     """Read every block once, so that mistakes show up before anything runs."""
     chapter.tasks()
     readers = {"quiz": parse_quiz, "flow": parse_flow, "layers": parse_layers,
-               "timeline": parse_timeline, "bits": parse_bits,
+               "timeline": parse_timeline, "memory-map": parse_memory_map, "bits": parse_bits,
                "step-through": parse_steps, "memory-diagram": parse_memory}
     for n in chapter.walk():
         if n.kind != "fence":

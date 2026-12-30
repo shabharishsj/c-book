@@ -222,8 +222,8 @@ Look at `is_plausible`. It asks for what is *allowed*. So it answers "no" for Na
 `average` shows a second, useful side: a function can use NaN *on purpose* as an answer for "there is no result". Unlike -1 or 0, it can never be confused with a real value.
 
 ```flow alt="A value comes in. Is it inside the allowed range? If yes, calculate with it. If no, report it and leave it out. NaN and infinity are never inside."
-value -> inside the allowed range? -yes-> calculate
-inside the allowed range? -no-> report it, do not use it
+value -> inside the allowed range? -yes-> calculate [good]
+inside the allowed range? -no-> report it, do not use it [bad]
 ```
 
 ::: in-firmware NaN and the motor
