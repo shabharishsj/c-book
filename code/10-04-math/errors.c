@@ -4,12 +4,21 @@
 
 static void show(const char *what, double result)
 {
-    int error = errno;
+    const char *kind = "a number";
+    const char *error = "-";
 
-    printf("%-12s %s, errno: %s\n", what,
-           isnan(result) ? "NaN      " : isinf(result) ? "infinite " : "a number ",
-           error == EDOM ? "EDOM" : error == ERANGE ? "ERANGE" : "-");
-    errno = 0;
+    if (errno == EDOM) {
+        error = "EDOM";
+    } else if (errno == ERANGE) {
+        error = "ERANGE";
+    }
+    if (isnan(result)) {
+        kind = "NaN";
+    } else if (isinf(result)) {
+        kind = "infinite";
+    }
+    printf("%-10s %-9s errno: %s\n", what, kind, error);
+    errno = 0;                          /* ready for the next call */
 }
 
 int main(void)
