@@ -114,7 +114,7 @@ array, binary search), 10-08 (the router story), 10-10 (the `%n` attack), 10-05 
 - [x] 04-13-how-floating-point-works (1)
 - [x] 04-14-strange-floating-point-values (1)
 - [x] 04-15-storage-durations (1)
-- [ ] 04-99-wrap-up (1)
+- [x] 04-99-wrap-up (1)
 - [ ] 05-01-find-your-crash (1)
 - [ ] 05-02-arrays (2)
 - [ ] 05-03-arrays-and-functions (2)

@@ -96,7 +96,7 @@ Two registers of the processor are important for this. One contains the address 
 6. The instruction `ret` fetches the return address and jumps there.
 
 ```flow alt="The caller puts the arguments into registers, then call stores the return address and jumps. The function makes room for its frame, works, gives the room back, and ret jumps to the return address."
-arguments into registers -> call: store the return address, jump -> make room for the frame -> work -> give the room back -> ret: jump back
+The caller puts the arguments into registers -> `call`: puts the return address on the stack, and jumps to the function -> The function makes room for its frame -> It works, and puts its result into a register -> It gives the room back -> `ret`: takes the return address from the stack, and jumps back
 ```
 
 Now you can explain a few things that you had simply accepted until now:
@@ -295,7 +295,15 @@ From the bottom to the top, it tells you how the program got to this place: "`ma
 ::: bug-story Jumping over the fence
 Below the stack, Linux leaves an area that nobody may touch, the *guard page*. If the stack grows too far, the program hits it and is stopped. It is like a fence between the stack and the rest of the memory.
 
-In June 2017, researchers of the company Qualys showed that one could jump over this fence. It was only 4 kilobytes wide. If a function made room for something *larger* at one stroke, and wrote only to the far end of it, the stack pointer landed behind the fence, in the middle of the heap or of another area. Nobody had noticed anything. On Linux and several other systems, ordinary users could make themselves administrators in this way. The idea was not even new. Something similar had been shown in 2005 and in 2010.
+In June 2017, researchers of the company Qualys showed that one could jump over this fence. It was only 4 kilobytes wide:
+
+```memory-map alt="The stack grows down. Below it lies the guard page, 4 KB. Below that another area, for example the heap. A frame of 10 KB reaches over the guard page into the other area."
+stack grows | Stack | the frames of the calls so far
+free | Guard page, only 4 KB | whoever touches it is stopped
+heap | Another area, for example the heap | a frame of 10 KB reaches over the fence, down to here
+```
+
+If a function made room for something *larger* at one stroke, and wrote only to the far end of it, it never touched the fence. It wrote into the heap or into another area, and nobody noticed anything. On Linux and several other systems, ordinary users could make themselves administrators in this way. The idea was not even new. Something similar had been shown in 2005 and in 2010.
 
 As a first measure, the fence was made much wider. In addition, compilers have learned to touch large frames step by step, so that nobody can take such a large jump. But the simplest measure is yours: no large things on the stack, and no sizes that come from strangers.
 :::
