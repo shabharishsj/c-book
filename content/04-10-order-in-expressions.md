@@ -505,7 +505,7 @@ next: 6
 pair: 6 7
 ```
 
-Save it as `ex3.c`, and rewrite the lines so that they are well defined and give this output. GCC shows you the places.
+Save it as `ex3.c`, and rewrite the lines so that they are well defined and give this output. GCC shows you the places. (Some of the lines may already print the right thing on your computer. That is luck.)
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -520,7 +520,7 @@ int main(void)
     i = i++ + 1;
     printf("next: %d\n", i);
 
-    printf("pair: %d %d\n", i++, i);
+    printf("pair: %d %d\n", i, i++);
     return 0;
 }
 ```

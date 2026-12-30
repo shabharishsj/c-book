@@ -10,6 +10,6 @@ int main(void)
     i = i++ + 1;
     printf("next: %d\n", i);
 
-    printf("pair: %d %d\n", i++, i);
+    printf("pair: %d %d\n", i, i++);
     return 0;
 }
