@@ -74,7 +74,15 @@ int main(void)
 2026-12-25 in 4 bytes
 ```
 
-A complete date in 4 bytes. With three normal `unsigned int`, it would be 12. Together, the three need 21 bits, and the compiler packs them into one `unsigned int`. (The piece of memory into which it packs, here 4 bytes, is called the *unit*.) It does the shifting and masking for you. You read and write the members as usual, with the dot.
+A complete date in 4 bytes. With three normal `unsigned int`, it would be 12. Together, the three need 21 bits, and the compiler packs them into one `unsigned int`. (The piece of memory into which it packs, here 4 bytes, is called the *unit*.) With GCC on the PC, it looks like this:
+
+```layers alt="The 32 bits of the unit. Bits 0 to 4 are the day, bits 5 to 8 the month, bits 9 to 20 the year, and bits 21 to 31 are not used."
+Bits | 0 to 4 | 5 to 8 | 9 to 20 | 21 to 31
+Member | `day` | `month` | `year` | not used
+Width | 5 | 4 | 12 | 11
+```
+
+It does the shifting and masking for you. You read and write the members as usual, with the dot.
 
 How many bits does one need? With `n` bits without a sign, you get the numbers from 0 to 2ⁿ − 1:
 
@@ -226,9 +234,9 @@ You now know two ways to put several small values into one number:
 | files, network, hardware | no | yes |
 
 ```flow alt="Is it important which bit is where, because of a file, a network or hardware? Then masks. If not: are there very many of these structures or is memory scarce? Then bit-fields. Otherwise normal members."
-does it matter which bit is where? -yes-> flags and masks
-does it matter which bit is where? -no-> are there very many of them, or is memory scarce? -yes-> bit-fields
-are there very many of them, or is memory scarce? -no-> normal members
+Does it matter which bit is where, for a file, a network or hardware? -yes-> Flags and masks
+Does it matter which bit is where, for a file, a network or hardware? -no-> Are there very many of them, or is there very little memory? -yes-> Bit-fields
+Are there very many of them, or is there very little memory? -no-> Normal members, such as a few `bool`
 ```
 
 And the last answer in the picture is the most common one: a few `bool` members are simple, fast and completely sufficient.
@@ -334,7 +342,12 @@ Before you take bit-fields, multiply: how many of these structures will there be
 ::: bug-story Betrayed by a bit-field
 At the beginning of 2012, Linux developers were looking for a fault in the file system btrfs. It only appeared on certain large computers with Itanium processors. A *lock* in memory was damaged. (A lock is a variable with which several parts of a program agree on who may work at the moment.) But no line in the source code had changed the lock at this time.
 
-The solution was in its neighbourhood. In the structure, directly beside the lock, was a bit-field of one single bit. When the program changed this bit, the compiler for this processor produced the following: fetch *eight* bytes, change one bit, and write all eight back. Four of these bytes were the lock! If another processor core had taken the lock just in between, then the old state was written over it.
+The solution was in its neighbourhood. In the structure, directly beside the lock, was a bit-field of one single bit. This is what happened:
+
+1. One part of the program wanted to change this single bit. The compiler for this processor made the following of it: fetch *eight* bytes, change one bit, and write all eight back.
+2. Four of these eight bytes were the lock!
+3. Between fetching and writing back, another processor core took the lock. So the lock changed in memory.
+4. Then the first part wrote its eight bytes back, with the *old* state of the lock in them. The lock was free again, although somebody was working.
 
 The website LWN called its report "Betrayed by a bitfield". There was a long discussion about who was to blame. The C standard of that time hardly mentioned several things running at the same time. The new one, C11, had just been published, and it forbids exactly this: whoever writes to a member must not touch its neighbour. With one exception: *neighbouring bit-fields* still count as one single place.
 :::
