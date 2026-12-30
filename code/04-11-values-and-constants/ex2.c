@@ -1,0 +1,19 @@
+#include <stdio.h>
+
+enum {
+    SECONDS_PER_MINUTE = 60,
+    MINUTES_PER_HOUR = 60,
+    HOURS_PER_DAY = 24,
+    DAYS_PER_WEEK = 7,
+    SECONDS_PER_HOUR = SECONDS_PER_MINUTE * MINUTES_PER_HOUR,
+    SECONDS_PER_DAY = SECONDS_PER_HOUR * HOURS_PER_DAY,
+    SECONDS_PER_WEEK = SECONDS_PER_DAY * DAYS_PER_WEEK
+};
+
+int main(void)
+{
+    printf("an hour: %d s\n", SECONDS_PER_HOUR);
+    printf("a day: %d s\n", SECONDS_PER_DAY);
+    printf("a week: %d s\n", SECONDS_PER_WEEK);
+    return 0;
+}

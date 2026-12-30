@@ -146,12 +146,12 @@ Before finishing a chapter, check its text against its lines here and update the
 04-09 | reviewed | signed/unsigned traps
 04-09 | reviewed | range checks before converting
 04-09 | reviewed | double to int
-04-10 | todo | precedence
-04-10 | todo | order of evaluation
-04-10 | todo | sequence points
-04-10 | todo | unsequenced evaluation
-04-10 | todo | comma operator
-04-10 | todo | every operator collected in one table
+04-10 | reviewed | precedence
+04-10 | reviewed | order of evaluation
+04-10 | reviewed | sequence points
+04-10 | reviewed | unsequenced evaluation
+04-10 | reviewed | comma operator
+04-10 | reviewed | every operator collected in one table
 04-11 | todo | lvalues and values
 04-11 | todo | constants: const, enum, #define first look
 04-11 | todo | constant expressions

@@ -102,7 +102,7 @@ As long as filling one bowl has no influence on the others, it does not matter. 
 **Where this breaks down:** a cook would notice the problem with the egg, and ask. A compiler does not ask. It assumes that you have taken care of it.
 :::
 
-For normal expressions, such as `a * b + c * d`, the order makes no difference, because looking at a variable changes nothing. It becomes interesting when a part of the expression *does* something: prints, reads, or changes a variable. That is called a **side effect**.
+For normal expressions, such as `a * b + c * d`, the order makes no difference, because looking at a variable changes nothing. It becomes interesting when a part of the expression *does* something: it prints, it reads input with `scanf`, or it changes a variable. That is called a **side effect**.
 
 ## Two changes, no order [Core]
 
@@ -232,7 +232,7 @@ int main(void)
 
 In `low++, high--`, it is an operator. (The one in `int low = 0, high = 5` is not. It only separates two declarations.) This is practically the only place where you will need it: the step of a `for` loop with two counters.
 
-Because it stands at the very bottom of the table, it can surprise you. `x = 1, 2;` means `(x = 1), 2;`, so `x` becomes 1. And a decimal comma, `3,5`, is an expression with the value 5.
+Because it stands at the very bottom of the table, it can surprise you. `x = 1, 2;` means `(x = 1), 2;`, so `x` becomes 1. And an expression in brackets, such as `(3, 5)`, has the value 5.
 
 ::: in-firmware Reading that changes something
 For normal variables, reading has no effect. In a chip, it can have one. If you read the register with the last received byte, the chip often clears it at the same moment and is ready for the next one. So an expression such as `read_byte() * 256 + read_byte()` has a side effect in *both* parts, and it depends on the compiler which byte comes first. In firmware, one therefore always writes two statements:
@@ -349,21 +349,21 @@ Since C11, the standard describes the order more exactly, with three words:
 |---|---|---|
 | sequenced before | first this, then that | the two sides of `&&` |
 | indeterminately sequenced | one after the other, but nobody says which first | two function calls in one expression |
-| **unsequenced** | no order at all; the steps may even be mixed | the two sides of `+` |
+| **unsequenced** | no order at all; the steps may even be mixed | the two sides of `+`, if they contain no function calls |
 
 A conflict between unsequenced parts is undefined. Between indeterminately sequenced ones, it is only unspecified: you get one of the possible results. That is why `number(1) + number(2)` with its two `printf`s is harmless, and `i++ + i++` is not.
 
-For assignments, the new value is stored after both sides have been *worked out*. But "worked out" does not include the side effect of `i++`. That is why `i = i++` is undefined, although it looks as if the order were clear.
+For an assignment, the new value is stored after the right side has been *worked out*. For `i++`, "worked out" means only that its value, the old one, is known. The adding of 1 is a side effect, and it may happen a little earlier or later. So in `i = i++`, two things are stored in `i`, and nobody says which one comes last. In `i = i + 1`, only one thing is stored.
 
-The same goes for the order in the declaration `int a = f(), b = g();`. Each part is a full expression, so here `f` is certainly called first.
+In the declaration `int a = f(), b = g();`, on the other hand, the order is fixed. Between the two parts, there is a sequence point, so `f` is certainly called first.
 
-## The order of floating-point calculations [Expert]
+## More about the order [Expert]
 
 For whole numbers, the compiler may rearrange `a + b + c` in any way that does not change the result. For `double`s, `(a + b) + c` and `a + (b + c)` can differ in the last digits, because each step is rounded. So GCC keeps the grouping of the source code. With the option `-ffast-math`, you allow it to rearrange. Then the programs become faster, and the results are no longer exactly predictable.
 
 A `sizeof` works out only the type of its expression. So `sizeof(i++)` does not change `i`, and there is no side effect that could collide with anything.
 
-In C, there is no guarantee either for the order in which the initial values in a list with braces are worked out. In C++, there is. If you move between the two languages, do not rely on it.
+C++ guarantees an order at some places where C does not. If you move between the two languages, do not rely on it.
 
 ## Exercises [Core]
 
@@ -401,7 +401,7 @@ int main(void)
 13
 ```
 
-Save it as `ex1.c`. Add one pair of brackets in the first, the second and the last line, so that these print 19, 3 and 13. (The last one stays as it was, and this is on purpose: put the brackets where they make the meaning clear without changing it.)
+Save it as `ex1.c`. Add one pair of brackets in the first, the second and the last line, so that these print 19, 3 and 13. (In the last line, the 13 does not change. There, the brackets should only make the meaning clear.)
 
 ::: hint
 19 is not far from 20, which is 5 * 4. And for the second line: 4 - (3 - 2).
@@ -621,7 +621,9 @@ In which order does your compiler work out the parts? Write a program with a fun
 - `trace(1, 0) && trace(2, 1)`
 - `trace(1, 2) + trace(2, 3) * trace(3, 4)`
 
-Then write as a comment next to each of them whether the *order* is guaranteed, and whether the *result* is. For the script, print only the results, and leave out the ids: replace `printf` in `trace` by a counter that counts the calls, and print it at the end. (Here, [a global variable](04-03-scope-and-lifetime.md) is all right.)
+Then write as a comment next to each of them whether the *order* is guaranteed, and whether the *result* is.
+
+The order may differ from computer to computer, so `try.py` cannot check it. When you have seen it, change the program into the version that `try.py` expects: `trace` prints nothing any more, but counts its calls, and `main` prints the three results and the number of calls. (Here, [a global variable](04-03-scope-and-lifetime.md) is all right.)
 
 ```
 2
