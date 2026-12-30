@@ -32,7 +32,23 @@ int main(void)
 Grace
 ```
 
-The compiler is silent, and the result is right. There is even a `free`. And yet, four bytes have been lost. When `name` got its second value, the address of "Ada" disappeared. Nobody can give this memory back any more.
+The compiler is silent, and the result is right. There is even a `free`. And yet, four bytes have been lost. When `name` got its second value, the address of "Ada" disappeared:
+
+```memory-diagram title="Two texts on the heap, and only one pointer"
+# After the first call: name leads to Ada
+[main]
+name | 1000 | 5000 -> heap.first
+[heap]
+first | 5000 | "Ada"
+# After the second call: name leads to Grace. Nothing leads to Ada
+[main]
+name | 1000 | 5032 -> heap.second
+[heap]
+first | 5000 | "Ada"
+second | 5032 | "Grace"
+```
+
+Nobody can give this memory back any more.
 
 Four bytes do not matter. But if this line stands in a server and runs a thousand times per second, it is 350 megabytes a day.
 
@@ -167,10 +183,10 @@ Between the two calls, somebody else could have got the memory. Then the second 
 This is a rule worth remembering: **if a program crashes inside `malloc` or `free`, the mistake is somewhere else.** The heap was damaged before.
 
 ```flow alt="A piece of memory in four questions. Has it been freed? Then using it is a use after free, and freeing it is a double free. Is the access inside its size? If not, it is beyond the edge. Does anybody still have its address? If not, it is a leak."
-already freed? -yes-> using it: use after free. Freeing it: double free [bad]
-already freed? -no-> inside its size? -no-> beyond the edge [bad]
-inside its size? -yes-> does somebody still know its address? -no-> a leak [bad]
-does somebody still know its address? -yes-> fine, as long as this somebody frees it at the end [good]
+Has the piece already been freed? -yes-> Using it is a *use after free*. Freeing it again is a *double free* [bad]
+Has the piece already been freed? -no-> Do you stay inside of its size? -no-> *Beyond the edge*: you destroy something else [bad]
+Do you stay inside of its size? -yes-> Does a pointer still lead to it? -no-> A *leak*: nobody can free it any more [bad]
+Does a pointer still lead to it? -yes-> All is well, if the owner frees it at the end [good]
 ```
 
 ```quiz
