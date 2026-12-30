@@ -1,8 +1,8 @@
 # String functions
 
-For seven years, the players of the game *GTA Online* had to wait for up to six minutes until they were in the game. Everyone complained, and nobody knew why it took so long. In February 2021, a player who calls himself t0st lost patience. He did not have the source code, so he watched the running program with a debugger. What did it do during these minutes?
+For seven years, the players of the game *GTA Online* had to wait for up to six minutes until they were in the game. Everyone complained, and nobody knew why it took so long. In February 2021, a player with the name t0st lost patience. Without the source code, t0st could only examine the running program from outside. What did it do during these minutes?
 
-It read a list of 63,000 things that one can buy in the game. The list was one single text of 10 megabytes, so about ten million characters. The program read it value by value, with a library function. But before this function read a value, it first measured how long the *rest* of the text was:
+It read a list of 63,000 things that one can buy in the game. The list was one single text of 10 megabytes, so about ten million characters. The program read it value by value (a name, a price, and so on), with the library function `sscanf`. It works like `scanf`, but it reads from a text. What the programmers of the game probably did not know: before this function reads one value, it first measures how long the *rest* of the text is:
 
 ```layers alt="For the first value, about 10 million characters are counted, and only a few are read. For the second one, again nearly 10 million. The same for the third one, and so on, many thousands of times."
 Value | characters counted | characters really needed
@@ -12,7 +12,9 @@ the third one | nearly 10 million | a few
 ... | many thousands of times | 
 ```
 
-With a small change, the waiting time became 70 per cent shorter. The function that counted the characters is called `strlen`. It is the simplest one in this chapter. You have written it yourself, and so you know what those programmers had forgotten: *it goes through the whole text each time.*
+t0st wrote a small additional program that changed the running game in memory. The length was now measured only once and then remembered. A second slow place, which searched a long list again and again, was changed as well. With both changes, the waiting time became about 70 per cent shorter: under two minutes in place of six. The makers of the game confirmed the discovery and paid t0st 10,000 dollars.
+
+The function that counted the characters is called `strlen`. It is the simplest one in this chapter. You have written it yourself, and so you know what is important about it: *it goes through the whole text each time.*
 
 ::: goals
 - Use the most important string functions of the library
@@ -77,9 +79,9 @@ this one belongs to ada
 
 1. Every text must have an **end mark**. Without one, all these functions run beyond the end.
 2. None of them may get `NULL`. `strlen(NULL)` is undefined behaviour, and not 0.
-3. Whoever writes must have **enough room**, and for the functions of this chapter, *you* are responsible for that. They do not check it, and they cannot.
+3. If a function writes, the target must have **enough room**. *You* are responsible for that. The functions of this chapter do not check it, and they cannot, because they get only an address.
 
-::: mental-model A crew of workers without a foreman
+::: mental-model Workers who never ask
 The string functions are like workers who do exactly what you say, very fast and without asking. "Carry everything from here over there!" They carry. They do not look whether there is room. If the shelf is full, they go on in the neighbour's room.
 
 **Where this breaks down:** real workers would come back at some time and say that something is wrong. `strcpy` does not say anything, and it does not even have a way to do so.
@@ -126,7 +128,7 @@ int main(void)
 0 [Ada]
 ```
 
-(This `copy_text` refuses a text that is too long. The one from Part 5 cut it off. Both are good, as long as the comment says which one it is.)
+(This `copy_text` refuses a text that is too long. The one from Part 5 cut it off. Both are good, as long as a comment above the function says what it does. In the `printf`, `name` is only an address. The letters are read when `printf` runs, and by then, `copy_text` has finished.)
 
 And if you do not check:
 
@@ -161,9 +163,9 @@ overflow.c:6:10: note: destination object ‘name’ of size 8
       |          ^~~~
 ```
 
-GCC sees it here, because it knows both lengths. (It speaks of `memcpy`, a function of the next chapter, because it has replaced `strcpy` by it. For a text of known length, that is faster.) If the text came from a user, it would be silent.
+GCC sees it here, because it knows both lengths. (It speaks of `memcpy`, a function of the next chapter, because it has replaced `strcpy` by it. For a text of known length, that is faster. `__builtin_` only means that GCC knows this function itself.) If the text came from a user, GCC could not know its length, and there would be no warning. Only the sanitizer would notice it, when the program runs.
 
-There is a function `strncpy(to, from, n)`. It writes exactly `n` characters into `to`: first those of `from`, and if they are fewer than `n`, zeros up to the end. So if the text is shorter than `n`, everything is fine. Its name sounds like "strcpy, but safe". **It is not.** Look at what it does with a text that is too long:
+There is a function `strncpy(to, from, n)`. It writes exactly `n` characters into `to`: first those of `from`, and if they are fewer than `n`, zeros up to the end. So if the text has fewer than `n` characters, everything is fine. Its name sounds like "strcpy, but safe". **It is not.** Look at what it does with a text that has `n` characters or more:
 
 ```c file=strncpy.c broken
 #include <stdio.h>
@@ -190,17 +192,17 @@ strncpy.c:8:5: warning: ‘strncpy’ output truncated copying 8 bytes from a st
       |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
-The last byte is not 0 but 112, the letter `p`. **There is no end mark:**
+("Output truncated" means that the result has been cut off.) The last byte is not 0 but 112, the letter `p`. **There is no end mark.** Compare it with a short text such as "Ada":
 
-```layers alt="The eight places of name after three calls. With Ada: A, d, a and five zeros. With Christopher: C, h, r, i, s, t, o, p, and no zero."
+```layers alt="The eight places of name, for two different texts. With Ada: A, d, a and five zeros. With Christopher: C, h, r, i, s, t, o, p, and no zero."
 Place | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
 from "Ada" | A | d | a | \0 | \0 | \0 | \0 | \0
 from "Christopher" | C | h | r | i | s | t | o | p
 ```
 
-In the second case, `name` is not a string any more, and the next `printf("%s", name)` would run beyond the end. And with a short text in a large array, filling up with zeros costs time.
+In the second case, `name` is not a string any more, and the next `printf("%s", name)` would run beyond the end.
 
-`strncpy` was made for something else: for fields of a fixed width in files. For copying strings, use your `copy_text`, or later `snprintf`, which always sets an end mark. It comes in [the next but one chapter](06-12-building-and-splitting-strings.md).
+`strncpy` was made for something else: for files in which, for example, each name gets exactly 14 bytes. Whoever reads such a file knows the 14, so a name with 14 letters needs no end mark. For copying strings, use your `copy_text`, or later `snprintf`, which always sets an end mark. It comes in [the next but one chapter](06-12-building-and-splitting-strings.md).
 
 ```flow alt="A text should be copied. Do I know its length and have I checked that it fits? If yes, strcpy is fine. If not, use copy_text or snprintf, which know the size."
 You want to copy a text -> Have you checked that it fits, with its end mark? -yes-> `strcpy(to, from)` is fine [good]
@@ -236,9 +238,9 @@ int main(void)
 red;green;blue;
 ```
 
-Now think of the story at the beginning. *In order to find the end, `strcat` must go through the whole text, each time.* With three words, nobody notices. If you build a text out of 100,000 parts, it goes through 1 part, then 2, then 3, and so on, up to 100,000. That is five billion steps in place of 100,000.
+Now think of the story at the beginning. *In order to find the end, `strcat` must go through the whole text, each time.* With three words, nobody notices. If you build a text out of 100,000 parts, it goes through 1 part, then 2, then 3, and so on, up to 100,000. Together, that is about 5,000,000,000 parts. If you did not have to search for the end, it would be only 100,000.
 
-The remedy: remember yourself where the end is.
+The remedy: remember yourself where the end is. In this program, `used` is the number of characters that are already in `line`. So `line + used` is the address of the end mark, and there, `strcpy` puts the next part, with a new end mark behind it. (The `;` is left out here, to keep it short.)
 
 ```c file=remember-end.c
 #include <stdio.h>
@@ -267,7 +269,7 @@ int main(void)
 redgreenblue (12)
 ```
 
-The same goes for `strlen` in the head of a loop: `for (i = 0; i < strlen(s); i++)` measures in each iteration. Measure once *before* the loop, or ask for the end mark.
+The same goes for `strlen` in the head of a loop: `for (i = 0; i < strlen(s); i++)` measures in each iteration. Measure once *before* the loop, or do without the length: `for (i = 0; s[i] != '\0'; i++)`.
 
 ## Testing characters: ctype.h [Core]
 
@@ -313,12 +315,12 @@ ROOM 42, 3RD FLOOR!
 3 digits, 11 letters
 ```
 
-Why the detour through `unsigned char`? These functions expect a number from 0 to 255, or `EOF`. A `char` can be negative. The first byte of an `é`, for example, is stored as -61. Then the behaviour is undefined: many libraries use the number as an index into a table, and with -61, they look in front of its beginning. So make it a habit: **before each function from `ctype.h`, convert to `unsigned char`.**
+Why the detour through `unsigned char`? These functions expect a number from 0 to 255. (Or `EOF`, a special negative number that means "the input has ended". It comes in [Safe input](06-13-safe-input.md).) A `char` can be negative. The first byte of an `é`, for example, is stored as -61. Then the behaviour is undefined: many libraries use the number as an index into a table, and with -61, they look in front of its beginning. So make it a habit: **before each function from `ctype.h`, convert to `unsigned char`.**
 
-The answer is 0 for "no" and *any other number* for "yes". So never write `== 1` or `== true`.
+The functions that begin with `is` hand back 0 for "no" and *any other number* for "yes". So never write `== 1` or `== true`.
 
 ::: in-firmware Without the library
-On a very small chip, one looks twice at what one uses. `strlen` and `strcmp` need only a few bytes. `isalpha` may bring along a table of 256 bytes. And commands that come in over a wire are sometimes not strings at all: they contain zeros, and end with a length or with a special byte. Then `strlen` gives a wrong answer, and one needs the functions of [the next chapter](06-11-memory-functions.md).
+On a very small chip, one looks twice at what one uses. `strlen` and `strcmp` need only a few bytes. `isalpha` may bring along a table of 256 bytes. And commands that come in over a wire are sometimes not strings at all: they may contain zeros in the middle. Where they end is said by a length at the beginning, or by a special byte. Then `strlen` gives a wrong answer, and one needs the functions of [the next chapter](06-11-memory-functions.md).
 :::
 
 ## Mistakes everyone makes [Core]
@@ -351,7 +353,7 @@ Not agreed.
 
 **Fixed:** `if (strcmp(answer, "yes") == 0)`
 
-**How to avoid it:** always write the comparison with 0. Read `strcmp(a, b) == 0` as `a == b`, and `strcmp(a, b) < 0` as `a < b`. The sign stands in the same place.
+**How to avoid it:** always write the comparison with 0. Read `strcmp(a, b) == 0` as "a equals b", and `strcmp(a, b) < 0` as "a comes before b".
 :::
 
 ::: mistake Using the result without a check
@@ -374,11 +376,11 @@ int main(void)
 looking...
 ```
 
-**What you see:** a crash, as soon as somebody types an address without an `@`.
+**What you see:** a crash, because this address contains no `@`. In a real program, it would come from a user, and it would crash only sometimes.
 
 **Why:** `strchr` has handed back `NULL`.
 
-**Fixed:** `if (at == NULL) { ... }` directly below the call.
+**Fixed:** directly below the call, `if (at == NULL) { printf("No @ found.\n"); return 1; }`. The `return` is important, so that the program does not go on with the `NULL`.
 
 **How to avoid it:** call and check belong together, like opening and closing a door.
 :::
@@ -392,7 +394,7 @@ Some shorter ones:
 - **`strcat` into an array without a first value.** There is no end mark in it that could be found. Begin with `char line[32] = "";`.
 
 ::: wondering
-**Why are there functions in the library that are so dangerous?** They come from the 1970s. Programs were small, input came from colleagues, and memory was expensive. Afterwards, too many programs used them to take them away.
+**Why are there functions in the library that are so dangerous?** They come from the 1970s. Programs were small, input came from colleagues, and memory was expensive. Later, one could not remove them any more, because too many programs were using them.
 
 **Are they faster than mine?** Very much so. `strlen` and `strcmp` look at 16 or 32 characters at once in modern libraries. So use them, once you know what they do.
 
@@ -412,7 +414,7 @@ In the terminal, `man strchr` shows you the official description. Look for three
 | `strpbrk(s, ";,")` | address of the first character from this set, or `NULL` |
 | `strncat(to, more, n)` | appends at most `n` characters, and then *always* sets an end mark |
 
-`strcspn` is especially useful. It never hands back an error: if no character from the set occurs, it gives the length of the text. So this line removes a new line at the end of a text, if there is one, and otherwise does nothing:
+`strcspn` is especially useful. It never hands back an error: if no character from the set occurs, it gives the length of the text. So this line removes a new line at the end of a text, if there is one, and otherwise writes a 0 where there already is one:
 
 ```c file=cut-newline.c
 #include <stdio.h>
@@ -436,7 +438,7 @@ int main(void)
 
 You will need exactly this line in [Safe input](06-13-safe-input.md).
 
-Watch out with `strncat`: `n` is the number of characters that may be *added*, and not the size of the array. The right call is `strncat(to, more, sizeof to - strlen(to) - 1)`. Because of that, hardly anybody uses it.
+Watch out with `strncat`: `n` is the number of characters that may be *added*, and not the size of the array. If `to` is an array, the right call is `strncat(to, more, sizeof to - strlen(to) - 1)`. Because of that, hardly anybody uses it.
 
 ## The exact rules [Expert]
 
@@ -445,7 +447,7 @@ Watch out with `strncat`: `n` is the number of characters that may be *added*, a
 - `strchr(s, '\0')` is allowed, and hands back the address of the end mark.
 - `strstr(s, "")` hands back `s`.
 - In C17, `strchr`, `strrchr`, `strstr` and `strpbrk` get a `const char *` and hand back a `char *`. In C23, the result has a `const` if the argument has one.
-- `strlcpy` and `strlcat`, which know the size of the target and always set an end mark, are in glibc since 2.38 and in POSIX since 2024. They are not part of standard C.
+- `strlcpy` and `strlcat`, which know the size of the target and always set an end mark, have been in the C library of Linux (glibc) since version 2.38, and in the rules for Unix systems (POSIX) since 2024. They are not part of standard C.
 - The functions in `ctype.h` depend on the *locale*, the settings for language and country. If a program does not change anything, only the ASCII letters are letters. `isdigit` is true for `0` to `9` everywhere.
 - Compilers know these functions. `strlen("Rome")` is already calculated when compiling. That is why your own function must not be called `strlen`: all names that begin with `str` and a small letter are reserved.
 
@@ -594,7 +596,7 @@ All tests passed.
 :::
 
 ::: exercise 3 Repair the password check
-This program reads a password and says whether it is good: at least 8 characters, at least one digit, and it must not contain the word "password". It has four mistakes. Save it as `ex3.c`. For the input `abc12345`, it prints `good`, and for `password1` it prints `bad`.
+This program reads a password and says whether it is good: at least 8 characters, at least one digit, and it must not contain the word "password". It has three mistakes, and one place that works but should be better. Save it as `ex3.c`. For the input `abc12345`, it prints `good`, and for `password1` it prints `bad`.
 
 ```c file=ex3-starter.c starter input="abc12345\n"
 #include <ctype.h>
@@ -624,11 +626,11 @@ int main(void)
 ```
 
 ::: hint
-One mistake is in the reading. One is in how a "yes" of `isdigit` is tested. One is in the last condition.
+One mistake is in the reading, one in how a "yes" of `isdigit` is tested, and one in the last condition.
 :::
 
 ::: hint
-`strstr` hands back an address if the word *was* found. The loop goes through the whole array and not only through the text. That does no harm here, because the rest is zero, but it is not what is meant.
+`strstr` hands back an address if the word *was* found. And the place that should be better: the loop goes through the whole array and not only through the text. That does no harm here, because the rest is zero, but it is not what is meant.
 :::
 
 ::: solution
@@ -677,7 +679,7 @@ bad
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that takes an e-mail address apart. It reads one word and prints the part in front of the `@` and the part behind it. An address is valid here if it contains exactly one `@`, if there is something in front of it, and if there is a point behind it. The first point must not stand directly behind the `@`.
+Write a program `ex4.c` that takes an e-mail address apart. It reads one word and prints the part in front of the `@` and the part behind it. An address is valid here if it contains exactly one `@`, if there is something in front of it, and if there is a point somewhere behind the `@`, but not directly behind it. (Points in front of the `@` do not matter.)
 
 ```
 Mail: ada@example.org
@@ -692,7 +694,7 @@ Is there exactly one `@`? Then the first and the last one are at the same place.
 :::
 
 ::: hint
-To print the part in front, you need no copy: `%.*s` with the length `at - mail`. For the point, use `strchr` on `at + 1`.
+To print the part in front, you need no copy. `%.*s` prints a certain number of characters of a text. It takes two arguments, first the number as an `int`, and then the address: `printf("%.*s", (int)(at - mail), mail)`. For the point, use `strchr` on `at + 1`.
 :::
 
 ::: solution
