@@ -382,10 +382,10 @@ Before finishing a chapter, check its text against its lines here and update the
 09-09 | reviewed | full linkage: internal, external, none
 09-09 | reviewed | static and extern across files
 09-09 | reviewed | extern variables in headers
-09-10 | todo | macros and their traps
-09-10 | todo | do { } while (0)
-09-10 | todo | #undef
-09-10 | todo | macro vs function
+09-10 | reviewed | macros and their traps
+09-10 | reviewed | do { } while (0)
+09-10 | reviewed | #undef
+09-10 | reviewed | macro vs function
 09-11 | todo | # and ## operators
 09-11 | todo | variadic macros
 09-11 | todo | X-macros

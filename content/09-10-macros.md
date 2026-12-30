@@ -60,7 +60,7 @@ By convention, macros are written in CAPITAL LETTERS. This is not decoration but
 
 ## Trap 1: missing brackets [Core]
 
-The rule is simple, and there is no exception:
+The rule for every macro that *calculates* something is simple:
 
 **Put round brackets around each parameter, and around the whole.**
 
@@ -178,7 +178,7 @@ swap-bad.c:11:9: note: in expansion of macro ‘SWAP’
       |         ^~~~
 ```
 
-The compiler does not even accept it, and that is lucky. A declaration may not stand alone behind an `if`. And if `t` were declared somewhere else, it would be worse: the `if` without braces would take only the *first* of the statements, and the others would always be executed. GCC's warning says exactly this: "macro expands to multiple statements".
+The compiler does not even accept it, and that is lucky. A declaration may not stand alone behind an `if`. Without the word `int`, with a `t` that was declared before, it would be worse: it could be translated, but the `if` without braces would take only the *first* of the three statements, and the others would always be executed. GCC's warning says exactly this: "macro expands to multiple statements".
 
 So put braces around it? `{ int t = ...; }`. Then a different trap appears: `if (...) SWAP(x, y); else ...`. The semicolon behind the call ends the `if`, and the `else` has lost its partner.
 
@@ -217,11 +217,11 @@ int main(void)
 And why `swap_t` and not `t`? Because of this: `SWAP_INT(t, x)` with a variable of the user that is called `t` would become `int t = (t);`. So give variables in macros names that nobody else uses.
 
 ```quiz
-Q: `#define DOUBLE(x) (x + x)`. What is `DOUBLE(1 ? 2 : 3)`?
-- [ ] 4 :: This would be so with a function.
-- [x] 2 :: Yes. It becomes `(1 ? 2 : 3 + 1 ? 2 : 3)`, and the first condition is true.
+Q: `#define TRIPLE(x) (x * 3)`. What is `TRIPLE(1 + 2)`?
+- [ ] 9 :: This would be so with a function, or with `((x) * 3)`.
+- [x] 7 :: Yes. It becomes `(1 + 2 * 3)`.
 - [ ] An error of the compiler :: It is valid C, but not what was meant.
-why: The brackets around each `x` are missing. With `((x) + (x))`, it would be 4.
+why: The outer brackets are there, but the inner ones around `x` are missing.
 ```
 
 ::: mental-model Find and replace
@@ -245,14 +245,14 @@ Most macros in old programs are superfluous today. There is a better tool for ne
 
 The advantages are the same each time: types are checked, the debugger knows the name, there is a scope, and nothing is calculated twice.
 
-`#define` still has its place for constants, though: if a constant is needed in `#if`, or if it should be possible to set it from the command line with `-D`. And many people use it for plain numbers out of habit. That is harmless. Only *one* thing should be avoided: a function-like macro where an inline function would do.
+`#define` still has its place for constants, though: if a constant is needed in a condition of the preprocessor (`#if`), or if it should be possible to set it from the command line (`gcc -DSIZE=10`). Both come in [Conditional compilation](09-12-conditional-compilation.md). And many people use it for plain numbers out of habit. That is harmless. Only *one* thing should be avoided: a function-like macro where an inline function would do.
 
 And when does one really need a function-like macro? If something is to be done that a function *cannot* do:
 
-- handing over a **type**: `container_of(p, struct person, link)`,
+- handing over a **type**, as in `container_of(p, struct person, link)` from [Flexible members and container_of](08-09-flexible-members-and-container-of.md),
 - the **text** or the **place** of the call, as with `assert`,
 - something that works for **every type**: `ARRAY_SIZE(a)`,
-- leaving something out completely while translating.
+- leaving something out completely while translating, as `assert` does in a release build.
 
 ```c file=array-size.c
 #include <stdio.h>
@@ -283,7 +283,7 @@ can a function do it? -no-> macro, with all brackets
 ```
 
 ::: in-firmware Registers are macros
-In the header files of chip manufacturers, you will find thousands of lines like this: `#define PORTA (*(volatile uint8_t *)0x3B)`. This is a macro that looks like a variable. `PORTA = 5;` becomes "write 5 to the address 0x3B". No variable, no memory, only an address with a readable name. Every bracket and every `volatile` in it has a purpose. In [Registers and bit masks](16-03-registers-and-bit-masks.md), you will write such lines yourself.
+In the header files of chip manufacturers, you will find thousands of lines like this: `#define PORTA (*(volatile uint8_t *)0x3B)`. This is a macro that looks like a variable. `PORTA = 5;` becomes "write 5 to the address 0x3B". No variable, no memory, only an address with a readable name. Every bracket in it has a purpose, and `volatile` makes sure that the compiler really writes each time. In [Registers and bit masks](16-03-registers-and-bit-masks.md), you will write such lines yourself.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -444,7 +444,7 @@ int main(void)
 3 4 2.5
 ```
 
-Depending on the type of `x`, a different function is called. The argument is calculated only once, because the selection only looks at the type. The header file `tgmath.h` works in this way.
+`_Generic` chooses *one* entry of its list, by the type of `x`. The result is the name of a function: `abs` for an `int`, `labs` for a `long`, `fabsf` for a `float`, and `fabs` for everything else. The `(x)` behind it then calls this function. The argument is calculated only once, because the selection only looks at the type. The header file `tgmath.h` works in this way.
 
 ## The exact rules [Expert]
 
@@ -753,7 +753,7 @@ With `LARGER(highest, TO_VOLTS(raw[i]))`, the conversion was calculated up to tw
 :::
 
 ::: challenge 5 The macro inspector
-Write a program that reads `#define` lines of function-like macros and reports the typical mistakes. For each line, it prints the name and all the problems found, separated by commas, or `ok`:
+Write a program that reads `#define` lines of function-like macros from the standard input and reports the typical mistakes. (For any other line, print `not a macro with one parameter`.) For each line, it prints the name and all the problems found, separated by commas, or `ok`:
 
 ```
 #define SQUARE(x) x * x

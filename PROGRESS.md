@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Review 09-10 and 09-11** (drafted, both pass the check), then write 09-12.
+**Review 09-11 and 09-12** (drafted, both pass the check), then write 09-13.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat (v5, 09-99) starts from the solution of 08-99. No warm-up; include true stories.
 
@@ -613,7 +613,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 09-08-headers-in-bigger-programs | Headers in bigger programs | reviewed
 - 09-09-sharing-names-between-files | Sharing names between files | reviewed
   - Note: Teach full linkage together with multiple files.
-- 09-10-macros | Macros | todo
+- 09-10-macros | Macros | reviewed
 - 09-11-clever-macros | Clever macros | todo
 - 09-12-conditional-compilation | Conditional compilation | todo
 - 09-13-designing-modules | Designing modules | todo
