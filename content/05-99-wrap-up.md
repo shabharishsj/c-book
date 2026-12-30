@@ -1,6 +1,8 @@
 # Part 5 wrap-up
 
-In 1953, several passenger planes crashed, and nobody knew why. The Australian chemist David Warren sat in one of the discussions about it and thought: if only somebody had recorded the last hours in the cockpit! His recorder kept the voices and the data of the instruments for four hours. After that, it began again at the front and wrote over the oldest part. That was exactly right, because after an accident, you need the *last* hours, and not the first ones. At first, he was told that he should rather do his real work. Today, every large aircraft has a "black box".
+In 1953, several passenger planes crashed, and nobody knew why. The Australian chemist David Warren sat in one of the discussions about it and thought: if only somebody had recorded the last hours in the cockpit! So he built a recorder for the voices and the data of the instruments.
+
+It had room for four hours. But what should happen in the fifth hour? If it simply stopped, the most important part would be missing: the last minutes before the accident. So it began again at the front, and wrote over the oldest part. In that way, it always contained the *last* four hours, however long the plane had been flying. At first, he was told that he should rather do his real work. Today, every large aircraft has a "black box".
 
 Your thermostat now gets such a memory. It keeps the last twelve readings, never more, for as long as it runs. The trick behind it is one of the most useful ones in all of firmware.
 
@@ -80,6 +82,18 @@ The first line belongs into a function `store`. The second one stays with the ca
 | How many are there? | `stored`, but at most `HISTORY` |
 | What number does the oldest one have? | `stored` minus the number that is there |
 
+Here is a small ring with 4 places. Each reading has a number, counted from 0, and the remainder gives its place:
+
+```layers alt="The readings number 0 to 9 and their places in a ring of 4: 0, 1, 2, 3, 0, 1, 2, 3, 0, 1. After ten readings, the numbers 6 to 9 are still there, and 0 to 5 have been overwritten."
+Reading number | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+Place: number % 4 | 0 | 1 | 2 | 3 | 0 | 1 | 2 | 3 | 0 | 1
+Still there? | no | no | no | no | no | no | yes | yes | yes | yes
+```
+
+After these ten readings, `stored` is 10, and 4 readings are there. So the oldest one is number 10 - 4 = 6, and it lies at place 6 % 4 = 2. From there, you go on to the places 3, 0 and 1, and you have all four in the right order.
+
+In memory, it looks like this when the fifth reading comes:
+
 ```memory-diagram title="A ring with 4 places (yours has 12)"
 # After 4 readings: full
 [main]
@@ -117,7 +131,14 @@ case STATUS:
     /* ... */
 ```
 
-`COMMANDS` stands behind the last real command, so it is the number of commands. A shortened command fits if the *name in the table* begins with what was typed: `starts_with(names[i], word)`. You wrote this function in exercise 2 of [the last chapter](05-06-strings-by-hand.md). The array for the word needs 10 places (`WORD` in the solution), and it is read with `%9s`.
+`COMMANDS` stands behind the last real command, so it is the number of commands. A shortened command fits if the *name in the table* begins with what was typed: `starts_with(names[i], word)`. Here is the whole way for one input:
+
+```flow alt="The user types hist. Does status begin with hist? No. The same for target and wait. Does history begin with hist? Yes, so hand back 3, which is SHOW_HISTORY. The switch goes to its case. If no name fits, hand back UNKNOWN."
+The user types `hist` -> Does the next name in the table begin with it? -no-> Is that the end of the table? -no-> Does the next name in the table begin with it?
+Does the next name in the table begin with it? -yes-> Hand back the number of the row: 3, which is `SHOW_HISTORY` [good]
+Is that the end of the table? -yes-> Hand back `UNKNOWN` [bad]
+```
+ You wrote this function in exercise 2 of [the last chapter](05-06-strings-by-hand.md). The array for the word needs 10 places (`WORD` in the solution), and it is read with `%9s`.
 
 ### Step by step
 
