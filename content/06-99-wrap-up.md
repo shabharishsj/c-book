@@ -1,8 +1,8 @@
 # Part 6 wrap-up
 
-In 1986, the magazine of the computer scientists held a small competition. The task: read a text and print the most frequent words in it, with their numbers. Donald Knuth, one of the most famous computer scientists of all, wrote a program for it, several pages long, with a clever data structure. It was written so that one could read it like an essay.
+In 1986, Jon Bentley wrote a regular column in a well-known magazine for computer scientists. For one of them, he gave a task to Donald Knuth, one of the most famous computer scientists of all: read a text and print the most frequent words in it, with their numbers. Knuth wrote a program for it, several pages long, with a clever way of storing the words. It was written so that one could read it like an essay.
 
-The magazine asked Doug McIlroy from the Unix team for a review. He praised the program. Then he showed how he would do it himself, with six calls of small programs that every Unix system already had, put one behind the other. Here is the same idea on your computer:
+Bentley asked Doug McIlroy, from the team that had made the Unix system, for his opinion about Knuth's program. McIlroy praised it. But he found it too much work to write such a thing from the beginning, for one single task. He showed how he would do it himself: with six calls of small programs that every Unix system already had. Here is the same idea on your computer:
 
 ```console
 $ printf 'The cat saw the dog.\nThe dog saw the cat, too.\n' > cat.txt
@@ -12,9 +12,9 @@ $ tr -cs A-Za-z '\n' < cat.txt | tr A-Z a-z | sort | uniq -c | sort -rn | head -
       2 dog
 ```
 
-`tr` puts each word on a line of its own, and makes capital letters small. `sort` brings equal words together. `uniq -c` counts neighbours that are equal, and the second `sort` puts the largest number first. `head` shows the first three lines. (Among words that occur equally often, the order here is not that of the alphabet. Your tool will do better.)
+The sign `|` connects two programs: what the left one prints becomes the input of the right one. So the text runs through all six, one after the other. The first `tr` puts each word on a line of its own, and the second one makes capital letters small. `sort` brings equal words together. `uniq -c` counts neighbours that are equal, and the second `sort` puts the largest number first. `head` shows the first three lines. (You need not learn the letters behind the `-` by heart. They are options, and the manual page of each program explains them.) (Among words that occur equally often, the order here is not that of the alphabet. Your tool will do better.)
 
-Both of them were right, each in their own way. One showed how one builds a good tool, and the other one how one combines good tools. In this wrap-up, you build such a tool yourself: small, reliable, and suited to be combined with others.
+Both had shown something important: Knuth, how one builds a good tool, and McIlroy, how much one can do by combining small tools. In this wrap-up, you build such a tool yourself: small, reliable, and suited to be combined with others.
 
 ::: goals
 - Build a command-line tool that reads any text and has options
@@ -63,14 +63,25 @@ With options, it does more:
 
 - A **line** is counted for each `\n`. If there is still something behind the last one, that counts as a line as well.
 - A **word** consists of letters, digits, apostrophes (`'`), and all bytes from 128 on. Everything else separates words. So `don't` and `Zoë` are one word each.
-- **Characters** are code points of UTF-8, so all bytes that are not a continuation.
+- **Characters** are code points of UTF-8. So count every byte that is not a continuation byte, also the spaces and the `\n`.
 - Capital and small letters count as the same in the lists. For that, ASCII letters are turned into small ones. (Others stay as they are. A full solution would need a library.)
 - With `-t`, the most frequent word comes first. For equal numbers, the alphabet decides.
 - The lists look like this: the number, 5 places wide, a space, and the word.
-- At most 1000 different words are remembered, with at most 31 bytes each. If there are more words, the tool says so on `stderr`. Longer words are cut off.
-- The two options cannot be combined. For wrong options, it prints a short help text on `stderr` and returns 1.
+- At most 1000 different words are remembered, with at most 31 bytes each. Longer words are cut off. When the table is full, further *new* words are not entered. They still count for the number of words, and words that are already in the table are still counted there. At the end, the tool prints one message on `stderr`, such as `Only the first 1000 different words were listed.`
+- The two options cannot be combined. For everything else behind `./ex1`, it prints a short help text on `stderr` and returns 1. How you word it is up to you.
 
-The number behind `-t` must be from 1 to 1000. What about `-t`, `-t x` and `-t 0`? They are wrong options.
+The number behind `-t` must be from 1 to 1000. So `-t` alone, `-t x` and `-t 0` are wrong. If there are fewer words than this number, it lists all of them.
+
+For `./ex1 -t 3 < cat.txt`, the complete output is:
+
+```
+lines 2
+words 11
+characters 47
+    4 the
+    2 cat
+    2 dog
+```
 
 ### The plan
 
@@ -82,15 +93,19 @@ Does it belong to a word? -no-> Was there a word just before it? -yes-> The word
 Was there a word just before it? -no-> Read the next character
 ```
 
-The table consists of two arrays that belong together: `words[i]` is a word, and `counts[i]` says how often it occurred.
+(The diagram shows only the words. With each character, the program also counts characters and lines. And when `getchar` hands back `EOF`, the loop ends. Then a word may still be waiting that has to be entered.)
+
+The table consists of two arrays that belong together. `MAX_WORDS` is 1000, and `WIDTH` is 32: 31 bytes and the end mark. `words[i]` is a word, and `counts[i]` says how often it occurred.
 
 ```c
 char words[MAX_WORDS][WIDTH];
 int counts[MAX_WORDS];
-size_t used;
+size_t used;    /* how many rows are filled */
 ```
 
-For sorting, there is a trick. If you exchanged the words themselves, you would have to keep both arrays in step. It is easier to sort a *third* array that contains only the numbers of the rows, `order[0]`, `order[1]` and so on. You have met this idea with [the texts](06-06-pointers-to-pointers.md): the data stay where they are, and only the order changes. For the cat text, sorted by the number:
+For sorting, there is a trick. If you exchanged the words themselves, you would have to keep both arrays in step. It is easier to sort a *third* array that contains only the numbers of the rows, `order[0]`, `order[1]` and so on. At the start, `order` contains 0, 1, 2, 3 and so on. Then you sort it with one of the methods that you know, selection sort or insertion sort. But when you compare two entries, you do not compare the numbers themselves. You look up the *words* or the *counts* in these two rows.
+
+You have met this idea when you sorted [an array of pointers to texts](06-06-pointers-to-pointers.md): the data stay where they are, and only the order changes. For the cat text, sorted by the number:
 
 ```layers alt="The rows of the table: row 0 is the, 4 times. Row 1 is cat, 2 times. Row 2 is saw, 2 times. Row 3 is dog, 2 times. Row 4 is too, once. After sorting by number and then by the alphabet, order contains 0, 1, 3, 2, 4."
 Row | 0 | 1 | 2 | 3 | 4
@@ -109,12 +124,12 @@ Imagine the text being read aloud to you. In front of you stands a box with card
 
 ### Step by step
 
-1. **Only counting.** Lines, words and characters, without any table. Compare your lines and words with the tool `wc` ("word count"): `wc -lw < cat.txt` prints both numbers.
+1. **Only counting.** Lines, words and characters, without any table. Compare your lines and words with the tool `wc` ("word count"): `wc -lw < cat.txt` prints both numbers. For `cat.txt`, they must be the same. For other texts, there may be small differences, because `wc` has other rules: it counts only the `\n`, and only spaces and line ends separate words.
 2. **Collecting a word.** Print each finished word on a line of its own. Is the last word there, if the text ends without a new line?
-3. **The table.** `size_t find_word(const char *word)` hands back the row of a word, or `used` if it is not there. `void enter_word(const char *word)` uses it. For testing, call `enter_word` a few times at the start of `main`, check the table with `assert`, and delete these lines later.
-4. **The list with `-a`.** `print_rows` prints the table. First without sorting, and then with it.
+3. **The table.** Put the two arrays and `used` at the top of the file, with `static`, so that all functions can use them. `size_t find_word(const char *word)` hands back the row of a word, or `used` if it is not there. `void enter_word(const char *word)` uses it. For testing, call `enter_word` a few times at the start of `main`, check the table with `assert`, and delete these lines later.
+4. **The list with `-a`.** `print_rows` prints the table, but at most as many rows as its parameter `limit` says. You will need that for `-t`. First without sorting, and then with it.
 5. **The order as a function pointer.** `print_rows` gets the rule as a parameter: `by_name` or `by_count`.
-6. **The options.** `parse_int` from [Safe input](06-13-safe-input.md) helps with the number.
+6. **The options.** For the number, copy the function `parse_int` from [Safe input](06-13-safe-input.md) into your file. It checks whether a text is a whole number in a certain range.
 7. **The limits.** What happens with word number 1001, and with a word of 100 letters? Test it with `MAX_WORDS = 3`.
 
 ::: tip stdout for results, stderr for messages
@@ -122,10 +137,10 @@ Print the *results* with `printf`, and everything else (warnings, help) with `fp
 :::
 
 ::: project 1 The word counter
-Write the tool. Save it as `my-work/06-99/ex1.c`, and check it with `python3 ../../tools/try.py 06-99 1`. Compile it with all warnings and the sanitizers, and also give it things that are not texts, for example itself: `./ex1 < ex1`.
+Write the tool. Save it as `my-work/06-99/ex1.c`, and check it with `python3 ../../tools/try.py 06-99 1`. Compile it with all warnings and the sanitizers, and also give it things that are not texts, for example itself: `./ex1 < ex1`. The numbers make no sense then, but it must not crash, and the sanitizers must not report anything.
 
 ::: hint
-The state of the reading consists of three things: the word so far, its length, and whether anything has come after the last `\n`. A function `bool belongs_to_word(int c)` hides the rule.
+The state of the reading consists of four things: the word so far, its length, whether the word is already full, and which character was the last one. (If the last one of all is no `\n`, one more line counts.) A function `bool belongs_to_word(int c)` hides the rule.
 :::
 
 ::: hint
@@ -133,11 +148,15 @@ The state of the reading consists of three things: the word so far, its length, 
 :::
 
 ::: hint
-The type for the rule of sorting could be `typedef bool (*Before)(size_t a, size_t b);` with the numbers of two rows. For that, both functions need access to the table. If the table is `static` at the top of the file, it is simple. This tool has only one table, so that is acceptable here.
+The type for the rule of sorting could be `typedef bool (*Before)(size_t a, size_t b);` with the numbers of two rows. `by_name` compares the words in these two rows, and `by_count` the counts. Both can do that because the table is `static` at the top of the file. This tool has only one table, so that is acceptable here.
 :::
 
 ::: hint
-If a word is too long: go on counting its characters, but do not store them any more. At the end, make sure that the last stored character is not cut in the middle, as in [Unicode and UTF-8](06-14-unicode-and-utf-8.md). When the 32nd byte of a word arrives, it does not fit any more. Look at it at this moment, before you throw it away: is it a continuation? Then the stored part ends with half a character, and this half has to go, too.
+If a word is too long, go on counting its characters, but do not store them any more. When the 32nd byte of a word arrives, there is no room for it. Set a `bool full` at this moment, and store nothing more until the next word begins.
+:::
+
+::: hint
+The last stored character must not be cut in the middle, as in [Unicode and UTF-8](06-14-unicode-and-utf-8.md). So look at the 32nd byte before you throw it away. Is it a continuation? Then the stored part ends with half a character. Remove this half: go back over the stored continuations, and then remove the first byte of the character as well.
 :::
 
 ::: solution
@@ -380,7 +399,7 @@ characters 70
 
 | From the chapter | In the tool |
 |---|---|
-| out parameters | `read_text(&lines, &word_count, &characters)` |
+| out parameters | `read_text(&lines, &word_count, &characters)` in the solution |
 | pointers to pointers | `argv` |
 | function pointers | `by_name` and `by_count` for `print_rows` |
 | string functions | `strcmp`, and `strcpy` with a checked size |
@@ -395,9 +414,9 @@ The table takes 1000 x 32 bytes, plus 4000 for the numbers, plus 8000 for the or
 
 ### Make it yours
 
-- **Several files.** Not yet possible: for that, you need [Part 9](09-16-reading-and-writing-files.md). But try `cat a.txt b.txt | ./ex1`.
-- **Leave out boring words.** With the option `-s`, words such as "the", "a" and "and" do not appear in the list. A table `static const char *const` is the right place for them.
-- **Long words.** With `-l 8`, list only words with at least 8 characters. Characters, not bytes!
+- **Several files.** Your tool cannot open files itself. For that, you need [Part 9](09-16-reading-and-writing-files.md). But the program `cat` in the terminal prints several files one after the other, and with `|`, your tool gets them all: `cat a.txt b.txt | ./ex1`, with two texts of your own.
+- **Leave out boring words.** With an additional option `-s` in front of `-a` or `-t`, words such as "the", "a" and "and" do not appear in the list. A table `static const char *const` is the right place for them.
+- **Long words.** With `-l 8` in the same place, list only words with at least 8 characters. Characters, not bytes!
 
 ## One more repair [Core]
 
@@ -410,7 +429,7 @@ Bob 5553
 nobody with X
 ```
 
-It has six mistakes from all over Part 6. Save it as `ex2.c`, compile it with all warnings, and use the sanitizers.
+It has six mistakes from all over Part 6. Save it as `my-work/06-99/ex2.c`, compile it with all warnings, and use the sanitizers. Check it with `python3 ../../tools/try.py 06-99 2`.
 
 ```c file=ex2-starter.c starter
 #include <stdio.h>
@@ -623,7 +642,7 @@ why: Two separate channels, one for data and one for people.
 | reading until the end | `while (c != EOF)` with an `int c` |
 | table without duplicates | `enter_word`: search first, then add |
 | order as a function | `typedef bool (*Before)(size_t a, size_t b);` |
-| limits that are reported | `overflow`, and a message on `stderr` |
+| limits that are reported | a `bool` that remembers that the table was full, and a message on `stderr` |
 :::
 
 1000 words, 31 bytes each: your tool has fixed limits, because you must decide in advance how large the arrays are. A real program should be able to say *while it is running*: "I need more memory now." In Part 7, you get exactly that. And with it, the responsibility to give it back.
