@@ -27,9 +27,11 @@ int main(void)
 ```
 
 ```output for=zeros.c
+0
 ```
 
 ```output for=ones.c
+0
 ```
 
 Both print 0, because only the first element of the second one is a 1. But now look at how large the two finished programs are:
@@ -38,6 +40,9 @@ Both print 0, because only the first element of the second one is a 1. But now l
 $ gcc -std=c17 zeros.c -o zeros
 $ gcc -std=c17 ones.c -o ones
 $ wc -c zeros ones
+   15984 zeros
+40016000 ones
+40031984 total
 ```
 
 One has 16 kilobytes, and the other one 40 *megabytes*. A single character makes the file more than two thousand times as large.
@@ -107,6 +112,12 @@ int main(void)
 ```
 
 ```output for=map.c
+code           0x5e64ea11a1a9
+read-only data 0x5e64ea11b004
+data           0x5e64ea11d010
+BSS            0x5e64ea11d018
+heap           0x5e64f8984010
+stack          0x7ffe04161d6c
 ```
 
 Compare the beginnings of the numbers. The first four lie close together, because they come from the program file. The heap follows somewhat higher. The stack is at a completely different place, very far up. (`malloc` and `free` come in [the next chapter](07-02-dynamic-memory.md). Here, it is only about the place.)
@@ -131,6 +142,9 @@ The tool `size` shows how large the areas in a program are:
 
 ```console continue
 $ size zeros ones
+   text	   data	    bss	    dec	    hex	filename
+   1388	    600	40000032	40002020	26261e4	zeros
+   1388	40000616	      8	40002012	26261dc	ones
 ```
 
 Here, `text` is the code together with the read-only data, followed by `data` and `bss`. The 40 million have moved from one column to the other.
@@ -179,6 +193,12 @@ int main(void)
 ```
 
 ```output for=stack.c
+depth 1: 0x7fff5fd7bd14
+depth 2: 0x7fff5fd7bce4
+depth 3: 0x7fff5fd7bcb4
+depth 1: 0x7fff5fd7bd14
+depth 2: 0x7fff5fd7bce4
+depth 3: 0x7fff5fd7bcb4
 ```
 
 Each new call lies *lower* than the one before: the stack grows downwards. And the second `dive(1)` gets exactly the same places as the first one. The old pieces are used again.
@@ -237,7 +257,11 @@ int main(void)
 }
 ```
 
-```output for=big-local.c tool=sanitizer match="stack-overflow" lines=2-2
+```output for=big-local.c tool=sanitizer match="stack-overflow" lines=2-3
+[...]
+=================================================================
+==147839==ERROR: AddressSanitizer: stack-overflow on address 0x7fff9ca92728 (pc 0x5d712c687201 bp 0x7fff9d291730 sp 0x7fff9ca92728 T0)
+[...]
 ```
 
 **What you see:** the program crashes before it has printed anything. In the source code, there is no mistake to be seen.
@@ -271,9 +295,14 @@ int main(void)
 ```
 
 ```output for=dangling.c
+nothing
 ```
 
 ```output for=dangling.c tool=compiler
+dangling.c: In function ‘make_label’:
+dangling.c:8:12: warning: function returns address of local variable [-Wreturn-local-addr]
+    8 |     return label;
+      |            ^~~~~
 ```
 
 **What you see:** a warning. GCC hands back `NULL` in this case, so that the mistake shows as early as possible.
@@ -304,19 +333,30 @@ Some shorter ones:
 In which area does its target lie? Who created it? Who will end its life, and when? If you can answer all three, you have understood the program. If not, look there first, because that is probably where the next mistake is.
 :::
 
-::: bug-story A megabyte of nothing
-@@STORY@@
+::: fun-fact A program made of wire
+The computer that brought astronauts to the moon in 1969 also had two kinds of memory. For values that change, it had room for 2048 numbers. The program and all the constants lay in a second one, eighteen times as large, which could only be read. It was made of small magnetic rings and copper wire. Where the wire ran *through* a ring, there was a 1, and where it ran past, a 0.
+
+This memory was woven by hand. In a factory near Boston, mostly women passed a needle with wire back and forth through the rings, following a punched tape with the program. It took weeks. A mistake in the program that was found too late meant unpicking and weaving anew.
+
+The advantage: such a program cannot be overwritten by accident, and it needs no power to be kept. Your `const` tables in the flash of a chip have exactly these two properties.
 :::
 
 ## A look at the real map [Deeper]
 
 Linux shows you the memory map of every running process, in a text that you can read like a file:
 
-```console continue match="zeros[\s\S]*\[stack\]"
-$ cat /proc/self/maps | grep -E 'cat|heap|stack' | sed 's/zeros//'
+```console continue varying-output match="\[stack\]"
+$ cat /proc/self/maps | grep -E 'bin/|heap|stack'
+586119725000-586119817000 r--p 00000000 08:30 1548                       /usr/lib/cargo/bin/coreutils/cat
+586119817000-586119ccf000 r-xp 000f2000 08:30 1548                       /usr/lib/cargo/bin/coreutils/cat
+586119ccf000-58611a08e000 r--p 005aa000 08:30 1548                       /usr/lib/cargo/bin/coreutils/cat
+58611a08e000-58611a1f3000 r--p 00968000 08:30 1548                       /usr/lib/cargo/bin/coreutils/cat
+58611a1f3000-58611a1f9000 rw-p 00acd000 08:30 1548                       /usr/lib/cargo/bin/coreutils/cat
+58611ebb3000-58611ebf5000 rw-p 00000000 00:00 0                          [heap]
+7ffca61ff000-7ffca6220000 rw-p 00000000 00:00 0                          [stack]
 ```
 
-(Here, the program `cat` prints its own map. `self` means "the process that is asking".) Each line is an area with its first and last address. Behind it are the rights: `r` for reading, `w` for writing, `x` for executing. Compare them with the table from above: the code is `r-x`, the read-only data `r--`, and data, heap and stack are `rw-`.
+(Here, the program `cat` prints its own map. `self` means "the process that is asking". On this Ubuntu, `cat` is a part of a larger program with the name `coreutils`.) Each line is an area with its first and last address. Behind it are the rights: `r` for reading, `w` for writing, `x` for executing. Compare them with the table from above: the code is `r-x`, the read-only data `r--`, and data, heap and stack are `rw-`.
 
 No area is `w` and `x` at the same time. That is on purpose. If somebody manages to put bytes of their own into the memory of a program, they should not be able to run them.
 
@@ -364,6 +404,8 @@ int main(void)
 ```
 
 ```output for=ex1-start.c predict
+1 4 1 1
+2 5 2 1
 ```
 
 Save it as `ex1.c`, and change only the declaration of `d`, so that the last column is `1` and `2` as well.
@@ -404,6 +446,8 @@ int main(void)
 ```
 
 ```output for=ex1.c
+1 4 1 1
+2 5 2 2
 ```
 :::
 :::
@@ -493,6 +537,8 @@ int main(void)
 ```
 
 ```output for=ex2.c
+checksum:
+2616871257
 ```
 :::
 :::
@@ -552,6 +598,8 @@ int main(void)
 ```
 
 ```output for=ex3.c
+Ada Lovelace
+Alan Turing
 ```
 
 With a `static char name[40]` in the function, the program would print `Alan Turing` twice: there would be only one array for both.
@@ -559,21 +607,20 @@ With a `static char name[40]` in the function, the program would print `Alan Tur
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that proves two sentences of this chapter with `assert`, without printing any address:
+Write a program `ex4.c` that proves three sentences of this chapter with `assert`, without printing any address:
 
-1. A second call of the same function gets its local variable at the *same* place, if nothing else has been called in between.
-2. A `static` variable in a function is at the same place in every call, also if the function calls itself, and a local one is not.
+1. An array in the BSS consists of zeros, although nobody has written a start value.
+2. A `static` variable in a function is at the same place in every call, also if the function calls itself.
+3. If a function calls itself, the local variables of the two calls are at *different* places.
 
-Since addresses of dead variables must not be used, let a function hand back the *number*: `uintptr_t place_of_local(void)`. The second function calls itself once, hands over its own numbers, and compares. At the end, print `Both are true.`
-
-(The first sentence is not guaranteed by the C standard. It holds here, on this computer, with this compiler.)
+Hand over the places as numbers, as `uintptr_t`. At the end, print `All three are true.`
 
 ::: hint
-`uintptr_t place_of_local(void) { int local = 0; return (uintptr_t)&local; }`. In `main`, call it twice, and compare.
+For the first one: `static int numbers[1000];`, and a loop that looks at each element.
 :::
 
 ::: hint
-For the second one: `void check(int depth, uintptr_t old_static, uintptr_t old_local)`. At depth 0, it calls itself with its own two numbers. At depth 1, it makes the assertions.
+For the others: `void check(int depth, uintptr_t old_static, uintptr_t old_local)`. At depth 0, it calls itself and hands over its own two numbers. At depth 1, it makes the assertions.
 :::
 
 ::: solution
@@ -582,12 +629,9 @@ For the second one: `void check(int depth, uintptr_t old_static, uintptr_t old_l
 #include <stdint.h>
 #include <stdio.h>
 
-uintptr_t place_of_local(void)
-{
-    int local = 0;
+enum { COUNT = 1000 };
 
-    return (uintptr_t)&local;
-}
+static int numbers[COUNT];
 
 void check(int depth, uintptr_t old_static, uintptr_t old_local)
 {
@@ -604,18 +648,20 @@ void check(int depth, uintptr_t old_static, uintptr_t old_local)
 
 int main(void)
 {
-    uintptr_t first = place_of_local();
-    uintptr_t second = place_of_local();
-
-    assert(first == second);
+    for (int i = 0; i < COUNT; i++) {
+        assert(numbers[i] == 0);
+    }
     check(0, 0, 0);
-    printf("Both are true.\n");
+    printf("All three are true.\n");
     return 0;
 }
 ```
 
 ```output for=ex4.c
+All three are true.
 ```
+
+What you must *not* assert: that two calls one after the other get the same place. You saw it in the output further up, but it is not promised anywhere. With `-O2`, it can already be different.
 :::
 :::
 
@@ -639,7 +685,7 @@ The array has to be really used, or the compiler removes it. Write something int
 :::
 
 ::: solution
-```c file=ex5.c
+```c file=ex5.c sanitize-off="the sanitizers use much more stack"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -674,6 +720,7 @@ int main(void)
 ```
 
 ```output for=ex5.c
+plausible
 ```
 
 With 150 bytes per call, it would be about 55,000 calls. For a function without a large array, it is more. This is the reason why [recursion](04-05-recursion.md) without an end always finishes with a crash.

@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 07-01** (How memory behaves).
+**Write 07-02** (Dynamic memory), after the newbie review of 07-01 (drafted, passes the check).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
@@ -83,6 +83,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 07-05 (idea), Toyota, stack 94 percent used, Barr's testimony 2013 (one side's expert): homepage.divms.uiowa.edu/~tinelli/classes/181/Fall20/Papers/Barr13.pdf
+- 07-01, Apollo core rope memory: righto.com/2019/07/software-woven-into-wire-core-rope-and.html, spectrum.ieee.org/software-as-hardware-apollos-rope-memory
 - 06-99, Bentley, Knuth and McIlroy, 1986: cs61.seas.harvard.edu/site/pdf/p471-bentley.pdf, franklinchen.com/blog/2011/12/08/revisiting-knuth-and-mcilroys-word-count-programs
 - 06-15, Notepad and "this app can break": en.wikipedia.org/wiki/Bush_hid_the_facts, devblogs.microsoft.com/oldnewthing/20070417-00/?p=27223
 - 06-13, Mizuho and J-Com, 8 December 2005: cbsnews.com/news/stock-trade-typo-costs-firm-225m, nbcnews.com wbna10394551
