@@ -1,11 +1,12 @@
 # Progress
 
 ## Next step
-**Write the Part 10 wrap-up** (10-99, thermostat v6).
+**Write 11-01** (GCC stages and warnings), the first chapter of Part 11.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
-The next thermostat (v6, 10-99: timestamps and a statistics report) starts from the solution of 09-99, which has five modules. No warm-up; include true stories.
+The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10-99, which has eight modules. No warm-up; include true stories.
 
 ## Approvals and feedback
+- 2026-12-30: "Finish Part 10 completely": 10-07 to 10-99 written in one session.
 - 2026-12-30: After 09-19: "do several chapters in a row". Same rule: each one checked, reviewed
   and committed on its own.
 - 2026-12-30: "Keep performing your work until we hit the usage limit": several chapters in a row are
@@ -85,6 +86,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 10-99, iPhone alarms, 1 to 3 January 2011: engadget.com/2010/12/31/iphone-alarms-may-fail-to-activate-on-new-years-day, macrumors.com/2011/01/03/iphone-alarm-bug-still-causing-issues-for-some-users
 - 10-11, the printer driver and the floating-point exceptions, Raymond Chen, 3 July 2008: devblogs.microsoft.com/oldnewthing/20080703-00/?p=21753
 - 10-10, WU-FTPD, SITE EXEC and format strings, 2000 (in the code since 1993, according to CERT): nvd.nist.gov/vuln/detail/CVE-2000-0573, diswww.mit.edu/menelaus/bt/15690, kb.cert.org/vuls/id/29823
 - 10-09, PHP, Turkish and class names, bug 18556, July 2002 (read): bugs.php.net/bug.php?id=18556
@@ -222,8 +224,11 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - Kit: only Edge was tried with pages opened from disk; Firefox, Safari and a screen reader
   were not. QEMU has not run a program yet (needed before Part 16).
 
-- Browser checks of Parts 1 to 9, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
+- Browser checks of Parts 1 to 10, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
   mode and phone width were fine in the built-in browser.
+- tools/check.py can stop with "Text file busy" (OSError 26) when several checks run at the same time.
+  Seen once, on 10-04; alone, it passed. Not fixed yet: run the chapter again.
+- 10-09: `localedef` needs the package `locales`. The book checks its own locales in de, en_IN and tr.
 - 06-14: line endings and encodings on Windows and the MSVC option /utf-8 are described, not run.
 - 01-08: Clang and MSVC are described, not run (not installed).
 - 01-02: seven command blocks are NOT TESTED (WSL install, Multipass on a Mac, apt install, Docker,
@@ -476,6 +481,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 10-09 | `setlocale` categories, `localedef`, `LOCPATH`, `LC_ALL`, `LC_NUMERIC`, `strcoll`, `strxfrm`, `wctype.h`, `iswctype`, `wcs...` functions, `wcstok`, `swprintf`, `%*s`, [Deeper] `localeconv`, `newlocale`, `uselocale` |
 | 10-10 | variadic function, `va_list`, `va_start`, `va_arg`, `va_end`, default argument promotions, end mark, `vprintf`, `vfprintf`, `vsnprintf`, attribute `format`, `%n`, foreign format, [Deeper] `va_copy`, `asprintf` |
 | 10-11 | complex number, `double complex`, `I`, `creal`, `cimag`, `cabs`, `carg`, `conj`, `csqrt`, `cexp`, floating-point environment, `feclearexcept`, `fetestexcept`, `FE_DIVBYZERO`, `fesetround`, `fegetround`, interval arithmetic, `tgmath.h`, [Deeper] discrete Fourier transform |
+| 10-99 | journal, median, spread (standard deviation), simulated clock, time as a parameter |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -590,6 +596,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 10-09 | the user's settings for people, fixed settings for files | `strtod` always reads a point; `printf` widths count letters | demo |
 | 10-10 | the function believes the caller; a format always comes from your own source code | the function can count its arguments; a `float` arrives as a `float` | broken program |
 | 10-11 | clear, calculate, ask; put back what you change for the whole program | a set flag interrupts the program; `FE_INEXACT` is an error | true story |
+| 10-99 | store times as numbers; hand the time over; calculate, read and print separately | the average is always typical; a test may use the time of today | true story |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -761,7 +768,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 10-09-locale-and-wide-text | Locale and wide text | reviewed
 - 10-10-variadic-functions | Variadic functions | reviewed
 - 10-11-rare-numeric-headers | Rare numeric headers | reviewed
-- 10-99 Part 10 wrap-up - todo
+- 10-99 Part 10 wrap-up - reviewed
   - Project: thermostat v6: timestamps and a statistics report
 
 ### Part 11: Build tools

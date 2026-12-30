@@ -469,7 +469,7 @@ Before finishing a chapter, check its text against its lines here and update the
 10-11 | reviewed | complex
 10-11 | reviewed | fenv
 10-11 | reviewed | tgmath
-10-99 | todo | part project and mixed revision quiz
+10-99 | reviewed | part project and mixed revision quiz
 
 ## Part 11: Build tools
 11-01 | todo | driving each build stage with -E -S -c -o
