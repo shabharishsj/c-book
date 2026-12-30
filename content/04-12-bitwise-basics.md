@@ -103,7 +103,7 @@ The two other operators *shift* all bits to the left or to the right:
 | `40 >> 2` | `0000 1010` | 10 |
 | `5 >> 1` | `0000 0010` | 2 |
 
-One place to the left doubles the number, and one place to the right halves it, without the rest. In decimal, it is the same with 10: a zero at the end makes it ten times as large.
+One place to the left doubles the number. One place to the right halves it, and the rest of the division is lost: 5 becomes 2. In decimal, it is the same with 10: a zero at the end makes it ten times as large.
 
 The most important use is this one: **`1 << n` is a number in which only bit `n` is 1.** The bits are counted from the right, beginning with 0:
 
@@ -206,6 +206,8 @@ int main(void)
 0x08  kitchen 0, hall 0, stairs 0, garden 1
 ```
 
+Two remarks on this program. The masks are `enum` constants, and those always have the type `int`. For the lowest bits, that does no harm, because the sign bit is far away. And `~LAMP_KITCHEN` is an `int` with 32 bits. The cast to `uint8_t` says that only eight of them are meant, and with it, `-Wconversion` is silent. If `x` and the mask are both `unsigned int` or `uint32_t`, you need no cast.
+
 Several masks can be joined with `|`: `LAMP_KITCHEN | LAMP_GARDEN` marks both bits. And each step changes only the marked lamps. The others keep their state, although nobody has to know which one it is.
 
 ::: mental-model A stencil and a spray can
@@ -275,7 +277,7 @@ pack: shift to its place -> join with | -> packed value
 packed value -> shift back with >> -> keep only its bits with & -> unpack
 ```
 
-For a group of `n` bits, you need a mask with `n` ones: `(1U << n) - 1`. For four bits, that is `(1U << 4) - 1`, or 15, or `0x0F`.
+For a group of `n` bits, you need a mask with `n` ones: `(1U << n) - 1`. For four bits, `1U << 4` is `1 0000`, and one less is `0 1111`, or `0x0F`. (It works for every `n` that is smaller than the width of the type.)
 
 ::: in-firmware This is what programming a chip looks like
 A chip has *registers*: places in memory whose bits are connected with the hardware. Bit 5 of a certain register is a wire that leads to a lamp. If the bit is 1, the lamp is on. In the same register, the other bits belong to other wires. If you want to switch the lamp on, you may not write a new number into the register, because then you would also switch everything else. You write
@@ -374,7 +376,7 @@ Read the four lines aloud: "or in", "and out", "flip", "and, is anything left?" 
 ::: fun-fact Twice is not at all
 `^` has a remarkable property. If you use the same mask twice, you are back at the beginning: `(x ^ key) ^ key` is `x`. The oldest use of this is secret writing. If the key is as long as the message, really random, and used only once, nobody can break it, not even with the fastest computer. That was proved by Claude Shannon in the 1940s, the same man who made the word *bit* known.
 
-Also, `x ^ x` is always 0. Some old programs used that to exchange two variables without a third one: `a ^= b; b ^= a; a ^= b;`. It works. But it is harder to read than a third variable, not faster, and it goes wrong if both are the same place in memory.
+Also, `x ^ x` is always 0. Some old programs used that to exchange two variables without a third one: `a ^= b; b ^= a; a ^= b;`. It works. But it is harder to read than a third variable, and it is not faster.
 :::
 
 ## Moving to the right with a sign [Deeper]
@@ -405,9 +407,9 @@ The last line has the same 32 bits as -7. Because the type is unsigned, a zero c
 
 The promotion to `int` has consequences for all bit operators. For a `uint8_t x`, the comparison `~x == 0xF0` is never true, not even for `x` equal to `0x0F`, because `~x` has 24 more ones on its left. Write `(uint8_t)~x`.
 
-`x << 8` with a `uint8_t` is an `int`, so nothing gets lost. But a `uint8_t` with the value 128 or more, shifted by 24 places, reaches the sign bit of the `int`, and that is undefined behaviour. When you build a 32-bit number from bytes, convert each byte first: `(uint32_t)b3 << 24`.
+`x << 8` with a `uint8_t` is an `int`, so nothing gets lost. But a `uint8_t` with the value 128 or more, shifted by 24 places, reaches the sign bit of the `int`, and that is undefined behaviour. If you join four bytes into a 32-bit number, convert the highest one first: `((uint32_t)high << 24) | ...`.
 
-A shift by the full width is undefined because the processors differ. An x86 processor uses only the lowest five bits of the distance, so there, `x << 32` often gives `x` itself. Many Arm processors give 0.
+A shift by the full width is undefined because the processors differ. The processor in most PCs uses only the lowest five bits of the distance, so there, `x << 32` often gives `x` itself. Many processors in small chips give 0.
 
 Rotating the bits, so that those that fall off come in again on the other side, has no operator of its own in C. The usual form is `(x << n) | (x >> (32 - n))` for a `uint32_t` and `n` from 1 to 31. GCC recognises it and makes one instruction of it. C23 has functions for this and for counting bits, in the header `stdbit.h`.
 
@@ -583,7 +585,7 @@ All tests passed.
 :::
 
 ::: exercise 3 Repair the rights
-A program stores what a user may do in single bits. It should print the two lines below. It has four mistakes. GCC warns about one of them. Save it as `ex3.c`.
+A program stores what a user may do in single bits. The user begins as an administrator who may read. Then the right of an administrator is taken away, and after that, the right to write is added. It should print the two lines below. It has four mistakes. GCC warns about one of them. Save it as `ex3.c`.
 
 ```
 read 1, write 0, admin 0
@@ -655,7 +657,7 @@ read 1, write 1, admin 0
 :::
 
 ::: exercise 4 From an empty file
-How many bits of a number are 1? Write a program `ex4.c` with a function `int count_ones(uint32_t x)`, and test it with `assert`. `main` reads a number that is not negative and prints the result:
+How many bits of a number are 1? Write a program `ex4.c` with a function `int count_ones(uint32_t x)`, and test it with `assert`. `main` reads a number that is not negative, as an `int`, and prints the result:
 
 ```
 Number: 202

@@ -1,0 +1,790 @@
+# How floating point works
+
+In January 1982, the stock exchange in Vancouver introduced a new index. It started at 1000 points. In the following months, the companies in it did not do badly at all, but the index fell and fell. In November 1983, it stood at about 524. Nobody could explain it.
+
+Then the reason was found. After each trade, and there were thousands every day, the index was calculated anew, and the result was *cut off* after the third digit behind the point. It was not rounded. Each time, at most a thousandth was lost, half of one on average. But it was always lost in the same direction. Over a weekend, everything was calculated again properly, and on Monday the index stood
+at 1098, more than twice as high.
+
+A mistake of less than a thousandth, repeated often enough, had eaten up half of the value. To judge when such mistakes matter, you have to know how a floating-point number is made.
+
+::: goals
+- Explain how a `double` is stored, with a sign, digits and an exponent
+- Say how precise a `float` and a `double` are, and choose between them
+- Predict where rounding errors arise, and how they grow
+- Compare two floating-point values sensibly
+:::
+
+## Digits and an exponent [Core]
+
+How do scientists write very large and very small numbers? Not like this: 299792458 or 0.00000000067. They write a few digits and a power of ten:
+
+- 2.99792458 x 10^8
+- 6.7 x 10^-11
+
+(`^` means "to the power of" here, not the operator of C.) The point always stands after the first digit, and the *exponent*, the small number at the end, says how far it has to be moved. So the same few digits serve for huge and for tiny numbers.
+
+A `double` does the same, only in binary. 6.5 is `110.1` in binary: 4 + 2 + 1/2. Move the point until there is only one digit in front of it, and you get `1.101` x 2^2. Exactly three things are stored:
+
+| Part | For 6.5 | Bits in a `double` | Says |
+|---|---|---|---|
+| **sign** | + | 1 | positive or negative |
+| **exponent** | 2 | 11 | how large, roughly |
+| **mantissa** | `1.101` | 52 | the digits |
+
+```flow alt="6.5 is 110.1 in binary. Moving the point gives 1.101 times 2 to the power of 2. The sign, the exponent 2 and the digits after the point are stored."
+6.5 -> binary: 110.1 -> 1.101 x 2^2 -> store: sign, exponent, digits
+```
+
+The first digit in front of the point is always a 1. (In binary, there is no other digit except 0.) So it need not be stored at all, and one gets a bit for free. A `double` therefore has 53 binary digits. That is about 15 to 17 decimal ones.
+
+From these three parts, the two limits of every floating-point type follow:
+
+- The **exponent** limits the *range*: how large and how small can a number be?
+- The **mantissa** limits the *precision*: how many digits are right?
+
+::: mental-model A ruler that changes its marks
+In [Part 2](02-05-numbers-with-a-decimal-point.md), a `double` was a ruler with fine marks. Now you can see how the marks are arranged. Between 1 and 2, there are 2^52 marks. Between 2 and 4, there are just as many, so they are twice as far apart. Between 4 and 8 again as many, and again twice as far apart.
+
+Near 1, the marks are 0.0000000000000002 apart. At a million billion, they are 0.125 apart, and beyond nine million billion, not even every whole number has a mark.
+
+**Where this breaks down:** a ruler has a fixed length. This one reaches from numbers with 300 zeros after the point to numbers with 300 digits. It has the same *relative* precision everywhere: about 16 digits, wherever you look.
+:::
+
+## float, double and long double [Core]
+
+C has three floating-point types. They differ in the number of bits:
+
+```c file=types.c
+#include <stdio.h>
+
+int main(void)
+{
+    float f = 1.0F / 3.0F;
+    double d = 1.0 / 3.0;
+    long double l = 1.0L / 3.0L;
+
+    printf("float       %2zu bytes: %.20f\n", sizeof f, f);
+    printf("double      %2zu bytes: %.20f\n", sizeof d, d);
+    printf("long double %2zu bytes: %.20Lf\n", sizeof l, l);
+    return 0;
+}
+```
+
+```output for=types.c
+float        4 bytes: 0.33333334326744079590
+double       8 bytes: 0.33333333333333331483
+long double 16 bytes: 0.33333333333333333334
+```
+
+Count the 3s. A `float` is right to about 7 digits, a `double` to about 16, and a `long double` on this computer to about 19.
+
+| Type | Bits | Reliable digits | Largest value | Literal |
+|---|---|---|---|---|
+| `float` | 32 | about 7 | 3.4 x 10^38 | `1.5F` |
+| `double` | 64 | about 15 | 1.8 x 10^308 | `1.5` |
+| `long double` | depends on the system | at least like `double` | | `1.5L` |
+
+(These are the values of the usual format, called IEEE 754. The standard does not require it, but you will hardly find a computer without it.)
+
+**Use `double`.** It is the normal case in C, and seven digits are fewer than you think. A `float` cannot even hold the number 16,777,217 exactly:
+
+```c file=float-limit.c
+#include <stdio.h>
+
+int main(void)
+{
+    float f = 16777216.0F;
+
+    printf("%.1f\n", f);
+    printf("%.1f\n", f + 1.0F);
+    printf("%.1f\n", f + 2.0F);
+    return 0;
+}
+```
+
+```output for=float-limit.c
+16777216.0
+16777216.0
+16777218.0
+```
+
+You add 1, and nothing changes. At this size, the marks of a `float` are 2 apart.
+
+There are two good reasons for `float`: very large amounts of data, such as pictures or 3D models, for which half of the memory is worth a lot, and chips that can calculate with `float` in hardware, but not with `double`. `long double` is rarely needed, and it differs from system to system.
+
+```quiz
+Q: What limits how many digits of a floating-point number are right?
+- [x] The mantissa :: Yes. More bits for the digits mean more precision.
+- [ ] The exponent :: It limits how large or small the number can be.
+- [ ] The sign :: It has only one bit, and it only says plus or minus.
+why: Range comes from the exponent, and precision from the mantissa.
+```
+
+## Where rounding errors come from [Core]
+
+Every result that has no mark on the ruler is moved to the nearest one. That is called **rounding**, and the small difference is the **rounding error**. It arises in three situations. The third one is dangerous.
+
+**1. When a decimal number is stored.** 0.1 has no end in binary. You know that.
+
+**2. When a large and a small number are added.** The small one has to be brought to the same exponent, and its last digits fall off. In the extreme case, nothing is left of it, as with the `float` above.
+
+**3. When two nearly equal numbers are subtracted.** The leading digits are the same and disappear. What remains are the last ones, and exactly those were rounded:
+
+```c file=cancel.c
+#include <stdio.h>
+
+int main(void)
+{
+    double a = 1.0000000000000010;
+    double b = 1.0000000000000000;
+
+    printf("%.17f\n", a - b);
+    printf("%.17f\n", 0.0000000000000010);
+    return 0;
+}
+```
+
+```output for=cancel.c
+0.00000000000000111
+0.00000000000000100
+```
+
+The true difference is exactly 0.000000000000001. The calculated one is wrong by 11 per cent, although each of the two numbers was right to 16 digits. This is called **cancellation**. The subtraction itself is even exact. It only makes visible what had been lost before.
+
+### How errors grow
+
+A single rounding error does not matter. What happens if you make a million of them?
+
+```c file=grow.c
+#include <stdio.h>
+
+int main(void)
+{
+    float sum_f = 0.0F;
+    double sum_d = 0.0;
+
+    for (int i = 0; i < 1000000; i++) {
+        sum_f += 0.1F;
+        sum_d += 0.1;
+    }
+    printf("float:  %.6f\n", sum_f);
+    printf("double: %.6f\n", sum_d);
+    printf("better: %.6f\n", 1000000 * 0.1);
+    return 0;
+}
+```
+
+```output for=grow.c
+float:  100958.343750
+double: 100000.000001
+better: 100000.000000
+```
+
+It should be 100,000. The `float` is wrong by nearly 1 per cent. The `double` is wrong only in the sixth digit after the point. And the single multiplication in the last line is right, because it rounds only once.
+
+You can learn three rules from this:
+
+1. **Use `double`**, and the problem gets smaller by a factor of a hundred million.
+2. **Calculate from a counter, do not add up.** `x = i * 0.1` is better than `x += 0.1`. The error does not grow.
+3. **Count in whole numbers** if it has to be exact: cents, tenths of a degree, milliseconds.
+
+Vancouver shows a fourth one: rounding errors in both directions mostly cancel each other out. If you always *cut*, they all go in the same direction.
+
+## Comparing [Core]
+
+You know since [Part 2](02-07-true-false-and-comparing.md) that `==` is a bad idea for calculated `double`s. What do you do instead? You ask: *are the two close enough to each other?*
+
+```c file=compare.c
+#include <stdbool.h>
+#include <stdio.h>
+
+double distance(double a, double b)
+{
+    return a > b ? a - b : b - a;
+}
+
+bool nearly_equal(double a, double b, double tolerance)
+{
+    return distance(a, b) <= tolerance;
+}
+
+int main(void)
+{
+    double sum = 0.1 + 0.2;
+
+    printf("%d\n", sum == 0.3);
+    printf("%d\n", nearly_equal(sum, 0.3, 0.000001));
+    return 0;
+}
+```
+
+```output for=compare.c
+0
+1
+```
+
+The allowed difference is called the **tolerance**. How large should it be? There is no number that is always right, because it depends on what you are measuring:
+
+| What? | A sensible tolerance |
+|---|---|
+| a length in metres, measured with a tape | 0.001 |
+| a temperature from a cheap sensor | 0.1 |
+| the result of a calculation with a few steps | a little more than the rounding error |
+
+So do not ask "how precise is a `double`?", but "from which difference on does it matter to *me*?"
+
+If the values can be very large or very small, a fixed tolerance does not work. For two distances to stars, 0.000001 is far too strict, and for two sizes of atoms far too generous. Then make the tolerance depend on the size of the numbers. For example: "they may differ by a millionth of the larger one".
+
+```c file=relative.c
+#include <assert.h>
+#include <stdbool.h>
+#include <stdio.h>
+
+double magnitude(double x)
+{
+    return x < 0.0 ? -x : x;
+}
+
+/* May the two differ by a millionth of the larger one? */
+bool nearly_equal(double a, double b)
+{
+    double larger = magnitude(a) > magnitude(b) ? magnitude(a) : magnitude(b);
+
+    return magnitude(a - b) <= larger * 0.000001;
+}
+
+int main(void)
+{
+    assert(nearly_equal(0.1 + 0.2, 0.3));
+    assert(nearly_equal(4.0e16, 4.0e16 + 1000.0));
+    assert(!nearly_equal(4.0e-10, 5.0e-10));
+    assert(!nearly_equal(100.0, 101.0));
+    assert(nearly_equal(0.0, 0.0));
+    printf("All tests passed.\n");
+    return 0;
+}
+```
+
+```output for=relative.c
+All tests passed.
+```
+
+There is one weak spot: near 0. If one of the two is exactly 0 and the other one is tiny, they are never "nearly equal" in this sense. If 0 can occur, use a fixed tolerance as well.
+
+And when is `==` allowed? When no calculation was involved: if you have stored a value and compare it with the same one again, or if you ask for exactly 0.0 before a division.
+
+::: in-firmware With or without hardware
+Some small chips have a floating-point unit, and it can usually do only `float`. Then a calculation with `float` takes one instruction, and the same with `double` perhaps a hundred. There, a forgotten `F` is expensive: in `x * 0.1`, the literal is a `double`, so by [the rules of conversion](04-08-integer-conversions.md), the whole calculation is done with `double`. `x * 0.1F` stays with `float`. The option `-Wdouble-promotion` finds
+such places.
+
+Chips without this unit calculate in tenths or in other fractions, with whole numbers. That is called *fixed point*, and it is the topic of [a chapter in Part 18](18-10-fixed-point.md).
+:::
+
+## Mistakes everyone makes [Core]
+
+::: mistake A loop with a floating-point counter
+```c file=loop.c broken
+#include <stdio.h>
+
+int main(void)
+{
+    int steps = 0;
+
+    for (double x = 0.0; x <= 1.0; x += 0.1) {
+        steps++;
+    }
+    printf("%d steps\n", steps);
+    return 0;
+}
+```
+
+```output for=loop.c
+11 steps
+```
+
+**What you see:** from 0.0 to 1.0 in steps of 0.1, there are 11 values. So it seems to work. Now change the end to 0.3, and count again:
+
+```c file=loop2.c broken
+#include <stdio.h>
+
+int main(void)
+{
+    int steps = 0;
+
+    for (double x = 0.0; x <= 0.3; x += 0.1) {
+        steps++;
+    }
+    printf("%d steps\n", steps);
+    return 0;
+}
+```
+
+```output for=loop2.c
+3 steps
+```
+
+0.0, 0.1, 0.2 and 0.3 would be four. **Why** are there only three? 0.1 + 0.1 + 0.1 is a tiny bit more than 0.3.
+
+**Fixed:** `for (int i = 0; i <= 3; i++) { double x = i * 0.1; ... }`
+
+**How to avoid it:** a counter is always a whole number.
+:::
+
+::: mistake float in the middle of a calculation
+```c file=float-money.c broken
+#include <stdio.h>
+
+int main(void)
+{
+    float balance = 1000000.0F;
+
+    balance += 0.03F;
+    printf("%.2f\n", balance);
+    return 0;
+}
+```
+
+```output for=float-money.c
+1000000.00
+```
+
+**What you see:** 3 cents were paid in, and they have disappeared. The balance should be 1000000.03.
+
+**Why:** at a million, the marks of a `float` are 0.0625 apart. So 0.03 is less than half a step, and the sum is rounded back.
+
+**Fixed:** `long long balance_cents = 100000003;`
+
+**How to avoid it:** money is counted, not measured. Never use a floating-point type for it, not even `double`.
+:::
+
+Some shorter ones:
+
+- **`float x = 0.1; if (x == 0.1)`.** This is false. The `float` was rounded, and the literal is a `double`.
+- **Printing with 20 digits and trusting them.** Everything after the 15th digit of a `double` says something about the computer, not about your value.
+- **Rounding in between.** Round only for the output. If you go on calculating with rounded values, you add errors on purpose.
+- **"Floating-point numbers are random."** They are not. The same calculation on the same computer gives the same result each time.
+
+::: wondering
+**Why does everybody use binary and not decimal, if it causes such trouble?** Binary gives the smallest rounding errors for a given number of bits, and it is the easiest to build. A decimal format has the same problem with 1/3. It would only be in different places.
+
+**How many digits should I print?** As many as your input is worth. If a thermometer shows tenths, an average with six digits after the point is not more exact, only longer.
+
+**Is `x * 0.5` the same as `x / 2`?** Yes, exactly, because 0.5 has a mark. `x * 0.1` and `x / 10` can differ in the last digit.
+:::
+
+::: tip Test with 0.5, 0.25 and 0.75
+Numbers that are made of halves, quarters and eighths are stored exactly. If you want to test whether the *logic* of a function is right, use them, and you can compare with `==`. For all others, you need a tolerance.
+:::
+
+::: fun-fact A whole industry agrees
+In the 1970s, every maker of computers had floating-point numbers of its own. The same program gave different results on each machine, and on some of them, a number could be unequal to 0 and still cause a division by zero. Then a committee tried to agree on a common format. Its most important member was the mathematician William Kahan, who had also advised Intel on a chip for floating-point calculations.
+
+The result, IEEE 754, was published in 1985, and today practically every computer follows it, from the smallest chip to the largest machine. Hardly any other standard has been so successful. When your `0.1 + 0.2` gives the same strange result as everybody else's, that is not a weakness. It is what they had fought for.
+:::
+
+## Adding many numbers well [Deeper]
+
+If you have to add very many numbers, the order matters. Begin with the small ones. If you begin with the large ones, the small ones that come later fall off.
+
+There is an even better way. In the 1960s, William Kahan found a method in which one variable collects what was lost in each step, and gives it back in the next one:
+
+```c file=kahan.c
+#include <stdio.h>
+
+int main(void)
+{
+    float sum = 0.0F;
+    float lost = 0.0F;
+
+    for (int i = 0; i < 1000000; i++) {
+        float value = 0.1F - lost;
+        float next = sum + value;
+
+        lost = (next - sum) - value;
+        sum = next;
+    }
+    printf("%.6f\n", sum);
+    return 0;
+}
+```
+
+```output for=kahan.c
+100000.000000
+```
+
+It is still a `float`, and the error is gone. In mathematics, `(next - sum) - value` would always be 0. Here, it is exactly the rounding error. This shows that floating-point calculations follow their own exact rules, and that one can use them. (With the option `-ffast-math`, the compiler may calculate as in mathematics, and then the trick does not work any more.)
+
+## Rounding in detail [Expert]
+
+The normal rule is "to the nearest value, and if both are equally near, to the one whose last bit is 0". This is called "round half to even". It avoids that errors add up in one direction. `printf` follows it, too, with the exact value that is stored. That is why `printf("%.0f", 2.5)` prints 2 and not 3, and `printf("%.0f", 3.5)` prints 4.
+
+The basic calculations and the square root are "correctly rounded" by IEEE 754: the result is what you would get if you calculated exactly and then rounded once. For functions such as sine, this is not guaranteed, so their last digit may differ between two libraries.
+
+On old x86 processors, calculations with `double` were done in registers with 80 bits. So a value could change when it was stored. The macro `FLT_EVAL_METHOD` in `float.h` tells you which way your compiler works. With 64-bit PCs, the value is 0: each type is calculated in its own precision.
+
+The compiler may join a multiplication and an addition into one instruction that rounds only once (*fused multiply-add*). That makes the result more exact, but different from the one on another processor. In `-std=c17`, GCC does not do this across statements. If your program must give exactly the same bits everywhere, look at the option `-ffp-contract`.
+
+## Exercises [Core]
+
+Save your answers in `my-work/04-13/`, and check them from there with
+`python3 ../../tools/try.py 04-13 1`.
+
+::: exercise 1 Predict, then change
+Which of these comparisons are true? Think about which numbers have a mark on the ruler.
+
+```c file=ex1-start.c
+#include <stdio.h>
+
+int main(void)
+{
+    printf("%d\n", 0.5 + 0.25 == 0.75);
+    printf("%d\n", 0.1 + 0.2 == 0.3);
+    printf("%d\n", 3 * 0.5 == 1.5);
+    printf("%d\n", 1e16 + 1.0 == 1e16);
+    return 0;
+}
+```
+
+```output for=ex1-start.c predict
+1
+0
+1
+1
+```
+
+Save it as `ex1.c`, and change one number in the second and one in the last line, so that the second is true and the last one is false. Do not touch the first and the third.
+
+::: hint
+For the second line: replace the 0.3 by an expression that makes the same rounding error.
+:::
+
+::: hint
+At 1e16, the marks are 2 apart. How large must the added number be to have an effect?
+:::
+
+::: solution
+```c file=ex1.c
+#include <stdio.h>
+
+int main(void)
+{
+    printf("%d\n", 0.5 + 0.25 == 0.75);
+    printf("%d\n", 0.1 + 0.2 == 0.2 + 0.1);
+    printf("%d\n", 3 * 0.5 == 1.5);
+    printf("%d\n", 1e16 + 2.0 == 1e16);
+    return 0;
+}
+```
+
+```output for=ex1.c
+1
+1
+1
+0
+```
+
+An addition does not depend on the order of its *two* numbers. With three numbers, it does.
+:::
+:::
+
+::: exercise 2 Complete the table
+This program should print the values of x from 0.0 to 1.0 in steps of 0.1, and next to each the square of x. Save it as `ex2.c`, and add a loop that is safe. There are 11 lines, in the form `0.3 0.09`.
+
+```c file=ex2-starter.c starter
+#include <stdio.h>
+
+int main(void)
+{
+    double x = 0.0;
+
+    printf("%.1f %.2f\n", x, x * x);
+    return 0;
+}
+```
+
+::: hint
+What is counted here? The steps, from 0 to 10.
+:::
+
+::: hint
+`x = i / 10.0` rounds only once for each value.
+:::
+
+::: solution
+```c file=ex2.c
+#include <stdio.h>
+
+int main(void)
+{
+    for (int i = 0; i <= 10; i++) {
+        double x = i / 10.0;
+
+        printf("%.1f %.2f\n", x, x * x);
+    }
+    return 0;
+}
+```
+
+```output for=ex2.c
+0.0 0.00
+0.1 0.01
+0.2 0.04
+0.3 0.09
+0.4 0.16
+0.5 0.25
+0.6 0.36
+0.7 0.49
+0.8 0.64
+0.9 0.81
+1.0 1.00
+```
+:::
+:::
+
+::: exercise 3 Repair the scale
+This program puts sugar on a scale, always 0.1 kg, until there is 1 kg on it. It never ends (Ctrl+C). It has three mistakes. Repaired, it prints `10 portions, 1.0 kg` and `full: 1`. Save it as `ex3.c`.
+
+```c file=ex3-starter.c starter
+#include <stdio.h>
+
+int main(void)
+{
+    float weight = 0.0F;
+    int portions = 0;
+
+    while (weight != 1.0F) {
+        weight += 0.1F;
+        portions++;
+    }
+    printf("%d portions, %.1f kg\n", portions, weight);
+    printf("full: %d\n", weight == 1.0);
+    return 0;
+}
+```
+
+::: hint
+Which type and which counting method would you choose?
+:::
+
+::: hint
+Count the portions, and calculate the weight from them. For the last line, use a tolerance of a gram.
+:::
+
+::: solution
+```c file=ex3.c
+#include <stdio.h>
+
+int main(void)
+{
+    double weight = 0.0;
+    int portions = 0;
+
+    while (portions < 10) {
+        portions++;
+        weight = portions * 0.1;
+    }
+    printf("%d portions, %.1f kg\n", portions, weight);
+    printf("full: %d\n", weight > 1.0 - 0.001 && weight < 1.0 + 0.001);
+    return 0;
+}
+```
+
+```output for=ex3.c
+10 portions, 1.0 kg
+full: 1
+```
+
+You could also count in whole grams. Then there is no question at all.
+:::
+:::
+
+::: exercise 4 From an empty file
+Write a program `ex4.c` that works out the square root of a number without the library. The method is about 2000 years old. Begin with any guess, for example the number itself. Then make the guess better, again and again: `guess = (guess + number / guess) / 2`. Stop when the square of the guess is close enough to the number, with a relative tolerance of 1e-12.
+
+Put it into a function `double square_root(double number)`, with an `assert` for numbers that are not above 0. `main` reads a number, checks it, and prints the result with 6 digits after the point:
+
+```
+Number: 2
+1.414214
+```
+
+For a wrong input, or for a number that is not above 0, return 1.
+
+::: hint
+Why must you not wait until `guess * guess == number`?
+:::
+
+::: hint
+The difference between `guess * guess` and `number` must be smaller than `number * 1e-12`. Remember that the difference can be negative.
+:::
+
+::: solution
+```c file=ex4.c input="2\n"
+#include <assert.h>
+#include <stdio.h>
+
+double magnitude(double x)
+{
+    return x < 0.0 ? -x : x;
+}
+
+double square_root(double number)
+{
+    double guess = number;
+
+    assert(number > 0.0);
+    while (magnitude(guess * guess - number) > number * 1e-12) {
+        guess = (guess + number / guess) / 2.0;
+    }
+    return guess;
+}
+
+int main(void)
+{
+    double number = 0.0;
+
+    assert(magnitude(square_root(9.0) - 3.0) < 1e-9);
+    assert(magnitude(square_root(0.25) - 0.5) < 1e-9);
+
+    printf("Number: ");
+    if (scanf("%lf", &number) != 1 || !(number > 0.0 && number < 1e100)) {
+        return 1;
+    }
+    printf("%.6f\n", square_root(number));
+    return 0;
+}
+```
+
+```output for=ex4.c
+Number: 2
+1.414214
+```
+
+```output for=ex4.c input="1000000\n"
+Number: 1000000
+1000.000000
+```
+
+```output for=ex4.c input="-4\n" exit=1
+Number: -4
+```
+:::
+:::
+
+::: challenge 5 The index of Vancouver
+Repeat the mistake of the stock exchange. The index begins at 1000. Each day has 2800 trades, and each changes the index: the first one multiplies it by 1.00001, the second one divides it by 1.00001, and so on in turn. So in truth, the index stays at 1000.
+
+Calculate it in two ways over 100 days. The first program calculates normally with `double`. In the second one, the value is cut off after the third digit behind the point after each trade. For that, write a function `double cut3(double x)` with [a cast to `long long`](04-06-integer-types-and-limits.md). Print this, with your own values in place of the question marks:
+
+```
+normal: ????.???
+cut:    ???.???
+```
+
+Then add a third version, which rounds after each trade in place of cutting, and print it as `rounded:`. How large is the difference?
+
+::: hint
+To cut: multiply by 1000, turn it into a `long long`, and then divide by 1000.0.
+:::
+
+::: hint
+To round, add 0.5 before the cast. For the trades, a loop from 0 to 279,999 is enough: `i % 2 == 0` tells you which kind of trade it is.
+:::
+
+::: solution
+```c file=ex5.c
+#include <stdio.h>
+
+enum { TRADES = 100 * 2800 };
+
+const double factor = 1.00001;
+
+double trade(double index, int number)
+{
+    return number % 2 == 0 ? index * factor : index / factor;
+}
+
+double cut3(double x)
+{
+    return (double)(long long)(x * 1000.0) / 1000.0;
+}
+
+double round3(double x)
+{
+    return (double)(long long)(x * 1000.0 + 0.5) / 1000.0;
+}
+
+int main(void)
+{
+    double normal = 1000.0;
+    double cut = 1000.0;
+    double rounded = 1000.0;
+
+    for (int i = 0; i < TRADES; i++) {
+        normal = trade(normal, i);
+        cut = cut3(trade(cut, i));
+        rounded = round3(trade(rounded, i));
+    }
+
+    printf("normal:  %.3f\n", normal);
+    printf("cut:     %.3f\n", cut);
+    printf("rounded: %.3f\n", rounded);
+    return 0;
+}
+```
+
+```output for=ex5.c
+normal:  1000.000
+cut:     900.000
+rounded: 1000.000
+```
+:::
+:::
+
+## Quiz [Core]
+
+```quiz
+Q: What are the three parts of a floating-point number?
+- [ ] The part before the point, the point, and the part after it :: The point is not stored. The exponent says where it is.
+- [x] Sign, exponent and mantissa :: Yes. One bit, 11 bits and 52 bits in a `double`.
+- [ ] Two whole numbers and a sign, as in a fraction :: 1/3 could then be stored exactly. It cannot.
+why: Like the notation of scientists, only with powers of two.
+
+Q: You add up a million values of about 0.1 in a `float`. What is to be expected?
+- [x] A clearly visible error :: Yes. The larger the sum gets, the more digits of each new value fall off.
+- [ ] An exact result, because the errors cancel each other out :: Partly, but not when a small value is added to a large sum.
+- [ ] A crash :: Rounding never leads to a crash.
+why: Seven digits are not enough for a sum that is a million times as large as its parts.
+
+Q: How should you test whether a calculated `double` is 2.5?
+- [x] Whether the distance from 2.5 is smaller than a tolerance that fits the task :: Yes.
+- [ ] `x == 2.5` :: 2.5 itself is stored exactly, but a calculated value may miss it by a hair.
+- [ ] `(int)x == 2` :: That is true for all values from 2.0 to 2.999.
+why: The right question is "close enough?"
+
+Q: Why did the index of Vancouver fall?
+- [ ] A `double` cannot hold the number 1000 :: It holds it exactly.
+- [ ] The program was too slow :: Speed had nothing to do with it.
+- [x] Each result was cut and not rounded, so all errors went in the same direction :: Yes.
+why: Errors in both directions mostly cancel. Errors in one direction add up.
+```
+
+## Summary [Core]
+
+::: summary
+- A floating-point number consists of a sign, an exponent (range) and a mantissa (precision).
+- `float` has about 7 reliable digits, and `double` about 15. Use `double`.
+- Each result is rounded to the nearest value. Subtracting nearly equal numbers makes old errors visible.
+- Calculate from a counter in place of adding up, and count money in whole cents.
+- Compare with a tolerance that fits the task.
+
+| To do this | Write this |
+|---|---|
+| steps of 0.1 | `for (int i = 0; i <= 10; i++) { double x = i / 10.0; ... }` |
+| are they close? | `distance(a, b) <= tolerance` |
+| the same for all sizes | `distance(a, b) <= larger * 0.000001` |
+| a literal of the type `float` | `0.1F` |
+| print a `long double` | `%Lf` |
+:::
+
+What happens at the edges of this system: when a number becomes too large for the exponent, or when you divide by 0.0? Nothing crashes. In place of that, you get values that behave in very strange ways. The next chapter introduces them.

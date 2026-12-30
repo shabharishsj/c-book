@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How floating point works - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="04-13" data-slug="04-13-how-floating-point-works">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 4: Functions, then basics (second pass) <i>/</i> <b>How floating point works</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 04-13</p>
+<h1>How floating point works</h1>
+<p>In January 1982, the stock exchange in Vancouver introduced a new index. It started at 1000 points. In the following months, the companies in it did not do badly at all, but the index fell and fell. In November 1983, it stood at about 524. Nobody could explain it.</p>
+<p>Then the reason was found. After each trade, and there were thousands every day, the index was calculated anew, and the result was <em>cut off</em> after the third digit behind the point. It was not rounded. Each time, at most a thousandth was lost, half of one on average. But it was always lost in the same direction. Over a weekend, everything was calculated again properly, and on Monday the index stood
+at 1098, more than twice as high.</p>
+<p>A mistake of less than a thousandth, repeated often enough, had eaten up half of the value. To judge when such mistakes matter, you have to know how a floating-point number is made.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Explain how a <code class="whole">double</code> is stored, with a sign, digits and an exponent</li>
+<li>Say how precise a <code class="whole">float</code> and a <code class="whole">double</code> are, and choose between them</li>
+<li>Predict where rounding errors arise, and how they grow</li>
+<li>Compare two floating-point values sensibly</li>
+</ul>
+</section>
+
+<h2 id="digits-and-an-exponent">Digits and an exponent</h2>
+<p>How do scientists write very large and very small numbers? Not like this: 299792458 or 0.00000000067. They write a few digits and a power of ten:</p>
+<ul>
+<li>2.99792458 x 10^8</li>
+<li>6.7 x 10^-11</li>
+</ul>
+<p>(<code class="whole">^</code> means &quot;to the power of&quot; here, not the operator of C.) The point always stands after the first digit, and the <em>exponent</em>, the small number at the end, says how far it has to be moved. So the same few digits serve for huge and for tiny numbers.</p>
+<p>A <code class="whole">double</code> does the same, only in binary. 6.5 is <code class="whole">110.1</code> in binary: 4 + 2 + 1/2. Move the point until there is only one digit in front of it, and you get <code class="whole">1.101</code> x 2^2. Exactly three things are stored:</p>
+<table>
+<thead>
+<tr>
+  <th>Part</th>
+  <th>For 6.5</th>
+  <th>Bits in a <code class="whole">double</code></th>
+  <th>Says</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><strong>sign</strong></td>
+  <td>+</td>
+  <td>1</td>
+  <td>positive or negative</td>
+</tr>
+<tr>
+  <td><strong>exponent</strong></td>
+  <td>2</td>
+  <td>11</td>
+  <td>how large, roughly</td>
+</tr>
+<tr>
+  <td><strong>mantissa</strong></td>
+  <td><code class="whole">1.101</code></td>
+  <td>52</td>
+  <td>the digits</td>
+</tr>
+</tbody>
+</table>
+
+<figure class="diagram flow" role="img" aria-label="6.5 is 110.1 in binary. Moving the point gives 1.101 times 2 to the power of 2. The sign, the exponent 2 and the digits after the point are stored."><div aria-hidden="true"><div class="flow-row"><span class="node">6.5</span><span class="arrow"><b>→</b></span><span class="node">binary: 110.1</span><span class="arrow"><b>→</b></span><span class="node">1.101 x 2^2</span><span class="arrow"><b>→</b></span><span class="node">store: sign, exponent, digits</span></div></div></figure>
+<p>The first digit in front of the point is always a 1. (In binary, there is no other digit except 0.) So it need not be stored at all, and one gets a bit for free. A <code class="whole">double</code> therefore has 53 binary digits. That is about 15 to 17 decimal ones.</p>
+<p>From these three parts, the two limits of every floating-point type follow:</p>
+<ul>
+<li>The <strong>exponent</strong> limits the <em>range</em>: how large and how small can a number be?</li>
+<li>The <strong>mantissa</strong> limits the <em>precision</em>: how many digits are right?</li>
+</ul>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A ruler that changes its marks</span></p><p>In <a href="02-05-numbers-with-a-decimal-point.html">Part 2</a>, a <code class="whole">double</code> was a ruler with fine marks. Now you can see how the marks are arranged. Between 1 and 2, there are 2^52 marks. Between 2 and 4, there are just as many, so they are twice as far apart. Between 4 and 8 again as many, and again twice as far apart.</p>
+<p>Near 1, the marks are 0.0000000000000002 apart. At a million billion, they are 0.125 apart, and beyond nine million billion, not even every whole number has a mark.</p>
+<p><strong>Where this breaks down:</strong> a ruler has a fixed length. This one reaches from numbers with 300 zeros after the point to numbers with 300 digits. It has the same <em>relative</em> precision everywhere: about 16 digits, wherever you look.</p>
+</section>
+
+<h2 id="float-double-and-long-double">float, double and long double</h2>
+<p>C has three floating-point types. They differ in the number of bits:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">types.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">float</span> f = <span class="t-num">1.0F</span> / <span class="t-num">3.0F</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">double</span> d = <span class="t-num">1.0</span> / <span class="t-num">3.0</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">long</span> <span class="t-key">double</span> l = <span class="t-num">1.0L</span> / <span class="t-num">3.0L</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;float       %2zu bytes: %.20f\n&quot;</span>, <span class="t-key">sizeof</span> f, f);
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;double      %2zu bytes: %.20f\n&quot;</span>, <span class="t-key">sizeof</span> d, d);
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;long double %2zu bytes: %.20Lf\n&quot;</span>, <span class="t-key">sizeof</span> l, l);
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic types.c -o types</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic types.c -o types">Copy</button></div><div class="cmd"><code>./types</code><button type="button" class="copy" data-copy="./types">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>float        4 bytes: 0.33333334326744079590
+double       8 bytes: 0.33333333333333331483
+long double 16 bytes: 0.33333333333333333334</samp></pre></figure></div></div></div>
+<p>Count the 3s. A <code class="whole">float</code> is right to about 7 digits, a <code class="whole">double</code> to about 16, and a <code class="whole">long double</code> on this computer to about 19.</p>
+<table>
+<thead>
+<tr>
+  <th>Type</th>
+  <th>Bits</th>
+  <th>Reliable digits</th>
+  <th>Largest value</th>
+  <th>Literal</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">float</code></td>
+  <td>32</td>
+  <td>about 7</td>
+  <td>3.4 x 10^38</td>
+  <td><code class="whole">1.5F</code></td>
+</tr>
+<tr>
+  <td><code class="whole">double</code></td>
+  <td>64</td>
+  <td>about 15</td>
+  <td>1.8 x 10^308</td>
+  <td><code class="whole">1.5</code></td>
+</tr>
+<tr>
+  <td><code class="whole">long double</code></td>
+  <td>depends on the system</td>
+  <td>at least like <code class="whole">double</code></td>
+  <td></td>
+  <td><code class="whole">1.5L</code></td>
+</tr>
+</tbody>
+</table>
+<p>(These are the values of the usual format, called IEEE 754. The standard does not require it, but you will hardly find a computer without it.)</p>
+<p><strong>Use <code class="whole">double</code>.</strong> It is the normal case in C, and seven digits are fewer than you think. A <code class="whole">float</code> cannot even hold the number 16,777,217 exactly:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">float-limit.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">float</span> f = <span class="t-num">16777216.0F</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.1f\n&quot;</span>, f);
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.1f\n&quot;</span>, f + <span class="t-num">1.0F</span>);
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.1f\n&quot;</span>, f + <span class="t-num">2.0F</span>);
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic float-limit.c -o float-limit</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic float-limit.c -o float-limit">Copy</button></div><div class="cmd"><code>./float-limit</code><button type="button" class="copy" data-copy="./float-limit">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>16777216.0
+16777216.0
+16777218.0</samp></pre></figure></div></div></div>
+<p>You add 1, and nothing changes. At this size, the marks of a <code class="whole">float</code> are 2 apart.</p>
+<p>There are two good reasons for <code class="whole">float</code>: very large amounts of data, such as pictures or 3D models, for which half of the memory is worth a lot, and chips that can calculate with <code class="whole">float</code> in hardware, but not with <code class="whole">double</code>. <code class="whole">long double</code> is rarely needed, and it differs from system to system.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What limits how many digits of a floating-point number are right?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q1"> <span>The mantissa</span><span class="fb" hidden>Yes. More bits for the digits mean more precision.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The exponent</span><span class="fb" hidden>It limits how large or small the number can be.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The sign</span><span class="fb" hidden>It has only one bit, and it only says plus or minus.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Range comes from the exponent, and precision from the mantissa.</p></details></fieldset>
+
+<h2 id="where-rounding-errors-come-from">Where rounding errors come from</h2>
+<p>Every result that has no mark on the ruler is moved to the nearest one. That is called <strong>rounding</strong>, and the small difference is the <strong>rounding error</strong>. It arises in three situations. The third one is dangerous.</p>
+<p><strong>1. When a decimal number is stored.</strong> 0.1 has no end in binary. You know that.</p>
+<p><strong>2. When a large and a small number are added.</strong> The small one has to be brought to the same exponent, and its last digits fall off. In the extreme case, nothing is left of it, as with the <code class="whole">float</code> above.</p>
+<p><strong>3. When two nearly equal numbers are subtracted.</strong> The leading digits are the same and disappear. What remains are the last ones, and exactly those were rounded:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">cancel.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">double</span> a = <span class="t-num">1.0000000000000010</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">double</span> b = <span class="t-num">1.0000000000000000</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.17f\n&quot;</span>, a - b);
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.17f\n&quot;</span>, <span class="t-num">0.0000000000000010</span>);
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic cancel.c -o cancel</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic cancel.c -o cancel">Copy</button></div><div class="cmd"><code>./cancel</code><button type="button" class="copy" data-copy="./cancel">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0.00000000000000111
+0.00000000000000100</samp></pre></figure></div></div></div>
+<p>The true difference is exactly 0.000000000000001. The calculated one is wrong by 11 per cent, although each of the two numbers was right to 16 digits. This is called <strong>cancellation</strong>. The subtraction itself is even exact. It only makes visible what had been lost before.</p>
+
+<h3 id="how-errors-grow">How errors grow</h3>
+<p>A single rounding error does not matter. What happens if you make a million of them?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">grow.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">float</span> sum_f = <span class="t-num">0.0F</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">double</span> sum_d = <span class="t-num">0.0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">1000000</span>; i++) {
+</span><span class="ln" data-n="9">        sum_f += <span class="t-num">0.1F</span>;
+</span><span class="ln" data-n="10">        sum_d += <span class="t-num">0.1</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;float:  %.6f\n&quot;</span>, sum_f);
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;double: %.6f\n&quot;</span>, sum_d);
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;better: %.6f\n&quot;</span>, <span class="t-num">1000000</span> * <span class="t-num">0.1</span>);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic grow.c -o grow</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic grow.c -o grow">Copy</button></div><div class="cmd"><code>./grow</code><button type="button" class="copy" data-copy="./grow">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>float:  100958.343750
+double: 100000.000001
+better: 100000.000000</samp></pre></figure></div></div></div>
+<p>It should be 100,000. The <code class="whole">float</code> is wrong by nearly 1 per cent. The <code class="whole">double</code> is wrong only in the sixth digit after the point. And the single multiplication in the last line is right, because it rounds only once.</p>
+<p>You can learn three rules from this:</p>
+<ol>
+<li><strong>Use <code class="whole">double</code></strong>, and the problem gets smaller by a factor of a hundred million.</li>
+<li><strong>Calculate from a counter, do not add up.</strong> <code class="whole">x = i * 0.1</code> is better than <code class="whole">x += 0.1</code>. The error does not grow.</li>
+<li><strong>Count in whole numbers</strong> if it has to be exact: cents, tenths of a degree, milliseconds.</li>
+</ol>
+<p>Vancouver shows a fourth one: rounding errors in both directions mostly cancel each other out. If you always <em>cut</em>, they all go in the same direction.</p>
+
+<h2 id="comparing">Comparing</h2>
+<p>You know since <a href="02-07-true-false-and-comparing.html">Part 2</a> that <code class="whole">==</code> is a bad idea for calculated <code class="whole">double</code>s. What do you do instead? You ask: <em>are the two close enough to each other?</em></p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">compare.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">double</span> <span class="t-fn">distance</span>(<span class="t-key">double</span> a, <span class="t-key">double</span> b)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> a &gt; b ? a - b : b - a;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">bool</span> <span class="t-fn">nearly_equal</span>(<span class="t-key">double</span> a, <span class="t-key">double</span> b, <span class="t-key">double</span> tolerance)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-fn">distance</span>(a, b) &lt;= tolerance;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">double</span> sum = <span class="t-num">0.1</span> + <span class="t-num">0.2</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, sum == <span class="t-num">0.3</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">nearly_equal</span>(sum, <span class="t-num">0.3</span>, <span class="t-num">0.000001</span>));
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic compare.c -o compare</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic compare.c -o compare">Copy</button></div><div class="cmd"><code>./compare</code><button type="button" class="copy" data-copy="./compare">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0
+1</samp></pre></figure></div></div></div>
+<p>The allowed difference is called the <strong>tolerance</strong>. How large should it be? There is no number that is always right, because it depends on what you are measuring:</p>
+<table>
+<thead>
+<tr>
+  <th>What?</th>
+  <th>A sensible tolerance</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>a length in metres, measured with a tape</td>
+  <td>0.001</td>
+</tr>
+<tr>
+  <td>a temperature from a cheap sensor</td>
+  <td>0.1</td>
+</tr>
+<tr>
+  <td>the result of a calculation with a few steps</td>
+  <td>a little more than the rounding error</td>
+</tr>
+</tbody>
+</table>
+<p>So do not ask &quot;how precise is a <code class="whole">double</code>?&quot;, but &quot;from which difference on does it matter to <em>me</em>?&quot;</p>
+<p>If the values can be very large or very small, a fixed tolerance does not work. For two distances to stars, 0.000001 is far too strict, and for two sizes of atoms far too generous. Then make the tolerance depend on the size of the numbers. For example: &quot;they may differ by a millionth of the larger one&quot;.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">relative.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">double</span> <span class="t-fn">magnitude</span>(<span class="t-key">double</span> x)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> x &lt; <span class="t-num">0.0</span> ? -x : x;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* May the two differ by a millionth of the larger one? */</span>
+</span><span class="ln" data-n="11"><span class="t-key">bool</span> <span class="t-fn">nearly_equal</span>(<span class="t-key">double</span> a, <span class="t-key">double</span> b)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">double</span> larger = <span class="t-fn">magnitude</span>(a) &gt; <span class="t-fn">magnitude</span>(b) ? <span class="t-fn">magnitude</span>(a) : <span class="t-fn">magnitude</span>(b);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-fn">magnitude</span>(a - b) &lt;= larger * <span class="t-num">0.000001</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-fn">assert</span>(<span class="t-fn">nearly_equal</span>(<span class="t-num">0.1</span> + <span class="t-num">0.2</span>, <span class="t-num">0.3</span>));
+</span><span class="ln" data-n="21">    <span class="t-fn">assert</span>(<span class="t-fn">nearly_equal</span>(<span class="t-num">4.0e16</span>, <span class="t-num">4.0e16</span> + <span class="t-num">1000.0</span>));
+</span><span class="ln" data-n="22">    <span class="t-fn">assert</span>(!<span class="t-fn">nearly_equal</span>(<span class="t-num">4.0e-10</span>, <span class="t-num">5.0e-10</span>));
+</span><span class="ln" data-n="23">    <span class="t-fn">assert</span>(!<span class="t-fn">nearly_equal</span>(<span class="t-num">100.0</span>, <span class="t-num">101.0</span>));
+</span><span class="ln" data-n="24">    <span class="t-fn">assert</span>(<span class="t-fn">nearly_equal</span>(<span class="t-num">0.0</span>, <span class="t-num">0.0</span>));
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic relative.c -o relative</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic relative.c -o relative">Copy</button></div><div class="cmd"><code>./relative</code><button type="button" class="copy" data-copy="./relative">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>All tests passed.</samp></pre></figure></div></div></div>
+<p>There is one weak spot: near 0. If one of the two is exactly 0 and the other one is tiny, they are never &quot;nearly equal&quot; in this sense. If 0 can occur, use a fixed tolerance as well.</p>
+<p>And when is <code class="whole">==</code> allowed? When no calculation was involved: if you have stored a value and compare it with the same one again, or if you ask for exactly 0.0 before a division.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">With or without hardware</span></p><p>Some small chips have a floating-point unit, and it can usually do only <code class="whole">float</code>. Then a calculation with <code class="whole">float</code> takes one instruction, and the same with <code class="whole">double</code> perhaps a hundred. There, a forgotten <code class="whole">F</code> is expensive: in <code class="whole">x * 0.1</code>, the literal is a <code class="whole">double</code>, so by <a href="04-08-integer-conversions.html">the rules of conversion</a>, the whole calculation is done with <code class="whole">double</code>. <code class="whole">x * 0.1F</code> stays with <code class="whole">float</code>. The option <code class="whole">-Wdouble-promotion</code> finds
+such places.</p>
+<p>Chips without this unit calculate in tenths or in other fractions, with whole numbers. That is called <em>fixed point</em>, and it is the topic of <span class="soon" title="This chapter is not written yet">a chapter in Part 18</span>.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">A loop with a floating-point counter</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">loop.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> steps = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (<span class="t-key">double</span> x = <span class="t-num">0.0</span>; x &lt;= <span class="t-num">1.0</span>; x += <span class="t-num">0.1</span>) {
+</span><span class="ln" data-n="8">        steps++;
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d steps\n&quot;</span>, steps);
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic loop.c -o loop</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic loop.c -o loop">Copy</button></div><div class="cmd"><code>./loop</code><button type="button" class="copy" data-copy="./loop">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>11 steps</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> from 0.0 to 1.0 in steps of 0.1, there are 11 values. So it seems to work. Now change the end to 0.3, and count again:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">loop2.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> steps = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (<span class="t-key">double</span> x = <span class="t-num">0.0</span>; x &lt;= <span class="t-num">0.3</span>; x += <span class="t-num">0.1</span>) {
+</span><span class="ln" data-n="8">        steps++;
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d steps\n&quot;</span>, steps);
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic loop2.c -o loop2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic loop2.c -o loop2">Copy</button></div><div class="cmd"><code>./loop2</code><button type="button" class="copy" data-copy="./loop2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3 steps</samp></pre></figure></div></div></div>
+<p>0.0, 0.1, 0.2 and 0.3 would be four. <strong>Why</strong> are there only three? 0.1 + 0.1 + 0.1 is a tiny bit more than 0.3.</p>
+<p><strong>Fixed:</strong> <code>for (int i = 0; i &lt;= 3; i++) { double x = i * 0.1; ... }</code></p>
+<p><strong>How to avoid it:</strong> a counter is always a whole number.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">float in the middle of a calculation</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">float-money.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">float</span> balance = <span class="t-num">1000000.0F</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    balance += <span class="t-num">0.03F</span>;
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.2f\n&quot;</span>, balance);
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic float-money.c -o float-money</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic float-money.c -o float-money">Copy</button></div><div class="cmd"><code>./float-money</code><button type="button" class="copy" data-copy="./float-money">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1000000.00</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> 3 cents were paid in, and they have disappeared. The balance should be 1000000.03.</p>
+<p><strong>Why:</strong> at a million, the marks of a <code class="whole">float</code> are 0.0625 apart. So 0.03 is less than half a step, and the sum is rounded back.</p>
+<p><strong>Fixed:</strong> <code>long long balance_cents = 100000003;</code></p>
+<p><strong>How to avoid it:</strong> money is counted, not measured. Never use a floating-point type for it, not even <code class="whole">double</code>.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code>float x = 0.1; if (x == 0.1)</code>.</strong> This is false. The <code class="whole">float</code> was rounded, and the literal is a <code class="whole">double</code>.</li>
+<li><strong>Printing with 20 digits and trusting them.</strong> Everything after the 15th digit of a <code class="whole">double</code> says something about the computer, not about your value.</li>
+<li><strong>Rounding in between.</strong> Round only for the output. If you go on calculating with rounded values, you add errors on purpose.</li>
+<li><strong>&quot;Floating-point numbers are random.&quot;</strong> They are not. The same calculation on the same computer gives the same result each time.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why does everybody use binary and not decimal, if it causes such trouble?</strong> Binary gives the smallest rounding errors for a given number of bits, and it is the easiest to build. A decimal format has the same problem with 1/3. It would only be in different places.</p>
+<p><strong>How many digits should I print?</strong> As many as your input is worth. If a thermometer shows tenths, an average with six digits after the point is not more exact, only longer.</p>
+<p><strong>Is <code class="whole">x * 0.5</code> the same as <code class="whole">x / 2</code>?</strong> Yes, exactly, because 0.5 has a mark. <code class="whole">x * 0.1</code> and <code class="whole">x / 10</code> can differ in the last digit.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Test with 0.5, 0.25 and 0.75</span></p><p>Numbers that are made of halves, quarters and eighths are stored exactly. If you want to test whether the <em>logic</em> of a function is right, use them, and you can compare with <code class="whole">==</code>. For all others, you need a tolerance.</p>
+</section>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">A whole industry agrees</span></p><p>In the 1970s, every maker of computers had floating-point numbers of its own. The same program gave different results on each machine, and on some of them, a number could be unequal to 0 and still cause a division by zero. Then a committee tried to agree on a common format. Its most important member was the mathematician William Kahan, who had also advised Intel on a chip for floating-point calculations.</p>
+<p>The result, IEEE 754, was published in 1985, and today practically every computer follows it, from the smallest chip to the largest machine. Hardly any other standard has been so successful. When your <code class="whole">0.1 + 0.2</code> gives the same strange result as everybody else's, that is not a weakness. It is what they had fought for.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="adding-many-numbers-well">Adding many numbers well</h2><span class="tag">Deeper</span></summary><p>If you have to add very many numbers, the order matters. Begin with the small ones. If you begin with the large ones, the small ones that come later fall off.</p>
+<p>There is an even better way. In the 1960s, William Kahan found a method in which one variable collects what was lost in each step, and gives it back in the next one:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">kahan.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">float</span> sum = <span class="t-num">0.0F</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">float</span> lost = <span class="t-num">0.0F</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">1000000</span>; i++) {
+</span><span class="ln" data-n="9">        <span class="t-key">float</span> value = <span class="t-num">0.1F</span> - lost;
+</span><span class="ln" data-n="10">        <span class="t-key">float</span> next = sum + value;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">        lost = (next - sum) - value;
+</span><span class="ln" data-n="13">        sum = next;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.6f\n&quot;</span>, sum);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic kahan.c -o kahan</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic kahan.c -o kahan">Copy</button></div><div class="cmd"><code>./kahan</code><button type="button" class="copy" data-copy="./kahan">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>100000.000000</samp></pre></figure></div></div></div>
+<p>It is still a <code class="whole">float</code>, and the error is gone. In mathematics, <code class="whole">(next - sum) - value</code> would always be 0. Here, it is exactly the rounding error. This shows that floating-point calculations follow their own exact rules, and that one can use them. (With the option <code class="whole">-ffast-math</code>, the compiler may calculate as in mathematics, and then the trick does not work any more.)</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="rounding-in-detail">Rounding in detail</h2><span class="tag">Expert</span></summary><p>The normal rule is &quot;to the nearest value, and if both are equally near, to the one whose last bit is 0&quot;. This is called &quot;round half to even&quot;. It avoids that errors add up in one direction. <code class="whole">printf</code> follows it, too, with the exact value that is stored. That is why <code class="whole">printf(&quot;%.0f&quot;, 2.5)</code> prints 2 and not 3, and <code class="whole">printf(&quot;%.0f&quot;, 3.5)</code> prints 4.</p>
+<p>The basic calculations and the square root are &quot;correctly rounded&quot; by IEEE 754: the result is what you would get if you calculated exactly and then rounded once. For functions such as sine, this is not guaranteed, so their last digit may differ between two libraries.</p>
+<p>On old x86 processors, calculations with <code class="whole">double</code> were done in registers with 80 bits. So a value could change when it was stored. The macro <code class="whole">FLT_EVAL_METHOD</code> in <code class="whole">float.h</code> tells you which way your compiler works. With 64-bit PCs, the value is 0: each type is calculated in its own precision.</p>
+<p>The compiler may join a multiplication and an addition into one instruction that rounds only once (<em>fused multiply-add</em>). That makes the result more exact, but different from the one on another processor. In <code class="whole">-std=c17</code>, GCC does not do this across statements. If your program must give exactly the same bits everywhere, look at the option <code class="whole">-ffp-contract</code>.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/04-13/</code>, and check them from there with
+<code>python3 ../../tools/try.py 04-13 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>Which of these comparisons are true? Think about which numbers have a mark on the ruler.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-num">0.5</span> + <span class="t-num">0.25</span> == <span class="t-num">0.75</span>);
+</span><span class="ln" data-n="6">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-num">0.1</span> + <span class="t-num">0.2</span> == <span class="t-num">0.3</span>);
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-num">3</span> * <span class="t-num">0.5</span> == <span class="t-num">1.5</span>);
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-num">1e16</span> + <span class="t-num">1.0</span> == <span class="t-num">1e16</span>);
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1
+0
+1
+1</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>, and change one number in the second and one in the last line, so that the second is true and the last one is false. Do not touch the first and the third.</p>
+
+<details class="hint"><summary>Hint</summary><p>For the second line: replace the 0.3 by an expression that makes the same rounding error.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>At 1e16, the marks are 2 apart. How large must the added number be to have an effect?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-num">0.5</span> + <span class="t-num">0.25</span> == <span class="t-num">0.75</span>);
+</span><span class="ln" data-n="6">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-num">0.1</span> + <span class="t-num">0.2</span> == <span class="t-num">0.2</span> + <span class="t-num">0.1</span>);
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-num">3</span> * <span class="t-num">0.5</span> == <span class="t-num">1.5</span>);
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-num">1e16</span> + <span class="t-num">2.0</span> == <span class="t-num">1e16</span>);
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1
+1
+1
+0</samp></pre></figure></div></div></div>
+<p>An addition does not depend on the order of its <em>two</em> numbers. With three numbers, it does.</p>
+</details><p>Save your program as <code>my-work/04-13/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 04-13 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 04-13 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="04-13#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the table</span></h3><p>This program should print the values of x from 0.0 to 1.0 in steps of 0.1, and next to each the square of x. Save it as <code class="whole">ex2.c</code>, and add a loop that is safe. There are 11 lines, in the form <code class="whole">0.3 0.09</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">double</span> x = <span class="t-num">0.0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.1f %.2f\n&quot;</span>, x, x * x);
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>What is counted here? The steps, from 0 to 10.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">x = i / 10.0</code> rounds only once for each value.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt;= <span class="t-num">10</span>; i++) {
+</span><span class="ln" data-n="6">        <span class="t-key">double</span> x = i / <span class="t-num">10.0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%.1f %.2f\n&quot;</span>, x, x * x);
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0.0 0.00
+0.1 0.01
+0.2 0.04
+0.3 0.09
+0.4 0.16
+0.5 0.25
+0.6 0.36
+0.7 0.49
+0.8 0.64
+0.9 0.81
+1.0 1.00</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/04-13/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 04-13 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 04-13 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="04-13#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the scale</span></h3><p>This program puts sugar on a scale, always 0.1 kg, until there is 1 kg on it. It never ends (Ctrl+C). It has three mistakes. Repaired, it prints <code class="whole">10 portions, 1.0 kg</code> and <code class="whole">full: 1</code>. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">float</span> weight = <span class="t-num">0.0F</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> portions = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">while</span> (weight != <span class="t-num">1.0F</span>) {
+</span><span class="ln" data-n="9">        weight += <span class="t-num">0.1F</span>;
+</span><span class="ln" data-n="10">        portions++;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d portions, %.1f kg\n&quot;</span>, portions, weight);
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;full: %d\n&quot;</span>, weight == <span class="t-num">1.0</span>);
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Which type and which counting method would you choose?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Count the portions, and calculate the weight from them. For the last line, use a tolerance of a gram.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">double</span> weight = <span class="t-num">0.0</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> portions = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">while</span> (portions &lt; <span class="t-num">10</span>) {
+</span><span class="ln" data-n="9">        portions++;
+</span><span class="ln" data-n="10">        weight = portions * <span class="t-num">0.1</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d portions, %.1f kg\n&quot;</span>, portions, weight);
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;full: %d\n&quot;</span>, weight &gt; <span class="t-num">1.0</span> - <span class="t-num">0.001</span> &amp;&amp; weight &lt; <span class="t-num">1.0</span> + <span class="t-num">0.001</span>);
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>10 portions, 1.0 kg
+full: 1</samp></pre></figure></div></div></div>
+<p>You could also count in whole grams. Then there is no question at all.</p>
+</details><p>Save your program as <code>my-work/04-13/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 04-13 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 04-13 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="04-13#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a program <code class="whole">ex4.c</code> that works out the square root of a number without the library. The method is about 2000 years old. Begin with any guess, for example the number itself. Then make the guess better, again and again: <code>guess = (guess + number / guess) / 2</code>. Stop when the square of the guess is close enough to the number, with a relative tolerance of 1e-12.</p>
+<p>Put it into a function <code>double square_root(double number)</code>, with an <code class="whole">assert</code> for numbers that are not above 0. <code class="whole">main</code> reads a number, checks it, and prints the result with 6 digits after the point:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">Number: 2
+</span><span class="ln" data-n="2">1.414214
+</span></code></pre></figure>
+<p>For a wrong input, or for a number that is not above 0, return 1.</p>
+
+<details class="hint"><summary>Hint</summary><p>Why must you not wait until <code class="whole">guess * guess == number</code>?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The difference between <code class="whole">guess * guess</code> and <code class="whole">number</code> must be smaller than <code class="whole">number * 1e-12</code>. Remember that the difference can be negative.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">double</span> <span class="t-fn">magnitude</span>(<span class="t-key">double</span> x)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> x &lt; <span class="t-num">0.0</span> ? -x : x;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">double</span> <span class="t-fn">square_root</span>(<span class="t-key">double</span> number)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">double</span> guess = number;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-fn">assert</span>(number &gt; <span class="t-num">0.0</span>);
+</span><span class="ln" data-n="14">    <span class="t-key">while</span> (<span class="t-fn">magnitude</span>(guess * guess - number) &gt; number * <span class="t-num">1e-12</span>) {
+</span><span class="ln" data-n="15">        guess = (guess + number / guess) / <span class="t-num">2.0</span>;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> guess;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">double</span> number = <span class="t-num">0.0</span>;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-fn">assert</span>(<span class="t-fn">magnitude</span>(<span class="t-fn">square_root</span>(<span class="t-num">9.0</span>) - <span class="t-num">3.0</span>) &lt; <span class="t-num">1e-9</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">assert</span>(<span class="t-fn">magnitude</span>(<span class="t-fn">square_root</span>(<span class="t-num">0.25</span>) - <span class="t-num">0.5</span>) &lt; <span class="t-num">1e-9</span>);
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Number: &quot;</span>);
+</span><span class="ln" data-n="28">    <span class="t-key">if</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%lf&quot;</span>, &amp;number) != <span class="t-num">1</span> || !(number &gt; <span class="t-num">0.0</span> &amp;&amp; number &lt; <span class="t-num">1e100</span>)) {
+</span><span class="ln" data-n="29">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.6f\n&quot;</span>, <span class="t-fn">square_root</span>(number));
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Number: 2
+1.414214</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Number: 1000000
+1000.000000</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>Number: -4</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/04-13/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 04-13 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 04-13 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="04-13#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The index of Vancouver</span></h3><p>Repeat the mistake of the stock exchange. The index begins at 1000. Each day has 2800 trades, and each changes the index: the first one multiplies it by 1.00001, the second one divides it by 1.00001, and so on in turn. So in truth, the index stays at 1000.</p>
+<p>Calculate it in two ways over 100 days. The first program calculates normally with <code class="whole">double</code>. In the second one, the value is cut off after the third digit behind the point after each trade. For that, write a function <code class="whole">double cut3(double x)</code> with <a href="04-06-integer-types-and-limits.html">a cast to <code class="whole">long long</code></a>. Print this, with your own values in place of the question marks:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">normal: ????.???
+</span><span class="ln" data-n="2">cut:    ???.???
+</span></code></pre></figure>
+<p>Then add a third version, which rounds after each trade in place of cutting, and print it as <code class="whole">rounded:</code>. How large is the difference?</p>
+
+<details class="hint"><summary>Hint</summary><p>To cut: multiply by 1000, turn it into a <code class="whole">long long</code>, and then divide by 1000.0.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>To round, add 0.5 before the cast. For the trades, a loop from 0 to 279,999 is enough: <code class="whole">i % 2 == 0</code> tells you which kind of trade it is.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { TRADES = <span class="t-num">100</span> * <span class="t-num">2800</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">const</span> <span class="t-key">double</span> factor = <span class="t-num">1.00001</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">double</span> <span class="t-fn">trade</span>(<span class="t-key">double</span> index, <span class="t-key">int</span> number)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> number % <span class="t-num">2</span> == <span class="t-num">0</span> ? index * factor : index / factor;
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">double</span> <span class="t-fn">cut3</span>(<span class="t-key">double</span> x)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> (<span class="t-key">double</span>)(<span class="t-key">long</span> <span class="t-key">long</span>)(x * <span class="t-num">1000.0</span>) / <span class="t-num">1000.0</span>;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">double</span> <span class="t-fn">round3</span>(<span class="t-key">double</span> x)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> (<span class="t-key">double</span>)(<span class="t-key">long</span> <span class="t-key">long</span>)(x * <span class="t-num">1000.0</span> + <span class="t-num">0.5</span>) / <span class="t-num">1000.0</span>;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">double</span> normal = <span class="t-num">1000.0</span>;
+</span><span class="ln" data-n="25">    <span class="t-key">double</span> cut = <span class="t-num">1000.0</span>;
+</span><span class="ln" data-n="26">    <span class="t-key">double</span> rounded = <span class="t-num">1000.0</span>;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; TRADES; i++) {
+</span><span class="ln" data-n="29">        normal = <span class="t-fn">trade</span>(normal, i);
+</span><span class="ln" data-n="30">        cut = <span class="t-fn">cut3</span>(<span class="t-fn">trade</span>(cut, i));
+</span><span class="ln" data-n="31">        rounded = <span class="t-fn">round3</span>(<span class="t-fn">trade</span>(rounded, i));
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;normal:  %.3f\n&quot;</span>, normal);
+</span><span class="ln" data-n="35">    <span class="t-fn">printf</span>(<span class="t-str">&quot;cut:     %.3f\n&quot;</span>, cut);
+</span><span class="ln" data-n="36">    <span class="t-fn">printf</span>(<span class="t-str">&quot;rounded: %.3f\n&quot;</span>, rounded);
+</span><span class="ln" data-n="37">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="38">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>normal:  1000.000
+cut:     900.000
+rounded: 1000.000</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/04-13/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 04-13 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 04-13 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="04-13#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What are the three parts of a floating-point number?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The part before the point, the point, and the part after it</span><span class="fb" hidden>The point is not stored. The exponent says where it is.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>Sign, exponent and mantissa</span><span class="fb" hidden>Yes. One bit, 11 bits and 52 bits in a <code class="whole">double</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Two whole numbers and a sign, as in a fraction</span><span class="fb" hidden>1/3 could then be stored exactly. It cannot.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Like the notation of scientists, only with powers of two.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You add up a million values of about 0.1 in a <code class="whole">float</code>. What is to be expected?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>A clearly visible error</span><span class="fb" hidden>Yes. The larger the sum gets, the more digits of each new value fall off.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>An exact result, because the errors cancel each other out</span><span class="fb" hidden>Partly, but not when a small value is added to a large sum.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>A crash</span><span class="fb" hidden>Rounding never leads to a crash.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Seven digits are not enough for a sum that is a million times as large as its parts.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>How should you test whether a calculated <code class="whole">double</code> is 2.5?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q5"> <span>Whether the distance from 2.5 is smaller than a tolerance that fits the task</span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">x == 2.5</code></span><span class="fb" hidden>2.5 itself is stored exactly, but a calculated value may miss it by a hair.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">(int)x == 2</code></span><span class="fb" hidden>That is true for all values from 2.0 to 2.999.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The right question is &quot;close enough?&quot;</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why did the index of Vancouver fall?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>A <code class="whole">double</code> cannot hold the number 1000</span><span class="fb" hidden>It holds it exactly.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The program was too slow</span><span class="fb" hidden>Speed had nothing to do with it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>Each result was cut and not rounded, so all errors went in the same direction</span><span class="fb" hidden>Yes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Errors in both directions mostly cancel. Errors in one direction add up.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A floating-point number consists of a sign, an exponent (range) and a mantissa (precision).</li>
+<li><code class="whole">float</code> has about 7 reliable digits, and <code class="whole">double</code> about 15. Use <code class="whole">double</code>.</li>
+<li>Each result is rounded to the nearest value. Subtracting nearly equal numbers makes old errors visible.</li>
+<li>Calculate from a counter in place of adding up, and count money in whole cents.</li>
+<li>Compare with a tolerance that fits the task.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>steps of 0.1</td>
+  <td><code>for (int i = 0; i &lt;= 10; i++) { double x = i / 10.0; ... }</code></td>
+</tr>
+<tr>
+  <td>are they close?</td>
+  <td><code>distance(a, b) &lt;= tolerance</code></td>
+</tr>
+<tr>
+  <td>the same for all sizes</td>
+  <td><code>distance(a, b) &lt;= larger * 0.000001</code></td>
+</tr>
+<tr>
+  <td>a literal of the type <code class="whole">float</code></td>
+  <td><code class="whole">0.1F</code></td>
+</tr>
+<tr>
+  <td>print a <code class="whole">long double</code></td>
+  <td><code class="whole">%Lf</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>What happens at the edges of this system: when a number becomes too large for the exponent, or when you divide by 0.0? Nothing crashes. In place of that, you get values that behave in very strange ways. The next chapter introduces them.</p>
+
+<label class="tick read"><input type="checkbox" data-read="04-13-how-floating-point-works"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="04-12-bitwise-basics.html"><small>Previous</small>Bitwise basics</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

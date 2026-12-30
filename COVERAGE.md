@@ -156,9 +156,9 @@ Before finishing a chapter, check its text against its lines here and update the
 04-11 | reviewed | constants: const, enum, #define first look
 04-11 | reviewed | constant expressions
 04-11 | reviewed | why a const variable is not a constant expression in C17
-04-12 | todo | simple bitwise operators
-04-12 | todo | shifts and their limits
-04-12 | todo | masks in hex or with shifts
+04-12 | reviewed | simple bitwise operators
+04-12 | reviewed | shifts and their limits
+04-12 | reviewed | masks in hex or with shifts
 04-13 | todo | how floating point is stored
 04-13 | todo | float and long double
 04-13 | todo | rounding errors
