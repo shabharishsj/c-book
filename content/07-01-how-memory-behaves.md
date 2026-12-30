@@ -34,7 +34,7 @@ int main(void)
 0
 ```
 
-Both print 0, because only the first element of the second one is a 1. But now look at how large the two finished programs are:
+Both print 0, because only the first element of the second one is a 1. But now look at how large the two finished programs are. `wc -c` counts the bytes of a file:
 
 ```console
 $ gcc -std=c17 zeros.c -o zeros
@@ -47,7 +47,7 @@ $ wc -c zeros ones
 
 One has 16 kilobytes, and the other one 40 *megabytes*. A single character makes the file more than two thousand times as large.
 
-To understand this, you have to know that memory is not one big box in which everything lies mixed up. A running program divides it into areas, and each has its own rules. Until now, you could write good programs without knowing them. From this part on, you ask for memory yourself. So now it is time for the map.
+To understand this, you have to know that memory is not one big box in which everything lies mixed up. The memory of a running program is divided into areas, and each has its own rules. Until now, you could write good programs without knowing them. From this part on, you ask for memory yourself. So now it is time for the map.
 
 ::: goals
 - Name the areas of memory, and say what lies in each
@@ -64,11 +64,13 @@ When Linux starts a program, it gives it a memory of its own, and sets up these 
 stack grows | Stack | local variables and parameters | x = 5; p | int x = 5; / int *p;
 free | free space | very large
 heap grows | Heap | memory that you ask for | | malloc(100)
-static | BSS | static variables that begin with 0 | | static int count;
-static | Data | static variables with another start value | | static int limit = 50;
+static | BSS | variables for the whole program that begin with 0 | | static int count;
+static | Data | the same with another start value | | static int limit = 50;
 static | Read-only data | texts in quotes, constant tables | | "Hello"
 static | Code | the machine instructions | | main
 ```
+
+The lower four areas are there for the whole time that the program runs. All variables outside of functions belong there, with or without the word `static`, and those inside a function if `static` stands in front of them.
 
 High addresses are at the top of this picture, and low ones at the bottom. (The order is that of Linux on a PC. The C standard says nothing about areas. It knows only [storage durations](04-15-storage-durations.md). But nearly all systems work in this way.)
 
@@ -77,7 +79,7 @@ High addresses are at the top of this picture, and low ones at the bottom. (The 
 | **code** | the functions | the whole program | no |
 | **read-only data** | `"Hello"`, `static const int days[]` | the whole program | no |
 | **data** | `int limit = 5;` outside of functions, `static int n = 1;` | the whole program | yes |
-| **BSS** | the same, if the start value is 0 | the whole program | yes |
+| **BSS** | the same, if the start value is 0 or if there is none (then it is 0, too) | the whole program | yes |
 | **heap** | what you ask for with `malloc` | until you give it back | yes |
 | **stack** | local variables, parameters | until the block or the function ends | yes |
 
@@ -120,21 +122,21 @@ heap           0x5e64f8984010
 stack          0x7ffe04161d6c
 ```
 
-Compare the beginnings of the numbers. The first four lie close together. They are set up when the program is loaded. (The name of a function is already an address, so `main` needs no `&`. The two casts only turn it into the type that `%p` expects.) The heap follows somewhat higher. The stack is at a completely different place, very far up. (`malloc` and `free` come in [the next chapter](07-02-dynamic-memory.md). Here, it is only about the place.)
+Compare the beginnings of the numbers. The first four lie close together. They are set up when the program is loaded. (The name of a function is already an address, so `main` needs no `&`. `%p` wants a `void *`, and there is no direct way from a function pointer to it in standard C. So the program goes through the number type `uintptr_t`, with two casts.) The heap follows somewhat higher. The stack is at a completely different place, very far up. (`malloc` and `free` come in [the next chapter](07-02-dynamic-memory.md). Here, it is only about the place.)
 
 ::: mental-model A workshop
 - The **code** is the book with the instructions. Nobody writes in it.
 - The **read-only data** are the tables printed on the wall.
 - **Data** and **BSS** are the tools with a fixed place. They hang there from the morning until the evening.
-- The **stack** is the workbench. For each task, you put down what you need, and when you have finished, you clear it away. The newest thing always lies at the front.
+- The **stack** is the workbench. For each task, you put down what you need. When you have finished, the place may be used for the next task.
 - The **heap** is the store room at the back. You ask for a shelf of a certain size, and it is yours until you give it back.
 
-**Where this breaks down:** in a workshop, somebody tidies up in the evening, and things on the bench do not become invalid. In C, nobody clears the shelves in the store room for you, and what was on the workbench may be overwritten at the very next moment.
+**Where this breaks down:** in a real workshop, a tool that you have left on the bench is still there tomorrow. In C, what was on the workbench may be overwritten at the very next moment. And nobody gives back the shelves in the store room for you, as somebody might do in a real one.
 :::
 
 ## Why one file is so large [Core]
 
-Now you can solve the riddle. The start values of variables in **data** have to be stored somewhere, and that is the program file. For `table` with a 1 at the beginning, all ten million values are written into the file, the many zeros as well: 40 million bytes.
+Now you can solve the riddle. The start values of variables in **data** have to be stored somewhere, and that is the program file. An array always lies in *one* area as a whole. So for `table` with a 1 at the beginning, all ten million values are written into the file, the many zeros as well: 40 million bytes.
 
 For the **BSS**, that is not necessary. The file contains only one note: "at the start, make 40 million bytes available, all zero." The system does this when it starts the program.
 
@@ -155,9 +157,9 @@ $ size zeros ones
    1388	40000616	      8	40002012	26261dc	ones
 ```
 
-Here, `text` is the code together with the read-only data, followed by `data` and `bss`. (`dec` and `hex` are the sum of the three, in decimal and in hex. A few hundred bytes belong to the C library, which is part of every program.) The 40 million have moved from one column to the other.
+Here, `text` is the code together with the read-only data, followed by `data` and `bss`. (`dec` and `hex` are the sum of the three, in decimal and in hex. The small remaining numbers come from things that the compiler and the linker add to every program. The file is larger than text and data together, because it also contains tables for the linker and for GDB.) The 40 million have moved from one column to the other.
 
-So `= {0}` for a large static array is free, and `= {1}` is expensive. For a chip whose memory for programs has 64 KB, that is not a riddle but a problem.
+So in the *file*, a large static array with `= {0}` costs nothing, and with `= {1}`, it costs its full size. On a PC, that hardly matters. But on a small chip, the memory for the program often has only 64 KB. There, a table of 40 KB with `= {1}` would fill more than half of it.
 
 ```quiz
 Q: Where does `static int count = 0;` in a function live?
@@ -169,11 +171,11 @@ why: Static storage duration means data or BSS, no matter where the declaration 
 
 ## The stack [Core]
 
-Each time a function is called, it gets a piece of the stack for its parameters and its local variables. When it ends, the piece is free again. Since functions always end in the opposite order to that in which they were called, the last one first, this needs no bookkeeping. The processor only has to remember one address: how far is the stack used at the moment?
+Each time a function is called, it gets a piece of the stack for its parameters and its local variables. When it ends, the piece is free again. The function that was called last always ends first. So nobody has to search for a free place or write down which places are used. The processor only has to remember one address: how far is the stack used at the moment?
 
 That has three consequences:
 
-- The stack is **extremely fast**. Making room for ten variables means changing one number.
+- The stack is **extremely fast**. Making room for ten variables means changing one number, this address.
 - **Nothing is cleaned up.** The old values remain lying there, until the next call overwrites them. That is why a local variable without a start value contains "anything".
 - **It has a limit**, normally 8 megabytes on Linux. If it is used up, the program crashes. (On a chip, it is often one or two kilobytes.)
 
@@ -209,13 +211,13 @@ depth 2: 0x7fff5fd7bce4
 depth 3: 0x7fff5fd7bcb4
 ```
 
-Each new call lies *lower* than the one before: the stack grows downwards. And the second `dive(1)` gets exactly the same places as the first one. The old pieces are used again.
+Each new call lies *lower* than the one before: the stack grows downwards. (Here, it is 48 bytes from one call to the next, although `local` needs only 4. The piece also contains the parameter and some notes of the processor, for example where to go on after the function.) And the second `dive(1)` gets exactly the same places as the first one. The old pieces are used again.
 
 [The stack up close](07-05-the-stack-up-close.md) shows the details.
 
 ## The heap [Core]
 
-The stack has two limits that you cannot get around: what lies there dies with its function, and it must not be large. For everything else, there is the **heap**. You say how many bytes you need, and you get an address. The memory belongs to you, across all calls, until you say that you no longer need it.
+The stack has two limits that you cannot get around: what lies there dies with its function, and it must not be large. For everything else, there is the **heap**. You say how many bytes you need, and you get an address. The memory belongs to you, also after the function has ended, until you say that you no longer need it.
 
 | | Stack | Heap |
 |---|---|---|
@@ -224,14 +226,14 @@ The stack has two limits that you cannot get around: what lies there dies with i
 | size | small, a few MB in total | large, up to the memory of the computer |
 | size known | when compiling | while the program is running |
 | speed | very fast | slower, because free space has to be found |
-| typical mistakes | overflow, address of a dead variable | never given back, given back twice, used afterwards |
+| typical mistakes | using too much of it, keeping the address of a variable that no longer exists | never given back, given back twice, used afterwards |
 
 So which one should you choose? As a rule of thumb:
 
 ```flow alt="Where should a thing live? Is it needed for the whole program? Then static. If not: is it small, of known size, and needed only until the function ends? Then a local variable. Otherwise the heap."
 Is it needed for the whole time the program runs? -yes-> A static variable
-Is it needed for the whole time the program runs? -no-> Is it small, is its size known when compiling, and may it end with the function? -yes-> A local variable, on the stack
-Is it small, is its size known when compiling, and may it end with the function? -no-> Memory from the heap
+Is it needed for the whole time the program runs? -no-> Is it small, is its size known when compiling, and may it disappear when the function ends? -yes-> A local variable, on the stack
+Is it small, is its size known when compiling, and may it disappear when the function ends? -no-> Memory from the heap
 ```
 
 Begin with local variables. The heap is the answer to a problem, and not a sign of good style.
@@ -240,12 +242,12 @@ Begin with local variables. The heap is the answer to a problem, and not a sign 
 
 The heap begins low and grows *upwards*, and the stack begins high and grows *downwards*. Between them lies a huge free space. In this way, both can grow without having to agree in advance how much each of them will get.
 
-On a PC with 64 bits, they will never meet. On a small chip, with perhaps 20 KB for everything together, they can. Then the stack writes over the heap or over your static variables, and the program behaves strangely, at a place that has nothing to do with it.
+On a PC with 64 bits, they will never meet. On a small chip, with perhaps 20 KB for everything together, they can. Then the stack writes over the heap or over your static variables. Suddenly, a variable has a wrong value, although no line in the program has changed it.
 
 ::: in-firmware The same map, with two kinds of memory
 A chip has two separate memories. In the **flash**, everything stays, also without power: the code and the read-only data lie there. In the **RAM** lie data, BSS, heap and stack.
 
-But where do the start values of `int limit = 5;` come from, when the power is switched on? They lie in the flash as well, as a copy. The startup code copies them into the RAM before `main`, and then fills the BSS with zeros. So a variable in *data* costs memory twice, once in each. You will write this startup code yourself, in [Part 16](16-08-startup-code.md).
+But where do the start values of `int limit = 5;` come from, when the power is switched on? They lie in the flash as well, as a copy. A small piece of code that runs before `main`, the *startup code*, copies them into the RAM, and then it fills the BSS with zeros. So a variable in *data* costs memory twice, once in each. You will write this startup code yourself, in [Part 16](16-08-startup-code.md).
 :::
 
 ## Mistakes everyone makes [Core]
@@ -312,7 +314,7 @@ dangling.c:8:12: warning: function returns address of local variable [-Wreturn-l
       |            ^~~~~
 ```
 
-**What you see:** a warning. This GCC notices the mistake, and hands back `NULL` in place of the address, so that it shows as early as possible. You cannot rely on it: with another compiler, or in a more complicated function, you get the dangling address.
+**What you see:** a warning. This GCC notices the mistake, and hands back `NULL` in place of the address, so that it shows as early as possible. (It may do that, because using the address would be undefined behaviour in any case.) You cannot rely on it: with another compiler, or in a more complicated function, you get the dangling address.
 
 **Why:** `label` dies when the function ends.
 
@@ -325,11 +327,11 @@ Some shorter ones:
 
 - **Relying on zeros.** Static variables begin with 0. Local variables and memory from `malloc` do not.
 - **"A pointer lives on the heap."** The pointer itself is mostly a local variable, on the stack. Only what it points to lies on the heap.
-- **Changing texts in quotes.** They lie in the read-only area. That is why it crashes.
-- **Everything `static`, because "it is safer".** Then the memory is occupied from start to finish, and no function can be used for two things.
+- **Changing texts in quotes.** They lie in the read-only area. That is why a program crashes when it writes to them.
+- **Everything `static`, because "it is safer".** Then the memory is occupied from start to finish. And there is only *one* copy: if you call a function twice, the second call overwrites the result of the first one.
 
 ::: wondering
-**What does BSS mean?** "Block Started by Symbol". It comes from an assembler of the 1950s, and nobody has ever found it worth the trouble to give it a better name.
+**What does BSS mean?** "Block Started by Symbol". It was the name of a command in a programming tool of the 1950s, and the name has remained.
 
 **Does the heap have anything to do with the data structure called "heap"?** No. In [Part 14](14-09-balanced-trees-and-heaps.md), you will meet a kind of tree with the same name. It is a coincidence.
 
@@ -341,16 +343,16 @@ In which area does its target lie? Who created it? Who will end its life, and wh
 :::
 
 ::: fun-fact A program made of wire
-The computer that brought astronauts to the moon in 1969 also had two kinds of memory. For values that change, it had room for 2048 numbers. The program and all the constants lay in a second one, eighteen times as large, which could only be read. It was made of small magnetic rings and copper wire. Where the wire ran *through* a ring, there was a 1, and where it ran past, a 0.
+The computer that brought astronauts to the moon in 1969 also had two kinds of memory. For values that change, it had room for 2048 numbers. The program and all the constants lay in a second one, eighteen times as large, which could only be read. It was made of small magnetic rings and copper wire. Where the wire ran *through* a ring, the computer read a 1, and where it ran past, a 0.
 
-This memory was woven by hand. In a factory near Boston, mostly women passed a needle with wire back and forth through the rings, following a punched tape with the program. It took weeks. A mistake in the program that was found too late meant unpicking and weaving anew.
+This memory was woven by hand. In a factory near Boston, mostly women passed a needle with wire back and forth through the rings, and a machine showed them the next place. It was slow work. If a mistake in the program was found too late, a part had to be woven again.
 
 The advantage: such a program cannot be overwritten by accident, and it needs no power to be kept. Your `const` tables in the flash of a chip have exactly these two properties.
 :::
 
 ## A look at the real map [Deeper]
 
-Linux shows you the memory map of every running process, in a text that you can read like a file:
+A running program is called a *process*. Linux shows you the memory map of every process, in a text that you can read like a file. `cat` prints it, and `grep` picks out only the lines that contain one of the given words:
 
 ```console continue varying-output match="\[stack\]"
 $ cat /proc/self/maps | grep -E 'bin/|heap|stack'
@@ -363,18 +365,18 @@ $ cat /proc/self/maps | grep -E 'bin/|heap|stack'
 7ffca61ff000-7ffca6220000 rw-p 00000000 00:00 0                          [stack]
 ```
 
-(Here, the program `cat` prints its own map. `self` means "the process that is asking". On this Ubuntu, `cat` is a part of a larger program with the name `coreutils`.) Each line is an area with its first and last address. Behind it are the rights: `r` for reading, `w` for writing, `x` for executing. (The `p` stands for "private", so for this process only.) Compare them with the table from above: the code is `r-x`, the read-only data `r--`, and data, heap and stack are `rw-`.
+(Here, the program `cat` prints its own map. `self` means "the process that is asking". On this Ubuntu, `cat` is a part of a larger program with the name `coreutils`.) Each line is an area with its first and last address. Behind it are the rights: `r` for reading, `w` for writing, `x` for executing. (The `p` stands for "private", so for this process only.) Compare them with the table from above: the code is `r-x`, the read-only data `r--`, and data, heap and stack are `rw-`. So of the five lines of the program itself, the second one is the code, and the last one is the data.
 
 No area is `w` and `x` at the same time. That is on purpose. If somebody manages to put bytes of their own into the memory of a program, they should not be able to run them.
 
 ## Details [Expert]
 
-- `const int x = 5;` outside of functions lies in the read-only data. A *local* `const int x = 5;` lies on the stack, or nowhere at all.
-- Pointers in constant tables can prevent them from being read-only: `static const char *const names[]` contains addresses, and these are known only when the program is loaded. The system then enters them, and only afterwards makes the area read-only. Its name is `.data.rel.ro`.
+- `const int x = 5;` outside of functions lies in the read-only data. A *local* `const int x = 5;` lies on the stack. Or it has no place in memory at all, if the compiler simply writes the 5 into the instructions.
+- Constant tables with *addresses*, such as `static const char *const names[]`, are a special case. The addresses are known only when the program is loaded. So the system first writes them into the table, and only then makes this area read-only. In the program file, the area is called `.data.rel.ro`.
 - The order and the names of the areas are determined by the *linker*, the last tool in the build, which puts the program file together. On a PC, it uses a built-in plan. For chips, you write a plan of your own, the linker script, in [Part 16](16-09-linker-scripts.md).
 - With `ulimit -s`, you see the limit of the stack in KB. A program that does several things at once (with *threads*) has several stacks.
-- Large requests with `malloc` (above about 128 KB) do not come from the heap at all in glibc, but as an area of their own directly from the system (`mmap`).
-- Since the addresses are chosen anew with each start, an attacker cannot know them in advance (ASLR). For GDB, this is switched off, so that you see the same addresses each time.
+- Large requests with `malloc` (at first, from about 128 KB on) do not come from the area `[heap]` with the C library of Linux. Each one gets an area of its own from the system. For you, there is no difference, and one calls it "heap" all the same.
+- Since the addresses are chosen anew with each start, an attacker cannot know them in advance. This is called ASLR, "address space layout randomisation". For GDB, this is switched off, so that you see the same addresses each time.
 
 ## Exercises [Core]
 
@@ -497,7 +499,7 @@ int main(void)
 }
 ```
 
-The right checksum is in the solution, or `try.py` compares it for you.
+When you have filled in everything, let `try.py` check it: it compares your checksum with the right one.
 
 ::: hint
 Question 5 and question 6 have different answers. The pointer is a normal local variable.
@@ -575,7 +577,7 @@ int main(void)
 ```
 
 ::: hint
-"The caller brings the box, and the function fills it." Which two parameters does the function need for that?
+The caller makes the array, and the function fills it. So you may change the parameters. Which two does the function need in addition?
 :::
 
 ::: hint
@@ -620,7 +622,7 @@ Write a program `ex4.c` that proves three sentences of this chapter with `assert
 2. A `static` variable in a function is at the same place in every call, also if the function calls itself.
 3. If a function calls itself, the local variables of the two calls are at *different* places.
 
-Hand over the places as numbers, as `uintptr_t`. At the end, print `All three are true.`
+For the second and the third one, turn the addresses into numbers, `(uintptr_t)&variable`, so that you can hand them from one call to the next as parameters and compare them. At the end, print `All three are true.`
 
 ::: hint
 For the first one: `static int numbers[1000];`, and a loop that looks at each element.
@@ -673,7 +675,7 @@ What you must *not* assert: that two calls one after the other get the same plac
 :::
 
 ::: challenge 5 How much stack does a call need?
-Write a program that measures how many bytes of the stack one call of a recursive function takes. The function has a parameter `depth`, an array of 100 `char`, and calls itself. The first call has the depth 0, and the last one the depth 10. From the addresses of the first and the last call, and the number of calls between them, you can calculate the size of one.
+Write a program that measures how many bytes of the stack one call of a recursive function takes. The function has a parameter `depth`, an array of 100 `char`, and calls itself. The first call has the depth 0, and the last one the depth 10. In each call, the array has another address. From its address in the first and in the last call, and the number of calls between them, you can calculate the size of one.
 
 The exact number depends on the compiler, so do not print it. Print only whether it lies in a plausible range: at least 100 and at most 1000 bytes:
 
@@ -681,10 +683,10 @@ The exact number depends on the compiler, so do not print it. Print only whether
 plausible
 ```
 
-Then look at the exact number for yourself, with `-O0` and with `-O2`. How deep could this function go with a stack of 8 MB?
+Then add a line that prints the exact number, only for yourself. Compile the program once with `-O0` (no optimising, as normal) and once with `-O2`, and compare. How deep could this function go with a stack of 8 MB?
 
 ::: hint
-Hand the address of the first call as a `uintptr_t` through all calls. At depth 10, subtract, and divide by 10.
+Hand the address of the first call as a `uintptr_t` through all calls. At depth 10, subtract the address of this call from the first one, which is higher, and divide by 10.
 :::
 
 ::: hint
@@ -766,7 +768,7 @@ why: The heap is for things that are large, or that have to survive the function
 
 ::: summary
 - A program has areas: code, read-only data, data, BSS, heap and stack.
-- Static variables live in data or BSS, for the whole program. In the BSS, all begin with 0.
+- Variables outside of functions, and `static` ones, live in data or BSS, for the whole program. In the BSS, all begin with 0. (If they are `const`, they are in the read-only data.)
 - Local variables live on the stack, until the function ends. The stack is fast and small.
 - On the heap lies what you ask for. It is large, and it lives until you give it back.
 - For each pointer: where does its target lie, who created it, and who ends it?
