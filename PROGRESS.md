@@ -1,10 +1,10 @@
 # Progress
 
 ## Next step
-**Write 13-15 (Reading assembly)**: calling conventions and ABI, reading simple assembly (COVERAGE). Used so far without explanation: `-S -masm=intel`, edi, eax, ret, endbr64, movd, mulps, rol, lock add; on the Cortex-M3 ldr, str, strd, bx, dmb.
+**Write 13-16 (Inline assembly)**: inline assembly, operands and clobbers (COVERAGE). The barrier `__asm__ volatile ("" : : : "memory")` is already known from 13-07 and 13-14.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
-Thermostat v8 is in 12-99 (library support with the log, tests with check.h). Its content file is made by tools/tmp/p12/99/gen.py from tmpl.md and 11-99.
+Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
 
 ## Approvals and feedback
 - 2026-12-30: After Part 1 of the clear-up: "keep continuing until the usage limit is hit".
@@ -119,6 +119,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 13-15, Compiler Explorer, Matt Godbolt, 22 May 2012, renamed 30 April 2014 (only search result, pages refused): xania.org/202206/happy-birthday-ce, blog.jetbrains.com/clion/2017/10/godbolting-your-cpp-code
 - 13-14, the declaration "Double-Checked Locking is Broken" (read, undated): cs.umd.edu/~pugh/java/memoryModel/DoubleCheckedLocking.html
 - 13-13, compare and swap and the initials of Charlie Salisbury, about 1970: only from posts of Lynn Wheeler and the talk page (search result: groups.google.com/g/comp.arch/c/1zNPUHo8YoI, wikipedia Talk:Compare-and-swap); the box says that there is no document. en.wikipedia.org/wiki/Compare-and-swap (read).
 - 13-12, Dijkstra's exam exercise and the philosophers, 1965 (read): en.wikipedia.org/wiki/Dining_philosophers_problem
@@ -474,6 +475,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | condition variable | the waiting room of a doctor | a call that nobody hears is gone | 13-12 |
 | atomic | the ticket machine at an office | it protects only its one number | 13-13 |
 | memory ordering | letters between two towns; a registered parcel is a release | letters get lost, writes only arrive late | 13-14 |
+| assembly | a cook with a few bowls and a storeroom far away | the instructions contain no purpose | 13-15 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -627,6 +629,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-12 | deadlock, order of locks, condition variable, `cnd_wait` in a `while`, producer and consumer, `call_once`, `_Thread_local`, `mtx_trylock`, [Deeper] `cnd_timedwait`, [Expert] spurious wakeup, starvation |
 | 13-13 | atomic, `atomic_int`, `atomic_load`, `atomic_store`, `atomic_exchange`, `atomic_fetch_add`, compare-and-exchange (weak, strong), lock-free, [Deeper] `atomic_flag`, spinlock, [Expert] ABA problem |
 | 13-14 | store buffer, memory order, `_explicit`, relaxed, release, acquire, seq_cst (default), fence, `atomic_signal_fence`, double-checked locking, queue without a lock for two, [Deeper] synchronizes with, happens before |
+| 13-15 | instruction, register, label, calling convention, ABI, link register, `lea`, usual tricks of the compiler, `objdump -d -S`, [Deeper] frame with -O0, [Expert] red zone of the ABI |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -777,6 +780,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-12 | the same order of locks everywhere; the truth is in the variable, the call is only a hint | `if` is enough before cnd_wait | program that stands still |
 | 13-13 | one operation on one variable; an atomic variable only once per line | no data race means no mistake | one changed word |
 | 13-14 | a mutex contains everything; keep the default order | there is one common order of events | think it through, and be wrong |
+| 13-15 | jump backwards is a loop; reading is for understanding, measuring for deciding | fewer instructions are faster | riddle: a division without a division |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -993,7 +997,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 13-12-threads-working-together | Threads working together | reviewed
 - 13-13-atomics | Atomics | reviewed
 - 13-14-memory-ordering | Memory ordering | reviewed
-- 13-15-reading-assembly | Reading assembly | todo
+- 13-15-reading-assembly | Reading assembly | reviewed
 - 13-16-inline-assembly | Inline assembly | todo
 - 13-17-c-and-cpp-together | C and C++ together | todo
 - 13-18-c23-new-keywords | C23 new keywords | todo

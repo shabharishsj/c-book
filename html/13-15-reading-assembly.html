@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reading assembly - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="13-15" data-slug="13-15-reading-assembly">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 13: Advanced C <i>/</i> <b>Reading assembly</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 13-15</p>
+<h1>Reading assembly</h1>
+<p>This function divides by 10:</p>
+
+<figure class="code"><figcaption><span class="file">tenth.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">tenth</span>(<span class="t-key">unsigned</span> <span class="t-key">int</span> x)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">return</span> x / <span class="t-num">10</span>;
+</span><span class="ln" data-n="4">}
+</span></code></pre></figure>
+<p>And this is what GCC makes out of it for a PC with Linux (also in WSL):</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O1 -S -masm=intel -fcf-protection=none -fno-asynchronous-unwind-tables -o - tenth.c | sed -n &#x27;/^tenth:/,/ret/p&#x27;</kbd>
+tenth:
+	mov	eax, edi
+	mov	edx, 3435973837
+	imul	rax, rdx
+	shr	rax, 35
+	ret</samp></pre></figure>
+<p>There is no division in it. There is a multiplication by 3,435,973,837, and a shift by 35 places. Has the compiler made a mistake?</p>
+<p>You have looked at such lines several times in this part, and mostly passed over the details. Now you learn to read them. You will not write programs in assembly. But whoever can read it can answer questions for which there is no other answer: is my check still there? Why is this loop so slow? What was the crashed program doing just now?</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Know the few instructions that occur again and again</li>
+<li>Find the arguments, the result and the local variables of a function</li>
+<li>Recognise conditions and loops</li>
+<li>Read the same function for the PC and for a Cortex-M</li>
+</ul>
+</section>
+
+<h2 id="what-is-on-the-page">What is on the page</h2>
+<p>A processor can do only very simple things: load a value from memory, calculate with two values, compare, jump, store. For calculating, it has a small number of places inside itself, the <strong>registers</strong>. An assembly program is a list of such steps, one per line:</p>
+
+<figure class="diagram layers" role="img" aria-label="An instruction consists of a name, a target, and one or two sources. add eax, esi means: eax becomes eax plus esi."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b>name</b><span>target</span><span>source</span></div><div class="layer"><b><code class="whole">add</code></b><span><code class="whole">eax</code></span><span><code class="whole">esi</code></span></div><div class="layer"><b>&quot;add&quot;</b><span>here goes the result</span><span>this is added</span></div></div></div></figure>
+<ul>
+<li>The first word is the <strong>instruction</strong>. What stands behind it are its <strong>operands</strong>.</li>
+<li>The first operand is the <strong>target</strong> in the notation that we use (<code class="whole">-masm=intel</code>). With <code class="whole">add eax, esi</code>, the target is a source as well: <code class="whole">eax = eax + esi</code>. (GDB and many books show another notation for the PC, called AT&amp;T. There, the target stands at the <em>end</em>, and registers have a <code class="whole">%</code> in front.)</li>
+<li><strong>Square brackets</strong> mean memory: <code class="whole">[rdi]</code> is &quot;the content at the address in <code class="whole">rdi</code>&quot;, like <code class="whole">*p</code> in C.</li>
+<li>A line that ends with a colon is a <strong>label</strong>: a name for a place to which one can jump.</li>
+<li>Lines that begin with a dot, such as <code class="whole">.globl</code>, are notes for the assembler. You can pass over them.</li>
+</ul>
+<p>These instructions are enough for most functions. On the left for your PC (x86-64), on the right for a Cortex-M:</p>
+<table>
+<thead>
+<tr>
+  <th>Meaning</th>
+  <th>x86-64</th>
+  <th>Arm Cortex-M</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>copy</td>
+  <td><code class="whole">mov eax, edi</code></td>
+  <td><code class="whole">mov r0, r1</code></td>
+</tr>
+<tr>
+  <td>load from memory</td>
+  <td><code class="whole">mov eax, DWORD PTR [rdi]</code></td>
+  <td><code class="whole">ldr r0, [r1]</code></td>
+</tr>
+<tr>
+  <td>store into memory</td>
+  <td><code class="whole">mov DWORD PTR [rdi], eax</code></td>
+  <td><code class="whole">str r0, [r1]</code></td>
+</tr>
+<tr>
+  <td>add, subtract</td>
+  <td><code class="whole">add eax, esi</code>, <code class="whole">sub eax, esi</code></td>
+  <td><code class="whole">add r0, r0, r1</code>, <code class="whole">sub r0, r0, r1</code></td>
+</tr>
+<tr>
+  <td>calculate an address</td>
+  <td><code class="whole">lea rax, [rdi+rsi*4]</code></td>
+  <td><code class="whole">add r0, r0, r1, lsl #2</code></td>
+</tr>
+<tr>
+  <td>compare</td>
+  <td><code class="whole">cmp eax, esi</code></td>
+  <td><code class="whole">cmp r0, r1</code></td>
+</tr>
+<tr>
+  <td>jump if equal, not equal</td>
+  <td><code class="whole">je</code>, <code class="whole">jne</code></td>
+  <td><code class="whole">beq</code>, <code class="whole">bne</code></td>
+</tr>
+<tr>
+  <td>jump if less, less or equal, greater</td>
+  <td><code class="whole">jl</code>, <code class="whole">jle</code>, <code class="whole">jg</code></td>
+  <td><code class="whole">blt</code>, <code class="whole">ble</code>, <code class="whole">bgt</code></td>
+</tr>
+<tr>
+  <td>always jump</td>
+  <td><code class="whole">jmp</code></td>
+  <td><code class="whole">b</code></td>
+</tr>
+<tr>
+  <td>put onto the stack, and fetch back</td>
+  <td><code class="whole">push rbx</code>, <code class="whole">pop rbx</code></td>
+  <td><code class="whole">push {r4}</code>, <code class="whole">pop {r4}</code></td>
+</tr>
+<tr>
+  <td>call a function</td>
+  <td><code class="whole">call</code></td>
+  <td><code class="whole">bl</code></td>
+</tr>
+<tr>
+  <td>return</td>
+  <td><code class="whole">ret</code></td>
+  <td><code class="whole">bx lr</code></td>
+</tr>
+</tbody>
+</table>
+<p>A comparison and a jump belong together. <code class="whole">cmp eax, esi</code> compares, and the processor remembers the result. <code class="whole">jl</code> directly after it means: jump if the <em>first</em> one, <code class="whole">eax</code>, was less than the second one.</p>
+<p>On Arm, a number has a <code class="whole">#</code> in front: <code class="whole">#4</code>. An <code class="whole">s</code> at the end of an instruction, as in <code class="whole">movs</code>, <code class="whole">adds</code> and <code class="whole">subs</code>, only means that the result is also remembered for a following jump. For reading, you can ignore it.</p>
+<p><code class="whole">DWORD PTR</code> says how many bytes are meant: 4. (<code class="whole">BYTE</code> is 1, <code class="whole">WORD</code> is 2, and <code class="whole">QWORD</code> is 8.) An Arm processor calculates only in registers, so everything has to be loaded first. x86 can also do <code class="whole">add eax, DWORD PTR [rdi]</code> in one go.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A cook with eight bowls</span></p><p>A cook stands at a small table. On it, there are only a few bowls (the registers). The storeroom (the memory) is large, but it is far away. So everything goes like this: fetch flour from the storeroom, put it into bowl 1. Fetch eggs, bowl 2. Stir bowl 2 into bowl 1. Bring bowl 1 back.</p>
+<p>If you want to understand such a recipe, take a pencil, and write next to each bowl what is in it just now. After ten lines, you know what is being cooked.</p>
+<p><strong>Where this breaks down:</strong> a cook knows that they are baking a cake. The instructions do not contain any names or purposes. You have to find out the meaning yourself.</p>
+</section>
+
+<h2 id="where-are-my-arguments">Where are my arguments?</h2>
+<p><code class="whole">add</code> gets two numbers, and returns one. But where do they lie? The compiler and all others who call the function must agree on it. This agreement is called the <strong>calling convention</strong>. It is part of the <strong>ABI</strong> (<em>application binary interface</em>), the contract between separately translated parts of a program.</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th>Linux on x86-64</th>
+  <th>Arm Cortex-M</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>argument 1, 2, 3, 4</td>
+  <td><code class="whole">rdi</code>, <code class="whole">rsi</code>, <code class="whole">rdx</code>, <code class="whole">rcx</code></td>
+  <td><code class="whole">r0</code>, <code class="whole">r1</code>, <code class="whole">r2</code>, <code class="whole">r3</code></td>
+</tr>
+<tr>
+  <td>5, 6</td>
+  <td><code class="whole">r8</code>, <code class="whole">r9</code></td>
+  <td>on the stack</td>
+</tr>
+<tr>
+  <td>further ones</td>
+  <td>on the stack</td>
+  <td>on the stack</td>
+</tr>
+<tr>
+  <td>result</td>
+  <td><code class="whole">rax</code></td>
+  <td><code class="whole">r0</code></td>
+</tr>
+<tr>
+  <td>stack pointer</td>
+  <td><code class="whole">rsp</code></td>
+  <td><code class="whole">sp</code></td>
+</tr>
+<tr>
+  <td>must be unchanged after the call</td>
+  <td><code class="whole">rbx</code>, <code class="whole">rbp</code>, <code class="whole">r12</code> to <code class="whole">r15</code></td>
+  <td><code class="whole">r4</code> to <code class="whole">r11</code></td>
+</tr>
+</tbody>
+</table>
+<p>(Windows uses other registers on the same processors. Numbers with a point come in registers of their own, <code class="whole">xmm0</code>, <code class="whole">xmm1</code> ...)</p>
+<p>On the PC, each register has several names, for its parts: <code class="whole">rax</code> means all 64 bits, <code class="whole">eax</code> the lower 32, <code class="whole">ax</code> 16, and <code class="whole">al</code> 8. So an <code class="whole">int</code> is in <code class="whole">edi</code>, and a pointer is in <code class="whole">rdi</code>. (If something is written into <code class="whole">eax</code>, the upper half of <code class="whole">rax</code> becomes 0.)</p>
+<p>Now everything can be read. A small function for both:</p>
+
+<figure class="code"><figcaption><span class="file">simple.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">struct</span> point {
+</span><span class="ln" data-n="2">    <span class="t-key">int</span> x;
+</span><span class="ln" data-n="3">    <span class="t-key">int</span> y;
+</span><span class="ln" data-n="4">};
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">add</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> a + b;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">get_y</span>(<span class="t-key">const</span> <span class="t-key">struct</span> point *p)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> p-&gt;y;
+</span><span class="ln" data-n="14">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O1 -S -masm=intel -fcf-protection=none -fno-asynchronous-unwind-tables -o - simple.c | grep -v &#x27;^\s*\.&#x27;</kbd>
+add:
+	lea	eax, [rdi+rsi]
+	ret
+get_y:
+	mov	eax, DWORD PTR 4[rdi]
+	ret</samp></pre></figure>
+<ul>
+<li><code class="whole">lea eax, [rdi+rsi]</code>: <code class="whole">lea</code> calculates an address, and does <em>not</em> access memory. The compiler misuses it here for an addition with a separate target.</li>
+<li><code>mov eax, DWORD PTR 4[rdi]</code>: load 4 bytes from the address <code class="whole">rdi + 4</code>. <code class="whole">p</code> is in <code class="whole">rdi</code>, and <code class="whole">y</code> lies 4 bytes behind the beginning. So one <em>sees</em> the layout of the structure.</li>
+</ul>
+<p>And for the chip:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -O1 -mcpu=cortex-m3 -mthumb -S -o - simple.c | grep -v &#x27;^\s*[.@]&#x27;</kbd>
+add:
+	add	r0, r0, r1
+	bx	lr
+get_y:
+	ldr	r0, [r0, #4]
+	bx	lr</samp></pre></figure>
+<p>The same idea, with other names. <code class="whole">bx lr</code> jumps to the address in <code class="whole">lr</code>, the <em>link register</em>, where the caller has left the address for returning.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>At the beginning of a function on Linux x86-64 stands <code class="whole">mov eax, DWORD PTR [rsi]</code>. What does it do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It loads the first argument</span><span class="fb" hidden>This is in <code class="whole">rdi</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>It loads the <code class="whole">int</code> to which the <em>second</em> argument points</span><span class="fb" hidden>Yes. <code class="whole">rsi</code> contains the pointer, and the brackets mean its content.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It stores something at the address <code class="whole">rsi</code></span><span class="fb" hidden>The target is on the left: <code class="whole">eax</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Register for the argument, brackets for the memory.</p></details></fieldset>
+
+<h2 id="conditions-and-loops">Conditions and loops</h2>
+<p>There is no <code class="whole">if</code> and no <code class="whole">for</code>. There is only: compare, and jump perhaps.</p>
+
+<figure class="code"><figcaption><span class="file">sum.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> <span class="t-fn">sum</span>(<span class="t-key">const</span> <span class="t-key">int</span> *values, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">int</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="6">        total += values[i];
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> total;
+</span><span class="ln" data-n="9">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -O1 -mcpu=cortex-m3 -mthumb -S -o - sum.c | sed -n &#x27;/^sum:/,/size/p&#x27; | grep -v &#x27;^\s\+[.@]&#x27;</kbd>
+sum:
+	cmp	r1, #0
+	ble	.L4
+	subs	r3, r0, #4
+	add	r1, r3, r1, lsl #2
+	movs	r0, #0
+.L3:
+	ldr	r2, [r3, #4]!
+	add	r0, r0, r2
+	cmp	r3, r1
+	bne	.L3
+	bx	lr
+.L4:
+	movs	r0, #0
+	bx	lr</samp></pre></figure>
+<p>Read it in this order:</p>
+<ol>
+<li><strong>Find the jumps backwards.</strong> <code class="whole">bne .L3</code> jumps up, to a label that you have already read. This is always a loop. Everything between the label and the jump is its body.</li>
+<li><strong>What does the body do?</strong> <code class="whole">ldr r2, [r3, #4]!</code> moves <code class="whole">r3</code> on by 4 bytes, and loads from there. <code class="whole">add r0, r0, r2</code> adds the value. So <code class="whole">r0</code> is <code class="whole">total</code>, and <code class="whole">r3</code> walks through the array.</li>
+<li><strong>When does it end?</strong> <code class="whole">cmp r3, r1</code>: when <code class="whole">r3</code> has reached the address of the last element. So the compiler does not count <code class="whole">i</code> at all. It compares addresses.</li>
+<li><strong>What comes before the loop?</strong> <code class="whole">cmp r1, #0</code> and <code class="whole">ble</code>: if <code class="whole">count</code> is 0 or less, jump past the loop. Then the two addresses are prepared. <code class="whole">subs r3, r0, #4</code>: <code class="whole">r3</code> begins 4 bytes <em>before</em> the array, because the loop first moves on, and then loads. <code class="whole">add r1, r3, r1, lsl #2</code>: <code class="whole">r1</code> was <code class="whole">count</code>, and now becomes <code class="whole">r3 + count * 4</code>, the address of the last element. So a register can change its meaning in the middle of a function.</li>
+</ol>
+<p>(The labels have numbers that mean nothing. <code class="whole">lsl #2</code> is a shift by 2, so times 4: the size of an <code class="whole">int</code>.)</p>
+
+<figure class="diagram flow" role="img" aria-label="Mark the arguments and write what is in the registers. Look for jumps backwards: these are loops. Look for calls: these are fixed points. Look at what is in the result register at the end. Then read the rest."><div aria-hidden="true"><div class="chart"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>Write next to it what the arguments are</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node "><span>Look for jumps <em>backwards</em>: these are the loops</span></span></div><div class="down" style="grid-area:4/1/5/2"></div><div class="at" style="grid-area:5/1/6/2"><span class="node "><span>Look for <code class="whole">call</code> or <code class="whole">bl</code>: the names of functions are fixed points</span></span></div><div class="down" style="grid-area:6/1/7/2"></div><div class="at" style="grid-area:7/1/8/2"><span class="node "><span>Look at what is in the result register at the end</span></span></div><div class="down" style="grid-area:8/1/9/2"></div><div class="at" style="grid-area:9/1/10/2"><span class="node still"><span>Only then read the lines in between</span></span></div></div></div></figure>
+
+<h3 id="calls">Calls</h3>
+<p>Whoever calls a function loses the registers for arguments: the other one may use them. What is needed after the call has to be put into a register that must remain unchanged. And whoever uses such a register has to save its old content before, on the stack:</p>
+
+<figure class="code"><figcaption><span class="file">calls.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> <span class="t-fn">helper</span>(<span class="t-key">int</span> x);
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">twice</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> <span class="t-fn">helper</span>(x) + x;
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O1 -S -masm=intel -fcf-protection=none -fno-asynchronous-unwind-tables -o - calls.c | sed -n &#x27;/^twice:/,/ret/p&#x27;</kbd>
+twice:
+	push	rbx
+	mov	ebx, edi
+	call	helper@PLT
+	add	eax, ebx
+	pop	rbx
+	ret</samp></pre></figure>
+<p><code class="whole">push rbx</code> saves the old content, and <code class="whole">mov ebx, edi</code> keeps <code class="whole">x</code>. For <code class="whole">helper(x)</code>, nothing has to be prepared: <code class="whole">x</code> is still in <code class="whole">edi</code>, just where <code class="whole">helper</code> expects its first argument. After the call, <code class="whole">eax</code> contains the result of <code class="whole">helper</code>. <code class="whole">pop rbx</code> brings the old content back. In a debugger, you see this at the beginning and end of nearly every function. You can pass over it, because it only tidies up.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">A tool that began as a small script</span></p><p>In May 2012, Matt Godbolt was working at a trading company, where each millionth of a second counts. He and his colleagues argued again and again about which form of a piece of code was faster. To answer that, he built a small script that translated a piece of code and showed the machine code directly beside it.</p>
+<p>It became a website, at first with the name <em>GCC Explorer</em>. After two years, it knew so many other compilers that it was renamed to <em>Compiler Explorer</em>. You find it at godbolt.org. You type C on the left, and see on the right, in the same colours, which line has become which instructions, for hundreds of compilers and processors.</p>
+<p>It is the best way to practise what this chapter is about. And because many people simply call the site by the address, his family name has become a verb: &quot;Have you godbolted it?&quot;</p>
+</section>
+
+<h2 id="why-is-there-a-multiplication">Why is there a multiplication?</h2>
+<p>Back to the beginning. A division takes a processor many times as long as a multiplication. So the compiler looks for a multiplication with the same result:</p>
+<p><code class="whole">x / 10</code> is the same as <code class="whole">x * 0.1</code>. And 0.1 is almost exactly 3435973837 divided by 2 to the power of 35. So: multiply (<code class="whole">imul</code>, with the 64 bits of <code class="whole">rax</code>, so that there is room), and shift to the right by 35 places (<code class="whole">shr</code>). For <em>all</em> values of an <code class="whole">unsigned int</code>, the rounded result is exactly right. This has been proved.</p>
+<p>So the code is strange, but correct. This is a frequent experience when reading assembly: <strong>if something looks wrong, first assume that the compiler knows a trick.</strong> These come up all the time:</p>
+<table>
+<thead>
+<tr>
+  <th>You see</th>
+  <th>It means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">xor eax, eax</code></td>
+  <td><code class="whole">eax = 0</code></td>
+</tr>
+<tr>
+  <td><code class="whole">test eax, eax</code>, and then <code class="whole">je</code></td>
+  <td>&quot;if <code class="whole">eax</code> is 0&quot;</td>
+</tr>
+<tr>
+  <td><code class="whole">lea eax, [rdi+rdi*4]</code></td>
+  <td>times 5</td>
+</tr>
+<tr>
+  <td>a multiplication by a huge number, and a shift</td>
+  <td>division by a constant</td>
+</tr>
+<tr>
+  <td><code class="whole">and eax, 7</code></td>
+  <td>remainder of the division by 8</td>
+</tr>
+<tr>
+  <td><code class="whole">cmovge</code>, on Arm <code class="whole">it</code> and <code class="whole">movlt</code></td>
+  <td>a condition <em>without</em> a jump</td>
+</tr>
+<tr>
+  <td><code class="whole">endbr64</code></td>
+  <td>a protection, nothing to do with your code</td>
+</tr>
+<tr>
+  <td><code class="whole">call something@PLT</code></td>
+  <td>a call of a function that is perhaps in a shared library</td>
+</tr>
+<tr>
+  <td><code class="whole">nop</code></td>
+  <td>do nothing, only filling</td>
+</tr>
+</tbody>
+</table>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Read -O1, or -Og</span></p><p>With <code class="whole">-O0</code>, each variable is stored in memory and loaded again for every step. There are many lines, and little sense. With <code class="whole">-O2</code> and <code class="whole">-O3</code>, loops are unrolled and mixed. <code class="whole">-O1</code> or <code class="whole">-Og</code> are the easiest to read. But if you want to know what the <em>finished</em> program does, you have to look at the level at which it is delivered.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Three places where you will need it</span></p><ul>
+<li><strong>After a crash.</strong> A Cortex-M stops in a fault handler, and you know only the address of the last instruction. With <code>arm-none-eabi-objdump -d program.elf</code>, you find this place, and see: a <code class="whole">ldr</code> from the address in <code class="whole">r3</code>, and <code class="whole">r3</code> was 0.</li>
+<li><strong>For checking a <code class="whole">volatile</code>.</strong> Is each access really there? Count the <code class="whole">ldr</code> and <code class="whole">str</code>.</li>
+<li><strong>For time.</strong> On a small chip, one can even count cycles. An interrupt function with 200 instructions, called 100,000 times per second, needs 20 million instructions per second. Perhaps the chip has only 48 million.</li>
+</ul>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Looking at a function that is not there</span></p><figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">area</span>(<span class="t-key">int</span> width, <span class="t-key">int</span> height)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">return</span> width * height;
+</span><span class="ln" data-n="4">}
+</span></code></pre></figure>
+<p><strong>What you see:</strong> you look for <code class="whole">area:</code> in the output, and find nothing.</p>
+<p><strong>Why:</strong> the function is <code class="whole">static</code>, and was inserted into its callers. A real one is not needed.</p>
+<p><strong>How to avoid it:</strong> for looking at it, remove the <code class="whole">static</code>, or write <code>__attribute__((noinline))</code> in front of it. Then remove this again.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Counting instructions, and thinking that this is the time</span></p><p>&quot;The first version has 9 instructions, and the second one has 14. So the first one is faster.&quot;</p>
+<p><strong>What you see:</strong> the measurement says the opposite.</p>
+<p><strong>Why:</strong> a division may take as long as twenty additions. An access to memory that is not in the cache takes as long as two hundred. A modern processor also carries out several instructions at the same time. In a loop, it is not the length that counts, but how often it runs.</p>
+<p><strong>How to avoid it:</strong> read assembly in order to <em>understand</em>, and measure in order to <em>decide</em>.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>Two notations mixed up.</strong> <code class="whole">mov eax, 5</code> (Intel) and <code class="whole">movl $5, %eax</code> (AT&amp;T) are the same. In GDB, <code>set disassembly-flavor intel</code> helps.</li>
+<li><strong>Expecting each variable to have a place.</strong> Many have none. The compiler has calculated with them, and thrown them away.</li>
+<li><strong>Reading line by line, from the top to the bottom.</strong> First look for loops and calls, and only then for details.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Do I have to learn all instructions?</strong> No. x86 has more than a thousand. With the two tables of this chapter, you can read most functions. For the rest, there is the documentation of the manufacturer, or a search for the name of the instruction.</p>
+<p><strong>How do I see the C lines beside it?</strong> With <code class="whole">objdump -d -S program</code> for a program that was built with <code class="whole">-g</code>, in GDB with <code class="whole">disassemble /s</code>, or on godbolt.org.</p>
+<p><strong>Is assembly the same as machine code?</strong> Nearly. Machine code consists of numbers, and assembly is their readable form. The <em>assembler</em> translates one into the other, line by line. <code class="whole">objdump -d</code> does the opposite.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="the-stack-frame-with-o0">The stack frame with -O0</h2><span class="tag">Deeper</span></summary><p>Without optimisation, one sees how the textbook describes a function: each one makes itself a <em>frame</em> on the stack, and puts all its variables into it.</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O0 -S -masm=intel -fcf-protection=none -fno-asynchronous-unwind-tables -o - simple.c | sed -n &#x27;/^add:/,/ret/p&#x27; | grep -v &#x27;^\s*\.&#x27;</kbd>
+add:
+	push	rbp
+	mov	rbp, rsp
+	mov	DWORD PTR -4[rbp], edi
+	mov	DWORD PTR -8[rbp], esi
+	mov	edx, DWORD PTR -4[rbp]
+	mov	eax, DWORD PTR -8[rbp]
+	add	eax, edx
+	pop	rbp
+	ret</samp></pre></figure>
+<ul>
+<li><code class="whole">push rbp</code> and <code class="whole">mov rbp, rsp</code>: save the frame pointer of the caller, and set one's own. All variables are now found relative to <code class="whole">rbp</code>. This is why a debugger can go from frame to frame.</li>
+<li><code class="whole">DWORD PTR -4[rbp]</code>: the variable <code class="whole">a</code>, 4 bytes below the frame pointer. <code class="whole">-8[rbp]</code> is <code class="whole">b</code>.</li>
+<li>Then both are loaded <em>back</em>, into <code class="whole">edx</code> and <code class="whole">eax</code>, and added.</li>
+<li><code class="whole">pop rbp</code> and <code class="whole">ret</code>: back again.</li>
+</ul>
+<p>Nine instructions in place of two. But each variable has a place in memory, so the debugger can show and change it at every moment. That is the purpose of <code class="whole">-O0</code>.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="more-about-the-abi">More about the ABI</h2><span class="tag">Expert</span></summary><ul>
+<li>For Linux, the contract is called &quot;System V AMD64 ABI&quot;, and for Arm &quot;AAPCS&quot;. They also fix the sizes and alignments of all types, the layout of structures, and how large structures are handed over and returned (mostly through a hidden pointer).</li>
+<li>On x86-64, <code class="whole">rsp</code> must be divisible by 16 at the moment of a <code class="whole">call</code>. If hand-written assembly does not respect that, the program crashes in a completely different place, for example in <code class="whole">printf</code>.</li>
+<li>Below <code class="whole">rsp</code>, there are 128 bytes on Linux which a function may use without asking, the <em>red zone</em>, as long as it does not call any other one. (It has nothing to do with that of AddressSanitizer.) In an operating system, it has to be switched off with <code class="whole">-mno-red-zone</code>, because interrupts would write over it.</li>
+<li>For functions with <code class="whole">...</code>, <code class="whole">al</code> contains the number of <code class="whole">xmm</code> registers used. This is why a call of <code class="whole">printf</code> without a prototype can go wrong.</li>
+<li><code class="whole">lea</code> can calculate <code class="whole">a + b * k + c</code> with k = 1, 2, 4 or 8. This is why compilers like it so much.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/13-15/</code>, and check them from there with
+<code>python3 ../../tools/try.py 13-15 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then translate back</span></h3><p>What does this C program print? It is written like assembly: one variable for each register, and one step per line.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> edi = <span class="t-num">6</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> esi = <span class="t-num">4</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> eax = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">loop:
+</span><span class="ln" data-n="10">    eax += edi;
+</span><span class="ln" data-n="11">    esi -= <span class="t-num">1</span>;
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (esi != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="13">        <span class="t-key">goto</span> loop;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, eax);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>24</samp></pre></figure></details></section></div></div></div>
+<p>That was the first part. The second one goes in the other direction. Here is a function <code class="whole">mystery</code> in assembly. Translate it back into proper C, with good names. Save it as <code class="whole">ex1.c</code>, with a <code class="whole">main</code> that prints its results for (3, 9) and (9, 3), one per line.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">mystery:
+</span><span class="ln" data-n="2">        mov     eax, edi
+</span><span class="ln" data-n="3">        cmp     edi, esi
+</span><span class="ln" data-n="4">        jl      .L2
+</span><span class="ln" data-n="5">        mov     eax, esi
+</span><span class="ln" data-n="6">.L2:
+</span><span class="ln" data-n="7">        ret
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">edi</code> is the first argument, <code class="whole">esi</code> the second one, and <code class="whole">eax</code> the result. When is the fourth line skipped?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">smaller</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">if</span> (a &lt; b) {
+</span><span class="ln" data-n="6">        <span class="t-key">return</span> a;
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> b;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">smaller</span>(<span class="t-num">3</span>, <span class="t-num">9</span>));
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">smaller</span>(<span class="t-num">9</span>, <span class="t-num">3</span>));
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3
+3</samp></pre></figure></div></div></div>
+<p>The first program multiplies by repeated adding: 6 times 4. In the second one, <code class="whole">eax</code> first becomes <code class="whole">a</code>. If <code class="whole">a &lt; b</code>, it stays so. Otherwise, it becomes <code class="whole">b</code>. So it is the smaller one of the two.</p>
+</details><p>Save your program as <code>my-work/13-15/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-15 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-15 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-15#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the translation</span></h3><p>This function was translated for a Cortex-M3:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">count_it:
+</span><span class="ln" data-n="2">        mov     r3, r0
+</span><span class="ln" data-n="3">        movs    r0, <span class="t-com">#0</span>
+</span><span class="ln" data-n="4">.L2:
+</span><span class="ln" data-n="5">        ldrb    r2, [r3], <span class="t-com">#1</span>
+</span><span class="ln" data-n="6">        cbz     r2, .L4
+</span><span class="ln" data-n="7">        cmp     r2, r1
+</span><span class="ln" data-n="8">        bne     .L2
+</span><span class="ln" data-n="9">        adds    r0, r0, <span class="t-com">#1</span>
+</span><span class="ln" data-n="10">        b       .L2
+</span><span class="ln" data-n="11">.L4:
+</span><span class="ln" data-n="12">        bx      lr
+</span></code></pre></figure>
+<p><code class="whole">ldrb</code> loads <em>one byte</em>. <code class="whole">[r3], #1</code> means: first load from <code class="whole">r3</code>, and then move <code class="whole">r3</code> on by 1. <code class="whole">cbz r2, .L4</code> jumps if <code class="whole">r2</code> is 0. Complete the C function so that it has the same effect. Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">count_it</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">char</span> wanted)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">count_it</span>(<span class="t-str">&quot;reading assembly&quot;</span>, <span class="t-str">&#x27;e&#x27;</span>));
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">count_it</span>(<span class="t-str">&quot;reading assembly&quot;</span>, <span class="t-str">&#x27;x&#x27;</span>));
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">count_it</span>(<span class="t-str">&quot;&quot;</span>, <span class="t-str">&#x27;a&#x27;</span>));
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>It should print 2, 0 and 0.</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">r0</code> is the first argument at the beginning, and the result at the end. In between, it changes its role.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>What is a byte 0 at the end of a row of bytes?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">count_it</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">char</span> wanted)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">while</span> (*text != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="8">        <span class="t-key">if</span> (*text == wanted) {
+</span><span class="ln" data-n="9">            count++;
+</span><span class="ln" data-n="10">        }
+</span><span class="ln" data-n="11">        text++;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> count;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">count_it</span>(<span class="t-str">&quot;reading assembly&quot;</span>, <span class="t-str">&#x27;e&#x27;</span>));
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">count_it</span>(<span class="t-str">&quot;reading assembly&quot;</span>, <span class="t-str">&#x27;x&#x27;</span>));
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">count_it</span>(<span class="t-str">&quot;&quot;</span>, <span class="t-str">&#x27;a&#x27;</span>));
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2
+0
+0</samp></pre></figure></div></div></div>
+<p>Two jumps lead back to <code class="whole">.L2</code>, so there is one loop. The way with <code class="whole">adds</code> is only taken if the letter fits. The byte 0 is the end mark of a text.</p>
+</details><p>Save your program as <code>my-work/13-15/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-15 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-15 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-15#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">A mistake that one sees only in the machine code</span></h3><p>This program should find out how many of the numbers from 1 to 40 can be divided by 10. Somebody has copied the trick with the multiplication by hand, and made mistakes in it. It should print 4. Find them by comparing with the machine code at the beginning of the chapter, and save the repaired program as <code class="whole">ex3.c</code>. (Of course, <code class="whole">x / 10</code> would be the right thing to write. Here, the trick itself has to be repaired.)</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* x / 10, without a division */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> uint32_t <span class="t-fn">tenth</span>(uint32_t x)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> x * <span class="t-num">3435973837U</span> &gt;&gt; <span class="t-num">25</span>;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (uint32_t x = <span class="t-num">1</span>; x &lt;= <span class="t-num">40</span>; x++) {
+</span><span class="ln" data-n="15">        <span class="t-key">if</span> (<span class="t-fn">tenth</span>(x) * <span class="t-num">10</span> == x) {
+</span><span class="ln" data-n="16">            count++;
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, count);
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p><code class="whole">imul rax, rdx</code> multiplies with 64 bits. What does the C program do?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* x / 10, without a division */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> uint32_t <span class="t-fn">tenth</span>(uint32_t x)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> (uint32_t)((uint64_t)x * <span class="t-num">3435973837U</span> &gt;&gt; <span class="t-num">35</span>);
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (uint32_t x = <span class="t-num">1</span>; x &lt;= <span class="t-num">40</span>; x++) {
+</span><span class="ln" data-n="15">        <span class="t-key">if</span> (<span class="t-fn">tenth</span>(x) * <span class="t-num">10</span> == x) {
+</span><span class="ln" data-n="16">            count++;
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, count);
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>4</samp></pre></figure></div></div></div>
+<p>There were two mistakes: the product was cut off at 32 bits, and the shift was 25 in place of 35. In real programs, never write such a trick by hand. The compiler does it better, and <code class="whole">x / 10</code> can be read by everybody.</p>
+</details><p>Save your program as <code>my-work/13-15/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-15 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-15 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-15#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a very small processor. <code class="whole">ex4.c</code> has four registers, <code class="whole">r0</code> to <code class="whole">r3</code>, which are 0 at the beginning. It reads instructions from the standard input, one per line, at most 100, and then carries them out:</p>
+<table>
+<thead>
+<tr>
+  <th>Instruction</th>
+  <th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">mov r0 5</code></td>
+  <td>the register gets a number</td>
+</tr>
+<tr>
+  <td><code class="whole">add r0 r1</code></td>
+  <td><code class="whole">r0 = r0 + r1</code></td>
+</tr>
+<tr>
+  <td><code class="whole">sub r0 r1</code></td>
+  <td><code class="whole">r0 = r0 - r1</code></td>
+</tr>
+<tr>
+  <td><code class="whole">jnz r1 3</code></td>
+  <td>if the register is not 0, go on at the instruction with this number. The first one has the number 1.</td>
+</tr>
+<tr>
+  <td><code class="whole">out r0</code></td>
+  <td>print the register</td>
+</tr>
+</tbody>
+</table>
+<p>After the last instruction, the program ends. This one calculates 6 times 4:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">mov r0 0
+</span><span class="ln" data-n="2">mov r1 6
+</span><span class="ln" data-n="3">mov r2 4
+</span><span class="ln" data-n="4">mov r3 1
+</span><span class="ln" data-n="5">add r0 r1
+</span><span class="ln" data-n="6">sub r2 r3
+</span><span class="ln" data-n="7">jnz r2 5
+</span><span class="ln" data-n="8">out r0
+</span></code></pre></figure>
+<p>It prints <code class="whole">24</code>. The input is always well formed. If more than 100000 steps have been carried out, print <code class="whole">too long</code>, and end with 1.</p>
+
+<details class="hint"><summary>Hint</summary><p>Read everything into an array of structures first. The <em>instruction pointer</em> is an index into this array.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { REGISTERS = <span class="t-num">4</span>, MAX_LINES = <span class="t-num">100</span>, MAX_STEPS = <span class="t-num">100000</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> instruction {
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> name[<span class="t-num">4</span>];
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> target;                 <span class="t-com">/* number of a register */</span>
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> source;                 <span class="t-com">/* a number, or that of a register */</span>
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">read_program</span>(<span class="t-key">struct</span> instruction *program)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">char</span> line[<span class="t-num">60</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="15">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">while</span> (count &lt; MAX_LINES &amp;&amp; <span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="18">        <span class="t-key">struct</span> instruction in = {<span class="t-str">&quot;&quot;</span>, <span class="t-num">0</span>, <span class="t-num">0</span>};
+</span><span class="ln" data-n="19">        <span class="t-key">char</span> source[<span class="t-num">20</span>] = <span class="t-str">&quot;0&quot;</span>;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%3s r%d %19s&quot;</span>, in.name, &amp;in.target, source) &lt; <span class="t-num">2</span>
+</span><span class="ln" data-n="22">            || in.target &lt; <span class="t-num">0</span> || in.target &gt;= REGISTERS) {
+</span><span class="ln" data-n="23">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="24">        }
+</span><span class="ln" data-n="25">        <span class="t-fn">sscanf</span>(source[<span class="t-num">0</span>] == <span class="t-str">&#x27;r&#x27;</span> ? source + <span class="t-num">1</span> : source, <span class="t-str">&quot;%d&quot;</span>, &amp;in.source);
+</span><span class="ln" data-n="26">        program[count] = in;
+</span><span class="ln" data-n="27">        count++;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> count;
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-key">static</span> <span class="t-key">struct</span> instruction program[MAX_LINES];
+</span><span class="ln" data-n="35">    <span class="t-key">int</span> registers[REGISTERS] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="36">    <span class="t-key">int</span> count = <span class="t-fn">read_program</span>(program);
+</span><span class="ln" data-n="37">    <span class="t-key">int</span> place = <span class="t-num">0</span>;              <span class="t-com">/* the instruction pointer */</span>
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-key">for</span> (<span class="t-key">int</span> steps = <span class="t-num">0</span>; place &gt;= <span class="t-num">0</span> &amp;&amp; place &lt; count; steps++) {
+</span><span class="ln" data-n="40">        <span class="t-key">const</span> <span class="t-key">struct</span> instruction *in = &amp;program[place];
+</span><span class="ln" data-n="41">        <span class="t-key">int</span> *target = &amp;registers[in-&gt;target];
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">        <span class="t-key">if</span> (steps == MAX_STEPS) {
+</span><span class="ln" data-n="44">            <span class="t-fn">printf</span>(<span class="t-str">&quot;too long\n&quot;</span>);
+</span><span class="ln" data-n="45">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="46">        }
+</span><span class="ln" data-n="47">        place++;
+</span><span class="ln" data-n="48">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(in-&gt;name, <span class="t-str">&quot;mov&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="49">            *target = in-&gt;source;
+</span><span class="ln" data-n="50">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(in-&gt;name, <span class="t-str">&quot;add&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="51">            *target += registers[in-&gt;source];
+</span><span class="ln" data-n="52">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(in-&gt;name, <span class="t-str">&quot;sub&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="53">            *target -= registers[in-&gt;source];
+</span><span class="ln" data-n="54">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(in-&gt;name, <span class="t-str">&quot;jnz&quot;</span>) == <span class="t-num">0</span> &amp;&amp; *target != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="55">            place = in-&gt;source - <span class="t-num">1</span>;
+</span><span class="ln" data-n="56">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(in-&gt;name, <span class="t-str">&quot;out&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="57">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, *target);
+</span><span class="ln" data-n="58">        }
+</span><span class="ln" data-n="59">    }
+</span><span class="ln" data-n="60">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="61">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>mov r0 0
+mov r1 6
+mov r2 4
+mov r3 1
+add r0 r1
+sub r2 r3
+jnz r2 5
+out r0
+24</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>mov r0 1
+jnz r0 2
+too long</samp></pre></figure></div></div></div>
+<p>A real processor does just this: fetch an instruction, move the pointer on, carry the instruction out, and begin again.</p>
+</details><p>Save your program as <code>my-work/13-15/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-15 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-15 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-15#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The note-taker</span></h3><p>When reading assembly, one writes down what is in each register. Write <code class="whole">ex5.c</code>, which does that for you. It reads up to 50 lines with four kinds of instructions, for the registers <code class="whole">eax</code>, <code class="whole">ecx</code>, <code class="whole">edx</code>, <code class="whole">edi</code> and <code class="whole">esi</code>:</p>
+<table>
+<thead>
+<tr>
+  <th>Instruction</th>
+  <th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">mov TARGET, SOURCE</code></td>
+  <td>the source is a register or a whole number</td>
+</tr>
+<tr>
+  <td><code class="whole">add TARGET, SOURCE</code></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="whole">sub TARGET, SOURCE</code></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="whole">ret</code></td>
+  <td>the end</td>
+</tr>
+</tbody>
+</table>
+<p>At the beginning, <code class="whole">edi</code> contains <code class="whole">a</code>, and <code class="whole">esi</code> contains <code class="whole">b</code>. The others contain <code class="whole">?</code>. At <code class="whole">ret</code>, the program prints the content of <code class="whole">eax</code> as an expression. Each calculation gets brackets:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">mov eax, edi
+</span><span class="ln" data-n="2">add eax, eax
+</span><span class="ln" data-n="3">sub eax, esi
+</span><span class="ln" data-n="4">add eax, 3
+</span><span class="ln" data-n="5">ret
+</span></code></pre></figure>
+<p>gives</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">(((a + a) - b) + 3)
+</span></code></pre></figure>
+<p>An expression has at most 199 characters. If it becomes longer, print <code class="whole">too long</code>, and end the program with 1.</p>
+
+<details class="hint"><summary>Hint</summary><p>For each register, store a text. <code class="whole">add eax, esi</code> makes a new text out of two old ones.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The new text must not be written directly over one of its sources. (Remember <code class="whole">restrict</code>.)</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { REGISTERS = <span class="t-num">5</span>, SIZE = <span class="t-num">200</span>, WORD = <span class="t-num">20</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> names[REGISTERS] = {<span class="t-str">&quot;eax&quot;</span>, <span class="t-str">&quot;ecx&quot;</span>, <span class="t-str">&quot;edx&quot;</span>, <span class="t-str">&quot;edi&quot;</span>, <span class="t-str">&quot;esi&quot;</span>};
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">char</span> contents[REGISTERS][SIZE] = {<span class="t-str">&quot;?&quot;</span>, <span class="t-str">&quot;?&quot;</span>, <span class="t-str">&quot;?&quot;</span>, <span class="t-str">&quot;a&quot;</span>, <span class="t-str">&quot;b&quot;</span>};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-com">/* -1 if this is no register. */</span>
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">find_register</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; REGISTERS; i++) {
+</span><span class="ln" data-n="13">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(names[i], name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="14">            <span class="t-key">return</span> i;
+</span><span class="ln" data-n="15">        }
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">char</span> line[<span class="t-num">80</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="25">        <span class="t-key">char</span> what[WORD] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="26">        <span class="t-key">char</span> target_name[WORD] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="27">        <span class="t-key">char</span> source_name[WORD] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="28">        <span class="t-key">char</span> result[SIZE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="29">        <span class="t-key">int</span> written = <span class="t-num">0</span>;
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot; %19s %19[^,], %19s&quot;</span>, what, target_name, source_name) &lt; <span class="t-num">3</span>) {
+</span><span class="ln" data-n="32">            <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;ret&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="33">                <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, contents[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="34">                <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">            }
+</span><span class="ln" data-n="36">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="37">        }
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">        <span class="t-key">int</span> target = <span class="t-fn">find_register</span>(target_name);
+</span><span class="ln" data-n="40">        <span class="t-key">int</span> source = <span class="t-fn">find_register</span>(source_name);
+</span><span class="ln" data-n="41">        <span class="t-key">const</span> <span class="t-key">char</span> *value = source &lt; <span class="t-num">0</span> ? source_name : contents[source];
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">        <span class="t-key">if</span> (target &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="44">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="45">        }
+</span><span class="ln" data-n="46">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;mov&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="47">            written = <span class="t-fn">snprintf</span>(result, <span class="t-key">sizeof</span> result, <span class="t-str">&quot;%s&quot;</span>, value);
+</span><span class="ln" data-n="48">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="49">            written = <span class="t-fn">snprintf</span>(result, <span class="t-key">sizeof</span> result, <span class="t-str">&quot;(%s %c %s)&quot;</span>, contents[target],
+</span><span class="ln" data-n="50">                               <span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;add&quot;</span>) == <span class="t-num">0</span> ? <span class="t-str">&#x27;+&#x27;</span> : <span class="t-str">&#x27;-&#x27;</span>, value);
+</span><span class="ln" data-n="51">        }
+</span><span class="ln" data-n="52">        <span class="t-key">if</span> (written &lt; <span class="t-num">0</span> || written &gt;= SIZE) {
+</span><span class="ln" data-n="53">            <span class="t-fn">printf</span>(<span class="t-str">&quot;too long\n&quot;</span>);
+</span><span class="ln" data-n="54">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="55">        }
+</span><span class="ln" data-n="56">        <span class="t-fn">strcpy</span>(contents[target], result);
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="59">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>mov eax, edi
+add eax, eax
+sub eax, esi
+add eax, 3
+ret
+(((a + a) - b) + 3)</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>mov ecx, edi
+mov edi, esi
+mov esi, ecx
+mov eax, edi
+sub eax, esi
+ret
+(b - a)</samp></pre></figure></div></div></div>
+<p>This is called <em>symbolic execution</em>. You have met the word in <a href="12-07-static-analysis.html">Static analysis</a>: calculating with names in place of numbers. The second example exchanges <code class="whole">a</code> and <code class="whole">b</code>, and then calculates <code class="whole">b - a</code>.</p>
+</details><p>Save your program as <code>my-work/13-15/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-15 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-15 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-15#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>In which register does a function on Linux x86-64 return an <code class="whole">int</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">edi</code></span><span class="fb" hidden>This is where the first argument comes in.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span><code class="whole">eax</code></span><span class="fb" hidden>Yes. For a pointer, it is <code class="whole">rax</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>on the stack</span><span class="fb" hidden>Only large structures are returned through memory.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The calling convention fixes it.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You see <code class="whole">jne .L5</code>, and the label <code class="whole">.L5</code> stands <em>above</em> it. What is this?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>a loop</span><span class="fb" hidden>Yes. A jump backwards repeats something.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>an <code class="whole">if</code> without an <code class="whole">else</code></span><span class="fb" hidden>For this, one jumps forwards, past something.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>a call of a function</span><span class="fb" hidden>This would be <code class="whole">call</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Backwards: loop. Forwards: condition.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">lea rax, [rdi+rsi*4]</code> do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It loads the element <code class="whole">rsi</code> of the array <code class="whole">rdi</code></span><span class="fb" hidden><code class="whole">mov</code> would do that.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>It only calculates the address of this element</span><span class="fb" hidden>Yes. Without any access to memory.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It stores <code class="whole">rdi</code> and <code class="whole">rsi</code></span><span class="fb" hidden>The target is <code class="whole">rax</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">lea</code> is <code class="whole">&amp;p[i]</code>, and <code class="whole">mov</code> with brackets is <code class="whole">p[i]</code>.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A function begins with <code class="whole">push rbx</code>, and ends with <code class="whole">pop rbx</code>. Why?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">rbx</code> is an argument</span><span class="fb" hidden>The arguments are in <code class="whole">rdi</code>, <code class="whole">rsi</code> and so on.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>It uses <code class="whole">rbx</code>, and has to hand it back unchanged to its caller</span><span class="fb" hidden>Yes. This is what the contract says.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Every function must do that</span><span class="fb" hidden>Only those that use the register.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Some registers belong to the caller.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which level is the easiest one to read if you want to understand <em>what</em> a function does?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span><code class="whole">-O0</code></span><span class="fb" hidden>Each step goes through memory. This hides the essential.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span><code class="whole">-O1</code> or <code class="whole">-Og</code></span><span class="fb" hidden>Yes. No detours, and not yet mixed up.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span><code class="whole">-O3</code></span><span class="fb" hidden>Unrolled loops and vector instructions are hard to read.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>But for checking the finished program, look at its own level.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>An instruction has a name, a target, and sources. Brackets mean memory.</li>
+<li>The calling convention says where arguments and results are: <code class="whole">rdi</code>, <code class="whole">rsi</code>, <code class="whole">rdx</code>, <code class="whole">rcx</code>, <code class="whole">r8</code>, <code class="whole">r9</code> and <code class="whole">rax</code>, or <code class="whole">r0</code> to <code class="whole">r3</code>.</li>
+<li>A jump backwards is a loop, and a jump forwards is a condition.</li>
+<li>First look for loops and calls, then for the result, and only then read the details.</li>
+<li>If something looks wrong, it is mostly a trick, and not a mistake.</li>
+<li>Reading is for understanding. For decisions about speed, measure.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>show the assembly</td>
+  <td><code>gcc -O1 -S -masm=intel -o - file.c</code></td>
+</tr>
+<tr>
+  <td>without lines that only disturb</td>
+  <td>add <code>-fcf-protection=none -fno-asynchronous-unwind-tables</code></td>
+</tr>
+<tr>
+  <td>for a Cortex-M</td>
+  <td><code>arm-none-eabi-gcc -O1 -mcpu=cortex-m3 -mthumb -S -o - file.c</code></td>
+</tr>
+<tr>
+  <td>from a finished program</td>
+  <td><code>objdump -d -M intel program</code></td>
+</tr>
+<tr>
+  <td>with C lines beside it</td>
+  <td><code>objdump -d -S -M intel program</code> (built with <code class="whole">-g</code>)</td>
+</tr>
+<tr>
+  <td>in GDB</td>
+  <td><code class="whole">disassemble /s</code>, <code>set disassembly-flavor intel</code></td>
+</tr>
+<tr>
+  <td>in the browser</td>
+  <td>godbolt.org</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Reading is one thing. Sometimes, one has to <em>write</em> a single instruction oneself, because C has no word for it: &quot;wait for an interrupt&quot;, for example. For this, one can put assembly directly into a C function. This is the subject of the next chapter.</p>
+
+<label class="tick read"><input type="checkbox" data-read="13-15-reading-assembly"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="13-14-memory-ordering.html"><small>Previous</small>Memory ordering</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
