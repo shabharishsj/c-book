@@ -27,9 +27,10 @@ A computer has many parts. To understand how a program runs, you need three of t
 
 The **processor** does the work. Each of its steps is tiny: add two numbers, copy a number from one
 place to another, compare two numbers. It is useful because it is fast. The processor of an ordinary PC
-does billions of such steps in one second.
+does billions of such steps in one second. (Today, one processor usually contains several smaller ones. That comes later
+in this chapter. Until then, think of one that does one step after the other.)
 
-**Memory**, also called RAM, is fast, but it forgets everything when the power goes off. Storage is much
+**Memory**, also called RAM (for "random access memory"), is fast, but it forgets everything when the power goes off. Storage is much
 slower, but it remembers. That is why you *save* a file: until then, your latest changes are only in
 memory.
 
@@ -64,8 +65,8 @@ Here is the whole way, from the text you write to the text you see:
 `hello.c` in storage: text for people -> `gcc` translates it -> `hello` in storage: machine code -> Linux copies it into memory -> The processor carries it out -> `Hello!` on the screen
 ```
 
-The first three boxes are called **building** the program. You do it when the source code has changed. The
-last three happen every time you type `./hello`.
+The way from the first box to the third one is called **building** the program. You do it when the source code has
+changed. The last three boxes happen every time you type `./hello`.
 
 You can see that the two files are different. The command `wc -c` counts the characters, or more exactly
 the *bytes*, in a file. A byte is the unit for the size of files and memory, and each ordinary letter in
@@ -113,7 +114,8 @@ back into the code you wrote. If you make a backup, copy the `.c` files.
 :::
 
 A program file fits only one kind of processor and one operating system. The `hello` that you made on
-Ubuntu does not run directly on Windows, and not on a phone. The *source code* can travel: you compile it
+Ubuntu runs only in Ubuntu or another Linux. If you double-click it in Windows, it does not start, and it does not run on a
+phone either. The *source code* can travel: you compile it
 again for each kind of computer.
 
 ## A program that runs is a process [Core]
@@ -149,7 +151,8 @@ $ ps
 
 Look at the last column. One process is `bash`, your shell. The shell is a program too, and it has
 been running all the time. The other one is `ps` itself, which was running while it made the list. The first
-column, `PID`, is the number that Linux gives to each process. You will see other numbers.
+column, `PID`, is the number that Linux gives to each process. You will see other numbers. You can ignore the two
+columns in the middle.
 
 ### Every run starts from the beginning
 
@@ -173,7 +176,8 @@ Work
 End
 ```
 
-Run it twice in one line, and you get two processes, one after the other:
+Save it as `steps.c`, and compile it with `-o steps`. Then run it twice in one line, and you get two processes, one
+after the other:
 
 ```console setup="gcc steps.c -o steps"
 $ ./steps && ./steps
@@ -231,7 +235,7 @@ one continue. This picture shows one core and three processes. "On" means that t
 the gaps, it has to wait. The times are made up:
 
 ```timeline alt="One core switches between three processes: the browser runs, then hello, then the browser, then the clock, then the browser again"
-unit: ms
+unit: thousandths of a second
 browser | 0-4 on, 6-9 on, 10-14 on
 hello | 4-6 on
 clock | 9-10 on
@@ -246,23 +250,26 @@ together. So a mistake in your program does not damage the others. If your proce
 is not its own, Linux ends it at once, and the shell prints a short message such as
 `Segmentation fault`. You will meet that message, and its causes, in later parts.
 
-A chip in a washing machine often has no operating system. There is one program, it starts when the power
+On your PC, then, the operating system does two jobs: it shares out the time, and it stops a process that does something
+forbidden. The small computer in a washing machine often has no operating system. There is only one program, it starts when the power
 comes on, and nobody stops it when it makes a mistake. That is one reason why firmware needs so much
 care.
 
 ::: bug-story An alarm on the way to the Moon
 On 20 July 1969, two astronauts of Apollo 11 were flying down to the Moon. A computer helped them to steer.
-Like your PC, it had one processor for many jobs, and gave each job a little time.
+It had one core, and a list of jobs that had to be done again and again, such as "find out where we are" and "steer the
+engine". The jobs took turns.
 
 1. A few minutes before the landing, the computer showed an alarm with the number 1202. It meant: "I
    have more jobs than I can finish in time."
-2. The reason was a radar that was not needed for the landing. It was switched on, and because of a
-   fault in its connection to the computer, meaningless signals kept arriving. The computer spent time on
-   each of them, and this time was missing for the real jobs.
-3. The programmers had thought of such a case years before. In an alarm like this, their software stopped
-   all jobs and started again. But it started only the important ones, such as steering the engine.
-4. The alarm came back several times, and each time the software did the same. The computer kept
-   steering, and the crew landed safely.
+2. The reason was a radar, an instrument that measures distances. It was only needed later, for the flight back. But it was
+   already switched on, as the astronauts' instructions said. Because of a fault in its connection to the computer,
+   meaningless signals kept arriving. The computer spent time on each of them, and this time was missing for the real jobs.
+3. The programmers had planned for the case that there is too much to do. Their software then dropped
+   all jobs, and at once started the important ones again, such as steering the engine. Less important
+   jobs were left out.
+4. The radar was still on, so the computer was overloaded again after a short time, and the alarm came back. Each time,
+   the software did the same. The computer kept steering, and the crew landed safely.
 
 A processor has only so much time. Somebody has to decide what gets it first. On your PC, that is the
 operating system. In firmware, it may one day be you.
@@ -276,10 +283,12 @@ $ ./hello.c
 bash: line 3: ./hello.c: Permission denied
 ```
 
+**What you see:** `Permission denied` means "this is not allowed". (Your message may leave out `line 3`.)
+
 **Why:** `hello.c` is text for the compiler, not machine code. Linux keeps a mark on each file that says
-whether it may be run, and a source file does not have that mark. If your book folder is on the Windows disk, all
-files may have the mark. Then the shell tries to understand your C code as commands, and you get a
-different, stranger message.
+whether it may be run, and a source file does not have that mark. If you use Windows, all files in the book folder may
+have the mark. Then the shell tries to read your C code as if it were terminal commands, and you get a
+different message, such as `syntax error`.
 
 **Fixed:** compile it, and run the result: `./hello`.
 
@@ -319,8 +328,8 @@ Some shorter ones:
   Saving could destroy the program, and then you would have to compile again.
 - **Taking a program to another system.** If it does not start there, copy the source code and compile
   it on that system.
-- **"It worked a minute ago."** Each run is a new process. If the result changes, look for what changed in
-  the program or in what it was given.
+- **"It worked a minute ago."** Each run is a new process and starts from the beginning. If the result is different now,
+  something has changed: you compiled a new version of the program, or you started it in a different way.
 
 ::: wondering
 **What if a process never ends?** Then you stop it with Ctrl+C, and Linux takes its memory back. If you close
@@ -335,8 +344,8 @@ others.
 
 ## See the machine code [Deeper]
 
-The tool `objdump` came with GCC. It can show the instructions in a program file. This command shows
-only the ones that belong to `main`:
+The tool `objdump` came with GCC. It can show the instructions in a program file. The option `-d` asks for the
+instructions, and `--disassemble=main` for only the ones that belong to `main`:
 
 ```console varying-output setup="gcc hello.c -o hello"
 $ objdump -d --disassemble=main hello
@@ -368,10 +377,10 @@ Disassembly of section .text:
 Disassembly of section .fini:
 ```
 
-The headings with nothing below them are normal. They are other sections of the file, and `main` is not in
-them. Look at the lines with three columns, after `<main>:`.
+A program file is divided into parts, called sections. The headings with nothing below them are the sections that do not
+contain `main`. You can ignore them. Look at the lines with three columns, after `<main>:`.
 
-- **Left:** the position of the instruction.
+- **Left:** where the instruction stands in the program, counted in bytes.
 - **Middle:** the instruction itself, as numbers. This is what the processor reads. The digits go up to
   `f`, because they are written in *hexadecimal*, which is the topic of [a later
   chapter](01-06-binary-and-hex.md).
@@ -379,10 +388,10 @@ them. Look at the lines with three columns, after `<main>:`.
   form is called **assembly**.
 
 You do not have to understand the instructions. But find two things. The word `call` is the place where your
-`printf` line starts a function from the standard library. It may say `puts` instead of `printf`. Your text is
-fixed and ends with `\n`, so GCC chose a simpler function that gives the same result. And near the end,
-`mov` puts a zero, `$0x0`, in the place where the code that started `main` will look for it. That is the 0 of
-`return 0;`.
+`printf` line starts a function from the standard library. It may say `puts` instead of `printf`. `puts` is a simpler
+function, which prints a text and a new line. That is all your `printf` line does, so GCC took the simpler one. And near the end,
+`mov` puts a zero, written as `$0x0`, into `%eax`. This is a small storage place inside the processor, and the code that started
+`main` will look there for the exit status. So this is the 0 of `return 0;`.
 
 If your computer has an Arm processor, such as a newer Mac, the names and numbers are completely
 different. The C code is the same.
@@ -399,9 +408,13 @@ $ ps -C sleep -o pid,stat,comm
   51869 S    sleep
 ```
 
+After the first line, your terminal also shows something like `[1] 51869`. That is the number of the new process. Later, it
+says `Done` when the process has ended.
+
 The option `-C sleep` picks the processes with that name. After `-o` you list the columns you want: `pid` is the
 number of the process, `stat` its state, and `comm` the name of its command. The state starts
-with `S` for a process that waits, and with `R` for one that is running or ready to run. `sleep` waits for the
+with `R` for one that is running, or would like to run and only waits for a free core. It starts with `S` for a process
+that has nothing to do at the moment, because it waits for something else, such as a key. `sleep` waits for the
 time to pass, so it has an `S`. A waiting process uses almost no processor time.
 
 Ctrl+C does not stop a process in the background. You can leave this one alone, because it ends by itself after a
@@ -409,7 +422,8 @@ minute.
 
 ## Exercises [Core]
 
-Save your answers in `my-work/01-04/`, and check them from there with
+Save your answers in the folder `my-work/01-04`. Make it first, if you do not have it: open a new terminal in VS Code, type
+`mkdir my-work/01-04`, and then `cd my-work/01-04`. From there, check exercise 1 with
 `python3 ../../tools/try.py 01-04 1`.
 
 ::: exercise 1 Predict, then change
@@ -430,7 +444,8 @@ One process.
 ```
 
 How many lines does `./ex1 && ./ex1 && ./ex1` print? Decide first, and then try it. Now change one character
-in the program so that the same command prints only one line.
+in the program so that the same command prints only one line. Compile it again before you try. The script checks this changed
+program.
 
 ::: hint
 How many processes does the command start? What does `&&` check before it starts the next one?

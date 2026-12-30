@@ -1,11 +1,18 @@
 # The story of C
 
-On 28 July 2025, somebody cleaned out a storage room at the University of Utah and found an old magnetic tape. The label
-said that it held a version of Unix, the operating system from which Linux took most of its ideas. It was the fourth edition, from
-1973. As far as anybody knew, no complete copy of it had survived.
+On 28 July 2025, people at the University of Utah were cleaning out a storage room. There they found an old magnetic tape.
+In the 1970s, computers stored programs and files on such tapes. The label said: Unix, fourth edition. That is an operating
+system from 1973.
 
-A few months later, specialists had read the tape, and the old system ran again on a modern computer. For people who write C it is a
-special one. It was the first version of Unix whose centre, the *kernel*, was written in C.
+Why was this exciting?
+
+- Linux, which you use in this book, took most of its ideas from Unix.
+- As far as anybody knew, no complete copy of the fourth edition was left in the world.
+- The fourth edition was the first one with a **kernel** written in C. The kernel is the central part of an operating system: it
+  starts the programs and shares out the memory.
+
+A few months later, specialists managed to read the tape. The old system ran again, on a modern computer that imitated the old one.
+More than fifty years later, people could see how the first large program in C worked.
 
 C is older than most people who write it. Why does it still run your phone, your car and your washing machine? And who decides what a
 C program means?
@@ -30,9 +37,11 @@ At Bell Labs, a research centre in the USA, Ken Thompson and Dennis Ritchie were
 made a small language called B, which came from an older one called BCPL. B was pleasant, but it did not fit well to their new computer, a
 PDP-11. So Ritchie changed it step by step. By 1972 it was a new language, and it got the next letter: C.
 
-```flow alt="BCPL from the 1960s led to B around 1969, which led to C around 1972"
-BCPL (1960s) -> B (about 1969) -> C (about 1972)
+```flow alt="BCPL from the 1960s led to B around 1969, made by Ken Thompson, which led to C around 1972, made by Dennis Ritchie. In 1973, the kernel of Unix was written in C. In 1989, the first standard, C89, was finished. The versions C99, C11, C17 and C23 followed."
+BCPL (1960s) -> B, by Ken Thompson (about 1969) -> C, by Dennis Ritchie (about 1972) -> The kernel of Unix is written in C (1973) -> The first standard: C89 (1989) -> C99, C11, C17, C23
 ```
+
+You will meet the standards in the lower half of this picture later in this chapter.
 
 In 1973 they wrote the kernel of Unix again, this time in C. Many people believed that an operating system had to be written in
 assembly to be fast enough. This one was fast enough, and people could read it.
@@ -194,9 +203,12 @@ compiler did on one day? "It works on my computer" is not a rule.
 :::
 
 ::: fun-fact A new B
-In his own history of the language, Dennis Ritchie describes B as BCPL squeezed into 8K bytes of memory. That is about 8000 characters, or
-a few pages of text. Everything had to be tiny. That is one reason why C is so short to write: `{` and `}` in place of words, `int` in place of "integer".
-Fifty years later, the memory is a million times larger, and we still type the short names.
+Ken Thompson made the language B on a computer that had only 8K bytes of memory for it. That is about 8000 characters, or a few pages
+of text, and the compiler had to fit in there. So he took the older language BCPL, and left out or shortened everything he could. Dennis Ritchie, who
+tells this in his history of C, calls B "BCPL squeezed into 8K bytes".
+
+C came from B, and it kept this short way of writing: `{` and `}` in place of words, `int` in place of "integer". Today, the memory of a PC is
+more than a million times larger, and we still type the short names.
 :::
 
 ## Mistakes everyone makes [Core]

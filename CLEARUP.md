@@ -62,7 +62,7 @@ array, binary search), 10-08 (the router story), 10-10 (the `%n` attack), 10-05 
 ## Checklist
 - [x] 01-01-your-first-program (1)
 - [x] 01-02-set-up-your-computer (2)
-- [ ] 01-03-the-terminal (1)
+- [x] 01-03-the-terminal (1)
 - [ ] 01-04-how-computers-run-programs (2)
 - [ ] 01-05-reading-error-messages (1)
 - [ ] 01-06-binary-and-hex (1)

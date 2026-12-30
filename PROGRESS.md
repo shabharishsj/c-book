@@ -227,6 +227,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - 02-02, Apple "goto fail", February 2014: imperialviolet.org/2014/02/22/applebug.html, queue.acm.org/detail.cfm?id=2620662
 - 02-03, iPhone Wi-Fi name "%p%s%s%s%s%n", 2021: malwarebytes.com/blog (how-one-word-can-disable-an-iphones-wifi)
 - 02-04, USS Yorktown, September 1997: route-fifty.com/digital-government/1998/07 (smart-ship-dead-in-the-water)
+- 01-03, first Unix manual, 3 November 1971: nokia.com/bell-labs/about/dennis-m-ritchie/1stEdman.html (that printing terminals led to
+  the short names is only "probably": no source found)
 - 01-04, Apollo 11 alarm 1202: nasa.gov Apollo Lunar Surface Journal, a11.1201-pa.html;
   discovermagazine.com/the-sciences/apollo-11s-1202-alarm-explained
 - 01-05, moth in the Harvard Mark II, 1947: si.edu/object/log-book-computer-bug:nmah_334663

@@ -3,12 +3,27 @@
 On 23 September 1999, a spacecraft reached Mars after a journey of more than nine months. It was meant to fly around the
 planet and study its weather. Instead it came far too low, and it was lost.
 
-The investigators found a simple cause. One program on the ground had worked out the push of the small engines in
-*pounds*. The program that used those numbers expected *newtons*, which are more than four times smaller. Both
-programs did what their authors had in mind. But nobody had made sure that the authors had the same thing in mind.
+What had happened? On the journey, the spacecraft fired its small engines from time to time. Each time, this pushed it a tiny
+bit to the side. People on Earth had to know how strong each push was, because they used it to calculate where the spacecraft was.
+Two programs on Earth worked together on this:
 
-No compiler can find such a mistake. It happened before the code, in the understanding of the problem. This chapter is about
-that part of the work.
+1. The first program calculated the strength of each push, and wrote the number into a file. It used *pounds*, a unit that is
+   common in the USA.
+2. The second program read the number and calculated the path. It expected *newtons*, the unit that is used in science.
+   One pound is about 4.4 newtons.
+
+Suppose that the first program wrote the number 10:
+
+| | It means | In newtons |
+|---|---|---|
+| the first program writes 10 | 10 pounds | about 44 |
+| the second program reads 10 | 10 newtons | 10 |
+
+So the second program believed that every push was more than four times weaker than it really was. The mistakes added up for
+months. In the end, the spacecraft was not where everybody thought it was.
+
+Each program did what its authors wanted. But nobody had made sure that the authors wanted the same thing. No compiler can find such a
+mistake. It happened before the code, in the understanding of the problem. This chapter is about that part of the work.
 
 ::: goals
 - Turn a vague task into a clear one, with examples
@@ -25,9 +40,9 @@ do not know yet is what the program should do, step by step.
 
 Here is a method that works for tiny problems and for big ones:
 
-```flow alt="Understand the problem, make examples, write the steps in words, trace them by hand, then write the code. If the trace is wrong, go back to the steps."
-Understand -> Make examples -> Write the steps -> Trace them -> Trace is right? -yes-> Write code
-Trace is right? -no-> Write the steps again
+```flow alt="Understand the problem, make examples, write the steps in words, and trace them: follow them by hand. Is the result right? If yes, write the code. If no, go back to writing the steps."
+Understand the problem -> Make examples -> Write the steps in words -> Trace them: follow them by hand -> Is the result right? -yes-> Write the code [good]
+Is the result right? -no-> Write the steps in words
 ```
 
 Only the last of the five is typing. Beginners are often ashamed that they sit and think. That *is* the work.
@@ -295,12 +310,16 @@ you have to know exactly what it does. Quite often you hear your own mistake in 
 :::
 
 ::: bug-story More than one mistake
-The spacecraft from the start of this chapter was the *Mars Climate Orbiter*. The written agreement between the teams asked for newtons. One
-program did not follow it, and the tests before the flight did not show the difference.
+The spacecraft from the start of this chapter was the *Mars Climate Orbiter*. After it was lost, a group of investigators wrote a report.
+They found that several things had gone wrong, one after the other:
 
-The investigators did not stop at the person who had written it. During the flight, some people had
-noticed that the numbers did not fit well. Their worries were not followed up properly. The report asked for better
-checks and for people to speak up.
+1. The two teams had a written agreement: all numbers in the file are in newtons. The first program did not follow it.
+2. Before the flight, the programs were tested. But the tests did not show the difference.
+3. During the flight, some people noticed that the calculated path did not fit well with what they measured. They said so, but
+   nobody followed it up properly.
+
+So the report did not only blame the people who had written the program. It asked for better checks, and it asked people to speak up when
+something looks odd.
 
 The lesson for you is small and practical. Write the unit next to every number: "10 m", not "10". And if a result looks odd, do not
 explain it away. Find out why.

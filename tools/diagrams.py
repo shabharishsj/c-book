@@ -93,12 +93,18 @@ class Flow:
         return column, labels
 
     def side(self, text, column, here):
-        """The boxes of one answer that goes to the right."""
+        """The boxes of one answer that goes to the right, and the box where it joins the column.
+
+        A real line can join it only if nothing else goes to the right on the way there.
+        """
         out, seen = [], set()
         while True:
+            if out and text in column[here + 1:] and all(
+                    len(self.exits[t]) == 1 for t in column[here + 1:column.index(text)]):
+                return out, text
             if (text in column and self.exits[text]) or text in seen:
                 return out + [self.jump(
-                    text, UP if text in seen or column.index(text) <= here else DOWN)]
+                    text, UP if text in seen or column.index(text) <= here else DOWN)], None
             out.append(self.box(text))
             self.drawn.add(text)
             seen.add(text)
@@ -106,7 +112,7 @@ class Flow:
                 raise BookError(self.line, f"'{text}' stands beside the main column, so it cannot "
                                 "have two answers. Ask the questions one after the other")
             if not self.exits[text]:
-                return out
+                return out, None
             text = self.exits[text][0][1]
 
     def entries(self, column):
@@ -128,6 +134,7 @@ class Flow:
         column, labels = self.main_column()
         self.drawn = set(column)
         entries, out = self.entries(column), []
+        joins = {}                                 # box: last row of an answer that comes back to it
         row = free = top = 1                             # free: first empty row on the right
 
         def right(way, first):
@@ -160,6 +167,14 @@ class Flow:
                     row += 2 * (n + 1 < len(ways))
             if others:
                 row = max(row, free)
+            if not again and text in joins and i:
+                last, meet = joins[text], max(row - 1, joins[text] + 1)
+                row = meet + 1
+                if meet > last + 1:
+                    out.append(cell("pipe", 3, last + 1, meet - 1))
+                out.append(cell("corner", 3, meet, meet))
+                arrow("left join", "", meet, True)
+                free = max(free, row + 2)
             if i:
                 label = f"<b>{escape(labels[i])}</b>" if labels[i] else ""
                 out.append(cell("down", 1, before + 1, row - 1, "" if late else label))
@@ -169,10 +184,14 @@ class Flow:
             late, top = len(others) > 1, row
             for n, (label, target) in enumerate(others):
                 row = max(top + 2 * n, free)
-                way = self.side(target, column, i)
+                way, meets = self.side(target, column, i)
+                if meets and (len(others) > 1 or entries.get(meets)):
+                    way, meets = way + [self.jump(meets, DOWN)], None
                 right(way, row)
                 arrow("right", label, row, n > 0)
                 free = row + 2 * len(way)
+                if meets:
+                    joins[meets] = free - 2
         lost = [n for n in self.nodes if n not in self.drawn]
         if lost:
             raise BookError(self.line, f"'{lost[0]}' is not connected with '{column[0]}'")

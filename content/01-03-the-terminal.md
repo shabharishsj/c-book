@@ -1,14 +1,15 @@
 # The terminal
 
-In January 2015, a few people who played computer games on Linux lost far more than a game. They used
-Steam, a program for buying and starting games. Steam keeps all its files in one folder, and these
-people had moved that folder to another place.
+In January 2015, a few people on Linux lost all their personal files: photos, letters, everything. They
+had only started a program called Steam, which is used for buying and playing games. What had happened?
 
-When they started Steam again, something went wrong, and Steam tried to repair itself. For that, it first
-wanted to delete the old files in its own folder. A small list of terminal commands did this work. But
-because the folder had been moved, the commands no longer knew where it was. They did not check. They
-deleted in the wrong place, and there lay the personal files of these people: photos, letters,
-everything.
+1. Steam keeps all its files in one folder. These people had moved that folder to another disk or another place.
+2. Then they started Steam again. Because of the move, it did not find everything it needed. So it tried to
+   install itself again.
+3. For this, Steam contains a file with terminal commands, which it runs by itself. One of these commands
+   deletes the old files in Steam's folder.
+4. But the commands could not find out where the folder was now. They did not check this. The command to
+   delete ran anyway, in the wrong place, and that place contained the personal files.
 
 The command that did the damage was a normal one. It was only given the wrong place. In a terminal,
 *where* matters as much as *what*, and this chapter teaches you both.
@@ -40,12 +41,13 @@ name that Linux does not know.
 
 The program that reads your line, splits it at the spaces and starts the command is called a
 **shell**. Yours is `bash`, whose name you saw in an error message in the last chapter. People often
-say "terminal" when they mean the shell. The terminal is the window, and the shell is the one who
-answers in the chat.
+say "terminal" when they mean the shell. The terminal is only the window. The shell is the program
+inside it that reads your commands and starts them.
 
 ## Where am I? [Core]
 
-A shell is always "in" one folder. This is the **working directory**. When you type `ls` without an
+A shell is always "in" one folder. This is the **working directory**. (*Directory* is another word for folder.
+You will see it in many commands and messages.) When you type `ls` without an
 argument, you get a list of that folder. When you type `gcc hello.c`, GCC looks for `hello.c` there.
 
 To see where you are, type `pwd`, short for "print working directory". Your answer depends on your
@@ -57,8 +59,8 @@ computer. If a reader called Ada opens a new terminal in VS Code, it may look li
 | Ubuntu | `/home/ada/c-book` |
 | Mac, inside Multipass | `/home/ubuntu/c-book` |
 
-Read such a line from left to right. Each `/` means "and inside that". The last line says: start at
-the top, go into `home`, then into `ubuntu`, then into `c-book`.
+Read such a line from left to right. The first `/` means "start at the top". Each later `/` means "and inside
+that". The last line says: start at the top, go into `home`, then into `ubuntu`, then into `c-book`.
 
 Folders contain files and other folders, so together they form a tree. This is a small part of the
 tree on Ada's Ubuntu computer. The top is written as a single `/`:
@@ -72,7 +74,8 @@ tree on Ada's Ubuntu computer. The top is written as a single `/`:
 ```
 
 A line that goes to the right means "contains". So `c-book` contains three folders, and one of them,
-`my-work`, contains two more.
+`my-work`, contains two more. The folder that contains another one is said to be *above* it. So `my-work` is
+above `01-02`, and `c-book` is two folders above it.
 
 ::: mental-model Standing in a building
 Think of each folder as a room, and of the working directory as the room where you are standing. `pwd`
@@ -120,14 +123,16 @@ Three short names save typing:
 | `..` | the folder above it |
 | `~` | your **home folder**, the one for your own files, such as `/home/ada` |
 
-Now `./hello` makes sense. It is a relative path: "in this folder, the file `hello`". And
-`python3 ../../tools/try.py` names a file two folders up and then down into `tools`.
+Now `./hello` makes sense. It is a relative path: "in this folder, the file `hello`". And if you are in
+`my-work/01-02`, then `../../tools/try.py` means: go two folders up, which leads to the book folder, then
+into `tools`, and there is `try.py`.
 
 The shell replaces `~` with the full path of your home folder before the command starts. So
-`~/c-book` becomes `/home/ada/c-book`, which is an absolute path and works from everywhere.
+`~/notes` becomes `/home/ada/notes`, which is an absolute path and works from everywhere.
 
-If you are lost, type `cd` with nothing after it. It
-takes you home.
+If you do not know where you are, type `pwd`. To get back to the book folder, open a new terminal in VS Code. If you
+type `cd` with nothing after it, you get to your home folder. (On Windows, the book is probably not in there,
+because this is the home folder of Ubuntu.)
 
 ```quiz
 Q: You are in `/home/ada/c-book/my-work/01-02`. You type `cd ../01-01`. Where are you now?
@@ -156,7 +161,7 @@ $ cd my-work/01-03
 ```
 
 `mkdir` means "make directory". If it says `File exists`, the folder is already there, and you can
-go on. Now make a second folder, `practice`, and work inside it:
+go on. (Linux counts folders as a kind of file, so it says "file".) Now make a second folder, `practice`, and work inside it:
 
 ```console setup="rm -f *"
 $ mkdir practice
@@ -168,8 +173,8 @@ notes.txt  old/
 ```
 
 `touch` makes an empty file if there is none with that name. The list shows one file and one folder.
-You can tell them apart by the `/` that `-F` adds. It is not part of the name. After a program such as
-`hello`, `-F` adds a `*` instead.
+You can tell them apart by the `/` that `-F` adds. It is not part of the name. If there is a finished program
+in the folder, `-F` puts a `*` behind its name: `hello*`. That is not part of the name either.
 
 ### Copy, move, rename
 
@@ -194,8 +199,8 @@ in a new place. Look at the two uses of `mv`. There was no `plan.txt`, so the fi
 that name. But `old` is a folder, so the second one put the file *into* it.
 
 To see what is inside a text file, type `cat` and its name. Your `notes.txt` is empty, so there is
-nothing to see. For a file `hello.c` with the first program of this book, it looks like this (you only
-need to read this one):
+nothing to see. The next example comes from another folder, which contains the first program of this book.
+You need not type it:
 
 ```c file=hello.c hidden quiet
 #include <stdio.h>
@@ -220,7 +225,8 @@ int main(void)
 
 ::: tip cp and mv do not ask
 If the name after *to* is already used by a file, `cp` and `mv` replace that file, and its old
-content is gone. Add the option `-i`, as in `cp -i notes.txt plan.txt`, and they ask you first.
+content is gone. Add the option `-i`, as in `cp -i notes.txt plan.txt`, and they ask you first:
+`cp: overwrite 'plan.txt'?` Type `y` for yes or `n` for no, and press Enter.
 :::
 
 ```quiz
@@ -255,25 +261,28 @@ when something is missing. You need it nowhere in this book, so leave it out.
 Three habits keep you safe:
 
 1. **Know where you are.** Type `pwd` before you delete anything.
-2. **Look first.** Type `ls` with the same names, such as `ls *.txt`. If the list is right, press the
-   Up arrow key and change `ls` to `rm`.
+2. **Look first.** Type `ls` with the same names, such as `ls *.txt`. The shell puts the names of all files that
+   fit in the place of `*.txt`, so you see exactly what `rm *.txt` would delete. If the list is right, press the
+   Up arrow key to get the line back. Go to its beginning with the Left arrow key, and change `ls` to `rm`.
 3. **Read the line again** before you press Enter, above all when it contains `*`.
 
 ::: bug-story An empty name
 Now you can understand what happened to the Steam players. The command in Steam was written roughly like
-this: `rm -rf FOLDER/*`. While it ran, the path of Steam's folder was put in the place of `FOLDER`. The
-`*` stands for "everything in it".
+this: `rm -rf FOLDER/*`. The `*` stands for "everything in it". Before the command ran, the shell put the path of
+Steam's folder in the place of `FOLDER`, just as it puts a path in the place of `~`.
 
 | | The path that was filled in | The command that ran | It deleted |
 |---|---|---|---|
 | normally | `/home/ada/steam` | `rm -rf /home/ada/steam/*` | the files of Steam |
-| after moving the folder | nothing | `rm -rf /*` | everything, from the top of the tree |
+| after moving the folder | nothing | `rm -rf /*` | every file that it was allowed to delete, from the top of the tree |
 
-The commands could not find the moved folder, so the path was empty. Only the `/` and the `*` were
-left, and `/` alone is the top of the tree.
+Where did the "nothing" come from? The commands first tried to find out the path, by going into the folder and asking
+where they were. After the move, this failed, so there was no answer. The shell does not stop when that
+happens. It put the empty answer in the place of `FOLDER`. Only the `/` and the `*` were left, and `/` alone
+is the top of the tree.
 
 The files of Linux itself survived, because you need `sudo` to delete those. Your own files have no such
-protection: a command that you start may delete whatever you may delete.
+protection. A command that you start is allowed to delete everything that you are allowed to delete.
 
 What was missing was one question before the `rm`:
 
@@ -293,8 +302,8 @@ Every program you have written ends with `return 0;`. The number goes to the sys
 program, and nothing appears on the screen. It is time to look at it.
 
 Go back to `my-work/01-03` first. From `practice`, that is `cd ..`. If you are somewhere else, open a new
-terminal, which starts in the book folder, and type `cd my-work/01-03`. Make the two files `ready.c`
-and `trouble.c` there.
+terminal, which starts in the book folder, and type `cd my-work/01-03`. Make two empty files there with
+`touch ready.c trouble.c`. Then click on them in the Explorer of VS Code, which opens them, and type the programs.
 
 One of the programs reports that all is well, and the other reports a problem:
 
@@ -374,14 +383,14 @@ Exit status 0? -no-> `./ready` is skipped [bad]
 ```
 
 GCC is a program as well, so it has an exit status: 0 if it made your program, and another number if
-there was an error. Suppose that `typo.c` is a copy of `ready.c`, but its line 5 has lost
-its semicolon:
+there was an error. Suppose that somebody has a third file, `typo.c`. It is a copy of `ready.c`, but in line 5
+the semicolon is missing:
 
 ```c
     printf("Printer ready.\n")
 ```
 
-What do you expect after the error message?
+GCC will print an error message for it. Will the shell start `./typo` after that? Decide before you read on:
 
 ```console setup="sed '5s/;$//' ready.c > typo.c"
 $ gcc -std=c17 -Wall -Wextra -Wpedantic typo.c -o typo && ./typo
@@ -423,7 +432,8 @@ good spelling check: a name that it completes really exists.
 
 Ctrl+C is your way out whenever a program does not stop by itself. Sometimes the terminal seems to hang
 because a command is waiting for you to type something, and Ctrl+C helps there too. In a terminal
-this key normally means "stop", not "copy".
+this key means "stop", not "copy". To copy text in the terminal of VS Code, mark it with the mouse and press
+Ctrl+Shift+C, or Command+C on a Mac.
 
 Most commands explain themselves if you add the option `--help`. Type `mkdir --help`, for example. The
 answer is long, but one line near the top tells you how to use the command:
@@ -436,13 +446,16 @@ Square brackets mean "you may leave this out", and three dots mean "you may give
 So `mkdir` needs at least one name, and `mkdir a b c` makes three folders. The answer also lists
 the options. Look up the one you need and ignore the rest.
 
-There is also a manual. `man ls` shows the page about `ls`. Move with the arrow keys, and press `q` to
-leave.
+There is also a manual. If you type `man ls`, the terminal shows a long text about `ls` instead of your
+commands. Move through it with the arrow keys. Press `q`, for "quit", to get your prompt back.
 
 ::: fun-fact Two letters since 1971
-The commands `ls`, `cp`, `mv` and `rm` are more than fifty years old. They come from Unix, the system
-that Linux is modelled on, and the system that C was created for. Their names are short because
-people typed them on slow, heavy machines that printed on paper.
+The commands `ls`, `cp`, `mv` and `rm` are more than fifty years old. They were already in the first manual of
+Unix, from 1971. Unix is the operating system for which C was created, and Linux works in the same way.
+
+At that time, most people had no screen. They typed on a machine that looked like a typewriter and printed
+everything on paper: the commands, and the answers of the computer. The keys were hard to press, and
+printing was slow. That is probably one reason why the names are so short.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -461,7 +474,8 @@ $ ls
 
 **What you see:** a message about a file `.c`, and an empty folder. The notes are gone as well.
 
-**Why:** the space makes two arguments. The first one, `*`, stands for every file in the folder. The
+**Why:** the space makes two arguments. The first one, `*`, stands for every file in the folder. The shell
+puts all their names in its place before `rm` starts, so `rm` is asked to delete them all. The
 second one, `.c`, is a file that does not exist, and that is the only thing `rm` complains about.
 
 **Fixed:** `rm *.c`, without the space.
@@ -475,7 +489,8 @@ $ cd my notes
 bash: line 3: cd: too many arguments
 ```
 
-**Why:** the shell splits the line at every space, so `cd` received two arguments, `my` and `notes`.
+**Why:** the shell splits the line at every space, so `cd` received two arguments, `my` and `notes`. (Your
+message may leave out `line 3`.)
 
 **Fixed:** put the name in quotes, so that it stays in one piece:
 
@@ -525,8 +540,8 @@ more reason to use `sudo` only for installing software.
 **What happens to the working directory when I close the terminal?** The shell forgets it. A new
 terminal in VS Code starts in the book folder again. Your files stay as they are.
 
-**Can I use other numbers than 0 and 1?** Yes, small ones up to 125 are safe on Linux. The Deeper
-section below shows what happens to large ones.
+**Can I use other numbers than 0 and 1?** Yes, on Linux you can use the numbers up to 125. The shell itself uses
+some of the numbers above that. The Deeper section below shows what happens to very large ones.
 :::
 
 ## More that ls can show [Deeper]
@@ -621,13 +636,14 @@ $ echo $?
 127
 ```
 
-That is why small numbers, up to 125, are the safe choice for your own programs.
+Some other numbers above 125 have a meaning of this kind, too. If your own program returned 127, people
+would think that it was not found. So use only numbers up to 125.
 
 ## What the standard promises [Expert]
 
-The C standard gives a fixed meaning only to 0, which reports success, and to two names,
-`EXIT_SUCCESS` and `EXIT_FAILURE`. The names come from another part of the standard library,
-`stdlib.h`:
+The C standard, the document with the rules of C, gives a fixed meaning only to 0, which reports success, and to two
+names, `EXIT_SUCCESS` and `EXIT_FAILURE`. Each of these names stands for a number, which the compiler puts in its place.
+The names come from another part of the standard library, `stdlib.h`:
 
 ```c file=portable.c exit=1
 #include <stdio.h>
@@ -671,14 +687,16 @@ int main(void)
 Battery low.
 ```
 
-First predict what this line shows. Then run it:
+Imagine that this program belongs to a drone, a small aircraft without a pilot. It checks the battery, and the drone may
+only start if the check succeeds. The next line runs the check, and then prints `Safe to fly` if it succeeded. (The
+quotes keep the three words together, as one argument for `echo`.) First predict what the line shows. Then run it:
 
 ```
 ./ex1 && echo "Safe to fly"
 ```
 
-The result would be a dangerous one for a drone. Change the program so that it still prints `Battery low.`, but
-reports a failure with the number 1. Then run the line again.
+The battery is low, but the line still says that it is safe to fly. Change the program so that it still prints
+`Battery low.`, but reports a failure with the number 1. Then run the line again.
 
 ::: hint
 `&&` does not read the text. What does it look at?
@@ -750,7 +768,8 @@ this folder?
 :::
 
 ::: hint
-`cp` adds one name. `mv` and `rm` each take one away.
+`cp` adds one name. `rm` takes one away. And `box` is a folder, so `mv` puts `plan.txt` into it, and the name
+disappears from this list.
 :::
 
 ::: solution
@@ -828,16 +847,18 @@ find the second mistake, because `return 0;` is correct C.
 :::
 :::
 
-::: exercise 4 From an empty file, without the mouse
-Use only the terminal until you write the code. In `my-work/01-03`, make a folder `ex4`, go into it, and
+::: exercise 4 From an empty file, in a new folder
+Make the folder and the file only with the terminal. In `my-work/01-03`, make a folder `ex4`, go into it, and
 make an empty file `main.c` there. Then open the file in VS Code and write a program that:
 
 - prints `I know where I am.`
 - prints `I can find my way back.`
 - returns 3
 
-Compile and run it, and check the 3 yourself. To use the script, go back to `my-work/01-03` first. It
-accepts a folder called `ex4` as well as a file called `ex4.c`.
+(If you do not want to use the mouse for opening the file, type `code main.c`. In most installations, this opens it in
+VS Code.) Compile and run it, and check the 3 yourself. To use the script, first type `cd ..` to go back to
+`my-work/01-03`, and then `python3 ../../tools/try.py 01-03 4`. It accepts a folder called `ex4` as well as a file
+called `ex4.c`.
 
 ::: hint
 You need three commands before you write any code: one makes a folder, one goes into it, and one makes an
