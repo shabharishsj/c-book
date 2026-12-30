@@ -2,11 +2,18 @@
 
 On 4 June 1996, Europe's new rocket, Ariane 5, took off for the first time. After 37 seconds, it left its course, broke apart and was blown up by its own safety system. There were no people on board, but four satellites were lost, and the work of years.
 
-The investigators found the cause in one line of the software. A number that described the sideways movement of the rocket was converted from a floating-point number with 64 bits into a signed integer with 16 bits. The largest value that fits is 32,767. The software came from the older Ariane 4, and there the number had never been so large. Ariane 5 was faster.
+The investigators found the cause in one line of the software:
 
-The most bitter detail: the engineers had known that such conversions are dangerous. They had protected four of seven variables, and had written down why the other three, among them this one, could never become too large. For the old rocket, that was true.
+```flow alt="A computer in the rocket measured its sideways speed, a double. The program converted this number into a signed integer with 16 bits. Does the number fit, is it at most 32767? In the older Ariane 4, always yes. In Ariane 5, which was faster: no. The computer reported an error and switched itself off. The rocket no longer knew its position, and left its course."
+A computer in the rocket measured the speed to the side, as a `double` -> The program converted it into an integer with 16 bits -> At most 32,767? -yes-> All is well: so it always was in the older Ariane 4 [good]
+At most 32,767? -no-> Ariane 5 was faster: an error -> The computer switched itself off -> The rocket no longer knew where it was flying [bad]
+```
 
-This chapter shows you how to protect *all* of them.
+The software came from the older rocket, Ariane 4, and nobody had tested it with the numbers of the new one.
+
+The most bitter detail: the engineers had known that such conversions are dangerous. The program had seven of them. For four, the engineers had added a check. For the other three, they had written down why the number could never become too large. One of these three was the number for the sideways speed. And for the old rocket, they were right.
+
+This chapter shows you how to protect *all* conversions.
 
 ::: goals
 - Check whether a value fits before you convert it
@@ -52,9 +59,9 @@ int main(void)
 The pattern is always the same: **compare with the smallest and the largest value of the target type, and only then convert, with a cast.** After the check, the cast is honest. It says: "I know that it fits."
 
 ```flow alt="A value in the large type. Is it at least the smallest and at most the largest value of the small type? If yes, convert with a cast. If no, decide what to do."
-value -> not below the smallest? -yes-> not above the largest? -yes-> convert with a cast [good]
-not below the smallest? -no-> decide what to do
-not above the largest? -no-> decide what to do
+A value in the large type -> At least the smallest value of the new type? -no-> It does not fit: do not convert
+At least the smallest value of the new type? -yes-> At most the largest value of the new type? -no-> It does not fit: do not convert
+At most the largest value of the new type? -yes-> Convert it with a cast [good]
 ```
 
 The names for the limits are in `limits.h` (`INT_MIN`, `INT_MAX`) and in `stdint.h` (`INT16_MIN`, `UINT8_MAX` and so on).
@@ -69,7 +76,7 @@ The check is the easy part. The more important question is what comes after it. 
 | **limit** it to the smallest or largest value | "too much" means the same as "the maximum" | brightness, volume, motor power |
 | **stop** with `assert` | it cannot happen unless the program has a mistake | an index that you calculated yourself |
 
-What is hardly ever right is going on as if nothing had happened. In the Ariane, the processor raised an error at this conversion. But no piece of code was there to deal with it, so the computer switched itself off. The backup computer had the same software and had already done the same. A computer that is silent was the worst of all answers.
+What is hardly ever right is going on as if nothing had happened. But to switch off without a word is just as bad. That is what the computer in the Ariane did, because there was no piece of code for this error. There was a second computer for the case that the first one fails. But it had the same software and the same number, so it had switched itself off a moment before.
 
 ::: mental-model A guard at the gate
 At the entrance to a small room stands a guard with a list: "from 0 to 255". The guard looks at each number *before* it goes in. Inside, nobody has to check any more, because only numbers that fit can be there.
