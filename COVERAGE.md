@@ -472,10 +472,10 @@ Before finishing a chapter, check its text against its lines here and update the
 10-99 | reviewed | part project and mixed revision quiz
 
 ## Part 11: Build tools
-11-01 | todo | driving each build stage with -E -S -c -o
-11-01 | todo | warnings
-11-01 | todo | -std
-11-01 | todo | common GCC errors
+11-01 | reviewed | driving each build stage with -E -S -c -o
+11-01 | reviewed | warnings
+11-01 | reviewed | -std
+11-01 | reviewed | common GCC errors
 11-02 | todo | -O levels
 11-02 | todo | -g
 11-02 | todo | -I -L -l -D

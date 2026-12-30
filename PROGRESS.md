@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 11-01 (GCC stages and warnings)**, the first chapter of Part 11. The clear-up of Parts 1 to 9
+**Write 11-02 (GCC for everyday work)**: written and checked, the newbie review is next.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10-99 (eight modules).
@@ -115,6 +115,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 11-01, Debian and the random numbers of OpenSSL, September 2006 to May 2008 (read): research.swtch.com/openssl, lists.debian.org/debian-security-announce/2008/msg00152.html, wiki.debian.org/SSLkeys
+- 11-01, GCC 15 takes C23 by default, 2025: gcc.gnu.org/gcc-15/porting_to.html (from memory; the change itself was tried with GCC 15.2)
 - 10-99, iPhone alarms, 1 to 3 January 2011: engadget.com/2010/12/31/iphone-alarms-may-fail-to-activate-on-new-years-day, macrumors.com/2011/01/03/iphone-alarm-bug-still-causing-issues-for-some-users
 - 10-11, the printer driver and the floating-point exceptions, Raymond Chen, 3 July 2008: devblogs.microsoft.com/oldnewthing/20080703-00/?p=21753
 - 10-10, WU-FTPD, SITE EXEC and format strings, 2000 (in the code since 1993, according to CERT): nvd.nist.gov/vuln/detail/CVE-2000-0573, diswww.mit.edu/menelaus/bt/15690, kb.cert.org/vuls/id/29823
@@ -394,6 +396,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | swapping with temp | drinks in two cups need an empty third cup | - | 06-02 (pilot) |
 | pointer | a slip of paper with a locker number; the variable is the locker | a pointer is itself in a locker | 06-01, 06-02 (pilot) |
 | pass by value | a photocopy of what is in the locker | - | 04-02, 06-02 (pilot) |
+| warnings | a proof-reader with a tick list | GCC never asks whether you really wanted to say this | 11-01 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -512,6 +515,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 10-10 | variadic function, `va_list`, `va_start`, `va_arg`, `va_end`, default argument promotions, end mark, `vprintf`, `vfprintf`, `vsnprintf`, attribute `format`, `%n`, foreign format, [Deeper] `va_copy`, `asprintf` |
 | 10-11 | complex number, `double complex`, `I`, `creal`, `cimag`, `cabs`, `carg`, `conj`, `csqrt`, `cexp`, floating-point environment, `feclearexcept`, `fetestexcept`, `FE_DIVBYZERO`, `fesetround`, `fegetround`, interval arithmetic, `tgmath.h`, [Deeper] discrete Fourier transform |
 | 10-99 | journal, median, spread (standard deviation), simulated clock, time as a parameter |
+| 11-01 | `-save-temps`, `a.out`, groups of warnings, `-Q --help=warnings`, `-Wformat=2`, `-Wfloat-equal`, `-Wno-...`, `-Werror=...`, `(void)name;`, `#pragma GCC diagnostic`, `__STDC_VERSION__`, `__STRICT_ANSI__`, default `-std` of each GCC, stray character, [Deeper] `-isystem`, `-pedantic-errors`, `#warning` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -627,6 +631,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 10-10 | the function believes the caller; a format always comes from your own source code | the function can count its arguments; a `float` arrives as a `float` | broken program |
 | 10-11 | clear, calculate, ask; put back what you change for the whole program | a set flag interrupts the program; `FE_INEXACT` is an error | true story |
 | 10-99 | store times as numbers; hand the time over; calculate, read and print separately | the average is always typical; a test may use the time of today | true story |
+| 11-01 | ask for warnings, understand them, then repair; always write `-std` | `-Wall` means all; making a warning go away solves it | demo |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -802,7 +807,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Project: thermostat v6: timestamps and a statistics report
 
 ### Part 11: Build tools
-- 11-01-gcc-stages-and-warnings | GCC stages and warnings | todo
+- 11-01-gcc-stages-and-warnings | GCC stages and warnings | reviewed
 - 11-02-gcc-for-everyday-work | GCC for everyday work | todo
 - 11-03-gcc-linking-and-size | GCC linking and size | todo
 - 11-04-gcc-security-and-target-flags | GCC security and target flags | todo
