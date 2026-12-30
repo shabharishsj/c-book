@@ -438,9 +438,9 @@ Before finishing a chapter, check its text against its lines here and update the
 10-02 | reviewed | ctype in full
 10-02 | reviewed | string.h leftovers: strspn, strcspn, strpbrk
 10-02 | reviewed | the unsigned char rule
-10-03 | todo | strtol family vs atoi
-10-03 | todo | strtod
-10-03 | todo | inttypes.h
+10-03 | reviewed | strtol family vs atoi
+10-03 | reviewed | strtod
+10-03 | reviewed | inttypes.h
 10-04 | todo | math.h
 10-04 | todo | rounding functions
 10-04 | todo | math errors
