@@ -35,7 +35,7 @@ A `double` does the same, only in binary. 6.5 is `110.1` in binary: 4 + 2 + 1/2.
 6.5 -> binary: 110.1 -> 1.101 x 2^2 -> store: sign, exponent, digits
 ```
 
-The first digit in front of the point is always a 1. (In binary, there is no other digit except 0.) So it need not be stored at all, and one gets a bit for free. A `double` therefore has 53 binary digits. That is about 15 to 17 decimal ones.
+The point is moved until the first 1 stands in front of it. So the digit in front of the point is always a 1, and it need not be stored at all. One gets a bit for free. (Only the number 0 has no 1. For it, a special exponent is reserved.) A `double` therefore has 53 binary digits. That is nearly 16 decimal ones. Remember it like this: **15 digits are always reliable**, and the 16th mostly is.
 
 From these three parts, the two limits of every floating-point type follow:
 
@@ -149,7 +149,7 @@ int main(void)
 0.00000000000000100
 ```
 
-The true difference is exactly 0.000000000000001. The calculated one is wrong by 11 per cent, although each of the two numbers was right to 16 digits. This is called **cancellation**. The subtraction itself is even exact. It only makes visible what had been lost before.
+The true difference is exactly 0.000000000000001. The calculated one is wrong by 11 per cent. How is that possible? There was no mark for the value of `a`, so 1.00000000000000111 was stored in its place. In `a`, that is a tiny error in the 16th digit after the point. The subtraction then takes away the large 1, and the small error is suddenly a big part of what is left. This is called **cancellation**. The subtraction itself calculated correctly. It only makes visible what had been lost before.
 
 ### How errors grow
 
@@ -184,8 +184,8 @@ It should be 100,000. The `float` is wrong by nearly 1 per cent. The `double` is
 
 You can learn three rules from this:
 
-1. **Use `double`**, and the problem gets smaller by a factor of a hundred million.
-2. **Calculate from a counter, do not add up.** `x = i * 0.1` is better than `x += 0.1`. The error does not grow.
+1. **Use `double`.** It has 29 binary digits more than a `float`, so each single error is about 500 million times smaller.
+2. **Calculate from a counter, do not add up.** `x = i / 10.0` is better than `x += 0.1`, because it rounds only once, however large `i` is. (`i * 0.1` is nearly as good. It rounds twice: once for 0.1 and once for the product.)
 3. **Count in whole numbers** if it has to be exact: cents, tenths of a degree, milliseconds.
 
 Vancouver shows a fourth one: rounding errors in both directions mostly cancel each other out. If you always *cut*, they all go in the same direction.
@@ -229,7 +229,7 @@ The allowed difference is called the **tolerance**. How large should it be? Ther
 |---|---|
 | a length in metres, measured with a tape | 0.001 |
 | a temperature from a cheap sensor | 0.1 |
-| the result of a calculation with a few steps | a little more than the rounding error |
+| a `double` from a few calculations, compared with the exact value | a billionth of the value |
 
 So do not ask "how precise is a `double`?", but "from which difference on does it matter to *me*?"
 
@@ -325,7 +325,7 @@ int main(void)
 
 0.0, 0.1, 0.2 and 0.3 would be four. **Why** are there only three? 0.1 + 0.1 + 0.1 is a tiny bit more than 0.3.
 
-**Fixed:** `for (int i = 0; i <= 3; i++) { double x = i * 0.1; ... }`
+**Fixed:** `for (int i = 0; i <= 3; i++) { double x = i / 10.0; ... }`
 
 **How to avoid it:** a counter is always a whole number.
 :::
@@ -412,7 +412,14 @@ int main(void)
 100000.000000
 ```
 
-It is still a `float`, and the error is gone. In mathematics, `(next - sum) - value` would always be 0. Here, it is exactly the rounding error. This shows that floating-point calculations follow their own exact rules, and that one can use them. (With the option `-ffast-math`, the compiler may calculate as in mathematics, and then the trick does not work any more.)
+It is still a `float`, and the error is gone. In mathematics, `(next - sum) - value` would always be 0. Here, it is the rounding error. Follow it with a computer that can store only three digits. The sum is 100, and 0.4 is added twice:
+
+| Step | `value` | `next` | `lost` |
+|---|---|---|---|
+| 1 | 0.4 | 100.4, rounded to 100 | (100 - 100) - 0.4 = -0.4 |
+| 2 | 0.4 + 0.4 = 0.8 | 100.8, rounded to 101 | (101 - 100) - 0.8 = 0.2 |
+
+In step 1, nothing arrives in the sum. But `lost` knows it, and in step 2, the missing part is added. Without the trick, the sum would still be 100. This shows that floating-point calculations follow their own exact rules, and that one can use them. (With the option `-ffast-math`, the compiler may calculate as in mathematics, and then the trick does not work any more.)
 
 ## Rounding in detail [Expert]
 
@@ -420,7 +427,7 @@ The normal rule is "to the nearest value, and if both are equally near, to the o
 
 The basic calculations and the square root are "correctly rounded" by IEEE 754: the result is what you would get if you calculated exactly and then rounded once. For functions such as sine, this is not guaranteed, so their last digit may differ between two libraries.
 
-On old x86 processors, calculations with `double` were done in registers with 80 bits. So a value could change when it was stored. The macro `FLT_EVAL_METHOD` in `float.h` tells you which way your compiler works. With 64-bit PCs, the value is 0: each type is calculated in its own precision.
+On old PCs, the processor calculated with 80 bits and rounded to 64 only when it stored the result. So a value could change by being stored. The macro `FLT_EVAL_METHOD` in `float.h` tells you which way your compiler works. With 64-bit PCs, the value is 0: each type is calculated in its own precision.
 
 The compiler may join a multiplication and an addition into one instruction that rounds only once (*fused multiply-add*). That makes the result more exact, but different from the one on another processor. In `-std=c17`, GCC does not do this across statements. If your program must give exactly the same bits everywhere, look at the option `-ffp-contract`.
 
@@ -542,7 +549,7 @@ int main(void)
 :::
 
 ::: exercise 3 Repair the scale
-This program puts sugar on a scale, always 0.1 kg, until there is 1 kg on it. It never ends (Ctrl+C). It has three mistakes. Repaired, it prints `10 portions, 1.0 kg` and `full: 1`. Save it as `ex3.c`.
+This program puts sugar on a scale, always 0.1 kg, until there is 1 kg on it. It never ends (Ctrl+C). It has three weak points: the type, the condition of the loop, and the comparison in the last line, which works only by luck. Repaired, it prints `10 portions, 1.0 kg` and `full: 1`. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>

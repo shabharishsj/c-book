@@ -159,10 +159,10 @@ Before finishing a chapter, check its text against its lines here and update the
 04-12 | reviewed | simple bitwise operators
 04-12 | reviewed | shifts and their limits
 04-12 | reviewed | masks in hex or with shifts
-04-13 | todo | how floating point is stored
-04-13 | todo | float and long double
-04-13 | todo | rounding errors
-04-13 | todo | comparing floating-point values
+04-13 | reviewed | how floating point is stored
+04-13 | reviewed | float and long double
+04-13 | reviewed | rounding errors
+04-13 | reviewed | comparing floating-point values
 04-14 | todo | infinity
 04-14 | todo | NaN
 04-14 | todo | subnormals
