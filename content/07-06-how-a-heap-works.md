@@ -236,6 +236,17 @@ Imagine a heap with 32 words. You request eight small pieces of 3 words each, an
 
 `H###H...H###H...H###H...H###H...`
 
+```memory-map top="the heap begins here" bottom="the heap ends here" alt="The heap after giving back every second piece: used, 4 words free, used, 4 words free, and so on, four gaps of 4 words. A request for 8 words does not fit into any of them."
+heap | used | 4 words
+free | gap of 4 words | too small for 8
+heap | used | 4 words
+free | gap of 4 words | too small for 8
+heap | used | 4 words
+free | gap of 4 words | too small for 8
+heap | used | 4 words
+free | gap of 4 words | too small for 8
+```
+
 A request for 8 words fails, although twice as many are free. No single gap is larger than 4. This is called **fragmentation**. (More exactly: *external* fragmentation. If a block is larger than what was requested, because of rounding, this is called *internal* fragmentation.)
 
 Could one not simply push everything together? No. The program has stored the addresses in its pointers. If the heap moved a block, all these pointers would be wrong, and the heap does not know where they are.
@@ -255,9 +266,9 @@ With fixed arrays and pools, one can *prove* before the start that the memory is
 :::
 
 ```flow alt="Does this program need a heap? Are all largest sizes known, and must it run for months without failure? Then fixed arrays or pools. If sizes are open and a failure is bearable, malloc."
-are the largest sizes known? -yes-> fixed arrays or a pool
-are the largest sizes known? -no-> may a request fail? -yes-> malloc, with a plan for NULL
-may a request fail? -no-> set an upper limit, and refuse larger input
+Do you know the largest sizes in advance? -yes-> Fixed arrays, or a pool
+Do you know the largest sizes in advance? -no-> May a request for memory fail? -yes-> `malloc`, with a plan for `NULL`
+May a request for memory fail? -no-> Set an upper limit yourself, and refuse larger input
 ```
 
 ## Mistakes everyone makes [Core]
