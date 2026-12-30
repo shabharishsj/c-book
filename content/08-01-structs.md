@@ -34,7 +34,7 @@ int main(void)
 3. Mia 14.2
 ```
 
-Ada has won? She was the slowest! The sorting is right, and so is the output. But only the times were sorted. The names stayed where they were. What belongs together was in two different arrays, and has fallen apart.
+Ada has won? She was the slowest! The sorting works: the times are in the right order. But *only* the times were sorted. The names stayed where they were. What belongs together was in two different arrays, and has fallen apart.
 
 One could exchange the names as well each time. And if the club, the year of birth and the start number come on top of it? Then there are five arrays and five exchanges, and one day, somebody forgets one. It would be better if a runner were *one thing*.
 
@@ -107,7 +107,7 @@ A structure type is a printed index card with empty fields: name, number, time. 
 | `struct runner r = {"Ada"};` | the rest becomes 0. With `-Wextra`, GCC warns that something is missing. |
 | `struct runner r = {0};` | everything 0, and pointers `NULL` |
 | `struct runner r = {.number = 7, .name = "Ada"};` | with names, in any order. The rest becomes 0. |
-| `struct runner r;` | in a function: anything at all |
+| `struct runner r;` | in a function: anything at all. Outside of functions, or with `static`: everything 0. |
 
 The form with the names is the best one for all structures with more than two or three members. You see what the number means, and it stays right if somebody adds a member later. You will find more about it in [Clean initialising and names](08-03-clean-initialising-and-names.md).
 
@@ -171,7 +171,7 @@ int main(void)
 3. Ada   (7) 14.2
 ```
 
-Bob has won, and he has kept his number. Look at the three lines with `kept`: a *whole* runner is exchanged, with everything that belongs to it. It no longer matters how many members there are. The mistake from the beginning is not possible any more.
+Bob has won, and he has kept his number. Look at the exchange with `kept`: a *whole* runner is exchanged, with everything that belongs to it. It no longer matters how many members there are. The mistake from the beginning is not possible any more.
 
 `race[k].seconds` is read from left to right: from the array the element `k`, and of it the member `seconds`. Dot and square brackets both bind very tightly, and stand at the top of [the table of precedence](04-10-order-in-expressions.md).
 
@@ -189,7 +189,7 @@ do the values describe the same thing? -no-> leave them apart
 ```
 
 ::: in-firmware One structure per sensor
-A device with eight sensors has a pin, a calibration factor, the last value and the time of the last measurement for each of them. Beginners write `pin1`, `pin2`, `factor1`, `factor2` and so on: 32 variables. With `struct sensor sensors[8]`, it is one loop. And if a ninth sensor is added, only one line is added in the table. The hardware itself is also described with structures: the registers of a timer lie next to each other in memory, like the members of a structure. In [Part 16](16-05-register-structs-and-vendor-headers.md), you use that.
+A device with eight sensors has a pin, a calibration factor, the last value and the time of the last measurement for each of them. Beginners write `pin1`, `pin2`, `factor1`, `factor2` and so on: 32 variables. With `struct sensor sensors[8]`, it is one loop. And if a ninth sensor is added, only one line is added in the table. The hardware itself is also described with structures: the switches and displays of a part inside the chip have addresses that lie next to each other, like the members of a structure. In [Part 16](16-05-register-structs-and-vendor-headers.md), you use that.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -218,7 +218,7 @@ semicolon.c:8:1: error: expected ‘;’, identifier or ‘(’ before ‘int’
       | ^~~
 ```
 
-**What you see:** the message points to the *end* of the structure, or, with older compilers, to the innocent line with `main`.
+**What you see:** the message points to the innocent line with `main`, although the mistake is in the line before the empty one. (Newer versions of GCC point to the end of the structure.)
 
 **Why:** the description of a type is a declaration, and it ends with a semicolon. (Between brace and semicolon, one could still name variables of this type.)
 
@@ -328,7 +328,7 @@ This is a common form for small tables: the type, the variable and the data in o
 - The members lie in the order of the declaration, with increasing addresses. In front of the first one, there is never a gap, so the address of the structure is also that of its first member.
 - With `= {0}`, all members get the value 0 of their type. What is in the gaps between the members is not fixed in C17. That is why `memcmp` is not suitable for comparing.
 - If a structure is declared inside a function, its tag is known only there.
-- A structure can be the member of an array, and an array the member of a structure. But a structure cannot contain itself, only a *pointer* to its own type.
+- A structure can be the element of an array, and an array can be a member of a structure. But a structure cannot contain itself, only a *pointer* to its own type.
 
 ## Exercises [Core]
 
@@ -554,7 +554,7 @@ Tuesday 24.5
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that reads up to 20 books: the title as one word (at most 30 letters), the year and the number of pages. It stops at the end of the input, or if a line does not fit. Then it prints the oldest book, the thickest one, and the average number of pages, rounded down.
+Write a program `ex4.c` that reads up to 20 books: the title as one word (at most 30 letters), the year and the number of pages. It stops at the end of the input, or when `scanf` cannot read the three values any more. Then it prints the oldest book, the thickest one, and the average number of pages, rounded down.
 
 ```
 Moby 1851 635
@@ -645,7 +645,7 @@ A bus stop has a timetable. Each entry has a line (a number), a destination, and
 | 5 | Harbour | 15:20 |
 | 7 | Museum | 14:35 |
 
-The program reads a time such as `14:30`, and prints the next *two* buses from this time on, in the right order, with the waiting time:
+The program reads a time such as `14:30` (`scanf` with `%d:%d` does it), and prints the next *two* buses from this time on, in the right order, with the waiting time:
 
 ```
 Time: 14:30
@@ -653,7 +653,7 @@ Time: 14:30
 5 Harbour in 20 min
 ```
 
-If there is only one left, it prints only this one. If there is none, `No more buses today.` For a wrong time, it returns 1.
+If there is only one left, it prints only this one. If there is none, `No more buses today.` For a wrong time, such as `25:00`, `14:75` or `abc`, it returns 1.
 
 ::: hint
 Convert times into minutes since midnight. Then comparing and subtracting are easy.

@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Finish 07-99** (Part 7 wrap-up): newbie review, Part 7 rows in the tables below (browser check done). 08-01 is drafted. Then review 08-01 and write 08-02.
+**Review 08-02** (drafted, passes the check), then write 08-03.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
@@ -83,6 +83,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 08-03, randstruct in the Linux kernel, 2016-17: lore.kernel.org/all/20161007154008.GB15400@twin.jikos.cz/T, openwall.com/lists/kernel-hardening/2017/05/26/22
+- 08-02, structure assignment and K&R 1978: c-faq.com/struct/firstclass.html, tuhs.org/Usenet/comp.lang.c/1988-October/023213.html
 - 08-01, Baggerly and Coombes, the gene lists shifted by one line, 2009: arxiv.org/abs/1010.1092, bioinformatics.mdanderson.org/Supplements/ReproRsch-Chemo
 - 07-99, names in a Word file, February 2003: seclists.org/politech/2003/Jun/105, oreilly.com/library/view/internet-forensics/059610006X/ch08s02.html
 - 07-08, Grace Hopper's nanoseconds: si.edu/es/object/nanoseconds-associated-grace-hopper:nmah_692464
@@ -534,11 +536,11 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 07-06-how-a-heap-works | How a heap works | reviewed
 - 07-07-alignment | Alignment | reviewed
 - 07-08-virtual-memory-and-cache | Virtual memory and cache | reviewed
-- 07-99 Part 7 wrap-up - todo
+- 07-99 Part 7 wrap-up - reviewed
   - Project: hex dump of memory (stand-alone tool)
 
 ### Part 8: Custom types
-- 08-01-structs | Structs | todo
+- 08-01-structs | Structs | reviewed
 - 08-02-structs-in-functions | Structs in functions | todo
 - 08-03-clean-initialising-and-names | Clean initialising and names | todo
 - 08-04-enums-and-flags | Enums and flags | todo

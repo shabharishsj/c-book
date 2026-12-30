@@ -11,6 +11,8 @@ $ od -A x -t x1z strange.bin
 00000E
 ```
 
+(The first line creates a small file with a few strange bytes: `\001` and `\303` in the shell's `printf` stand for bytes in octal. The second one shows it with the tool `od`. You need not remember its options. Older versions of `od` write the `E` in the last line as a small `e`.)
+
 This is called a **hex dump**. In this wrap-up, you write such a tool yourself. And because it can show any memory, you use it on your own program at once, and look at an array, a text and a `double` as they really lie there.
 
 ::: goals
@@ -46,7 +48,7 @@ $ ./ex1 < strange.bin
 0000000e
 ```
 
-- First the place of the first byte in hex, 8 digits, and two spaces.
+- First the place of the first byte in hex, 8 digits (`%08zx`), and two spaces.
 - Then the bytes, each with two hex digits and a space. After the eighth, there is one additional space.
 - Then a space, and between two `|` the same bytes as characters. Everything that is not a printable ASCII character becomes a point.
 - The last line may have fewer bytes. Then spaces fill the gap, so that the `|` stands in the right column.
@@ -61,11 +63,11 @@ $ ./ex1 < strange.bin
 | `./ex1 -n 32 < file` | only the first 32 bytes |
 | `./ex1 -s 16 < file` | skip the first 16 bytes. The places are still counted from the beginning. |
 
-Both options can be combined, in any order. The numbers may be from 0 to 1,000,000,000. For wrong options, it prints a help text on `stderr` and returns 1. If there is not enough memory, it does the same with a message.
+Both options can be combined, in any order. The numbers may be from 0 to 1,000,000,000. For wrong options, it prints one line on `stderr` that shows the right call, and returns 1. If there is not enough memory, it prints `not enough memory` on `stderr`, and also returns 1.
 
 ### The plan
 
-Three functions, each with a clear task:
+Three functions do the main work, each with a clear task. (Two small ones for the options come later.)
 
 | Function | Task | Owner of the memory |
 |---|---|---|
@@ -87,7 +89,9 @@ The input may contain zeros, so `fgets` is not suitable: with it, you could not 
 
 `size_t n = fread(buffer, 1, count, stdin);`
 
-It reads at most `count` elements of the size 1 and hands back how many there really were. If the number is smaller than `count`, the input is at its end, or there was an error. (You will learn more about it in [Part 9](09-18-binary-files-and-positions.md).) On Linux, `stdin` delivers every byte unchanged.
+The `1` is the size of one element: a byte. So this reads at most `count` bytes, stores them from the address `buffer` on, and hands back how many there really were. The next call continues in the input where the last one stopped. But where the new bytes go is up to you: behind the old ones, so to `buffer + used`, and there is room for only `capacity - used` of them.
+
+If the number is smaller than `count`, the input is at its end, or there was an error. This tool treats both in the same way: it shows what it has got. (You will learn more about it in [Part 9](09-18-binary-files-and-positions.md).) On Linux, `stdin` delivers every byte unchanged.
 
 ::: mental-model A row of small photographs
 A hex dump is like a contact sheet, on which a photographer sees all pictures of a film next to each other, small and unprocessed. It does not say what is on them. But the practised eye finds the damaged one at once.
@@ -100,8 +104,8 @@ A hex dump is like a contact sheet, on which a photographer sees all pictures of
 1. **One line.** `dump_line` with fixed data from an array. First 16 bytes, then 5, then 0.
 2. **An area.** `dump` calls `dump_line` for every 16 bytes. Try it with an `int` array and a text.
 3. **Reading.** `read_all` with a buffer that begins with 256 bytes and doubles.
-4. **The options.** `parse_size` in the style of [`parse_int`](06-13-safe-input.md).
-5. **The enemies.** Empty input, exactly 16 bytes, 17 bytes (if you type the input, the Enter key counts as well: it is the byte `0a`), `-s` beyond the end, `-n 0`, a file of 10 MB. And everything once with Valgrind.
+4. **The options.** `parse_size` in the style of [`parse_int`](06-13-safe-input.md), and `parse_options`, which goes through `argv` and stores both numbers through pointers.
+5. **The enemies.** Empty input, exactly 16 bytes, 17 bytes (if you type the input, the Enter key counts as well: it is the byte `0a`), `-s` beyond the end, `-n 0`, a file of 10 MB (`head -c 10000000 /dev/zero > large.bin` makes one). And everything once with Valgrind.
 
 ::: tip Compare with the original
 Linux has the tool `hexdump`. With `hexdump -C -v file`, its output is exactly like yours. (Without `-v`, it summarises equal lines with a `*`. And for an empty file, it prints nothing at all.) With `diff`, you can let the computer compare:
@@ -125,7 +129,7 @@ The last line must use `size - place` bytes, but at most 16. If you calculate wi
 :::
 
 ::: hint
-For `-s`: if `skip` is larger than the size, nothing is left. The last line then shows the place at which the output ended. So `first_place + size` after skipping, and never more than the real size.
+For `-s`: if `skip` is larger than the size, nothing is left. The last line shows the place at which the output ended. With 20 bytes and `-s 16 -n 2`, this is 18, so `00000012` in hex. With 20 bytes and `-s 500`, it is 20, because the input ends there.
 :::
 
 ::: solution
@@ -315,7 +319,7 @@ Usage: dump [-n COUNT] [-s SKIP] < file
 
 ### Now look into your own program
 
-Take `dump_line` and `dump` out of it, and use them on things that you know. This is the real gain:
+The same idea also works on the variables of your own program, and this is the real gain. For it, a very small `dump` is enough. It prints only the bytes, eight per line, without places and characters:
 
 ```c file=look.c varying-output
 #include <stdio.h>
@@ -648,8 +652,8 @@ why: That is why pointers that have not been filled yet are set to `NULL`.
 | read everything | `read_all` with `fread` and `realloc` |
 | give it away | the comment "The caller must free the result" |
 | only borrow | `const unsigned char *data` |
-| options in any order | `parse_options` with a pointer to the target |
-| never negative | `left < limit ? left : limit` |
+| options in any order | `parse_options` in the solution, with a pointer to the variable that is to be set |
+| not more than there is | `left < limit ? left : limit`: the smaller one of the remaining size and `-n` |
 :::
 
 You can now make memory of any size. But it still consists only of rows of equal things: ten numbers, a hundred characters. A person has a name *and* an age *and* an address. In Part 8, you build types of your own, and the thermostat finally gets its state into one single variable.

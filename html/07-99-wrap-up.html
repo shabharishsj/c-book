@@ -30,6 +30,7 @@
 <kbd>$ od -A x -t x1z strange.bin</kbd>
 000000 48 69 21 0d 0a 00 00 01 02 5a 6f c3 ab 0a        &gt;Hi!......Zo...&lt;
 00000E</samp></pre></figure>
+<p>(The first line creates a small file with a few strange bytes: <code class="whole">\001</code> and <code class="whole">\303</code> in the shell's <code class="whole">printf</code> stand for bytes in octal. The second one shows it with the tool <code class="whole">od</code>. You need not remember its options. Older versions of <code class="whole">od</code> write the <code class="whole">E</code> in the last line as a small <code class="whole">e</code>.)</p>
 <p>This is called a <strong>hex dump</strong>. In this wrap-up, you write such a tool yourself. And because it can show any memory, you use it on your own program at once, and look at an array, a text and a <code class="whole">double</code> as they really lie there.</p>
 
 <section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
@@ -97,7 +98,7 @@
 00000000  48 69 21 0d 0a 00 00 01  02 5a 6f c3 ab 0a        |Hi!......Zo...|
 0000000e</samp></pre></figure>
 <ul>
-<li>First the place of the first byte in hex, 8 digits, and two spaces.</li>
+<li>First the place of the first byte in hex, 8 digits (<code class="whole">%08zx</code>), and two spaces.</li>
 <li>Then the bytes, each with two hex digits and a space. After the eighth, there is one additional space.</li>
 <li>Then a space, and between two <code class="whole">|</code> the same bytes as characters. Everything that is not a printable ASCII character becomes a point.</li>
 <li>The last line may have fewer bytes. Then spaces fill the gap, so that the <code class="whole">|</code> stands in the right column.</li>
@@ -128,10 +129,10 @@
 </tr>
 </tbody>
 </table>
-<p>Both options can be combined, in any order. The numbers may be from 0 to 1,000,000,000. For wrong options, it prints a help text on <code class="whole">stderr</code> and returns 1. If there is not enough memory, it does the same with a message.</p>
+<p>Both options can be combined, in any order. The numbers may be from 0 to 1,000,000,000. For wrong options, it prints one line on <code class="whole">stderr</code> that shows the right call, and returns 1. If there is not enough memory, it prints <code class="whole">not enough memory</code> on <code class="whole">stderr</code>, and also returns 1.</p>
 
 <h3 id="the-plan">The plan</h3>
-<p>Three functions, each with a clear task:</p>
+<p>Three functions do the main work, each with a clear task. (Two small ones for the options come later.)</p>
 <table>
 <thead>
 <tr>
@@ -165,7 +166,8 @@
 <h3 id="reading-bytes-not-lines">Reading bytes, not lines</h3>
 <p>The input may contain zeros, so <code class="whole">fgets</code> is not suitable: with it, you could not say how many bytes have really arrived. There is a function for raw bytes:</p>
 <p><code>size_t n = fread(buffer, 1, count, stdin);</code></p>
-<p>It reads at most <code class="whole">count</code> elements of the size 1 and hands back how many there really were. If the number is smaller than <code class="whole">count</code>, the input is at its end, or there was an error. (You will learn more about it in <span class="soon" title="This chapter is not written yet">Part 9</span>.) On Linux, <code class="whole">stdin</code> delivers every byte unchanged.</p>
+<p>The <code class="whole">1</code> is the size of one element: a byte. So this reads at most <code class="whole">count</code> bytes, stores them from the address <code class="whole">buffer</code> on, and hands back how many there really were. The next call continues in the input where the last one stopped. But where the new bytes go is up to you: behind the old ones, so to <code class="whole">buffer + used</code>, and there is room for only <code class="whole">capacity - used</code> of them.</p>
+<p>If the number is smaller than <code class="whole">count</code>, the input is at its end, or there was an error. This tool treats both in the same way: it shows what it has got. (You will learn more about it in <span class="soon" title="This chapter is not written yet">Part 9</span>.) On Linux, <code class="whole">stdin</code> delivers every byte unchanged.</p>
 
 <section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A row of small photographs</span></p><p>A hex dump is like a contact sheet, on which a photographer sees all pictures of a film next to each other, small and unprocessed. It does not say what is on them. But the practised eye finds the damaged one at once.</p>
 <p><strong>Where this breaks down:</strong> in a photo, you recognise faces without having to learn it. With a hex dump, you have to know what you expect. <code class="whole">e8 03 00 00</code> becomes the number 1000 only if you know that an <code class="whole">int</code> begins there.</p>
@@ -176,8 +178,8 @@
 <li><strong>One line.</strong> <code class="whole">dump_line</code> with fixed data from an array. First 16 bytes, then 5, then 0.</li>
 <li><strong>An area.</strong> <code class="whole">dump</code> calls <code class="whole">dump_line</code> for every 16 bytes. Try it with an <code class="whole">int</code> array and a text.</li>
 <li><strong>Reading.</strong> <code class="whole">read_all</code> with a buffer that begins with 256 bytes and doubles.</li>
-<li><strong>The options.</strong> <code class="whole">parse_size</code> in the style of <a href="06-13-safe-input.html"><code class="whole">parse_int</code></a>.</li>
-<li><strong>The enemies.</strong> Empty input, exactly 16 bytes, 17 bytes (if you type the input, the Enter key counts as well: it is the byte <code class="whole">0a</code>), <code class="whole">-s</code> beyond the end, <code class="whole">-n 0</code>, a file of 10 MB. And everything once with Valgrind.</li>
+<li><strong>The options.</strong> <code class="whole">parse_size</code> in the style of <a href="06-13-safe-input.html"><code class="whole">parse_int</code></a>, and <code class="whole">parse_options</code>, which goes through <code class="whole">argv</code> and stores both numbers through pointers.</li>
+<li><strong>The enemies.</strong> Empty input, exactly 16 bytes, 17 bytes (if you type the input, the Enter key counts as well: it is the byte <code class="whole">0a</code>), <code class="whole">-s</code> beyond the end, <code class="whole">-n 0</code>, a file of 10 MB (<code>head -c 10000000 /dev/zero &gt; large.bin</code> makes one). And everything once with Valgrind.</li>
 </ol>
 
 <section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Compare with the original</span></p><p>Linux has the tool <code class="whole">hexdump</code>. With <code class="whole">hexdump -C -v file</code>, its output is exactly like yours. (Without <code class="whole">-v</code>, it summarises equal lines with a <code class="whole">*</code>. And for an empty file, it prints nothing at all.) With <code class="whole">diff</code>, you can let the computer compare:</p>
@@ -195,7 +197,7 @@
 <details class="hint"><summary>Hint</summary><p>The last line must use <code class="whole">size - place</code> bytes, but at most 16. If you calculate with <code class="whole">size_t</code>, make sure that nothing becomes negative.</p>
 </details>
 
-<details class="hint"><summary>Hint</summary><p>For <code class="whole">-s</code>: if <code class="whole">skip</code> is larger than the size, nothing is left. The last line then shows the place at which the output ended. So <code class="whole">first_place + size</code> after skipping, and never more than the real size.</p>
+<details class="hint"><summary>Hint</summary><p>For <code class="whole">-s</code>: if <code class="whole">skip</code> is larger than the size, nothing is left. The last line shows the place at which the output ended. With 20 bytes and <code class="whole">-s 16 -n 2</code>, this is 18, so <code class="whole">00000012</code> in hex. With 20 bytes and <code class="whole">-s 500</code>, it is 20, because the input ends there.</p>
 </details>
 
 <details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
@@ -348,7 +350,7 @@ This is a hex dump.
 00000004</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex1 -n; exit status 1)</span></figcaption><pre tabindex="0"><samp>Usage: dump [-n COUNT] [-s SKIP] &lt; file</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex1 -x 5; exit status 1)</span></figcaption><pre tabindex="0"><samp>Usage: dump [-n COUNT] [-s SKIP] &lt; file</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/07-99/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-99 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-99 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-99#1" data-points="50" data-kind="project"> My program passed <span class="points">+50 points</span></label></section>
 
 <h3 id="now-look-into-your-own-program">Now look into your own program</h3>
-<p>Take <code class="whole">dump_line</code> and <code class="whole">dump</code> out of it, and use them on things that you know. This is the real gain:</p>
+<p>The same idea also works on the variables of your own program, and this is the real gain. For it, a very small <code class="whole">dump</code> is enough. It prints only the bytes, eight per line, without places and characters:</p>
 
 <div class="pair"><div><figure class="code"><figcaption><span class="file">look.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
 </span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
@@ -629,11 +631,11 @@ Zoe
 </tr>
 <tr>
   <td>options in any order</td>
-  <td><code class="whole">parse_options</code> with a pointer to the target</td>
+  <td><code class="whole">parse_options</code> in the solution, with a pointer to the variable that is to be set</td>
 </tr>
 <tr>
-  <td>never negative</td>
-  <td><code>left &lt; limit ? left : limit</code></td>
+  <td>not more than there is</td>
+  <td><code>left &lt; limit ? left : limit</code>: the smaller one of the remaining size and <code class="whole">-n</code></td>
 </tr>
 </tbody>
 </table>

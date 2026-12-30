@@ -294,12 +294,12 @@ Before finishing a chapter, check its text against its lines here and update the
 07-08 | reviewed | virtual vs physical memory
 07-08 | reviewed | cache basics
 07-08 | reviewed | PC vs microcontroller memory
-07-99 | todo | part project and mixed revision quiz
+07-99 | reviewed | part project and mixed revision quiz
 
 ## Part 8: Custom types
-08-01 | todo | struct
-08-01 | todo | members and dot
-08-01 | todo | arrays of structs
+08-01 | reviewed | struct
+08-01 | reviewed | members and dot
+08-01 | reviewed | arrays of structs
 08-02 | todo | struct assignment and comparison
 08-02 | todo | nested struct
 08-02 | todo | pointers to structs and ->
