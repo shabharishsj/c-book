@@ -39,7 +39,7 @@ int main(void)
 
 You can answer this with what you know from [the swap example](06-02-the-swap-example.md). A structure is handed over like an `int`: as a **copy**. That is different from an array. `forward_a` puts a copy of the clock forward, and throws it away. `forward_b` gets the address, and reaches the original.
 
-New is only the small arrow, `->`. You will write it more often than any other operator in C.
+New in this program is only the small arrow, `->`. You will write it more often than any other operator in C.
 
 ::: goals
 - Hand over structures as a copy or as an address, and choose with a reason
@@ -91,17 +91,17 @@ int main(void)
 3, rest 2
 ```
 
-(The form with the type in round brackets in front of the braces is called a *compound literal*. It creates a structure without a name. The next chapter explains it. You could also declare a variable, fill it, and `return` it.)
+The form `(struct division){...}` is new: the type in round brackets, and behind it the values in braces, written as in a declaration, with or without the names of the members. It creates a structure without a name, right in the place where you need it. It is called a *compound literal*, and the next chapter says more about it. You could also declare a variable, `struct division d = {a / b, a % b};`, and then `return d;`.
 
 Handing back a structure is safe, in contrast to handing back a pointer to a local variable: the whole content is copied.
 
 ## The arrow [Core]
 
-If `c` is a pointer to a structure, then `*c` is the structure, and `(*c).minute` its member. The round brackets are necessary, because the dot binds more tightly than the star. Since one needs this all the time, there is an abbreviation:
+If `c` is a pointer to a structure, then `*c` is the structure, and `(*c).minute` is one of its members. The round brackets are necessary. Without them, the dot would come first, and then the star. Since one needs this all the time, there is an abbreviation:
 
 **`c->minute` means `(*c).minute`.**
 
-Read it as "the minute of that to which `c` points". So the rule is simple:
+Read it as: "go where `c` points, and take the minute there". So the rule is simple:
 
 - On the left stands a **structure**: dot.
 - On the left stands a **pointer** to one: arrow.
@@ -151,14 +151,14 @@ arrow.c:11:19: warning: variable ‘p’ set but not used [-Wunused-but-set-vari
       |                   ^
 ```
 
-"did you mean to use '->'?" is one of the most helpful messages of GCC.
+The first message says it directly: "did you mean to use '->'?" The second one is about the opposite mistake: `kitchen` is a structure and no pointer, so the arrow is wrong there. (The warning is only a consequence of the first mistake.)
 
 ::: mental-model The card, a photocopy, and a note
 You want somebody to look at an index card. You can give them a *photocopy*: they can scribble on it as they like, and your card stays clean. Or you give them a note: "It is in drawer 5." Then they go there and work with the original.
 
 For a small card, a photocopy is quickly made. Nobody copies a folder with a thousand pages just so that somebody can look up the title.
 
-**Where this breaks down:** a photocopy of a card on which "see drawer 7" is written also leads to the same drawer 7. If a structure contains a *pointer*, both copies lead to the same target. That is the most dangerous point of this chapter.
+**Where this breaks down:** "your card stays clean" is not always enough. Suppose that on the card stands "see drawer 7". The photocopy says the same. Whoever has it can go to drawer 7 and change what lies there. So if a structure contains a *pointer*, both copies lead to the same target. That is the most dangerous point of this chapter.
 :::
 
 ```quiz
@@ -215,7 +215,7 @@ int main(void)
 Planning: 165 minutes
 ```
 
-`m.end.hour` is read from left to right: from the meeting the end, and of this the hour. The two times lie completely *inside* of the meeting. No pointers are involved, and if you copy the meeting, they are copied as well.
+`m.end.hour` is read from left to right: take the meeting `m`, take its member `end`, and take the hour of that. The two times lie completely *inside* of the meeting. No pointers are involved, and if you copy the meeting, they are copied as well.
 
 Small types such as `struct clock` with one or two functions for them make large programs readable. `minutes` exists only once, and everybody who needs a time uses it.
 
@@ -271,11 +271,33 @@ b.age | 1024 | 5
 text | 5000 | "Bob"
 ```
 
-This is called a **shallow copy**. And who should call `free` now? If both did it, it would be a double free.
+This is called a **shallow copy**. And there is a second problem. Normally, each person should give back its own name with `free`. But `free(a.name)` and `free(b.name)` would be a double free, since both are the same address.
 
-So as soon as a structure *owns* something on the heap, assigning is dangerous. Then write a function `bool person_copy(struct person *to, const struct person *from)`, which also copies the name (a **deep copy**), and one `void person_free(struct person *p)`.
+So as soon as a structure *owns* something on the heap, assigning is dangerous. Then write two functions. One copies the name as well, into new memory. This is a **deep copy**. The other one gives everything back:
 
-Comparing with `==` does not exist, and `memcmp` (it compares [byte by byte](06-11-memory-functions.md)) is not suitable, because there can be gaps between the members, with anything in them. Compare member by member, and decide yourself what "equal" means:
+```c
+/* Hands back false if there is no memory. */
+bool person_copy(struct person *to, const struct person *from)
+{
+    char *name = malloc(strlen(from->name) + 1);
+
+    if (name == NULL) {
+        return false;
+    }
+    strcpy(name, from->name);
+    to->name = name;
+    to->age = from->age;
+    return true;
+}
+
+void person_free(struct person *p)
+{
+    free(p->name);
+    p->name = NULL;
+}
+```
+
+You cannot compare structures with `==`. [`memcmp`](06-11-memory-functions.md) is not suitable, either. It compares all bytes, also those in the gaps between the members, and these can contain anything. So compare member by member, and decide yourself what "equal" means:
 
 ```c
 bool same_clock(struct clock a, struct clock b)
@@ -355,16 +377,16 @@ In `int_list_free`, the line `*list = (struct int_list){0};` sets all three memb
 
 Compare it with the old version: no `**` any more, one parameter in place of three, and nobody can hand over the count of one list together with the pointer of another one.
 
-This form is the most important pattern for larger C programs: **one structure, and a family of functions whose first parameter is a pointer to it.** All names begin with the same word. An empty list is simply `{0}`. (If you know another language: there, this is called a class with methods. In C, you build it yourself.)
+This form is the most important pattern for larger C programs: **one structure, and a family of functions whose first parameter is a pointer to it.** All names begin with the same word. An empty list is simply `{0}`. (Some other languages have a construct of their own for this, called a *class*. In C, you build it yourself.)
 
 ```flow alt="How do I hand over a structure? Should the function change it? Then a pointer. If not: is it small, up to about 16 bytes? Then a copy. Otherwise a pointer to const."
 Should the function change the structure? -yes-> Its address: `struct thing *t`
-Should the function change the structure? -no-> Is it small, up to about 16 bytes? -yes-> A copy: `struct thing t`
-Is it small, up to about 16 bytes? -no-> Its address, but only for reading: `const struct thing *t`
+Should the function change the structure? -no-> Is it small, so is `sizeof` at most about 16? -yes-> A copy: `struct thing t`
+Is it small, so is `sizeof` at most about 16? -no-> Its address, but only for reading: `const struct thing *t`
 ```
 
-::: in-firmware The driver and its handle
-Nearly all libraries of chip manufacturers are built in this way. There is a structure for each serial connection, for example `UART_HandleTypeDef`, with the address of the hardware, the settings and the state. Every function gets its address first: `HAL_UART_Transmit(&huart1, data, length, timeout);`. Because everything that the driver has to remember is in the structure and not in `static` variables, the same code can serve five connections at the same time.
+::: in-firmware One structure for each connection
+The companies that make chips also deliver C functions for using them. Nearly all of these are built in this way. For example, a chip can have several connections over which it sends data to other devices. For each one, there is a structure with its settings and its state. Every function gets the address of this structure first: `HAL_UART_Transmit(&huart1, data, length, timeout);` sends data over the connection number 1. (*UART* is the name of this kind of connection.) Because everything that the functions have to remember is in the structure and not in `static` variables, the same code can serve five connections at the same time.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -402,7 +424,7 @@ int main(void)
 
 **Fixed:** `struct player *p = &players[i]; p->points += 10;`
 
-**How to avoid it:** if you want to change something in an array, take the address of the element. If you see `struct x y = array[i];`, the reader should be able to rely on the fact that it is only read.
+**How to avoid it:** if you want to change something in an array, take the address of the element. Write `struct player p = players[i];` only if you want to read `p` and not change the element.
 :::
 
 ::: mistake A pointer without a structure
@@ -438,20 +460,20 @@ no-target.c:10:19: note: ‘c’ was declared here
 
 **Why:** there is only a pointer, and no clock. The arrow follows a random address.
 
-**Fixed:** `struct clock c = {0};` and hand over `&c`.
+**Fixed:** make a clock first, and then a pointer to it: `struct clock kitchen = {0};` and `struct clock *c = &kitchen;`.
 
-**How to avoid it:** if a function wants a `struct clock *`, that does not mean that you need a pointer *variable*. Mostly, you need a structure and a `&`.
+**How to avoid it:** mostly, you do not need a pointer *variable* at all. If a function has the parameter `struct clock *c`, declare a structure and hand over its address: `forward_b(&kitchen);`.
 :::
 
 Some shorter ones:
 
-- **Taking `&p->hour` for the address of `p`.** It is the address of the *member*, because `->` binds more tightly than `&`. For `scanf("%d", &p->hour)`, that is exactly right.
-- **`*p->name`.** The first letter of the name, and not the name of `*p`.
-- **`malloc(sizeof(struct clock *))`.** This is only 8 bytes. With `struct clock *c = malloc(sizeof *c);`, it is right by itself.
+- **Misreading `&p->hour`.** It is not the address of `p`. The arrow comes first, and then the `&`, so it is the address of the member `hour`. That is what you need for `scanf("%d", &p->hour)`.
+- **Misreading `*p->name`.** Here, too, the arrow comes first. `p->name` is the address of the first letter, and the star follows it. So this is a single `char`, the first letter. For the whole name, write `p->name`.
+- **`malloc(sizeof(struct clock *))`.** This is only 8 bytes. Write `struct clock *c = malloc(sizeof *c);`, and you always get the size of the structure.
 - **Freeing only the structure.** First free what it owns, and then the structure itself.
 
 ::: wondering
-**Is a copy slow?** For a structure of 16 bytes: no, it is handed over in two registers. For 1000 bytes with each call: yes, one notices it.
+**Is a copy slow?** For a structure of 16 bytes: no. On a 64-bit PC, it travels in two registers, like two numbers. For 1000 bytes with each call: yes, one notices it.
 
 **What if a structure contains an array? Is it copied, too?** Yes, completely. This is even the only way in C to hand over an array as a copy: put it into a structure.
 
@@ -465,7 +487,7 @@ Keep to one order: the thing on which the function works comes first, then the r
 ::: fun-fact A book that was out of date when it was printed
 In the first edition of the famous book by Kernighan and Ritchie, from 1978, it says that one can do only two things with a structure: take its address, and access its members. Assigning it, handing it over or handing it back was not possible.
 
-But it also says that this would change soon. And it did, faster than the printing press: when the book came into the shops, Ritchie's own compiler could already do it. A short supplement of the same year describes it. For years, many programmers stuck to what was in the book, and in old programs, you still find structures that are copied with `memcpy`, or member by member, although a simple `=` would be enough.
+But it also says that this would change soon. And it did: when the book came into the shops, Ritchie's own compiler could already do it. He described the change in a short paper of the same year. For years, many programmers stuck to what was in the book, and in old programs, you still find structures that are copied with `memcpy`, or member by member, although a simple `=` would be enough.
 :::
 
 ## Structures on the heap [Deeper]
@@ -525,16 +547,16 @@ int main(void)
 Ada is 36
 ```
 
-With `calloc`, `p->name` is `NULL` at first. So `person_free` is right, no matter how far the creation got. This is the form with one single way out from [Ownership and memory bugs](07-04-ownership-and-memory-bugs.md), in a different dress.
+With `calloc`, all bytes are 0 at first, so `p->name` is `NULL`. If the second `malloc` fails, `person_free` calls `free(NULL)`, which does nothing, and then gives back the structure. So this one function is right, no matter how far the creation got. It is the same idea as the label `cleanup` in [Ownership and memory bugs](07-04-ownership-and-memory-bugs.md): one place for giving back, and `NULL` for what does not exist yet.
 
 ## The exact rules [Expert]
 
 - How a structure is handed over depends on the calling convention. On 64-bit Linux, structures up to 16 bytes travel in registers, and larger ones are copied onto the stack. For a result that is larger, the caller hands over a hidden address.
 - With an assignment, the gaps between the members do not have to be copied.
-- `a = b` for structures that *overlap* partly in memory is undefined. Exactly the same place is allowed.
+- `a = b` is undefined if the two structures overlap partly in memory. (With normal variables, that cannot happen, but with addresses that you calculate yourself, it can.) `a = a` is allowed.
 - A `const struct person *p` protects `p->age` and the pointer `p->name`, but not the letters to which `p->name` leads. `const` in C reaches only one level.
 - If a structure contains a member declared as `const`, it can no longer be assigned as a whole.
-- A result such as `divide(17, 5).rest` is allowed. The structure exists only for this expression. If it contains an array, you can read its elements, but you must not store their address.
+- A result such as `divide(17, 5).rest` is allowed. This structure without a name exists only until the end of the whole expression. So if it contains an array, you can read an element of it in the same expression. But if you stored its address, the address would be dangling in the next line.
 
 ## Exercises [Core]
 
@@ -739,7 +761,7 @@ All tests passed.
 :::
 
 ::: exercise 3 Repair the account
-The program should print `Ada: 150` and `Bob: 50`, and then `not enough`. It has four mistakes. Save it as `ex3.c`.
+The program should print `Ada: 150` and `Bob: 50`, and then `not enough`. It has four mistakes: one is in the parameters of `transfer` (after that, some other lines must be adapted), one in its condition, one in `show`, and one in `main`. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdbool.h>
@@ -839,11 +861,11 @@ The four: copies in place of addresses in `transfer`, the wrong comparison, the 
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` for rectangles. A `struct point` has `x` and `y`, and a `struct rect` has two points, `min` (bottom left) and `max` (top right). Write:
+Write a program `ex4.c` for rectangles. A `struct point` has `x` and `y` of the type `int`, and a `struct rect` has two points, `min` (bottom left) and `max` (top right). Write:
 
 - `int rect_area(struct rect r)`
 - `bool rect_contains(struct rect r, struct point p)`; the edge belongs to it
-- `bool rect_overlap(struct rect a, struct rect b, struct rect *common)`, which hands back whether they have an area in common, and stores it
+- `bool rect_overlap(struct rect a, struct rect b, struct rect *common)`, which hands back whether they have an area in common, and stores it in `*common`. If there is none, `*common` stays unchanged
 
 For the rectangles from (0, 0) to (4, 3) and from (2, 1) to (6, 5), print the area of the first one, whether it contains the point (4, 3), and the common rectangle. Test with `assert` as well that (5, 5) to (6, 6) has nothing in common with the first one.
 
