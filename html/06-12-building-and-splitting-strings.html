@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Building and splitting strings - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="06-12" data-slug="06-12-building-and-splitting-strings">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 6: Pointers, then text <i>/</i> <b>Building and splitting strings</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 06-12</p>
+<h1>Building and splitting strings</h1>
+<p>Many programs do only one thing in the end: they read a line of text, take it apart, calculate something, and put a new line together. For example, this line comes from a weather station:</p>
+<p><code class="whole">kitchen;20.5;43</code></p>
+<p>And this should come out of it: <code>kitchen: 20.5 C, 43 % humidity</code>. A short program does both:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">station.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">char</span> *line = <span class="t-str">&quot;kitchen;20.5;43&quot;</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> room[<span class="t-num">16</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">double</span> celsius = <span class="t-num">0.0</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> humidity = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> report[<span class="t-num">64</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%15[^;];%lf;%d&quot;</span>, room, &amp;celsius, &amp;humidity) != <span class="t-num">3</span>) {
+</span><span class="ln" data-n="12">        <span class="t-fn">printf</span>(<span class="t-str">&quot;I cannot read this line.\n&quot;</span>);
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-fn">snprintf</span>(report, <span class="t-key">sizeof</span> report, <span class="t-str">&quot;%s: %.1f C, %d %% humidity&quot;</span>, room, celsius, humidity);
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, report);
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic station.c -o station</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic station.c -o station">Copy</button></div><div class="cmd"><code>./station</code><button type="button" class="copy" data-copy="./station">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>kitchen: 20.5 C, 43 % humidity</samp></pre></figure></div></div></div>
+<p><code class="whole">snprintf</code> is <code class="whole">printf</code>, only that it writes into an array. <code class="whole">sscanf</code> is <code class="whole">scanf</code>, only that it reads from a text. You already know nearly everything about them. What is new are the few things that can go wrong.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Put texts together with <code class="whole">snprintf</code>, and notice when they do not fit</li>
+<li>Read fixed formats with <code class="whole">sscanf</code></li>
+<li>Split a line into fields, and know the dangers of <code class="whole">strtok</code></li>
+<li>Recognise functions that do not belong to standard C</li>
+</ul>
+</section>
+
+<h2 id="snprintf-printf-into-an-array">snprintf: printf into an array</h2>
+<p><code>snprintf(to, size, format, ...)</code> writes at most <code class="whole">size</code> bytes into <code class="whole">to</code>, <em>including the end mark</em>. The end mark is always set. So this function is what one had wished for in vain from <code class="whole">strncpy</code>.</p>
+<p>And it hands back something useful: how many characters the text <strong>would have needed</strong>, without the end mark. If this number is not smaller than <code class="whole">size</code>, something was cut off:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">fits.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">bool</span> <span class="t-fn">make_label</span>(<span class="t-key">char</span> *to, size_t size, <span class="t-key">const</span> <span class="t-key">char</span> *room, <span class="t-key">int</span> number)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> needed = <span class="t-fn">snprintf</span>(to, size, <span class="t-str">&quot;%s-%03d&quot;</span>, room, number);
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> needed &gt;= <span class="t-num">0</span> &amp;&amp; (size_t)needed &lt; size;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">char</span> room[<span class="t-num">16</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="14">    <span class="t-key">char</span> label[<span class="t-num">10</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%15s&quot;</span>, room) != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="17">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d [%s]\n&quot;</span>, <span class="t-fn">make_label</span>(label, <span class="t-key">sizeof</span> label, <span class="t-str">&quot;hall&quot;</span>, <span class="t-num">7</span>), label);
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d [%s]\n&quot;</span>, <span class="t-fn">make_label</span>(label, <span class="t-key">sizeof</span> label, room, <span class="t-num">7</span>), label);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic fits.c -o fits</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic fits.c -o fits">Copy</button></div><div class="cmd"><code>./fits</code><button type="button" class="copy" data-copy="./fits">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>kitchen
+1 [hall-007]
+0 [kitchen-0]</samp></pre></figure></div></div></div>
+<p><code class="whole">hall-007</code> has 8 characters and fits into 10 places. <code class="whole">kitchen-007</code> would need 11 plus the end mark. You get <code class="whole">kitchen-0</code>, a correct string with an end mark, and <code class="whole">false</code> as a warning. (The result is negative only if there was an error in the conversion. That hardly ever happens.)</p>
+<table>
+<thead>
+<tr>
+  <th>Function</th>
+  <th>Writes to</th>
+  <th>Checks the size</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">printf(format, ...)</code></td>
+  <td>the screen</td>
+  <td></td>
+</tr>
+<tr>
+  <td><code>snprintf(to, size, format, ...)</code></td>
+  <td>an array</td>
+  <td>yes</td>
+</tr>
+<tr>
+  <td><code class="whole">sprintf(to, format, ...)</code></td>
+  <td>an array</td>
+  <td><strong>no</strong>. Do not use it.</td>
+</tr>
+</tbody>
+</table>
+<p><code class="whole">sprintf</code>, without the <code class="whole">n</code>, is older, and it knows no limit. For new programs, there is no reason for it.</p>
+
+<h3 id="building-piece-by-piece">Building piece by piece</h3>
+<p>A text often grows in a loop. For that, remember how much has already been written, and let <code class="whole">snprintf</code> go on from there:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">grow.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">int</span> values[] = {<span class="t-num">3</span>, <span class="t-num">14</span>, <span class="t-num">159</span>, <span class="t-num">26</span>};
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> line[<span class="t-num">64</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="7">    size_t used = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="10">        <span class="t-key">int</span> n = <span class="t-fn">snprintf</span>(line + used, <span class="t-key">sizeof</span> line - used, <span class="t-str">&quot;%s%d&quot;</span>, i &gt; <span class="t-num">0</span> ? <span class="t-str">&quot;, &quot;</span> : <span class="t-str">&quot;&quot;</span>, values[i]);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">        <span class="t-key">if</span> (n &lt; <span class="t-num">0</span> || (size_t)n &gt;= <span class="t-key">sizeof</span> line - used) {
+</span><span class="ln" data-n="13">            <span class="t-key">break</span>;    <span class="t-com">/* full */</span>
+</span><span class="ln" data-n="14">        }
+</span><span class="ln" data-n="15">        used += (size_t)n;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;[%s] %zu\n&quot;</span>, line, used);
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic grow.c -o grow</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic grow.c -o grow">Copy</button></div><div class="cmd"><code>./grow</code><button type="button" class="copy" data-copy="./grow">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>[3, 14, 159, 26] 14</samp></pre></figure></div></div></div>
+<p><code class="whole">line + used</code> is the place of the end mark, and <code class="whole">sizeof line - used</code> is what is left. The check must stand <em>before</em> the addition. Otherwise, <code class="whole">used</code> could become larger than the array, and the next subtraction would give a gigantic number.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Writing on a strip of paper</span></p><p><code class="whole">snprintf</code> writes on a strip of paper that has a certain length. If the text is too long, it writes as much as fits, puts a neat full stop at the end, and calls to you: &quot;I would have needed 11 places!&quot; It does not write on the table.</p>
+<p><strong>Where this breaks down:</strong> a cut-off sentence is noticed by everybody. A cut-off file name or amount of money looks quite normal. If you do not listen to the call, nobody notices that something is missing.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>char s[5]; int n = snprintf(s, sizeof s, &quot;%d&quot;, 123456);</code> What do <code class="whole">s</code> and <code class="whole">n</code> contain?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>&quot;12345&quot; and 5</span><span class="fb" hidden>There would be no room for the end mark.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>&quot;1234&quot; and 4</span><span class="fb" hidden>The result is not what was written, but what would have been needed.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>&quot;1234&quot; and 6</span><span class="fb" hidden>Yes. 4 digits and the end mark fit. 6 would have been needed.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>If the result is not smaller than the size, something was cut off.</p></details></fieldset>
+
+<h2 id="sscanf-reading-from-a-text">sscanf: reading from a text</h2>
+<p><code>sscanf(text, format, ...)</code> works like <a href="03-03-reading-input-with-scanf.html"><code class="whole">scanf</code></a>, with the same letters, the same <code class="whole">&amp;</code> and the same result: the number of values that were read. One big advantage: the text stays as it is. If it does not work in one way, you can try another one:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">time.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">bool</span> <span class="t-fn">read_time</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> *minutes)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> h = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> m = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> unit = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> extra = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(text, <span class="t-str">&quot;%d:%d%c&quot;</span>, &amp;h, &amp;m, &amp;extra) == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="12">        <span class="t-com">/* 14:30 */</span>
+</span><span class="ln" data-n="13">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(text, <span class="t-str">&quot;%d %c%c&quot;</span>, &amp;h, &amp;unit, &amp;extra) == <span class="t-num">2</span> &amp;&amp; unit == <span class="t-str">&#x27;h&#x27;</span>) {
+</span><span class="ln" data-n="14">        m = <span class="t-num">0</span>;    <span class="t-com">/* 14 h */</span>
+</span><span class="ln" data-n="15">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (h &lt; <span class="t-num">0</span> || h &gt; <span class="t-num">23</span> || m &lt; <span class="t-num">0</span> || m &gt; <span class="t-num">59</span>) {
+</span><span class="ln" data-n="19">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    *minutes = h * <span class="t-num">60</span> + m;
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">const</span> <span class="t-key">char</span> *tests[] = {<span class="t-str">&quot;14:30&quot;</span>, <span class="t-str">&quot;9 h&quot;</span>, <span class="t-str">&quot;14:75&quot;</span>, <span class="t-str">&quot;14:30x&quot;</span>, <span class="t-str">&quot;noon&quot;</span>};
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> tests / <span class="t-key">sizeof</span> tests[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="30">        <span class="t-key">int</span> minutes = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="31">        <span class="t-key">bool</span> ok = <span class="t-fn">read_time</span>(tests[i], &amp;minutes);
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%-7s %d %d\n&quot;</span>, tests[i], ok, minutes);
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic time.c -o time</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic time.c -o time">Copy</button></div><div class="cmd"><code>./time</code><button type="button" class="copy" data-copy="./time">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>14:30   1 870
+9 h     1 540
+14:75   0 -1
+14:30x  0 -1
+noon    0 -1</samp></pre></figure></div></div></div>
+<p>Look at the trick with <code class="whole">%c</code> at the end. If there is still something behind the minutes, <code class="whole">extra</code> is read as well, and the result is 3 and not 2. So you notice that <code class="whole">14:30x</code> is not a time. Without this trick, <code class="whole">sscanf</code> would simply stop reading, and say nothing about the <code class="whole">x</code>.</p>
+<p>For <code class="whole">9 h</code>, the <code class="whole">h</code> is read as a character and then compared. Why not simply with the format <code class="whole">&quot;%d h&quot;</code>? Because <code class="whole">sscanf</code> counts only the <em>values</em>. With <code class="whole">&quot;%d h&quot;</code>, the result would be 1 for <code class="whole">9 h</code>, and also for <code class="whole">9</code> and for <code class="whole">9 apples</code>. Whether the text behind the last value fitted, it does not tell you. So if a letter is important, read it with <code class="whole">%c</code>, and check it yourself.</p>
+
+<h3 id="up-to-a-certain-character">Up to a certain character: %[...]</h3>
+<p><code class="whole">%s</code> reads up to the next <em>space</em>. With <code class="whole">%[^;]</code>, you read up to the next semicolon. In the square brackets stands a set of characters, and <code class="whole">^</code> at the beginning means &quot;all except these&quot;:</p>
+<table>
+<thead>
+<tr>
+  <th>Format</th>
+  <th>Reads</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">%15[^;]</code></td>
+  <td>up to 15 characters that are not <code class="whole">;</code></td>
+</tr>
+<tr>
+  <td><code class="whole">%7[0-9]</code></td>
+  <td>up to 7 digits, as a text</td>
+</tr>
+<tr>
+  <td><code class="whole">%3[A-Z]</code></td>
+  <td>up to 3 capital letters</td>
+</tr>
+</tbody>
+</table>
+<p>As with <code class="whole">%s</code>, the <em>limit</em> belongs in front, and the array needs one place more. An empty field is not read, and then <code class="whole">sscanf</code> stops: with <code class="whole">%[^;]</code>, at least one character must be there.</p>
+<p>For numbers, <code class="whole">sscanf</code> has a weakness: with a number that is too large, such as <code class="whole">99999999999</code> with <code class="whole">%d</code>, the behaviour is undefined. For values that come from a user, there is something better: <code class="whole">strtol</code>, in <span class="soon" title="This chapter is not written yet">the next chapter</span>.</p>
+
+<h2 id="splitting-a-line">Splitting a line</h2>
+<p>If you do not know how many fields there will be, you need a loop. The library offers <code class="whole">strtok</code> for this. Look at an example first, and then at what is wrong with it:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">strtok.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> line[] = <span class="t-str">&quot;red;green;;blue&quot;</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">char</span> *field = <span class="t-fn">strtok</span>(line, <span class="t-str">&quot;;&quot;</span>); field != NULL; field = <span class="t-fn">strtok</span>(NULL, <span class="t-str">&quot;;&quot;</span>)) {
+</span><span class="ln" data-n="9">        <span class="t-fn">printf</span>(<span class="t-str">&quot;[%s]\n&quot;</span>, field);
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;line is now: [%s]\n&quot;</span>, line);
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic strtok.c -o strtok</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic strtok.c -o strtok">Copy</button></div><div class="cmd"><code>./strtok</code><button type="button" class="copy" data-copy="./strtok">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>[red]
+[green]
+[blue]
+line is now: [red]</samp></pre></figure></div></div></div>
+<p>The first call gets the text. All further ones get <code class="whole">NULL</code>, which means: &quot;go on with the same text&quot;. It works, but it has three surprises:</p>
+<ol>
+<li><strong>It destroys the text.</strong> It puts an end mark in the place of each separator. So you must not hand a string literal to it, and afterwards, only the first field is left of <code class="whole">line</code>.</li>
+<li><strong>It swallows empty fields.</strong> Between <code class="whole">green</code> and <code class="whole">blue</code>, there was an empty one. It is missing. In a table, everything behind it would be shifted into the wrong column.</li>
+<li><strong>It has a memory.</strong> Between the calls, it remembers the place in a hidden <code class="whole">static</code> variable. There is only <em>one</em>. If a function that you call in the loop uses <code class="whole">strtok</code> itself, both get mixed up.</li>
+</ol>
+<p>For quick experiments with your own texts, it is fine. For data, a function without these surprises is better. With <code class="whole">strchr</code>, it is short:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">next-field.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* Copies the next field from *position to field, and moves *position behind it.</span>
+</span><span class="ln" data-n="6"><span class="t-com">   Hands back false if there is no field left. Fields that are too long are cut. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">bool</span> <span class="t-fn">next_field</span>(<span class="t-key">const</span> <span class="t-key">char</span> **position, <span class="t-key">char</span> separator, <span class="t-key">char</span> *field, size_t size)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">const</span> <span class="t-key">char</span> *start = *position;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (start == NULL) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">const</span> <span class="t-key">char</span> *end = <span class="t-fn">strchr</span>(start, separator);
+</span><span class="ln" data-n="16">    size_t length = end != NULL ? (size_t)(end - start) : <span class="t-fn">strlen</span>(start);
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-fn">snprintf</span>(field, size, <span class="t-str">&quot;%.*s&quot;</span>, (<span class="t-key">int</span>)length, start);
+</span><span class="ln" data-n="19">    *position = end != NULL ? end + <span class="t-num">1</span> : NULL;
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">const</span> <span class="t-key">char</span> *line = <span class="t-str">&quot;red;green;;blue&quot;</span>;
+</span><span class="ln" data-n="26">    <span class="t-key">const</span> <span class="t-key">char</span> *position = line;
+</span><span class="ln" data-n="27">    <span class="t-key">char</span> field[<span class="t-num">10</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">while</span> (<span class="t-fn">next_field</span>(&amp;position, <span class="t-str">&#x27;;&#x27;</span>, field, <span class="t-key">sizeof</span> field)) {
+</span><span class="ln" data-n="30">        <span class="t-fn">printf</span>(<span class="t-str">&quot;[%s]\n&quot;</span>, field);
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;line is still: [%s]\n&quot;</span>, line);
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic next-field.c -o next-field</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic next-field.c -o next-field">Copy</button></div><div class="cmd"><code>./next-field</code><button type="button" class="copy" data-copy="./next-field">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>[red]
+[green]
+[]
+[blue]
+line is still: [red;green;;blue]</samp></pre></figure></div></div></div>
+<p>The text stays as it is, the empty field is there, and the place where one has arrived belongs to the <em>caller</em>. So two lines can be split at the same time.</p>
+
+<figure class="diagram flow" role="img" aria-label="How do I take a line apart? Is the format fixed, with a known number of values? Then sscanf. If the number of fields is open, a loop with next_field. strtok only for own texts that may be destroyed."><div aria-hidden="true"><div class="flow-row"><span class="node">take a line apart</span><span class="arrow"><b>→</b></span><span class="node ask">fixed number of values?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">sscanf</span></div><div class="flow-row"><span class="node ask">fixed number of values?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">a loop with next_field</span></div></div></figure>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Speaking with a GPS receiver</span></p><p>A GPS module sends its position once per second as a line of text: <code>$GPGGA,123519,4807.038,N,01131.000,E,1,08,...</code>. If the receiver has no satellites yet, most of the fields are <em>empty</em>, so there are several commas next to each other. With <code class="whole">strtok</code>, the ninth field would then suddenly be the third one, and the program would take the height for the longitude. It is a typical mistake, and it appears only when the device is tested in a cellar.</p>
+</section>
+
+<h2 id="not-everything-is-standard-c">Not everything is standard C</h2>
+<p>You will come across further functions in programs from the internet. If you use them with our options, GCC says &quot;implicit declaration&quot;. They exist, but they do not belong to C17:</p>
+<table>
+<thead>
+<tr>
+  <th>Function</th>
+  <th>Does</th>
+  <th>Where it comes from</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">strdup(s)</code></td>
+  <td>makes a copy in new memory (see <span class="soon" title="This chapter is not written yet">Part 7</span>)</td>
+  <td>POSIX, and in the standard since C23</td>
+</tr>
+<tr>
+  <td><code class="whole">strtok_r(s, sep, &amp;state)</code></td>
+  <td><code class="whole">strtok</code> without a hidden memory</td>
+  <td>POSIX</td>
+</tr>
+<tr>
+  <td><code class="whole">strcasecmp(a, b)</code></td>
+  <td>compares, no matter whether capital or small letters</td>
+  <td>POSIX, in <code class="whole">strings.h</code></td>
+</tr>
+<tr>
+  <td><code class="whole">strnlen(s, max)</code></td>
+  <td><code class="whole">strlen</code> with a limit</td>
+  <td>POSIX</td>
+</tr>
+<tr>
+  <td><code class="whole">strsep(&amp;s, sep)</code></td>
+  <td>like <code class="whole">strtok</code>, but with empty fields</td>
+  <td>BSD, glibc</td>
+</tr>
+</tbody>
+</table>
+<p><strong>POSIX</strong> is the common standard of Unix systems, so of Linux and macOS. To use these functions, compile with <code class="whole">-std=gnu17</code> in place of <code class="whole">-std=c17</code>. This switches on the additions:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">posix.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;strings.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> line[] = <span class="t-str">&quot;a=1,b=2&quot;</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> *outer = NULL;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">char</span> *pair = <span class="t-fn">strtok_r</span>(line, <span class="t-str">&quot;,&quot;</span>, &amp;outer); pair != NULL; pair = <span class="t-fn">strtok_r</span>(NULL, <span class="t-str">&quot;,&quot;</span>, &amp;outer)) {
+</span><span class="ln" data-n="11">        <span class="t-key">char</span> *inner = NULL;
+</span><span class="ln" data-n="12">        <span class="t-key">const</span> <span class="t-key">char</span> *name = <span class="t-fn">strtok_r</span>(pair, <span class="t-str">&quot;=&quot;</span>, &amp;inner);
+</span><span class="ln" data-n="13">        <span class="t-key">const</span> <span class="t-key">char</span> *value = <span class="t-fn">strtok_r</span>(NULL, <span class="t-str">&quot;=&quot;</span>, &amp;inner);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s is %s\n&quot;</span>, name, value);
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">strcasecmp</span>(<span class="t-str">&quot;Yes&quot;</span>, <span class="t-str">&quot;YES&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic posix.c -o posix</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic posix.c -o posix">Copy</button></div><div class="cmd"><code>./posix</code><button type="button" class="copy" data-copy="./posix">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a is 1
+b is 2
+1</samp></pre></figure></div></div></div>
+<p>Two splits, one inside the other: with <code class="whole">strtok</code>, this would not work. But remember that your program then no longer runs everywhere. On Windows with Microsoft's compiler, these functions are missing or have other names.</p>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Writing into the text that one is reading</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">self.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">char</span> line[<span class="t-num">32</span>] = <span class="t-str">&quot;abc&quot;</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-fn">snprintf</span>(line, <span class="t-key">sizeof</span> line, <span class="t-str">&quot;%s-%s&quot;</span>, line, <span class="t-str">&quot;def&quot;</span>);
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;done\n&quot;</span>);
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> line[<span class="t-num">0</span>] == <span class="t-str">&#x27;x&#x27;</span>;    <span class="t-com">/* only so that line is used */</span>
+</span><span class="ln" data-n="10">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic self.c -o self</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic self.c -o self">Copy</button></div><div class="cmd"><code>./self</code><button type="button" class="copy" data-copy="./self">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>self.c: In function ‘main’:
+self.c:7:37: warning: ‘%s’ directive output may be truncated writing 3 bytes into a region of size between 0 and 31 [-Wformat-truncation=]
+    7 |     snprintf(line, sizeof line, &quot;%s-%s&quot;, line, &quot;def&quot;);
+      |                                     ^~         ~~~~~
+self.c:7:5: note: ‘snprintf’ output between 5 and 36 bytes into a destination of size 32
+    7 |     snprintf(line, sizeof line, &quot;%s-%s&quot;, line, &quot;def&quot;);
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+self.c:7:5: warning: ‘snprintf’ argument 4 overlaps destination object ‘line’ [-Wrestrict]
+self.c:5:10: note: destination object referenced by ‘restrict’-qualified argument 1 was declared here
+    5 |     char line[32] = &quot;abc&quot;;
+      |          ^~~~</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> a warning about overlapping. What is in <code class="whole">line</code> afterwards depends on the library.</p>
+<p><strong>Why:</strong> <code class="whole">snprintf</code> begins to write while it still has to read. Source and target overlap, and the behaviour is undefined.</p>
+<p><strong>Fixed:</strong> append from the end: <code>snprintf(line + used, sizeof line - used, &quot;-%s&quot;, &quot;def&quot;);</code></p>
+<p><strong>How to avoid it:</strong> the target must not appear among the arguments.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">strtok with a literal</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">literal.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> *line = <span class="t-str">&quot;red;green&quot;</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;start\n&quot;</span>);
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">strtok</span>(line, <span class="t-str">&quot;;&quot;</span>));
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic literal.c -o literal</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic literal.c -o literal">Copy</button></div><div class="cmd"><code>./literal</code><button type="button" class="copy" data-copy="./literal">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status SIGSEGV)</span></figcaption><pre tabindex="0"><samp>start</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> a crash.</p>
+<p><strong>Why:</strong> <code class="whole">strtok</code> wants to put an end mark into the text, and the text is read-only.</p>
+<p><strong>Fixed:</strong> <code>char line[] = &quot;red;green&quot;;</code>, or a function that does not change the text.</p>
+<p><strong>How to avoid it:</strong> a parameter <code class="whole">char *</code> without <code class="whole">const</code> in a manual means: &quot;I will change this.&quot;</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>Not checking the result of <code class="whole">sscanf</code>.</strong> Then you calculate with the old values.</li>
+<li><strong><code class="whole">printf(text)</code> with a text from outside.</strong> If there is a <code class="whole">%</code> in it, <code class="whole">printf</code> takes it for a format. Always write <code class="whole">printf(&quot;%s&quot;, text)</code>. The same goes for <code class="whole">snprintf</code>.</li>
+<li><strong><code class="whole">%d</code> for the size.</strong> <code class="whole">snprintf</code> hands back an <code class="whole">int</code>, and <code class="whole">sizeof</code> is a <code class="whole">size_t</code>. First check for a negative value, then convert.</li>
+<li><strong>Expecting <code class="whole">strtok</code> to find words such as <code class="whole">&quot;and&quot;</code>.</strong> The second argument is a <em>set</em> of single characters, and not a text.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Can I find out how long a text will become, without writing it?</strong> Yes: <code>int n = snprintf(NULL, 0, format, ...);</code>. With the size 0, nothing is written, and the address may be <code class="whole">NULL</code>. This is useful together with dynamic memory.</p>
+<p><strong>Is there a function that turns an <code class="whole">int</code> into a text?</strong> Not in the standard. <code class="whole">itoa</code> exists only in some libraries. <code>snprintf(s, sizeof s, &quot;%d&quot;, n)</code> is the usual way.</p>
+<p><strong>What about commas inside a field, as in <code class="whole">&quot;Smith, John&quot;;42</code>?</strong> Real CSV files have rules for quotation marks. For them, you need a small state machine, or a library.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">First the line, then the content</span></p><p>Separate the two questions &quot;what does the line look like?&quot; and &quot;do the values make sense?&quot;. First take the line apart, and hand back <code class="whole">false</code> if the form is wrong. Then check the ranges. As in <code class="whole">read_time</code>: the format is right for <code class="whole">14:75</code>, but the time is not.</p>
+</section>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">The genes that became dates</span></p><p>A cell of the human body contains genes, and scientists give them short names. One was called SEPT1, and another one MARCH1. If somebody opened a list of genes with the program Excel, it took these texts apart, recognised a pattern, and helpfully turned them into the first of September and the first of March. Nobody had asked for it, and nobody was told.</p>
+<p>In 2016, researchers looked through some thousands of published papers with such lists. In about a fifth of them, they found names that had been damaged in this way. In 2020, the names of 27 human genes were officially changed. MARCH1 is now called MARCHF1.</p>
+<p>Who takes texts apart makes guesses. A good program says so, and it reports what it could not recognise with certainty, in place of silently making something out of it.</p>
+</section>
+
+<details class="tier tier-expert"><summary><h2 id="annex-k-and-microsoft-s-functions">Annex K and Microsoft's functions</h2><span class="tag">Expert</span></summary>
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">strcpy_s and friends</span></p><p>If you use <code class="whole">strcpy</code> with Microsoft's compiler, you get a warning: use <code class="whole">strcpy_s</code> instead. With GCC on Linux, on the other hand, this function does not exist. How is that possible?</p>
+<p>Microsoft wrote new versions of many functions, with a parameter for the size and with an error handler. In 2011, they came into the C standard as an <em>optional</em> part, Annex K. But hardly anybody took it up. glibc has decided against it, and Microsoft's own versions differ from the text of the standard in details, because they are older. In 2015, two experts summarised the experience in a paper for the committee, and recommended removing the annex. The committee could not agree. So it is still there, and hardly anywhere can you rely on it.</p>
+<p>For portable programs, the answer is <code class="whole">snprintf</code>. It is in the standard since C99, and it exists everywhere.</p>
+</section>
+<p>More details:</p>
+<ul>
+<li>With <code class="whole">%n</code>, <code class="whole">snprintf</code> and <code class="whole">printf</code> <em>write</em> the number of characters so far into a variable. Together with a format from outside, attackers can use it to change memory. Some systems switch it off.</li>
+<li>The precision in <code class="whole">%.*s</code> is an <code class="whole">int</code>. For lengths above <code class="whole">INT_MAX</code>, that does not work.</li>
+<li><code class="whole">sscanf</code> calls <code class="whole">strlen</code> on the whole text in many libraries. If you read a long text piece by piece with it, you get the problem of <a href="06-10-string-functions.html">GTA Online</a>.</li>
+<li>For <code class="whole">strtok</code>, it is unspecified whether other library functions call it. In practice, they do not.</li>
+<li>With <code class="whole">-Wformat=2</code>, GCC warns about formats that are not literals.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/06-12/</code>, and check them from there with
+<code>python3 ../../tools/try.py 06-12 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>What does this program print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">char</span> word[<span class="t-num">8</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> a = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> b = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> count = <span class="t-fn">sscanf</span>(<span class="t-str">&quot;12-34 apples&quot;</span>, <span class="t-str">&quot;%d-%d %7s&quot;</span>, &amp;a, &amp;b, word);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %s\n&quot;</span>, count, a + b, word);
+</span><span class="ln" data-n="11">    count = <span class="t-fn">sscanf</span>(<span class="t-str">&quot;56 pears&quot;</span>, <span class="t-str">&quot;%d-%d&quot;</span>, &amp;a, &amp;b);
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d\n&quot;</span>, count, a, b);
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3 46 apples
+1 56 34</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>, and change only the <em>text</em> in the second <code class="whole">sscanf</code>, so that the second line is <code class="whole">2 56 -7</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>In the second call, only the first value could be read. What does <code class="whole">b</code> contain then?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The minus sign in the format is read first. Then comes <code class="whole">%d</code>, and this may read a sign of its own.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">char</span> word[<span class="t-num">8</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> a = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> b = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> count = <span class="t-fn">sscanf</span>(<span class="t-str">&quot;12-34 apples&quot;</span>, <span class="t-str">&quot;%d-%d %7s&quot;</span>, &amp;a, &amp;b, word);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %s\n&quot;</span>, count, a + b, word);
+</span><span class="ln" data-n="11">    count = <span class="t-fn">sscanf</span>(<span class="t-str">&quot;56--7 pears&quot;</span>, <span class="t-str">&quot;%d-%d&quot;</span>, &amp;a, &amp;b);
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d\n&quot;</span>, count, a, b);
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3 46 apples
+2 56 -7</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/06-12/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 06-12 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 06-12 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="06-12#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the amount of money</span></h3><p><code class="whole">format_money</code> should write an amount in cents as a text such as <code class="whole">12.05</code>, with a minus sign for debts, and hand back whether it fitted. Save the program as <code class="whole">ex2.c</code>, and complete the function.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">bool</span> <span class="t-fn">format_money</span>(<span class="t-key">char</span> *to, size_t size, <span class="t-key">long</span> cents)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">char</span> s[<span class="t-num">8</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-fn">assert</span>(<span class="t-fn">format_money</span>(s, <span class="t-key">sizeof</span> s, <span class="t-num">1205</span>) &amp;&amp; <span class="t-fn">strcmp</span>(s, <span class="t-str">&quot;12.05&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">assert</span>(<span class="t-fn">format_money</span>(s, <span class="t-key">sizeof</span> s, <span class="t-num">7</span>) &amp;&amp; <span class="t-fn">strcmp</span>(s, <span class="t-str">&quot;0.07&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">assert</span>(<span class="t-fn">format_money</span>(s, <span class="t-key">sizeof</span> s, -<span class="t-num">50</span>) &amp;&amp; <span class="t-fn">strcmp</span>(s, <span class="t-str">&quot;-0.50&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">assert</span>(<span class="t-fn">format_money</span>(s, <span class="t-key">sizeof</span> s, <span class="t-num">999999</span>) &amp;&amp; <span class="t-fn">strcmp</span>(s, <span class="t-str">&quot;9999.99&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">assert</span>(!<span class="t-fn">format_money</span>(s, <span class="t-key">sizeof</span> s, <span class="t-num">1000000</span>));
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Which format prints 5 as <code class="whole">05</code>? And what do <code class="whole">-50 / 100</code> and <code class="whole">-50 % 100</code> give?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Handle the sign separately: print <code class="whole">&quot;-&quot;</code> or <code class="whole">&quot;&quot;</code> with <code class="whole">%s</code>, and go on with the positive amount.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">bool</span> <span class="t-fn">format_money</span>(<span class="t-key">char</span> *to, size_t size, <span class="t-key">long</span> cents)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">const</span> <span class="t-key">char</span> *sign = cents &lt; <span class="t-num">0</span> ? <span class="t-str">&quot;-&quot;</span> : <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">long</span> amount = cents &lt; <span class="t-num">0</span> ? -cents : cents;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> needed = <span class="t-fn">snprintf</span>(to, size, <span class="t-str">&quot;%s%ld.%02ld&quot;</span>, sign, amount / <span class="t-num">100</span>, amount % <span class="t-num">100</span>);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> needed &gt;= <span class="t-num">0</span> &amp;&amp; (size_t)needed &lt; size;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">char</span> s[<span class="t-num">8</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-fn">assert</span>(<span class="t-fn">format_money</span>(s, <span class="t-key">sizeof</span> s, <span class="t-num">1205</span>) &amp;&amp; <span class="t-fn">strcmp</span>(s, <span class="t-str">&quot;12.05&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">assert</span>(<span class="t-fn">format_money</span>(s, <span class="t-key">sizeof</span> s, <span class="t-num">7</span>) &amp;&amp; <span class="t-fn">strcmp</span>(s, <span class="t-str">&quot;0.07&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">assert</span>(<span class="t-fn">format_money</span>(s, <span class="t-key">sizeof</span> s, -<span class="t-num">50</span>) &amp;&amp; <span class="t-fn">strcmp</span>(s, <span class="t-str">&quot;-0.50&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="22">    <span class="t-fn">assert</span>(<span class="t-fn">format_money</span>(s, <span class="t-key">sizeof</span> s, <span class="t-num">999999</span>) &amp;&amp; <span class="t-fn">strcmp</span>(s, <span class="t-str">&quot;9999.99&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="23">    <span class="t-fn">assert</span>(!<span class="t-fn">format_money</span>(s, <span class="t-key">sizeof</span> s, <span class="t-num">1000000</span>));
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>All tests passed.</samp></pre></figure></div></div></div>
+<p>(For <code class="whole">LONG_MIN</code>, <code class="whole">-cents</code> would overflow. Nobody has that many debts, but in a library function, you would have to think of it.)</p>
+</details><p>Save your program as <code>my-work/06-12/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 06-12 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 06-12 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="06-12#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the settings</span></h3><p>The program reads lines such as <code class="whole">volume=7</code> and should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">volume -&gt; 7
+</span><span class="ln" data-n="2">light -&gt; 120
+</span><span class="ln" data-n="3">bad line: colour
+</span><span class="ln" data-n="4">bad line: speed=fast
+</span></code></pre></figure>
+<p>There are four mistakes. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">char</span> *lines[] = {<span class="t-str">&quot;volume=7&quot;</span>, <span class="t-str">&quot;light=120&quot;</span>, <span class="t-str">&quot;colour&quot;</span>, <span class="t-str">&quot;speed=fast&quot;</span>};
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> name[<span class="t-num">8</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="10">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(lines[i], <span class="t-str">&quot;%8[=]=%d&quot;</span>, name, value)) {
+</span><span class="ln" data-n="11">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s -&gt; %d\n&quot;</span>, name, value);
+</span><span class="ln" data-n="12">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="13">            <span class="t-fn">printf</span>(<span class="t-str">&quot;bad line: %s\n&quot;</span>, lines[i]);
+</span><span class="ln" data-n="14">        }
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>GCC finds one of them. For another one, read the set in the square brackets aloud: which characters should be read?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>What does <code class="whole">sscanf</code> hand back if only the name could be read? And how many letters fit into <code class="whole">name</code>?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">char</span> *lines[] = {<span class="t-str">&quot;volume=7&quot;</span>, <span class="t-str">&quot;light=120&quot;</span>, <span class="t-str">&quot;colour&quot;</span>, <span class="t-str">&quot;speed=fast&quot;</span>};
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> name[<span class="t-num">8</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="10">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(lines[i], <span class="t-str">&quot;%7[^=]=%d&quot;</span>, name, &amp;value) == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="11">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s -&gt; %d\n&quot;</span>, name, value);
+</span><span class="ln" data-n="12">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="13">            <span class="t-fn">printf</span>(<span class="t-str">&quot;bad line: %s\n&quot;</span>, lines[i]);
+</span><span class="ln" data-n="14">        }
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>volume -&gt; 7
+light -&gt; 120
+bad line: colour
+bad line: speed=fast</samp></pre></figure></div></div></div>
+<p>The four: the limit 8, the missing <code class="whole">^</code>, the missing <code class="whole">&amp;</code>, and the comparison with 2.</p>
+</details><p>Save your program as <code>my-work/06-12/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 06-12 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 06-12 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="06-12#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>A sensor writes lines with any number of measurements, separated by commas. A field may be empty, if a measurement has failed. Write a program <code class="whole">ex4.c</code> with a function</p>
+<p><code>int average_line(const char *line, double *average)</code></p>
+<p>It hands back how many <em>valid</em> numbers were in the line, and stores their average. A field is valid if it contains a number and nothing else. If there is none, the average is not changed.</p>
+<p>Test it with <code class="whole">&quot;1.5,2.5,,4.0&quot;</code>, <code class="whole">&quot;,,&quot;</code>, <code class="whole">&quot;&quot;</code>, <code class="whole">&quot;7&quot;</code> and <code class="whole">&quot;1,x,3,4z&quot;</code>, and print for each line the number, and behind it the average with two digits, if there is one:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">3 2.67
+</span><span class="ln" data-n="2">0
+</span><span class="ln" data-n="3">0
+</span><span class="ln" data-n="4">1 7.00
+</span><span class="ln" data-n="5">2 2.00
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>Take <code class="whole">next_field</code> from this chapter. For each field, <code>sscanf(field, &quot;%lf%c&quot;, &amp;value, &amp;extra) == 1</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The function with <code class="whole">&quot;%lf%c&quot;</code> hands back 2 if there is still something behind the number, and for an empty field, it hands back <code class="whole">EOF</code>, so -1.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">bool</span> <span class="t-fn">next_field</span>(<span class="t-key">const</span> <span class="t-key">char</span> **position, <span class="t-key">char</span> separator, <span class="t-key">char</span> *field, size_t size)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">char</span> *start = *position;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (start == NULL) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">const</span> <span class="t-key">char</span> *end = <span class="t-fn">strchr</span>(start, separator);
+</span><span class="ln" data-n="14">    size_t length = end != NULL ? (size_t)(end - start) : <span class="t-fn">strlen</span>(start);
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-fn">snprintf</span>(field, size, <span class="t-str">&quot;%.*s&quot;</span>, (<span class="t-key">int</span>)length, start);
+</span><span class="ln" data-n="17">    *position = end != NULL ? end + <span class="t-num">1</span> : NULL;
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">average_line</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line, <span class="t-key">double</span> *average)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">char</span> field[<span class="t-num">32</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="24">    <span class="t-key">double</span> total = <span class="t-num">0.0</span>;
+</span><span class="ln" data-n="25">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-key">while</span> (<span class="t-fn">next_field</span>(&amp;line, <span class="t-str">&#x27;,&#x27;</span>, field, <span class="t-key">sizeof</span> field)) {
+</span><span class="ln" data-n="28">        <span class="t-key">double</span> value = <span class="t-num">0.0</span>;
+</span><span class="ln" data-n="29">        <span class="t-key">char</span> extra = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(field, <span class="t-str">&quot;%lf%c&quot;</span>, &amp;value, &amp;extra) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="32">            total += value;
+</span><span class="ln" data-n="33">            count++;
+</span><span class="ln" data-n="34">        }
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-key">if</span> (count &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="37">        *average = total / count;
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> count;
+</span><span class="ln" data-n="40">}
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="43">{
+</span><span class="ln" data-n="44">    <span class="t-key">const</span> <span class="t-key">char</span> *lines[] = {<span class="t-str">&quot;1.5,2.5,,4.0&quot;</span>, <span class="t-str">&quot;,,&quot;</span>, <span class="t-str">&quot;&quot;</span>, <span class="t-str">&quot;7&quot;</span>, <span class="t-str">&quot;1,x,3,4z&quot;</span>};
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> lines / <span class="t-key">sizeof</span> lines[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="47">        <span class="t-key">double</span> average = <span class="t-num">0.0</span>;
+</span><span class="ln" data-n="48">        <span class="t-key">int</span> count = <span class="t-fn">average_line</span>(lines[i], &amp;average);
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">        <span class="t-key">if</span> (count &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="51">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %.2f\n&quot;</span>, count, average);
+</span><span class="ln" data-n="52">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="53">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, count);
+</span><span class="ln" data-n="54">        }
+</span><span class="ln" data-n="55">    }
+</span><span class="ln" data-n="56">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="57">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3 2.67
+0
+0
+1 7.00
+2 2.00</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/06-12/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 06-12 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 06-12 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="06-12#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A letter from a template</span></h3><p>Write a function</p>
+<p><code>bool fill_in(char *to, size_t size, const char *form, const char *const names[], const char *const values[], size_t count)</code></p>
+<p>The form contains gaps such as <code class="whole">{name}</code>. For each gap, the function looks for the name in the list <code class="whole">names</code>, and puts in the value from the same place in <code class="whole">values</code>. If the name does not exist, the gap stays as it is. If the result does not fit, or if a closing brace is missing, it hands back <code class="whole">false</code>.</p>
+<p>For the form <code>Dear {name}, your order {number} costs {price}. {thanks}</code> with the names <code class="whole">name</code>, <code class="whole">number</code> and <code class="whole">price</code> and the values <code class="whole">Ada</code>, <code class="whole">42</code> and <code class="whole">12.05</code>, it should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">Dear Ada, your order 42 costs 12.05. {thanks}
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>Walk through the form with a pointer. For each character that is not a <code class="whole">{</code>, append this one character. For a <code class="whole">{</code>, look with <code class="whole">strchr</code> for the <code class="whole">}</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For appending, write a helper as in &quot;Building piece by piece&quot;, with <code class="whole">%.*s</code>: <code>append(to, size, &amp;used, text, length)</code>. For comparing the name of the gap with a name in the list, you need the length <em>and</em> <code class="whole">strncmp</code>: both must be equally long.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">append</span>(<span class="t-key">char</span> *to, size_t size, size_t *used, <span class="t-key">const</span> <span class="t-key">char</span> *text, size_t length)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> n = <span class="t-fn">snprintf</span>(to + *used, size - *used, <span class="t-str">&quot;%.*s&quot;</span>, (<span class="t-key">int</span>)length, text);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (n &lt; <span class="t-num">0</span> || (size_t)n &gt;= size - *used) {
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    *used += (size_t)n;
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">find_value</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, size_t length, <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> names[],
+</span><span class="ln" data-n="18">                              <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> values[], size_t count)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (<span class="t-fn">strlen</span>(names[i]) == length &amp;&amp; <span class="t-fn">strncmp</span>(names[i], name, length) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="22">            <span class="t-key">return</span> values[i];
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">bool</span> <span class="t-fn">fill_in</span>(<span class="t-key">char</span> *to, size_t size, <span class="t-key">const</span> <span class="t-key">char</span> *form,
+</span><span class="ln" data-n="29">             <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> names[], <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> values[], size_t count)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    size_t used = <span class="t-num">0</span>;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-fn">assert</span>(size &gt; <span class="t-num">0</span>);
+</span><span class="ln" data-n="34">    to[<span class="t-num">0</span>] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="35">    <span class="t-key">while</span> (*form != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="36">        <span class="t-key">if</span> (*form != <span class="t-str">&#x27;{&#x27;</span>) {
+</span><span class="ln" data-n="37">            <span class="t-key">if</span> (!<span class="t-fn">append</span>(to, size, &amp;used, form, <span class="t-num">1</span>)) {
+</span><span class="ln" data-n="38">                <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="39">            }
+</span><span class="ln" data-n="40">            form++;
+</span><span class="ln" data-n="41">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="42">        }
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">        <span class="t-key">const</span> <span class="t-key">char</span> *end = <span class="t-fn">strchr</span>(form, <span class="t-str">&#x27;}&#x27;</span>);
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">        <span class="t-key">if</span> (end == NULL) {
+</span><span class="ln" data-n="47">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="48">        }
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">        size_t length = (size_t)(end - form - <span class="t-num">1</span>);
+</span><span class="ln" data-n="51">        <span class="t-key">const</span> <span class="t-key">char</span> *value = <span class="t-fn">find_value</span>(form + <span class="t-num">1</span>, length, names, values, count);
+</span><span class="ln" data-n="52">        <span class="t-key">bool</span> ok = value != NULL ? <span class="t-fn">append</span>(to, size, &amp;used, value, <span class="t-fn">strlen</span>(value))
+</span><span class="ln" data-n="53">                                : <span class="t-fn">append</span>(to, size, &amp;used, form, length + <span class="t-num">2</span>);
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55">        <span class="t-key">if</span> (!ok) {
+</span><span class="ln" data-n="56">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="57">        }
+</span><span class="ln" data-n="58">        form = end + <span class="t-num">1</span>;
+</span><span class="ln" data-n="59">    }
+</span><span class="ln" data-n="60">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="61">}
+</span><span class="ln" data-n="62"> 
+</span><span class="ln" data-n="63"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="64">{
+</span><span class="ln" data-n="65">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> names[] = {<span class="t-str">&quot;name&quot;</span>, <span class="t-str">&quot;number&quot;</span>, <span class="t-str">&quot;price&quot;</span>};
+</span><span class="ln" data-n="66">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> values[] = {<span class="t-str">&quot;Ada&quot;</span>, <span class="t-str">&quot;42&quot;</span>, <span class="t-str">&quot;12.05&quot;</span>};
+</span><span class="ln" data-n="67">    <span class="t-key">char</span> letter[<span class="t-num">80</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="68">    <span class="t-key">char</span> small[<span class="t-num">4</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="69"> 
+</span><span class="ln" data-n="70">    <span class="t-fn">assert</span>(<span class="t-fn">fill_in</span>(small, <span class="t-key">sizeof</span> small, <span class="t-str">&quot;{name}&quot;</span>, names, values, <span class="t-num">3</span>));
+</span><span class="ln" data-n="71">    <span class="t-fn">assert</span>(<span class="t-fn">strcmp</span>(small, <span class="t-str">&quot;Ada&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="72">    <span class="t-fn">assert</span>(!<span class="t-fn">fill_in</span>(small, <span class="t-key">sizeof</span> small, <span class="t-str">&quot;{name}!&quot;</span>, names, values, <span class="t-num">3</span>));
+</span><span class="ln" data-n="73">    <span class="t-fn">assert</span>(!<span class="t-fn">fill_in</span>(letter, <span class="t-key">sizeof</span> letter, <span class="t-str">&quot;{name&quot;</span>, names, values, <span class="t-num">3</span>));
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75">    <span class="t-key">if</span> (<span class="t-fn">fill_in</span>(letter, <span class="t-key">sizeof</span> letter, <span class="t-str">&quot;Dear {name}, your order {number} costs {price}. {thanks}&quot;</span>,
+</span><span class="ln" data-n="76">                names, values, <span class="t-num">3</span>)) {
+</span><span class="ln" data-n="77">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, letter);
+</span><span class="ln" data-n="78">    }
+</span><span class="ln" data-n="79">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="80">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Dear Ada, your order 42 costs 12.05. {thanks}</samp></pre></figure></div></div></div>
+<p>Something like this stands behind every automatic letter and behind many web pages.</p>
+</details><p>Save your program as <code>my-work/06-12/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 06-12 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 06-12 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="06-12#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>How do you find out whether <code class="whole">snprintf</code> had to cut something off?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The result is negative</span><span class="fb" hidden>This is only for errors in the conversion.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>There is no end mark</span><span class="fb" hidden><code class="whole">snprintf</code> always sets one, if the size is above 0.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>The result is not smaller than the size of the array</span><span class="fb" hidden>Yes. It is the length that would have been needed.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The end mark needs a place, too. That is why &quot;equal&quot; also means &quot;cut off&quot;.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>sscanf(&quot;10,abc&quot;, &quot;%d,%d&quot;, &amp;a, &amp;b)</code> hands back 1. What does that mean?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>Only <code class="whole">a</code> has a new value</span><span class="fb" hidden>Yes. <code class="whole">abc</code> is not a number, so reading stopped there.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The text is right</span><span class="fb" hidden>Then it would be 2.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Nothing was read</span><span class="fb" hidden>Then it would be 0.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The result counts the values that were really stored.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which surprise does <code class="whole">strtok</code> <em>not</em> have?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q5"> <span>It writes beyond the end of the text</span><span class="fb" hidden>Yes, it does not do this one. It only replaces separators.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It changes the text</span><span class="fb" hidden>It does that: it puts in end marks.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It skips empty fields</span><span class="fb" hidden>It does that, too.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The third real surprise is its hidden memory.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>GCC says &quot;implicit declaration of function 'strdup'&quot;. What is the reason?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q6"> <span>The function does not belong to C17, and with <code class="whole">-std=c17</code>, the headers hide it</span><span class="fb" hidden>Yes. With <code class="whole">-std=gnu17</code>, it is visible.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">string.h</code> is missing in any case</span><span class="fb" hidden>It may be there, and the message comes nevertheless.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The function does not exist on Linux</span><span class="fb" hidden>It exists, as a part of POSIX.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">-std=c17</code> shows only what is in the standard.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li><code class="whole">snprintf</code> writes with a limit and always sets an end mark. If the result is not smaller than the size, something is missing.</li>
+<li><code class="whole">sscanf</code> reads fixed formats from a text. Compare the result with the number of values that you expect.</li>
+<li><code class="whole">strtok</code> changes the text, swallows empty fields and has a hidden memory. For data, use a function of your own.</li>
+<li>Never use a text from outside as a format.</li>
+<li>Functions such as <code class="whole">strdup</code> and <code class="whole">strcasecmp</code> come from POSIX. For them, <code class="whole">-std=gnu17</code>.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>number to text</td>
+  <td><code>snprintf(s, sizeof s, &quot;%d&quot;, n)</code></td>
+</tr>
+<tr>
+  <td>append</td>
+  <td><code>snprintf(s + used, sizeof s - used, ...)</code></td>
+</tr>
+<tr>
+  <td>read up to a <code class="whole">;</code></td>
+  <td><code class="whole">%15[^;]</code> for an array with 16 places</td>
+</tr>
+<tr>
+  <td>nothing may follow</td>
+  <td><code>sscanf(s, &quot;%d%c&quot;, &amp;n, &amp;extra) == 1</code></td>
+</tr>
+<tr>
+  <td>length without writing</td>
+  <td><code>snprintf(NULL, 0, format, ...)</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>One piece is still missing: a function that reads a number from the user and <em>never</em> fails, whatever is typed: letters, nothing, a number with 40 digits, a cat on the keyboard. You will build it in the next chapter, and after that, you will never have to use <code class="whole">scanf</code> again for user input.</p>
+
+<label class="tick read"><input type="checkbox" data-read="06-12-building-and-splitting-strings"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="06-11-memory-functions.html"><small>Previous</small>Memory functions</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

@@ -82,6 +82,8 @@ equal: 1
 ==========
 ```
 
+`memchr` works like `strchr`, only with a number of bytes in place of an end mark: `memchr(data, 0, n)` finds the first 0 in `n` bytes.
+
 With `memcpy`, you copy a whole array in one line, and with the size of the *target* as the number, you can never write too far. (But make sure that the source is at least as large.)
 
 `memset` with a character is a quick way to draw a line. It does *not* set an end mark. That is your job.
@@ -117,6 +119,8 @@ int main(void)
 99 1 2 3 4 5
 ```
 
+Here is how it works, with a smaller array of four elements, of which three are moved:
+
 ```memory-diagram title="Moving three elements to the right"
 # Before
 [main]
@@ -144,7 +148,7 @@ a[2] | 1008 | 2
 a[3] | 1012 | 3
 ```
 
-What happens if you use `memcpy` with areas that overlap? The behaviour is undefined. The dangerous thing is that, on many computers, it works. AddressSanitizer notices it:
+What happens if you use `memcpy` with areas that overlap? The behaviour is undefined. The dangerous thing is that, on many computers, it works. AddressSanitizer notices it. It shows the two areas, each with its first address and the address behind its end, and says that they overlap:
 
 ```c file=overlap.c broken
 #include <stdio.h>
@@ -212,7 +216,7 @@ int main(void)
 1010101
 ```
 
-The value should be 1. It became 16843009. In hex, you see why: each of the four bytes contains a 1.
+The value should be 1. It became 16843009. In hex, you see why. With its leading zero, it is `01 01 01 01`: each of the four bytes contains a 1.
 
 So use `memset` for:
 
@@ -221,7 +225,7 @@ So use `memset` for:
 
 For everything else, write a loop.
 
-And there is a second trap: the order of the arguments. `memset(list, 0, sizeof list)`: *where, what, how much*. If you exchange the last two, 0 bytes are set. Nothing happens. GCC warns, but only if there is a constant 0 at the end.
+And there is a second trap: the order of the arguments. `memset(list, 0, sizeof list)`: *where, what, how much*. If you exchange the last two, 0 bytes are set. Nothing happens. With `memset(line, 40, '-')`, on the other hand, 45 bytes get the value 40, because `'-'` is the number 45. GCC warns only in the first case, when the number of bytes is a constant 0.
 
 For a *new* array, by the way, you do not need `memset` at all: `int list[100] = {0};` does the same and cannot be written wrongly.
 
@@ -410,7 +414,7 @@ If you break the promise, for example with `add_to_all(3, a, &a[0])`, the behavi
 - `memccpy(to, from, c, n)` copies until the byte `c` has been copied, at most `n` bytes, and hands back the address behind it. It has been part of standard C since C23, and with it, one can build a good function for copying strings.
 - `memcmp` compares as `unsigned char`. How long it takes depends on where the first difference is. So it is not suitable for passwords and signatures, for the reason that you know from [Strings by hand](05-06-strings-by-hand.md).
 - A program that runs without an operating system may do without the standard library. But even there, GCC may generate calls to `memcpy`, `memmove`, `memset` and `memcmp` by itself. So these four must always exist. You will notice that in Part 16.
-- A structure may contain gaps between its members, and their bytes have no defined value. So two equal structures can be different for `memcmp`. More about it in [Struct layout](08-06-struct-layout.md).
+- For structures, which you will meet in Part 8, `memcmp` is not suitable either, because there can be unused bytes in them. More about it in [Struct layout](08-06-struct-layout.md).
 
 ## Exercises [Core]
 

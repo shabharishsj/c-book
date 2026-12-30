@@ -239,10 +239,10 @@ Before finishing a chapter, check its text against its lines here and update the
 06-10 | reviewed | string functions: strlen, strcmp, strcpy, strcat, strchr, strstr
 06-10 | reviewed | strncpy trap
 06-10 | reviewed | ctype first look
-06-11 | todo | memcpy vs memmove
-06-11 | todo | memset
-06-11 | todo | memcmp
-06-11 | todo | first look at restrict
+06-11 | reviewed | memcpy vs memmove
+06-11 | reviewed | memset
+06-11 | reviewed | memcmp
+06-11 | reviewed | first look at restrict
 06-12 | todo | sprintf vs snprintf
 06-12 | todo | sscanf
 06-12 | todo | strtok hazards
