@@ -1,6 +1,6 @@
 # Dynamic memory
 
-A program should turn a list of numbers round. The user says how many there will be. Until now, you had to write `int numbers[100]` and hope. With 5 numbers, 95 places are wasted, and with 101, it does not work at all. Here is the solution:
+A program should print a list of numbers in reverse order. The user says how many there will be. Until now, you had to write `int numbers[100]` and hope. With 5 numbers, 95 places are wasted, and with 101, it does not work at all. Here is the solution:
 
 ```c file=reverse.c input="4\n10 20 30 40\n"
 #include <stdio.h>
@@ -43,7 +43,7 @@ How many? 4
 40 30 20 10
 ```
 
-Two functions are new here. `malloc` asks for memory: "I need so many bytes." And `free` gives it back. That is nearly the whole vocabulary. What is difficult is not the two calls, but the discipline between them.
+(The limit of 1,000,000 is there so that nobody can ask for absurdly much by a typing mistake.) Two functions are new here. `malloc` asks for memory: "I need so many bytes." And `free` gives it back. That is nearly the whole vocabulary. The two calls are easy. What is difficult is to follow a few strict rules everywhere in between.
 
 ::: goals
 - Ask for memory with `malloc` and `calloc`, and check whether it worked
@@ -127,13 +127,13 @@ int main(void)
 0 0 1 0 0
 ```
 
-`calloc(number, size)` gets two arguments, the number of elements and the size of one of them. It sets all bytes to 0. And it has a second advantage: it checks whether the multiplication overflows. (That is a topic of [the next chapter](07-03-growing-memory-safely.md).)
+`calloc(number, size)` gets two arguments, the number of elements and the size of one of them. It sets all bytes to 0. And it has a second advantage. With `malloc(n * size)`, *you* multiply, and with a gigantic `n`, the result does not fit into a `size_t`. Then it starts again at 0, and you get far too little memory without noticing it. `calloc` multiplies itself, sees that the result does not fit, and hands back `NULL`. (More about it in [the next chapter](07-03-growing-memory-safely.md).)
 
 | | `malloc(n * size)` | `calloc(n, size)` |
 |---|---|---|
 | content | anything | all bytes 0 |
 | overflow of the multiplication | is not noticed | gives `NULL` |
-| good for | memory that you fill at once anyway | counters, tables, structures |
+| good for | memory that you fill at once anyway | counters, tables |
 
 If you are not sure, take `calloc`.
 
@@ -185,7 +185,7 @@ The memory belongs to the heap -> You call `malloc` -> It is yours, but it has n
 | yours, without a value (after `malloc`) | **no** | yes | yes |
 | yours, with a value (after `calloc`, or after writing) | yes | yes | yes |
 
-The tools know these states, too. AddressSanitizer reports an access in the first one. Valgrind also reports reading in the second one. Its words for it are a little difficult: "Conditional jump depends on uninitialised value" means that the program makes a decision with a value that nobody has ever written:
+The tools know these states, too. AddressSanitizer reports an access in the first one. For the second one, there is Valgrind, which you know from [Find your crash](05-01-find-your-crash.md). (Compile with `-g`, but *without* the sanitizers, and then type `valgrind ./prog`.) It allows that a value without a meaning is copied, and it reports it as soon as the program uses it for a decision or prints it. The report is called "Conditional jump depends on uninitialised value". Behind it stands the line. And under it, you see that GCC suspects the mistake already when compiling. It says "may be used", because it is not always certain:
 
 ```c file=no-value.c broken
 #include <stdio.h>
@@ -298,7 +298,7 @@ WRITE of size 4 at 0x6c5dea1e0018 thread T0
 
 **What you see:** perhaps nothing, perhaps a crash much later in a completely different place.
 
-**Why:** 10 bytes are only two and a half `int`s. The rest is written into the memory of others, often into the notes of the heap itself.
+**Why:** 10 bytes are only two and a half `int`s. The rest is written into memory that does not belong to you. Often, the heap keeps its own notes there, for example how large each piece is, and then they are destroyed.
 
 **Fixed:** `malloc(10 * sizeof *list)`
 
@@ -343,12 +343,46 @@ int main(void)
 **How to avoid it:** a pointer that you need for `free` is never moved. Declare it as `int *const list`, and the compiler watches over it.
 :::
 
+::: mistake Forgetting free
+```c file=leak.c broken
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void)
+{
+    int *list = malloc(5 * sizeof *list);
+
+    if (list == NULL) {
+        return 1;
+    }
+    list[0] = 1;
+    printf("%d\n", list[0]);
+    return 0;
+}
+```
+
+```output for=leak.c tool=valgrind match="definitely lost: 20 bytes in 1 blocks" lines=12-13
+[...]
+==544== LEAK SUMMARY:
+==544==    definitely lost: 20 bytes in 1 blocks
+[...]
+```
+
+**What you see:** without a tool, nothing at all. Valgrind says at the end that 20 bytes in one block are "definitely lost": nobody has given them back, and no pointer leads to them any more. If everything is right, it says "All heap blocks were freed -- no leaks are possible".
+
+**Why:** there is a `malloc` without a `free`.
+
+**Fixed:** `free(list);` before the `return 0;`
+
+**How to avoid it:** run your program with Valgrind once before you call it finished.
+:::
+
 Some shorter ones:
 
 - **No check for `NULL`.** It works for years, and then it crashes at the customer with little memory.
 - **`malloc(strlen(s))`.** One byte is missing.
 - **`sizeof list` for the size.** `list` is a pointer: 8. There is *no* way to ask a pointer how large its memory is. You have to remember it.
-- **`int *p = (int *)malloc(...)`.** The cast is unnecessary in C. It can even hide the fact that `#include <stdlib.h>` is missing.
+- **`int *p = (int *)malloc(...)`.** The cast is unnecessary in C, because a `void *` turns into every other data pointer by itself. (In C++, it is necessary. That is why you see it so often.)
 
 ::: wondering
 **What happens if I never call `free`?** When the program ends, the system takes everything back. For a short tool, it is therefore not a disaster. For a program that runs for days, the memory fills up more and more. This is called a leak, and it has a place in [Ownership and memory bugs](07-04-ownership-and-memory-bugs.md).
@@ -363,19 +397,19 @@ If you write a `malloc`, write the matching `free` immediately, before you fill 
 :::
 
 ::: bug-story The rover that kept starting again
-On 21 January 2004, the rover *Spirit*, which had landed on Mars less than three weeks before, suddenly stopped answering. For two days, hardly anything came from it. Then the team on Earth understood: the computer started, crashed, started again, crashed again, about once an hour, day and night. The batteries were running down.
+On 21 January 2004, the rover *Spirit*, which had landed on Mars less than three weeks before, suddenly stopped answering. For two days, hardly anything came from it. Then the team on Earth understood: the computer started, crashed, started again, crashed again, about once an hour. It did so at night as well, when it should have been switched off to save power. So the batteries were running down.
 
 The cause was not a broken part:
 
-1. In the permanent memory of the rover, there were thousands of files, many of them still from the flight to Mars.
-2. When the computer started, the software read the list of all files into the working memory. The more files there were, the more memory this list needed.
-3. One day, there was not enough room for it. The request for memory failed.
-4. The program had only one answer to that: start the computer again.
-5. After the start, it read the list of all files. The files were still there, so the memory was too small again. And so on, without an end.
+1. In the permanent memory of the rover (flash, which keeps its content without power), a very large number of files had been created.
+2. When the computer started, the software built up a list of all files in the working memory. For this, it asked for memory from the heap. The more files there were, the more it needed, and there was no limit.
+3. One day, the heap was used up. A request for memory failed.
+4. The system was set in such a way that it then simply stopped the part of the program that had asked. But another part watched over all of them. When it saw that one had stopped, it did the only thing it could: start the computer again.
+5. After the start, the list was built up anew. The files were still there, so the memory was too small again. And so on, without an end.
 
-The engineers managed to start it in a mode that did not touch the files at all. Then they deleted what was not needed. Spirit was supposed to work for 90 days. It worked for more than six years.
+The engineers managed to start it in a mode that did not touch the files at all. Then they deleted what was not needed, and after two weeks, the rover worked normally again. Spirit was supposed to work for 90 days. It worked for more than six years.
 
-What does your program do if there is no memory? "Start again and try the same thing" is an answer that needs to be thought through to the end.
+What does your program do if `malloc` fails? The failure had been noticed here. But the reaction, "start again and try the same thing", could not help, because nothing was different after the start.
 :::
 
 ## Two dimensions on the heap [Deeper]
@@ -410,7 +444,7 @@ int main(void)
 12 23
 ```
 
-One `calloc`, one `free`, and everything lies next to each other. (If you have read the Expert section about sizes that are variables in [Reading declarations](06-07-reading-declarations.md): with `int (*grid)[cols] = calloc(rows, sizeof *grid);`, you can even write `grid[r][c]`.)
+One `calloc`, one `free`, and everything lies next to each other. (But here, you multiply `rows * cols` yourself, and `calloc` cannot check this part. If the numbers come from a user, limit them first.) (If you have read the Expert section about sizes that are variables in [Reading declarations](06-07-reading-declarations.md): with `int (*grid)[cols] = calloc(rows, sizeof *grid);`, you can even write `grid[r][c]`.)
 
 You often see another way: an array of pointers, and for each row a `malloc` of its own. It needs many calls, each of which can fail, and as many `free`s, in the right order. It is worth it only if the rows have different lengths.
 
@@ -419,10 +453,10 @@ You often see another way: an array of pointers, and for each row a `malloc` of 
 - The address from `malloc` is suitable for every normal type, so it is sufficiently [aligned](07-07-alignment.md).
 - Memory from `malloc` has no type of its own. If you write an `int` into it, it counts as an `int` from then on. More in [Strict aliasing](13-04-strict-aliasing.md).
 - `calloc` sets all *bits* to 0. For whole numbers, that is guaranteed to be the number 0. For `double` and for pointers, it is 0.0 and `NULL` on all common systems, but the standard does not promise it.
-- Linux often promises more memory than it has (*overcommit*). Then `malloc` succeeds, and only when you really use the memory, the system may end a process to make room. So on such a system, the check for `NULL` does not catch everything. But for large requests, for limits, and for all other systems, it remains necessary.
+- Linux often promises more memory than it has (*overcommit*). Then `malloc` succeeds, and only when you really use the memory, the system may stop a running program to make room. So on such a system, the check for `NULL` does not catch everything. It remains necessary all the same: a single gigantic request does fail there, too, and other systems do not promise what they do not have.
 - The compiler knows `malloc` and `free`. If a program asks for memory, does nothing important with it and gives it back, GCC may leave out both calls with `-O2`. Then even an impossible request "succeeds". So a test of your error handling must really use the memory.
-- In practice, `p` still contains the old number after `free(p)`. By the text of the standard, though, even looking at this number is no longer allowed. So strictly speaking, not even `if (p == q)` is.
-- C23 has added `free_sized(p, size)`, with which one tells the heap the size as an additional check. It is not yet available everywhere.
+- In practice, `p` still contains the old number after `free(p)`. By the text of the standard, though, even looking at this number is no longer allowed. So strictly speaking, you must not even compare it with another pointer, as in `if (p == q)`.
+- C23 has added `free_sized(p, size)`. You tell the heap how large the piece was. Then it need not look it up, and it can notice if the size does not match its notes. It is not yet available everywhere.
 
 ## Exercises [Core]
 
@@ -587,7 +621,7 @@ Because `free(NULL)` is allowed, the end of `main` is right in all cases, also i
 :::
 
 ::: exercise 3 Repair the squares
-The program should create an array with the first `n` square numbers, print it, and give it back: `0 1 4 9 16`. It has four mistakes. (`free` in the wrong function counts as one.) The sanitizers and Valgrind help. Save it as `ex3.c`.
+The program should create an array with the first `n` square numbers, print it, and give it back: `0 1 4 9 16`. It has four mistakes. (`free` in the wrong function counts as one.) The sanitizers and Valgrind help. (A forgotten `free` shows up as "definitely lost" in Valgrind.) Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -622,7 +656,7 @@ Count: how many bytes are requested, and how many are used?
 :::
 
 ::: hint
-Who should give the memory back: the function that creates it, or the one that uses it last? And what if there is none?
+Who should give the memory back: the function that creates it, or the one that uses it last? And what must happen if `malloc` hands back `NULL`?
 :::
 
 ::: solution
@@ -765,8 +799,8 @@ First the words, and then the list. The other way round, you would have lost the
 :::
 :::
 
-::: challenge 5 The snake of numbers
-Write a function `int *merge_new(const int *a, size_t na, const int *b, size_t nb)`, which merges two sorted lists into a *new* sorted list. (You wrote the merging itself in [Pointer arithmetic](06-03-pointer-arithmetic.md).) If both lists are empty, it hands back `NULL`, and also if there is no memory.
+::: challenge 5 Sorting by merging
+Write a function `int *merge_new(const int *a, size_t na, const int *b, size_t nb)`, which merges two sorted lists into a *new* sorted list. (You wrote the merging itself in [Pointer arithmetic](06-03-pointer-arithmetic.md).) If both lists are empty, it hands back `NULL`, and also if there is no memory. (The caller knows whether the lists were empty, so it can tell the two cases apart.)
 
 With this function, build a sorting method: divide the list into two halves, sort each half (recursively), and merge the results. A list with one element is already sorted.
 
