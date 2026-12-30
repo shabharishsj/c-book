@@ -1,0 +1,1062 @@
+# Flexible members and container_of
+
+A message consists of a length and a text. Look closely at the last member:
+
+```c file=message.c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct message {
+    size_t length;
+    char text[];
+};
+
+int main(void)
+{
+    const char *words = "Come home, dinner is ready.";
+    size_t length = strlen(words);
+    struct message *m = malloc(sizeof *m + length + 1);
+
+    if (m == NULL) {
+        return 1;
+    }
+    m->length = length;
+    memcpy(m->text, words, length + 1);
+    printf("%zu: %s\n", m->length, m->text);
+    printf("sizeof: %zu\n", sizeof *m);
+    free(m);
+    return 0;
+}
+```
+
+```output for=message.c
+27: Come home, dinner is ready.
+sizeof: 8
+```
+
+`char text[];`, an array *without a size*. `sizeof` says that the structure has 8 bytes, so only `length`. And yet, 27 letters are in it.
+
+This is not a trick with an overflow, but a part of the standard. It is the first of two techniques in this chapter. Both have to do with the question of where something lies *relative to something else*, and both are used in the Linux kernel at thousands of places.
+
+::: goals
+- Write a structure whose last member has any length
+- Request the right amount of memory for it
+- Get from a member back to the structure in which it lies
+- Build a list that works with any structure
+:::
+
+## An array of any length at the end [Core]
+
+A **flexible array member** is an array without a size as the last member of a structure. It says: "Here, behind the other members, more elements of this type may follow. How many is up to whoever requests the memory."
+
+Three rules belong to it:
+
+1. It must be the *last* member, and there must be at least one other one before it.
+2. `sizeof` does not count it.
+3. So one always requests `sizeof *m` **plus** the elements: `malloc(sizeof *m + count * sizeof m->items[0])`.
+
+The structure has to remember itself how many elements there are. Hence the member `length`, `count` or `size` that is in front of nearly every flexible array.
+
+What is it good for? With `char *text`, you could do the same thing:
+
+| | `char *text;` | `char text[];` |
+|---|---|---|
+| pieces of memory | two: structure and text | one |
+| `malloc` and `free` | two each, in the right order | one each |
+| in memory | in two places | one behind the other, good for the cache |
+| changing the length | only move the text | `realloc` of the whole structure |
+| on the stack, in an array | possible | not sensible |
+| copy with `=` | copies the address | copies *nothing* of the text |
+
+So a flexible member is good for things that are created once with a fixed length, and are then handed around as a whole: messages, packets, lines, entries of a cache.
+
+```memory-diagram title="One piece with everything in it"
+# struct message with a flexible array
+[heap]
+length | 5000 | 27
+text | 5008 | "Come home, dinner is ready."
+```
+
+As a function, with a check against overflow in the calculation:
+
+```c file=numbers.c
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+struct numbers {
+    size_t count;
+    int items[];
+};
+
+/* The caller frees the result with free. NULL if there is no memory. */
+static struct numbers *numbers_new(size_t count)
+{
+    struct numbers *n = NULL;
+
+    if (count > (SIZE_MAX - sizeof *n) / sizeof n->items[0]) {
+        return NULL;
+    }
+    n = calloc(1, sizeof *n + count * sizeof n->items[0]);
+    if (n != NULL) {
+        n->count = count;
+    }
+    return n;
+}
+
+int main(void)
+{
+    struct numbers *squares = numbers_new(5);
+
+    if (squares == NULL) {
+        return 1;
+    }
+    for (size_t i = 0; i < squares->count; i++) {
+        squares->items[i] = (int)(i * i);
+    }
+    for (size_t i = 0; i < squares->count; i++) {
+        printf("%d ", squares->items[i]);
+    }
+    printf("\n");
+    free(squares);
+    return 0;
+}
+```
+
+```output for=numbers.c
+0 1 4 9 16
+```
+
+::: mental-model A trailer
+A structure is a car. A flexible array is the trailer coupling at the back: it is a part of the car, but a trailer is not included. When you rent the car, you say how long a trailer you need, and get both together as one vehicle.
+
+The papers of the car (`sizeof`) only state the length of the car. Whoever looks for a parking space must add the trailer.
+
+**Where this breaks down:** a trailer can be uncoupled. Here, the two can only be fetched and given back together.
+:::
+
+```quiz
+Q: `struct packet { int size; unsigned char data[]; };` How much memory do you request for 100 bytes of data?
+- [x] `sizeof(struct packet) + 100` :: Yes.
+- [ ] `sizeof(struct packet)` :: This is only the part before the array.
+- [ ] `sizeof(struct packet) * 100` :: This would be a hundred packets without data.
+why: The papers of the car do not count the trailer.
+```
+
+## From the member back to the whole [Core]
+
+And now the opposite direction. You have the address of a *member*, and want to have the structure in which it lies. How can one get into this situation?
+
+Imagine a list. In [the last chapter](08-08-hiding-the-details.md), each element had a value and a `next`. For a list of persons, one of rooms and one of messages, you would have to write all the functions three times. The kernel solves it differently: it puts a tiny element, which consists of only a `next`, *into* the structures.
+
+```c part
+struct link {
+    struct link *next;
+};
+
+struct person {
+    const char *name;
+    int age;
+    struct link link;       /* the hook on which the person hangs in a list */
+};
+```
+
+The functions of the list know only `struct link`. They do not care where it is built in. But if you go through the list, you get the addresses of *hooks*, and want to have *persons*.
+
+You know everything that you need for the solution. The hook lies at a fixed distance behind the beginning of the person, and `offsetof` knows it. So simply go back by this distance:
+
+```
+address of the person = address of the hook − offsetof(struct person, link)
+```
+
+This is what it looks like in C. The calculation must be done in *bytes*, so with a `char *`:
+
+```c file=back.c
+#include <stddef.h>
+#include <stdio.h>
+
+struct link {
+    struct link *next;
+};
+
+struct person {
+    const char *name;
+    int age;
+    struct link link;
+};
+
+static struct person *person_of(struct link *l)
+{
+    return (struct person *)((char *)l - offsetof(struct person, link));
+}
+
+int main(void)
+{
+    struct person ada = {.name = "Ada", .age = 36};
+    struct link *hook = &ada.link;
+
+    printf("the hook is %zu bytes behind the beginning\n", offsetof(struct person, link));
+    printf("%s, %d\n", person_of(hook)->name, person_of(hook)->age);
+    return 0;
+}
+```
+
+```output for=back.c
+the hook is 16 bytes behind the beginning
+Ada, 36
+```
+
+This is the whole magic. So that one need not write such a function for each type, one makes a macro out of it, which is called `container_of` everywhere:
+
+```c part
+#define container_of(pointer, type, member) \
+    ((type *)((char *)(pointer) - offsetof(type, member)))
+```
+
+You do not know such a `#define` with parameters yet. It comes in detail in [Macros](09-10-macros.md). Here, it is enough to know: it is a pattern into which the compiler inserts your three details before translating. `container_of(hook, struct person, link)` becomes exactly the calculation from above. A function could not do it, because one cannot hand over a *type* to a function.
+
+Read it like this: "`hook` points to the member `link` of a `struct person`. Give me the person."
+
+## A list for everything [Core]
+
+Now both parts together. The list functions occur only once, and work with persons and with rooms:
+
+```c file=any-list.c
+#include <stddef.h>
+#include <stdio.h>
+
+#define container_of(pointer, type, member) \
+    ((type *)((char *)(pointer) - offsetof(type, member)))
+
+/* ---- a list that knows nothing about its contents ---- */
+
+struct link {
+    struct link *next;
+};
+
+static void list_push(struct link **first, struct link *l)
+{
+    l->next = *first;
+    *first = l;
+}
+
+static size_t list_count(const struct link *first)
+{
+    size_t count = 0;
+
+    for (; first != NULL; first = first->next) {
+        count++;
+    }
+    return count;
+}
+
+/* ---- two types that can hang in it ---- */
+
+struct person {
+    const char *name;
+    struct link link;
+};
+
+struct room {
+    struct link link;
+    int number;
+};
+
+int main(void)
+{
+    struct person ada = {.name = "Ada"};
+    struct person bob = {.name = "Bob"};
+    struct room cellar = {.number = 7};
+    struct link *people = NULL;
+    struct link *rooms = NULL;
+
+    list_push(&people, &ada.link);
+    list_push(&people, &bob.link);
+    list_push(&rooms, &cellar.link);
+
+    for (struct link *l = people; l != NULL; l = l->next) {
+        printf("%s\n", container_of(l, struct person, link)->name);
+    }
+    printf("room %d\n", container_of(rooms, struct room, link)->number);
+    printf("%zu people, %zu room\n", list_count(people), list_count(rooms));
+    return 0;
+}
+```
+
+```output for=any-list.c
+Bob
+Ada
+room 7
+2 people, 1 room
+```
+
+Did you notice that there is no `malloc`? The list needs no memory of its own, because the hook is already in every person. This is called an **intrusive** list: it penetrates into the types that hang in it. With two hooks, a person can even be in two lists at the same time.
+
+The price: the compiler cannot check whether a hook really belongs to a person. If you say `struct room` while a person is hanging there, you get rubbish.
+
+```flow alt="Where does the list element come from? If the type is yours, and it should be in one list or a few: a hook in the structure and container_of. If the type is foreign or should be in any number of lists: separate nodes with a pointer."
+is the type yours, and in only a few lists? -yes-> a hook in the structure, container_of
+is the type yours, and in only a few lists? -no-> separate nodes with a pointer to the thing
+```
+
+::: in-firmware Without a heap, but with lists
+In firmware, intrusive lists are popular because they need no `malloc`: a list of timers, of waiting tasks, or of buttons to be checked. Each driver brings its own hook with it, in a `static` variable. In Zephyr, a modern operating system for microcontrollers, the macro is called `CONTAINER_OF`, and is used in practically every driver: a timer calls your function with the address of the *timer*, and with `CONTAINER_OF`, you get from it to *your* structure in which this timer lies.
+:::
+
+## Mistakes everyone makes [Core]
+
+::: mistake Forgetting the space for the elements
+```c file=no-room.c broken
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct message {
+    int length;
+    char text[];
+};
+
+int main(void)
+{
+    struct message *m = malloc(sizeof *m);
+
+    if (m == NULL) {
+        return 1;
+    }
+    m->length = 5;
+    strcpy(m->text, "Hello");
+    printf("%s\n", m->text);
+    free(m);
+    return 0;
+}
+```
+
+```output for=no-room.c
+Hello
+```
+
+```output for=no-room.c tool=compiler
+no-room.c: In function ‘main’:
+no-room.c:18:5: warning: ‘__builtin_memcpy’ writing 6 bytes into a region of size 0 overflows the destination [-Wstringop-overflow=]
+   18 |     strcpy(m->text, "Hello");
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~
+no-room.c:12:25: note: at offset 4 into destination object of size 4 allocated by ‘malloc’
+   12 |     struct message *m = malloc(sizeof *m);
+      |                         ^~~~~~~~~~~~~~~~~
+no-room.c:19:5: warning: ‘__builtin_puts’ reading 1 or more bytes from a region of size 0 [-Wstringop-overread]
+   19 |     printf("%s\n", m->text);
+      |     ^~~~~~~~~~~~~~~~~~~~~~~
+no-room.c:12:25: note: at offset 4 into source object of size 4 allocated by ‘malloc’
+   12 |     struct message *m = malloc(sizeof *m);
+      |                         ^~~~~~~~~~~~~~~~~
+```
+
+```output for=no-room.c tool=sanitizer match="heap-buffer-overflow" lines=2-3
+[...]
+==163311==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x76cf2b7e0014 at pc 0x7aaf2d528d2d bp 0x7fff660bd510 sp 0x7fff660bccb8
+WRITE of size 6 at 0x76cf2b7e0014 thread T0
+[...]
+```
+
+**What you see:** it works. The sanitizer reports a write access behind the block.
+
+**Why:** `sizeof *m` is 4, only the `length`. The six characters are written behind the memory that belongs to you.
+
+**Fixed:** `malloc(sizeof *m + 5 + 1)`
+
+**How to avoid it:** write *one* function that creates such a structure, and never call `malloc` for it anywhere else.
+:::
+
+::: mistake Copying with =
+```c file=assign.c broken
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct message {
+    size_t length;
+    char text[];
+};
+
+int main(void)
+{
+    struct message *a = calloc(1, sizeof *a + 6);
+    struct message *b = calloc(1, sizeof *b + 6);
+
+    if (a != NULL && b != NULL) {
+        a->length = 5;
+        strcpy(a->text, "Hello");
+        *b = *a;
+        printf("%zu \"%s\"\n", b->length, b->text);
+    }
+    free(a);
+    free(b);
+    return 0;
+}
+```
+
+```output for=assign.c
+5 ""
+```
+
+**What you see:** the length has arrived, but the text has not.
+
+**Why:** `*b = *a` copies `sizeof` bytes, and the text does not belong to them.
+
+**Fixed:** `memcpy(b, a, sizeof *a + a->length + 1);`
+
+**How to avoid it:** never assign a structure with a flexible member, and never pass it as a copy. Always work with pointers to it.
+:::
+
+Some shorter ones:
+
+- **Calculating without `(char *)`**: `l - offsetof(...)`. With a `struct link *`, C calculates in steps of 8 bytes. You land somewhere completely different.
+- **Naming the wrong member in `container_of`.** If a structure has two hooks, each list needs its own one.
+- **`container_of(NULL, ...)`** does not give `NULL`, but an address a little before it. First check whether the hook is `NULL`.
+- **Freeing the hook in place of the structure.** `free` needs the address that came from `malloc`, so that of the person.
+- **`char text[1];` at the end**, as in very old programs. See the story below.
+
+::: wondering
+**Is `container_of` part of the standard?** No, but `offsetof` is. Every project defines the macro for itself.
+
+**Is it still allowed according to the rules of C?** Going from a member back to the beginning of the structure is a pattern on which very much code relies, and no compiler causes problems with it. Whether the wording of the standard covers it in every detail is disputed among experts.
+
+**What if the hook is the first member?** Then its address is the same as that of the structure, and a simple cast is enough. Many programs do it like that. `container_of` works at every place.
+:::
+
+::: tip Let GCC guard the array
+Newer compilers know an annotation with which one links an array and its counter: `int items[] __attribute__((counted_by(count)));` (GCC from version 15 on, Clang from version 18 on). Then the sanitizer can also find an access beyond the end of a flexible array. It is an extension, but a useful one.
+:::
+
+::: bug-story The one that was too much
+Before C99, there was no flexible array member. So programmers helped themselves: they wrote `char text[1];` at the end, or, with an extension of GCC, `char text[0];`, and requested more memory than the structure had. Everybody did this, and there were hundreds of such places in the Linux kernel.
+
+The trouble with it: the compiler believes what is written there. `[1]` means *one* element. So it can neither warn about real overflows, nor distinguish them from this trick. And `sizeof` counts the one element as well, so that there was always one too many in the calculation, and sometimes this was corrected and sometimes not.
+
+From 2020 on, Gustavo Silva, Kees Cook and others began to replace all these places one by one, with a simple `[]`. A single one of these changes affected many files at once. The work took years. Only when the old trick was gone could the kernel be translated with stricter checks, with which the compiler recognises real overflows.
+:::
+
+## A second look at the size [Deeper]
+
+`sizeof` of a structure with a flexible member can be larger than the place at which the array begins:
+
+```c file=tail.c
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+struct packet {
+    uint32_t id;
+    uint8_t kind;
+    uint8_t data[];
+};
+
+int main(void)
+{
+    printf("sizeof %zu, data at %zu\n",
+           sizeof(struct packet), offsetof(struct packet, data));
+    return 0;
+}
+```
+
+```output for=tail.c
+sizeof 8, data at 5
+```
+
+The array uses the padding at the end. So with `sizeof(struct packet) + n`, you request up to three bytes too many. That is harmless. But if you *send* the packet, the length is `offsetof(struct packet, data) + n`, otherwise three strange bytes would go with it.
+
+If you want to calculate the size exactly: at least `sizeof(struct packet)`, and at least `offsetof(struct packet, data) + n`, whichever is larger.
+
+## The exact rules [Expert]
+
+- A structure with a flexible array member may not itself be the element of an array, and not the member of another structure. GCC allows some of it as an extension, and warns with `-Wpedantic`.
+- As a local variable without extra memory, such a structure is allowed, but accessing the array is undefined. An initialiser for the array, `= {3, {1, 2, 3}}`, is an extension of GCC for `static` variables.
+- If the array is used, it behaves as though it had as many elements as fit into the memory of the object, without the structure becoming larger than it.
+- `[0]` is not allowed in standard C. `[1]` with an access beyond it is undefined behaviour.
+- `offsetof` with a member of a nested structure is allowed: `offsetof(struct person, link.next)`.
+- The version of `container_of` in the Linux kernel additionally checks whether the type of the pointer matches the member. For this, it uses extensions of GCC. In C23, `typeof` is part of the standard.
+
+## Exercises [Core]
+
+Save your answers in `my-work/08-09/`, and check them from there with
+`python3 ../../tools/try.py 08-09 1`.
+
+::: exercise 1 Predict, then change
+What does this program print?
+
+```c file=ex1-start.c
+#include <stddef.h>
+#include <stdio.h>
+
+struct pair {
+    int first;
+    int second;
+};
+
+struct row {
+    int count;
+    int items[];
+};
+
+int main(void)
+{
+    struct pair p = {10, 20};
+    int *s = &p.second;
+    struct pair *back = (struct pair *)((char *)s - offsetof(struct pair, second));
+
+    printf("%zu\n", sizeof(struct row));
+    printf("%d %d\n", back->first, *s);
+    back->first = 7;
+    printf("%d\n", p.first);
+    return 0;
+}
+```
+
+```output for=ex1-start.c predict
+4
+10 20
+7
+```
+
+Save it as `ex1.c`. Change the declaration of `struct row` (one more member in front of the array), so that the first line is 8. The rest stays.
+
+::: hint
+What does `sizeof` count, and what does it not count?
+:::
+
+::: hint
+One more `int`.
+:::
+
+::: solution
+```c file=ex1.c
+#include <stddef.h>
+#include <stdio.h>
+
+struct pair {
+    int first;
+    int second;
+};
+
+struct row {
+    int count;
+    int capacity;
+    int items[];
+};
+
+int main(void)
+{
+    struct pair p = {10, 20};
+    int *s = &p.second;
+    struct pair *back = (struct pair *)((char *)s - offsetof(struct pair, second));
+
+    printf("%zu\n", sizeof(struct row));
+    printf("%d %d\n", back->first, *s);
+    back->first = 7;
+    printf("%d\n", p.first);
+    return 0;
+}
+```
+
+```output for=ex1.c
+8
+10 20
+7
+```
+
+`back` is not a copy, but the address of `p`.
+:::
+:::
+
+::: exercise 2 Complete the packet
+Complete `packet_new`, which copies the data into the packet, and `packet_sum`, which adds up all bytes. Save the program as `ex2.c`.
+
+```c file=ex2-starter.c starter
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct packet {
+    uint8_t kind;
+    size_t size;
+    uint8_t data[];
+};
+
+/* The caller frees the result with free. NULL if there is no memory. */
+static struct packet *packet_new(uint8_t kind, const void *data, size_t size)
+{
+    /* your code here */
+}
+
+static unsigned int packet_sum(const struct packet *p)
+{
+    /* your code here */
+}
+
+int main(void)
+{
+    const uint8_t bytes[] = {200, 100, 55};
+    struct packet *p = packet_new(7, bytes, sizeof bytes);
+    struct packet *empty = packet_new(1, NULL, 0);
+
+    if (p != NULL && empty != NULL) {
+        assert(p->kind == 7 && p->size == 3);
+        assert(packet_sum(p) == 355);
+        assert(packet_sum(empty) == 0);
+        printf("All tests passed.\n");
+    }
+    free(p);
+    free(empty);
+    return 0;
+}
+```
+
+::: hint
+Three things: check that the size does not overflow, request the memory for both, copy.
+:::
+
+::: hint
+`memcpy` with `NULL` is undefined in C17, even for 0 bytes. So call it only if `size > 0`.
+:::
+
+::: solution
+```c file=ex2.c
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct packet {
+    uint8_t kind;
+    size_t size;
+    uint8_t data[];
+};
+
+/* The caller frees the result with free. NULL if there is no memory. */
+static struct packet *packet_new(uint8_t kind, const void *data, size_t size)
+{
+    struct packet *p = NULL;
+
+    if (size > SIZE_MAX - sizeof *p) {
+        return NULL;
+    }
+    p = malloc(sizeof *p + size);
+    if (p == NULL) {
+        return NULL;
+    }
+    p->kind = kind;
+    p->size = size;
+    if (size > 0) {
+        memcpy(p->data, data, size);
+    }
+    return p;
+}
+
+static unsigned int packet_sum(const struct packet *p)
+{
+    unsigned int sum = 0;
+
+    for (size_t i = 0; i < p->size; i++) {
+        sum += p->data[i];
+    }
+    return sum;
+}
+
+int main(void)
+{
+    const uint8_t bytes[] = {200, 100, 55};
+    struct packet *p = packet_new(7, bytes, sizeof bytes);
+    struct packet *empty = packet_new(1, NULL, 0);
+
+    if (p != NULL && empty != NULL) {
+        assert(p->kind == 7 && p->size == 3);
+        assert(packet_sum(p) == 355);
+        assert(packet_sum(empty) == 0);
+        printf("All tests passed.\n");
+    }
+    free(p);
+    free(empty);
+    return 0;
+}
+```
+
+```output for=ex2.c
+All tests passed.
+```
+:::
+:::
+
+::: exercise 3 Repair the alarm clocks
+The function `alarm_ring` only gets the address of a timer, and should print to which alarm it belongs: `kitchen: eggs!`. It has three mistakes. Save it as `ex3.c`.
+
+```c file=ex3-starter.c starter
+#include <stddef.h>
+#include <stdio.h>
+
+struct timer {
+    int seconds;
+    void (*done)(struct timer *t);
+};
+
+struct alarm {
+    const char *room;
+    const char *text;
+    struct timer timer;
+};
+
+static void alarm_ring(struct timer *t)
+{
+    struct alarm *a = (struct alarm *)(t - offsetof(struct alarm, text));
+
+    printf("%s: %s!\n", a->room, a->text);
+}
+
+static void timer_run(struct timer *t)
+{
+    while (t->seconds > 0) {
+        t->seconds--;
+    }
+    t->done(t);
+}
+
+int main(void)
+{
+    struct alarm eggs = {"kitchen", "eggs", {3, alarm_ring}};
+    struct timer copy = eggs.timer;
+
+    timer_run(&copy);
+    return 0;
+}
+```
+
+::: hint
+Two of the mistakes are in the same line. In which unit is the calculation done, and which member does `t` point to?
+:::
+
+::: hint
+For the third one: is `copy` part of an alarm?
+:::
+
+::: solution
+```c file=ex3.c
+#include <stddef.h>
+#include <stdio.h>
+
+struct timer {
+    int seconds;
+    void (*done)(struct timer *t);
+};
+
+struct alarm {
+    const char *room;
+    const char *text;
+    struct timer timer;
+};
+
+static void alarm_ring(struct timer *t)
+{
+    struct alarm *a = (struct alarm *)((char *)t - offsetof(struct alarm, timer));
+
+    printf("%s: %s!\n", a->room, a->text);
+}
+
+static void timer_run(struct timer *t)
+{
+    while (t->seconds > 0) {
+        t->seconds--;
+    }
+    t->done(t);
+}
+
+int main(void)
+{
+    struct alarm eggs = {"kitchen", "eggs", {3, alarm_ring}};
+
+    timer_run(&eggs.timer);
+    return 0;
+}
+```
+
+```output for=ex3.c
+kitchen: eggs!
+```
+
+`timer_run` knows nothing about alarms, and yet the right one rings. This is exactly how timers in the Linux kernel work.
+:::
+:::
+
+::: exercise 4 From an empty file
+Write a program `ex4.c` that reads lines until the end of the input and prints them in the reverse order. Each line becomes *one* piece of memory, a `struct line` with a hook `struct link link`, the length, and the text as a flexible array. The lines hang in an intrusive list.
+
+```
+one
+two
+three
+three
+two
+one
+3 lines, 11 characters
+```
+
+(The first three lines are typed.) A line has at most 255 characters. The newline does not belong to the text. Give all the memory back in the end.
+
+::: hint
+Pushing at the front turns the order round by itself.
+:::
+
+::: hint
+When freeing: remember `next`, then free the *line*, so `free(container_of(l, struct line, link));`.
+:::
+
+::: solution
+```c file=ex4.c input="one\ntwo\nthree\n"
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define container_of(pointer, type, member) \
+    ((type *)((char *)(pointer) - offsetof(type, member)))
+
+struct link {
+    struct link *next;
+};
+
+struct line {
+    struct link link;
+    size_t length;
+    char text[];
+};
+
+static bool line_push(struct link **first, const char *text, size_t length)
+{
+    struct line *line = malloc(sizeof *line + length + 1);
+
+    if (line == NULL) {
+        return false;
+    }
+    line->length = length;
+    memcpy(line->text, text, length);
+    line->text[length] = '\0';
+    line->link.next = *first;
+    *first = &line->link;
+    return true;
+}
+
+int main(void)
+{
+    struct link *first = NULL;
+    char buffer[257] = "";
+    size_t lines = 0;
+    size_t characters = 0;
+    bool ok = true;
+
+    while (ok && fgets(buffer, sizeof buffer, stdin) != NULL) {
+        ok = line_push(&first, buffer, strcspn(buffer, "\n"));
+    }
+
+    while (first != NULL) {
+        struct line *line = container_of(first, struct line, link);
+
+        first = first->next;
+        printf("%s\n", line->text);
+        lines++;
+        characters += line->length;
+        free(line);
+    }
+    printf("%zu lines, %zu characters\n", lines, characters);
+    return ok ? 0 : 1;
+}
+```
+
+```output for=ex4.c
+one
+two
+three
+three
+two
+one
+3 lines, 11 characters
+```
+
+```output for=ex4.c input=""
+0 lines, 0 characters
+```
+
+Printing and freeing are done in the same loop here. `first = first->next` must come before `free(line)`, because the hook is a part of the line.
+:::
+:::
+
+::: challenge 5 One person, two lists
+A library has books. Every book hangs in the list of *all* books, and those that are lent out hang additionally in the list of *lent* ones. So a `struct book` has a title and two hooks, `all` and `lent`.
+
+- `void list_push(struct link **first, struct link *l)`
+- `bool list_remove(struct link **first, struct link *l)`: takes exactly this hook out of the list; `false` if it is not in it
+
+Create four `static` books, Emma, Dracula, Moby and Ulysses. Put all of them into the first list, lend Dracula, Moby and Emma (in this order), and return Moby. After that, print both lists.
+
+```
+all:  Ulysses Moby Dracula Emma
+lent: Emma Dracula
+```
+
+Do without `malloc`. Try `list_remove` for the first, the last and a missing element with `assert`.
+
+::: hint
+For removing, an elegant way is a pointer to the *pointer* that leads to the element: `for (struct link **p = first; *p != NULL; p = &(*p)->next)`.
+:::
+
+::: hint
+If `*p == l`, then `*p = l->next;` takes it out. It does not matter whether `*p` is the beginning of the list or a `next` in the middle.
+:::
+
+::: solution
+```c file=ex5.c
+#include <assert.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdio.h>
+
+#define container_of(pointer, type, member) \
+    ((type *)((char *)(pointer) - offsetof(type, member)))
+
+struct link {
+    struct link *next;
+};
+
+struct book {
+    const char *title;
+    struct link all;
+    struct link lent;
+};
+
+static void list_push(struct link **first, struct link *l)
+{
+    l->next = *first;
+    *first = l;
+}
+
+static bool list_remove(struct link **first, struct link *l)
+{
+    for (struct link **p = first; *p != NULL; p = &(*p)->next) {
+        if (*p == l) {
+            *p = l->next;
+            l->next = NULL;
+            return true;
+        }
+    }
+    return false;
+}
+
+static void test_remove(void)
+{
+    struct link a = {NULL};
+    struct link b = {NULL};
+    struct link c = {NULL};
+    struct link *first = NULL;
+
+    list_push(&first, &a);
+    list_push(&first, &b);
+    assert(!list_remove(&first, &c));
+    assert(list_remove(&first, &a) && first == &b && b.next == NULL);
+    assert(list_remove(&first, &b) && first == NULL);
+    assert(!list_remove(&first, &b));
+}
+
+int main(void)
+{
+    static struct book emma = {.title = "Emma"};
+    static struct book dracula = {.title = "Dracula"};
+    static struct book moby = {.title = "Moby"};
+    static struct book ulysses = {.title = "Ulysses"};
+    struct link *all = NULL;
+    struct link *lent = NULL;
+
+    test_remove();
+
+    list_push(&all, &emma.all);
+    list_push(&all, &dracula.all);
+    list_push(&all, &moby.all);
+    list_push(&all, &ulysses.all);
+
+    list_push(&lent, &dracula.lent);
+    list_push(&lent, &moby.lent);
+    list_push(&lent, &emma.lent);
+    list_remove(&lent, &moby.lent);
+
+    printf("all: ");
+    for (struct link *l = all; l != NULL; l = l->next) {
+        printf(" %s", container_of(l, struct book, all)->title);
+    }
+    printf("\nlent:");
+    for (struct link *l = lent; l != NULL; l = l->next) {
+        printf(" %s", container_of(l, struct book, lent)->title);
+    }
+    printf("\n");
+    return 0;
+}
+```
+
+```output for=ex5.c
+all:  Ulysses Moby Dracula Emma
+lent: Emma Dracula
+```
+
+The name of the hook in `container_of` must match the list: `all` in the first loop, and `lent` in the second one. This is the only place where you can go wrong, and the compiler does not notice it.
+:::
+:::
+
+## Quiz [Core]
+
+```quiz
+Q: What does `sizeof` say about a structure with a flexible array member?
+- [ ] The size with all elements :: `sizeof` cannot know how many you have requested.
+- [ ] An error :: `sizeof` is allowed.
+- [x] The size without the array :: Yes. You add the elements yourself for `malloc`.
+why: The number of elements is only known at run time.
+
+Q: Where may a flexible array member be?
+- [x] Only at the end :: Yes. Anything that came after it would have no fixed place.
+- [ ] At the beginning :: Then the other members would have no fixed place.
+- [ ] Anywhere :: The compiler must know where each member is.
+why: Behind the last member, there is as much room as you request.
+
+Q: What does `container_of(p, struct person, link)` do?
+- [ ] It searches the memory for a person :: It does not search. It calculates.
+- [ ] It creates a new person :: No memory is requested.
+- [x] It goes back from the address of the member `link` to the beginning of the person :: Yes, by `offsetof(struct person, link)` bytes.
+why: The distance is known to the compiler and always the same.
+
+Q: What is the advantage of an intrusive list?
+- [ ] The compiler checks the types more strictly :: On the contrary. You must name the right type yourself.
+- [x] It needs no additional memory, and works for every type that has a hook :: Yes.
+- [ ] You can access element 5 directly :: You have to go through the elements here, too.
+why: The hook is already in the thing itself.
+```
+
+## Summary [Core]
+
+::: summary
+- `type items[];` as the last member is an array whose length is decided when requesting the memory.
+- `sizeof` does not count it. Request `sizeof *p + count * sizeof p->items[0]`, and keep the count in the structure.
+- Do not assign such structures and do not pass them as a copy.
+- From the address of a member, you get back to the structure: minus `offsetof`, calculated in bytes.
+- `container_of(pointer, type, member)` is the usual macro for it.
+- With a small hook in every structure, one list fits all types, without `malloc`.
+
+| To do this | Write this |
+|---|---|
+| flexible member | `struct m { size_t n; char text[]; };` |
+| request | `malloc(sizeof *m + n + 1)` |
+| copy | `memcpy(b, a, sizeof *a + a->n + 1)` |
+| back to the whole | `container_of(l, struct person, link)` |
+| hook in a structure | `struct link link;` |
+| send exactly | `offsetof(struct m, text) + n` bytes |
+:::
+
+You now have a list that needs no memory of its own. What if one hangs *free pieces of memory* in it? Then fetching one is a single step: take the first from the list. And giving one back is one step as well. No searching, no fragmentation, and always the same speed. This is called a memory pool, and you build it in the next chapter.

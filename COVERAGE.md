@@ -313,9 +313,9 @@ Before finishing a chapter, check its text against its lines here and update the
 08-05 | reviewed | union
 08-05 | reviewed | tagged unions
 08-05 | reviewed | anonymous members
-08-06 | todo | padding
-08-06 | todo | offsetof
-08-06 | todo | ordering members
+08-06 | reviewed | padding
+08-06 | reviewed | offsetof
+08-06 | reviewed | ordering members
 08-07 | todo | bit-fields
 08-07 | todo | what is implementation-defined about them
 08-08 | todo | incomplete types

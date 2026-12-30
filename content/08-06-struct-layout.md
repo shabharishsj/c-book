@@ -188,7 +188,7 @@ It is tempting: one single `fwrite(&record, sizeof record, 1, file)`, or one cal
 
 If the other side is a different computer, the members are suddenly in other places. And the content of the gaps goes with it, whatever was there.
 
-The safe way: write each member *by itself*, into fixed places, with a fixed byte order. You have already written the functions for it in [Alignment](07-07-alignment.md): `read_u16` and `read_u32`, and their counterparts for writing.
+The safe way: write each member *by itself*, into fixed places, with a fixed byte order. You know this for reading from [Alignment](07-07-alignment.md): `read_u16` and `read_u32` put a number together with shifts. Writing is the same thing backwards: cut the number into bytes.
 
 ```c file=serialise.c
 #include <stdint.h>
@@ -236,7 +236,7 @@ in memory: 12 bytes, sent: 7 bytes
 It is more to write, but it gives the same seven bytes on every computer in the world.
 
 ::: in-firmware Where the layout must be right
-There is one place at which a structure must have *exactly* a certain layout: when it describes the hardware. The documentation of a chip says: "The control register is at 0, the status register at 4, the data register at 8." A structure of three `uint32_t` has exactly this layout, without gaps, because all members have the same size. In addition, good projects secure it with a line that already fails when translating if somebody inserts something: `_Static_assert(offsetof(struct uart_regs, data) == 8, "layout");`.
+There is one place at which a structure must have *exactly* a certain layout: when it describes the hardware. The documentation of a chip says: "The control register is at 0, the status register at 4, the data register at 8." A structure of three `uint32_t` has exactly this layout, without gaps, because all members have the same size. (A *register* here is a small memory cell inside a part of the chip, with an address of its own.) In addition, good projects secure it with a line that already fails when translating if somebody inserts something, for example `_Static_assert(offsetof(struct serial_port, data) == 8, "layout");`.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -313,7 +313,7 @@ int main(void)
 
 **What you see:** a length that nobody has written there.
 
-**Why:** "`kind` has one byte, so `length` begins at 1." But it begins at 4.
+**Why:** "`kind` has one byte, so `length` begins at 1." But it begins at 4. So the program reads three bytes of padding and the first byte of the number, and makes an `int` out of these four.
 
 **Fixed:** use `offsetof(struct packet, length)` for reading, too.
 
@@ -323,14 +323,14 @@ int main(void)
 Some shorter ones:
 
 - **`malloc(sizeof(int) + sizeof(char))`** for a structure with these two. It is too small. Always `sizeof *p`.
-- **Testing whether the size is "right" with a number** that holds only on your computer. If you need a certain size, write a `_Static_assert`. Then you notice it when translating.
+- **Silently relying on a size**, for example with `read(..., 16)`. On another computer, it can be 12. If you rely on it, write it down as a `_Static_assert`. Then the compiler reports it there, and not a user.
 - **Reordering a structure whose bytes are already stored in files or used by other programs.** Then all old files are unreadable.
 - **Sending padding out.** Old memory content can contain passwords. Set the structure to 0 with `memset` first, or better, write the members one by one.
 
 ::: wondering
 **Why does the compiler not sort the members itself?** The standard says that later members have higher addresses. Many programs rely on it, for example for hardware or for formats. Other languages, such as Rust, do sort them.
 
-**Is it slow if a structure has gaps?** No, on the contrary: the gaps are there so that every access is fast. Only the memory that is not used costs something.
+**Is it slow if a structure has gaps?** For a single one: no. The gaps are even there so that every access is fast. For an array of a million: a little, because fewer elements fit into a cache line.
 
 **How large is a structure without members?** That is not allowed in standard C. In GCC, it has 0 bytes, and in C++ 1.
 :::
@@ -383,7 +383,7 @@ int main(void)
 
 That looks like the solution for network packets, and you will see it in much code. But there is a trap in it: `length` now lies at place 1, so it is *not aligned*. As long as you write `p.length`, the compiler knows this and uses suitable instructions. But as soon as you take the *address*, `uint32_t *q = &p.length;`, this knowledge is lost, and reading `*q` is undefined. GCC warns about it (`-Waddress-of-packed-member`).
 
-So the rule is: if packed at all, then only for copying the raw bytes in and out, and never take the address of a member. The byte order remains your job in any case. The way with single bytes from above needs no extension, and has none of these problems.
+So the rule is: `p.length` is fine, `&p.length` is not. Many teams go one step further: they use a packed structure only for a moment, when bytes arrive or are sent, and copy the members into a normal one at once. The byte order remains your job in any case. The way with single bytes from above needs no extension, and has none of these problems.
 
 ## Structures and the cache [Deeper]
 
@@ -399,13 +399,13 @@ struct players {
 };
 ```
 
-This is called AoS and SoA. The second form contradicts everything that I said in [the first chapter](08-01-structs.md) of this part: what belongs together falls apart again. So take it only if you have *measured* that it is worthwhile. In games and in calculations with large amounts of data, it often is.
+The two forms are known under the abbreviations AoS (*array of structures*) and SoA (*structure of arrays*). The second form contradicts everything that I said in [the first chapter](08-01-structs.md) of this part: what belongs together falls apart again. So take it only if you have *measured* that it is worthwhile. In games and in calculations with large amounts of data, it often is.
 
 ## The exact rules [Expert]
 
-- The standard only fixes this: the first member lies at 0, the addresses increase, and there may be unnamed padding between the members and at the end, but not at the beginning. *How much* is implementation-defined. The three rules above come from the agreements for each platform (the ABI), and practically all of them use them.
+- The standard only fixes this: the first member lies at 0, the addresses increase, and there may be unnamed padding between the members and at the end, but not at the beginning. *How much* is implementation-defined. The three rules above come from the agreements for each platform (the ABI, *application binary interface*: the rules by which separately translated parts fit together). Practically all of them use these rules.
 - If a structure is assigned or a member is written, the padding bytes take on unspecified values. So even `memset` in advance is no guarantee that they stay 0.
-- `offsetof(type, member)` is a constant expression of the type `size_t`. It is not allowed for bit-fields.
+- `offsetof(type, member)` is a constant expression of the type `size_t`. It is not allowed for bit-fields, the topic of the next chapter.
 - `_Alignas` can raise the alignment of a member: `_Alignas(64) int counter;` puts it at the beginning of a cache line. The whole structure then also gets the alignment 64.
 - `__attribute__((packed))` and `#pragma pack` are extensions. Neither is part of any C standard.
 - The alignment of a structure is that of its strictest member. A nested structure therefore begins at a place that suits its own largest member.
@@ -702,7 +702,7 @@ k...llll ppf..... tttttttt
 ```
 
 ::: hint
-The size of a member without a variable: `sizeof(((struct message *)0)->length)` is a common trick, and it is allowed, because `sizeof` does not evaluate its operand. Simpler: create a variable `m`, and take `sizeof m.length`.
+The size of a member without a variable: `sizeof(((struct message *)0)->length)` is a trick that you will see in other people's code. Nothing is read there, because `sizeof` only looks at the type. Simpler: create a variable `m`, and take `sizeof m.length`.
 :::
 
 ::: hint
