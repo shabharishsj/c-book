@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 13-01 (Portability)**. Story read: Unix ported to the Interdata 7/32 (Wollongong) and 8/32 (Bell Labs) by two independent groups in 1977: usenix.org/conference/1998-usenix-annual-technical-conference/20th-anniversary-first-port-unix, en.wikipedia.org/wiki/Interdata_7/32_and_8/32. The NUXI story could not be read, so leave it out.
+**Write 13-02 (Undefined behaviour in depth)**. Draft with the example `known()` (the door that opens for everybody at -O2); story of h264ref and GCC 4.8.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). Its content file is made by tools/tmp/p12/99/gen.py from tmpl.md and 11-99.
@@ -119,6 +119,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 13-01, Unix ported to the Interdata 7/32 and 8/32 by two independent groups, 1977 (read): usenix.org/conference/1998-usenix-annual-technical-conference/20th-anniversary-first-port-unix, en.wikipedia.org/wiki/Interdata_7/32_and_8/32
 - 12-99, the planted mistakes for Linux, University of Minnesota, August 2020 to April 2021 (read): lwn.net/Articles/854645, lwn.net/Articles/853717. The page of the university (403) could not be read.
 - 12-08, how Valgrind got its name (Heimdall), 2002 (read): valgrind.org/docs/manual/faq.html (question 1.2), en.wikipedia.org/wiki/Valgrind
 - 12-07, lint, Stephen Johnson, 1978 (read): en.wikipedia.org/wiki/Lint_(software). Undecidability (Turing 1936, Rice 1953): general knowledge.
@@ -445,6 +446,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | static analysis | the proof-readers of a publishing house | the tools do not know what the program is for | 12-07 |
 | dynamic analysis | three guards in a museum: borders, house rules, a record of every touch | they do not see what is not on their list | 12-08 |
 | hunting mistakes | developers who read 190 old changes again | - | 12-99 |
+| portability | a recipe that travels: eggs, cups, order, minus five minutes | a compiler does not ask back | 13-01 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -584,6 +586,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 12-07 | static analysis, `gcc -fanalyzer`, events of a message, CWE, `cppcheck`, `clang-tidy`, `.clang-tidy`, `NOLINTNEXTLINE`, false alarm, linter, `CMAKE_C_CPPCHECK`, dead store, [Deeper] symbolic execution, attributes `malloc(f, 1)`, `nonnull`, `warn_unused_result`, [Expert] sound, MISRA C (name only) |
 | 12-08 | dynamic analysis, the five answers of an ASan report, "N bytes after M-byte region", `SUMMARY`, `--track-origins=yes`, `0xBEBEBEBE`, `UBSAN_OPTIONS=print_stacktrace=1`, `ASAN_OPTIONS=detect_leaks=0`, MemorySanitizer (name), guard zone, [Deeper] shadow memory, red zone, [Expert] Helgrind, Massif, Callgrind (names) |
 | 12-99 | option `-l`, library `support`, `THERMOSTAT_ANALYZE`, `valgrind --track-fds=yes`, `ulimit -n`, planted mistakes, estimate of what is left |
+| 13-01 | implementation, locale-specific, extension, `-pedantic-errors`, `gcc -dM -E`, hosted and freestanding, `__STDC_HOSTED__`, C2Y (name), [Deeper] Annex F and J, `__STDC_IEC_559__`, [Expert] strictly conforming, conforming |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -720,6 +723,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 12-07 | several tools find different things; "no message" is the state to keep | the tool says nothing, so it is right | code to read |
 | 12-08 | each tool has its own task; the place of the report is not the cause | the sanitizers say nothing, so the memory is in order | riddle |
 | 12-99 | large amounts, untested modes and untidy input are the gaps in tests | all tests pass, so it is right | true story |
+| 13-01 | ask who decides; write assumptions down with `_Static_assert` | it works here, so it is right | puzzle with two results |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -922,7 +926,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Project: thermostat v8: unit tests, logging and a planted-bug hunt
 
 ### Part 13: Advanced C
-- 13-01-portability | Portability | todo
+- 13-01-portability | Portability | reviewed
 - 13-02-undefined-behaviour-in-depth | Undefined behaviour in depth | todo
 - 13-03-bytes-behind-the-values | Bytes behind the values | todo
 - 13-04-strict-aliasing | Strict aliasing | todo

@@ -553,10 +553,10 @@ Before finishing a chapter, check its text against its lines here and update the
 12-99 | reviewed | part project and mixed revision quiz
 
 ## Part 13: Advanced C
-13-01 | todo | undefined, unspecified, implementation-defined and locale-specific behaviour
-13-01 | todo | compiler extensions
-13-01 | todo | hosted vs freestanding
-13-01 | todo | box: Annex F and J
+13-01 | reviewed | undefined, unspecified, implementation-defined and locale-specific behaviour
+13-01 | reviewed | compiler extensions
+13-01 | reviewed | hosted vs freestanding
+13-01 | reviewed | box: Annex F and J
 13-02 | todo | undefined behaviour in full detail
 13-02 | todo | how the optimiser uses it
 13-02 | todo | a catalogue of common cases
