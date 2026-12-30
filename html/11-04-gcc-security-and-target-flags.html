@@ -1,0 +1,1152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GCC security and target flags - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="11-04" data-slug="11-04-gcc-security-and-target-flags">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 11: Build tools <i>/</i> <b>GCC security and target flags</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 11-04</p>
+<h1>GCC security and target flags</h1>
+<p>This program greets somebody. It has a mistake that you know well: it copies a name into an array of eight characters, and does not check whether the name fits.</p>
+
+<figure class="code"><figcaption><span class="file">greet.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">greet</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> text[<span class="t-num">8</span>];
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-fn">strcpy</span>(text, name);         <span class="t-com">/* BROKEN: no check */</span>
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;hello %s\n&quot;</span>, text);
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-fn">greet</span>(argc == <span class="t-num">2</span> ? argv[<span class="t-num">1</span>] : <span class="t-str">&quot;Ada&quot;</span>);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre></figure>
+<p>Now somebody types a name with 28 characters. We translate the same file in three ways, and do this each time. (<code class="whole">-U_FORTIFY_SOURCE</code> switches off a protection that Ubuntu would otherwise add by itself. More about it soon.)</p>
+
+<figure class="term"><figcaption>Terminal <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O2 -U_FORTIFY_SOURCE -fno-stack-protector greet.c -o greet</kbd>
+<kbd>$ ./greet &quot;Ada Lovelace and Grace Hopper&quot;</kbd>
+hello Ada Lovelace and Grace Hopper
+bash: line 3:   610 Segmentation fault         ./greet &quot;Ada Lovelace and Grace Hopper&quot;
+<kbd>$ gcc -std=c17 -O2 -U_FORTIFY_SOURCE -fstack-protector-strong greet.c -o greet</kbd>
+<kbd>$ ./greet &quot;Ada Lovelace and Grace Hopper&quot;</kbd>
+hello Ada Lovelace and Grace Hopper
+*** stack smashing detected ***: terminated
+bash: line 7:   626 Aborted                    ./greet &quot;Ada Lovelace and Grace Hopper&quot;
+<kbd>$ gcc -std=c17 -O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 greet.c -o greet</kbd>
+<kbd>$ ./greet &quot;Ada Lovelace and Grace Hopper&quot;</kbd>
+*** buffer overflow detected ***: terminated
+bash: line 11:   636 Aborted                    ./greet &quot;Ada Lovelace and Grace Hopper&quot;</samp></pre></figure>
+<p>All three crash, but not in the same way. (The lines with <code class="whole">bash:</code> come from the shell, which reports how the program ended.) In the first one, the long name has overwritten the return address. At the end of <code class="whole">greet</code>, the program jumped to an &quot;address&quot; that is made of letters from the name. With other characters, chosen by somebody who knows what they are doing, it would not have crashed. It would have jumped to a place of <em>their</em> choice. The second and the third program noticed the overflow, and stopped themselves.</p>
+<p>This chapter is about options that belong to the last step, when a program leaves your desk. Some make life hard for attackers. Others say for which processor the program is meant. At the end, there are four ready-made sets of options to copy.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what the most important security options do, and what they do not do</li>
+<li>Translate for another processor with <code class="whole">-mcpu</code>, <code class="whole">-mthumb</code>, <code class="whole">-mfpu</code> and <code class="whole">-mfloat-abi</code></li>
+<li>Explain what is missing without an operating system, with <code class="whole">-ffreestanding</code> and <code class="whole">-nostdlib</code></li>
+<li>Let GCC report how much stack each function needs</li>
+<li>Choose a set of options for learning, debugging, releasing and for a chip</li>
+</ul>
+</section>
+
+<h2 id="a-net-under-the-rope">A net under the rope</h2>
+<p>You know from <a href="07-05-the-stack-up-close.html">The stack up close</a> what lies behind a local array: other variables, and then the return address. Whoever can write beyond the end of the array can decide where the function returns to. This is one of the oldest attacks there is.</p>
+<p>Of course, the real answer is: check the length. But large programs contain mistakes that nobody knows about yet. For these, there are nets:</p>
+<table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">-fstack-protector-strong</code></td>
+  <td>puts a secret number, the <em>canary</em>, between the arrays and the return address, and checks it before the return</td>
+</tr>
+<tr>
+  <td><code class="whole">-D_FORTIFY_SOURCE=3</code></td>
+  <td>replaces <code class="whole">strcpy</code>, <code class="whole">memcpy</code>, <code class="whole">snprintf</code> and others by variants that know the size of the target array, where the compiler can find it out. (3 is the strictest level.)</td>
+</tr>
+<tr>
+  <td><code class="whole">-fstack-clash-protection</code></td>
+  <td>makes sure that a very large array on the stack cannot jump over the guard page (the story of <a href="07-05-the-stack-up-close.html">07-05</a>)</td>
+</tr>
+<tr>
+  <td><code class="whole">-fPIE</code> (compiler) and <code class="whole">-pie</code> (linker)</td>
+  <td>the program can be loaded at another address each time</td>
+</tr>
+<tr>
+  <td><code class="whole">-Wl,-z,relro,-z,now</code></td>
+  <td>the table with the addresses of library functions becomes read-only after the start. Otherwise, an attacker could write the address of their choice into it.</td>
+</tr>
+<tr>
+  <td><code class="whole">-Werror=format-security</code></td>
+  <td>refuses <code class="whole">printf(text)</code>, where <code class="whole">text</code> is a variable. A stranger's text must never be the format, see <a href="10-10-variadic-functions.html">10-10</a>.</td>
+</tr>
+</tbody>
+</table>
+<p>This is how the stack looks in <code class="whole">greet</code>, with the canary switched on:</p>
+
+<figure class="diagram memory-map" role="img" aria-label="The stack frame of greet. At the top, with the highest address, the return address. Below it the canary, a secret number. Below that the array text with eight characters. A text that is too long is written from the array upwards, over the canary, into the return address."><div aria-hidden="true"><div class="areas"><div class="edge">high addresses</div><div class="area stack"><b>Return address</b><small>where <code class="whole">greet</code> returns to: the goal of the attacker</small></div><div class="area stack"><b>Canary</b><small>a secret number, checked before the return</small></div><div class="area stack"><b><code class="whole">text</code></b><small>room for 8 characters: a longer name goes on upwards from here</small></div><div class="edge">low addresses</div></div></div></figure>
+<p>A name that is too long is written from below to above. To reach the return address, it must first run over the canary. The attacker does not know the secret number, so they cannot write the right one there again.</p>
+<p>In the example above, the canary gave the message <code class="whole">stack smashing detected</code>, and <code class="whole">_FORTIFY_SOURCE</code> gave <code class="whole">buffer overflow detected</code>. The two differ in <em>when</em> they notice it. The canary only looks at the end of the function, when the damage has been done. The fortified <code class="whole">strcpy</code> stops <em>before</em> it writes too much.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The net under the tightrope</span></p><p>An artist walks on a rope, high above the ground. Below them, a net is stretched out. If the artist falls, the performance is over, and that is embarrassing. But nobody dies.</p>
+<p>The security options are this net. A program that falls into it <em>still crashes</em>. Its users lose their work. But nobody takes over their computer.</p>
+<p><strong>Where this breaks down:</strong> a net catches everybody who falls. The options catch only <em>some</em> mistakes. The canary sees nothing if somebody overwrites a variable next to the array, and does not get as far as the canary. And <code class="whole">_FORTIFY_SOURCE</code> can only help where the compiler knows the size.</p>
+</section>
+
+<h3 id="who-switches-them-on">Who switches them on?</h3>
+<p>On Ubuntu, GCC does most of this by itself. You can ask it:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -O2 -Q --help=common | grep -E &#x27;fstack-protector-strong|fstack-clash|fPIE&#x27;</kbd>
+  -fPIE                       		[enabled]
+  -fstack-clash-protection    		[enabled]
+  -fstack-protector-strong    		[enabled]
+<kbd>$ echo | gcc -O2 -dM -E - | grep _FORTIFY</kbd>
+#define _FORTIFY_SOURCE 3</samp></pre></figure>
+<p>(In the second command, <code class="whole">echo |</code> hands GCC an empty text. The <code class="whole">-</code> stands for &quot;read from the input, and not from a file&quot;, and <code class="whole">-dM -E</code> prints all macros that are defined.) That is why the nets had to be switched <em>off</em> at the beginning, with <code class="whole">-fno-stack-protector</code> and <code class="whole">-U_FORTIFY_SOURCE</code>. But this is a decision of Ubuntu. The original GCC, and the compilers for most chips, switch on none of it. So if it matters to you, write it down in your build.</p>
+<p>One trap is worth knowing: <strong><code class="whole">_FORTIFY_SOURCE</code> works only together with optimisation</strong>, so with <code class="whole">-O1</code> or more. With <code class="whole">-O0</code>, the setting has no effect.</p>
+<p>And you can see the changing address yourself:</p>
+
+<figure class="code"><figcaption><span class="file">where.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">printf</span>(<span class="t-str">&quot;main is at %p\n&quot;</span>, (<span class="t-key">void</span> *)main);
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 where.c -o where &amp;&amp; ./where &amp;&amp; ./where</kbd>
+main is at 0x56deecc12149
+main is at 0x653ad91a0149
+<kbd>$ gcc -std=c17 -no-pie where.c -o where &amp;&amp; ./where &amp;&amp; ./where</kbd>
+main is at 0x401136
+main is at 0x401136</samp></pre></figure>
+<p>The first program is somewhere else at each start. An attacker who wants to jump to a certain function does not know its address. With <code class="whole">-no-pie</code>, it always lies at the same place.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program is translated with all the options of the table. An overflow happens. What is the best that you can expect?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The program repairs the overflow, and goes on</span><span class="fb" hidden>No option can guess what you really meant.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>The program stops, before somebody can take it over</span><span class="fb" hidden>Yes. A crash is the better one of two bad results.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The compiler reports the overflow when translating</span><span class="fb" hidden>This happens only in simple cases, and then as an ordinary warning.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The options limit the damage. They do not replace the check.</p></details></fieldset>
+
+<h2 id="for-another-processor">For another processor</h2>
+<p>Until now, GCC has always made programs for your own computer. But one can also translate <em>on</em> a computer and <em>for</em> another one. This is called <strong>cross-compiling</strong>, and for chips, it is the only way: a microcontroller with 32 kilobytes has no room for a compiler.</p>
+<p>For this, you need another GCC. Its name says for whom it works:</p>
+<p><code class="whole">arm-none-eabi-gcc</code></p>
+<ul>
+<li><code class="whole">arm</code>: the kind of processor. Arm processors are in nearly all phones, and in very many microcontrollers.</li>
+<li><code class="whole">none</code>: there is no operating system.</li>
+<li><code class="whole">eabi</code>: the <em>binary interface</em>, a set of rules about how functions hand over their parameters, and how large each type is.</li>
+</ul>
+<p>On Ubuntu, the package is called <code class="whole">gcc-arm-none-eabi</code>. The language is the same C. Only the machine code is different:</p>
+
+<figure class="code"><figcaption><span class="file">scale.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">float</span> <span class="t-fn">scale</span>(<span class="t-key">float</span> x)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">return</span> x * <span class="t-num">1.5f</span>;
+</span><span class="ln" data-n="4">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -O2 -mcpu=cortex-m3 -mthumb -S -o - scale.c | sed -n &#x27;/^scale:/,/pc}/p&#x27; | grep -v &#x27;@&#x27;</kbd>
+scale:
+	push	{r3, lr}
+	mov	r1, #1069547520
+	bl	__aeabi_fmul
+	pop	{r3, pc}</samp></pre></figure>
+<p>You need not understand every line. The important one is <code class="whole">bl __aeabi_fmul</code>. <code class="whole">bl</code> is the call of a function. Why is there a call, if the program should only multiply? Because this processor, the Cortex-M3, <em>cannot</em> multiply floating-point numbers. It only knows whole numbers. So GCC calls a function that calculates it step by step with whole numbers. This takes dozens of instructions.</p>
+<p>There are two options in the command that begin with <code class="whole">-m</code> (&quot;machine&quot;):</p>
+<ul>
+<li><strong><code class="whole">-mcpu=cortex-m3</code></strong> names the exact processor. GCC then knows which instructions it has, and how fast they are.</li>
+<li><strong><code class="whole">-mthumb</code></strong> chooses the instruction set <em>Thumb</em>, with short instructions of 2 or 4 bytes. The small Arm processors, whose names begin with Cortex-M, know only this one.</li>
+</ul>
+<p>What happens if you forget them? Then GCC takes a very old Arm processor. You get code that your chip does not understand. At the first such instruction, it stops working, normally without any message. So <strong>always name the processor.</strong></p>
+
+<h3 id="processors-that-can-calculate-with-floats">Processors that can calculate with floats</h3>
+<p>The larger brother of the M3, the Cortex-M4, can be bought with an <strong>FPU</strong>, a <em>floating-point unit</em>. This is a part of the processor that calculates with floating-point numbers. To use it, GCC needs two more options:</p>
+<ul>
+<li><strong><code class="whole">-mfpu=fpv4-sp-d16</code></strong> says <em>which</em> FPU it is. You find the name in the data sheet of the chip, or in an example project of its maker. (<code class="whole">sp</code> stands for <em>single precision</em>: this one can calculate with <code class="whole">float</code>, but not with <code class="whole">double</code>.)</li>
+<li><strong><code class="whole">-mfloat-abi=</code></strong> says <em>how to use it</em>. There are three values:</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Value</th>
+  <th>Who calculates?</th>
+  <th>Where do <code class="whole">float</code> parameters travel?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">soft</code></td>
+  <td>functions with whole numbers</td>
+  <td>in the normal registers</td>
+</tr>
+<tr>
+  <td><code class="whole">softfp</code></td>
+  <td>the FPU</td>
+  <td>in the normal registers</td>
+</tr>
+<tr>
+  <td><code class="whole">hard</code></td>
+  <td>the FPU</td>
+  <td>in the registers of the FPU</td>
+</tr>
+</tbody>
+</table>
+<p>Here is the same function with <code class="whole">hard</code>:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -O2 -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard -S -o - scale.c | sed -n &#x27;/^scale:/,/bx/p&#x27; | grep -v &#x27;@&#x27;</kbd>
+scale:
+	vmov.f32	s15, #1.5e+0
+	vmul.f32	s0, s0, s15
+	bx	lr</samp></pre></figure>
+<p>There is no call any more. <code class="whole">vmul.f32</code> multiplies two <code class="whole">float</code> values directly. <code class="whole">s0</code> is a register of the FPU, in which <code class="whole">x</code> arrives and the result leaves.</p>
+<p>With <code class="whole">softfp</code>, the calculation is just as fast. But <code class="whole">x</code> would arrive in a normal register, and would have to be moved into the FPU first, and the result back again. So <code class="whole">hard</code> is the best choice, if there is an FPU. <code class="whole">softfp</code> exists for one reason: its functions can work together with old libraries that were translated with <code class="whole">soft</code>.</p>
+<p>But <code class="whole">hard</code> files cannot be mixed with <code class="whole">soft</code> files. One function puts its parameter into one register, and the other one looks for it in another. The linker notices it, and refuses. (<code class="whole">--specs=nosys.specs</code> adds a simple start code and empty functions in place of an operating system, so that we can link at all.)</p>
+
+<figure class="code"><figcaption><span class="file">user.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">float</span> <span class="t-fn">scale</span>(<span class="t-key">float</span> x);
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> (<span class="t-key">int</span>)<span class="t-fn">scale</span>(<span class="t-num">2.0f</span>);
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard -c scale.c</kbd>
+<kbd>$ arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -c user.c</kbd>
+<kbd>$ arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=soft --specs=nosys.specs user.o scale.o 2&gt;&amp;1 | grep -o &#x27;error: .*&#x27;</kbd>
+error: scale.o uses VFP register arguments, a.out does not
+error: ld returned 1 exit status</samp></pre></figure>
+<p>&quot;VFP&quot; is an older name for the FPU. <code class="whole">a.out</code> is the name of the program that should have been made, and it was meant to be <code class="whole">soft</code>. So <strong>all files of a program, and all its libraries, need the same <code class="whole">-m</code> options</strong>, also when linking.</p>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">The operating system that exists because of three options</span></p><p>In 2012, the first Raspberry Pi was sold, a complete computer for about 35 dollars. It needed an operating system, and Debian, a well-known version of Linux, was the obvious choice. Debian already existed for Arm processors, even in two versions. But neither of them suited the new computer:</p>
+<ol>
+<li>The first version, <code class="whole">armel</code>, was made for nearly all Arm processors, also for those without an FPU. So it was translated with the &quot;soft&quot; rules. It ran on the Raspberry Pi. But the Pi <em>had</em> an FPU, and this version did not use it. Everything that needed floating-point numbers was slow.</li>
+<li>The second version, <code class="whole">armhf</code>, was translated with <code class="whole">-mfloat-abi=hard</code>. But it was also translated for newer processors, of the generation ARMv7. The Pi had a processor of the older generation ARMv6. It did not know some of the instructions, so these programs did not run on it at all.</li>
+</ol>
+<p>So there was a slow version, and one that did not start. The programs themselves were not the problem. All of them were written in C and other languages, and the source text would have been fine. Only the options were wrong.</p>
+<p>Mike Thompson and Peter Green, with the help of others, then translated nearly the whole of Debian once more, thousands of packages. The options were:</p>
+<p><code>-march=armv6 -mfpu=vfp -mfloat-abi=hard</code></p>
+<p>(<code class="whole">-march</code> names the generation of the processor, in place of an exact type.) They called the result Raspbian. It was much faster with floating-point numbers, and became the usual system for this computer. For years, millions of people used it.</p>
+</section>
+
+<h2 id="without-a-system-ffreestanding-and-nostdlib">Without a system: -ffreestanding and -nostdlib</h2>
+<p>On your PC, there is a lot around your program: an operating system, the C library, start code that calls <code class="whole">main</code>. On a small chip, there may be nothing at all. The C standard has two words for this:</p>
+<ul>
+<li>A <strong>hosted</strong> environment has the complete standard library, and the program begins in <code class="whole">main</code>.</li>
+<li>In a <strong>freestanding</strong> environment, only a few headers are guaranteed, those that need no code, such as <code class="whole">stdint.h</code>, <code class="whole">stddef.h</code>, <code class="whole">stdbool.h</code> and <code class="whole">limits.h</code>. How the program begins is up to the system.</li>
+</ul>
+<p>GCC knows two options that people often mix up:</p>
+<table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>Speaks to</th>
+  <th>Says</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">-ffreestanding</code></td>
+  <td>the compiler</td>
+  <td>&quot;Do not assume that there is a standard library.&quot;</td>
+</tr>
+<tr>
+  <td><code class="whole">-nostdlib</code></td>
+  <td>the linker</td>
+  <td>&quot;Do not add the standard library and the start code.&quot;</td>
+</tr>
+</tbody>
+</table>
+<p>What does the compiler assume otherwise? It knows the functions of the library, and improves them. It turns a <code class="whole">printf(&quot;hi\n&quot;)</code> into a <code class="whole">puts(&quot;hi&quot;)</code>, for example. It is allowed to do so, because the standard says exactly what both do. But if you have written a <code class="whole">printf</code> of your own for your chip, and no <code class="whole">puts</code>, then the linker suddenly misses a function that you have never called. With <code class="whole">-ffreestanding</code>, the compiler leaves your calls as they are.</p>
+<p>What happens with <code class="whole">-nostdlib</code> can be seen on the PC as well:</p>
+
+<figure class="code"><figcaption><span class="file">hello.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-fn">puts</span>(<span class="t-str">&quot;hello&quot;</span>);
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -nostdlib hello.c -o hello 2&gt;&amp;1 | grep -oE &#x27;cannot find entry symbol _start|undefined reference to .*&#x27;</kbd>
+cannot find entry symbol _start
+undefined reference to `puts&#x27;</samp></pre></figure>
+<p>Two things are missing. <code class="whole">puts</code> is in the library. And <code class="whole">_start</code>, the real beginning of each program, is in the start code. You would now have to write both yourself. For a chip, this is exactly what you will do in <span class="soon" title="This chapter is not written yet">Startup code</span>.</p>
+
+<h3 id="three-functions-that-are-always-needed">Three functions that are always needed</h3>
+<p>Even with <code class="whole">-ffreestanding</code>, there is a surprise. This file uses no library, and has no <code class="whole">#include</code> at all:</p>
+
+<figure class="code"><figcaption><span class="file">record.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">struct</span> record {
+</span><span class="ln" data-n="2">    <span class="t-key">char</span> bytes[<span class="t-num">200</span>];
+</span><span class="ln" data-n="3">};
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">void</span> <span class="t-fn">copy_record</span>(<span class="t-key">struct</span> record *to, <span class="t-key">const</span> <span class="t-key">struct</span> record *from)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    *to = *from;
+</span><span class="ln" data-n="8">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -O2 -mcpu=cortex-m3 -mthumb -ffreestanding -c record.c</kbd>
+<kbd>$ arm-none-eabi-nm record.o</kbd>
+00000000 T copy_record
+         U memcpy</samp></pre></figure>
+<p><code class="whole">U</code> means <em>undefined</em>: this file needs <code class="whole">memcpy</code> from somebody else. The compiler has turned the assignment of 200 bytes into a call. GCC may do this with four functions at any time: <code class="whole">memcpy</code>, <code class="whole">memmove</code>, <code class="whole">memset</code> and <code class="whole">memcmp</code>. If you work without a library, you must write these four yourself. (In exercise 2, you begin with it.)</p>
+<p>For other helpers, there is a ready-made solution. Functions such as <code class="whole">__aeabi_fmul</code>, for things that the processor cannot do itself, are in a small library that belongs to GCC, <code class="whole">libgcc</code>. <code class="whole">-nostdlib</code> leaves it out as well, so you add it again at the end of the command: <code>-nostdlib main.o motor.o -lgcc</code>.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You write firmware without a standard library, and the linker reports <code>undefined reference to 'memset'</code>. You have never called <code class="whole">memset</code>. Where does it come from?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>From the start code, which GCC adds</span><span class="fb" hidden>With <code class="whole">-nostdlib</code>, no start code is added.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>The compiler has created the call, for example for <code class="whole">char buffer[100] = {0};</code></span><span class="fb" hidden>Yes. Write a <code class="whole">memset</code> of your own, or link a small library that contains one.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>From a header file that you have included</span><span class="fb" hidden>Headers bring declarations, and no calls.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">memcpy</code>, <code class="whole">memmove</code>, <code class="whole">memset</code> and <code class="whole">memcmp</code> must always be there.</p></details></fieldset>
+
+<h2 id="how-much-stack-does-it-need">How much stack does it need?</h2>
+<p>On a chip, the stack is often only 1 or 2 kilobytes in size, and no guard page notices an overflow. You have already used <code class="whole">-fstack-usage</code> in <a href="07-05-the-stack-up-close.html">The stack up close</a>. It writes one line for each function into a file with the ending <code class="whole">.su</code>. For daily work, there is a companion: a warning with a limit.</p>
+
+<figure class="code"><figcaption><span class="file">report.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">add_one</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> x + <span class="t-num">1</span>;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">void</span> <span class="t-fn">print_line</span>(<span class="t-key">int</span> width)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">char</span> line[<span class="t-num">500</span>];
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (width &lt; <span class="t-num">0</span> || width &gt;= (<span class="t-key">int</span>)<span class="t-key">sizeof</span> line) {
+</span><span class="ln" data-n="14">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-fn">memset</span>(line, <span class="t-str">&#x27;-&#x27;</span>, <span class="t-key">sizeof</span> line);
+</span><span class="ln" data-n="17">    line[width] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="18">    <span class="t-fn">puts</span>(line);
+</span><span class="ln" data-n="19">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O2 -fstack-usage -Wstack-usage=300 -c report.c</kbd>
+report.c: In function ‘print_line’:
+report.c:9:6: warning: stack usage is 528 bytes [-Wstack-usage=]
+    9 | void print_line(int width)
+      |      ^~~~~~~~~~
+<kbd>$ cat report.su</kbd>
+report.c:4:5:add_one	8	static
+report.c:9:6:print_line	528	static</samp></pre></figure>
+<p>The last word says whether the size is known: <code class="whole">static</code> means that it is always the same, and <code class="whole">dynamic</code> that it depends on a value, for example with an array of variable length. <code class="whole">print_line</code> needs over 500 bytes, and we allowed only 300. If you write <code class="whole">-Wstack-usage=300</code> into the build of your firmware, nobody can put a large array on the stack without being noticed.</p>
+<p>Keep two limits of this method in mind. The numbers hold for <em>one</em> function, and not for the functions that it calls. You must add up a whole chain of calls, as in exercise 5. And the numbers belong to one processor and one set of options. So measure with the compiler of your chip, not with that of your PC.</p>
+
+<h2 id="four-sets-to-copy">Four sets to copy</h2>
+<p>Nobody types all of this by hand each time. Decide once, and write it into your build. Here are four sets for the four usual situations. The first line of each one contains the language and the warnings, and is nearly the same everywhere.</p>
+<p><strong>For learning and for exercises.</strong> Many warnings, and everything that finds mistakes:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">-std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion
+</span><span class="ln" data-n="2">-g -O0 -fsanitize=address,undefined
+</span></code></pre></figure>
+<p><strong>For debugging.</strong> For working with GDB, or if the sanitizers are too slow or too large:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">-std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion
+</span><span class="ln" data-n="2">-g3 -Og
+</span></code></pre></figure>
+<p><strong>For the release on a PC.</strong> Fast, and with nets:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">-std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion
+</span><span class="ln" data-n="2">-g -O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3
+</span><span class="ln" data-n="3">-fstack-protector-strong -fstack-clash-protection
+</span><span class="ln" data-n="4">-fPIE -pie -Wl,-z,relro,-z,now
+</span></code></pre></figure>
+<p><strong>For a chip</strong>, here a Cortex-M3. Small, and nothing that is not needed:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">-std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wundef
+</span><span class="ln" data-n="2">-g -Os -mcpu=cortex-m3 -mthumb -ffreestanding
+</span><span class="ln" data-n="3">-ffunction-sections -fdata-sections -fstack-usage
+</span><span class="ln" data-n="4">-nostdlib -Wl,--gc-sections,-Map=firmware.map
+</span><span class="ln" data-n="5">main.c startup.c -lgcc
+</span></code></pre></figure>
+<p>(The last line shows where your files stand. <code class="whole">startup.c</code> is the start code, which you will write in Part 16, together with <code class="whole">memcpy</code> and its relatives. Until then, this set is good for translating, and not for linking.)</p>
+<p>(If you use the small library <em>newlib-nano</em>, as in the last chapter, write <code class="whole">--specs=nano.specs</code> in place of <code class="whole">-ffreestanding -nostdlib</code>. This library brings start code, <code class="whole">memcpy</code> and <code class="whole">libgcc</code> with it. &quot;Specs&quot; are files with ready-made settings for GCC.)</p>
+<p>Do these sets really work? Let us try the first three with a small program:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">mean.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">double</span> <span class="t-fn">mean</span>(<span class="t-key">const</span> <span class="t-key">int</span> *list, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">double</span> sum = <span class="t-num">0.0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="8">        sum += list[i];
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> count &gt; <span class="t-num">0</span> ? sum / count : <span class="t-num">0.0</span>;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">const</span> <span class="t-key">int</span> steps[] = {<span class="t-num">8200</span>, <span class="t-num">10400</span>, <span class="t-num">6100</span>};
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.1f steps a day\n&quot;</span>, <span class="t-fn">mean</span>(steps, <span class="t-num">3</span>));
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion mean.c -o mean</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion mean.c -o mean">Copy</button></div><div class="cmd"><code>./mean</code><button type="button" class="copy" data-copy="./mean">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>8233.3 steps a day</samp></pre></figure></div></div></div>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ W=&quot;-std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion&quot;</kbd>
+<kbd>$ gcc $W -g -O0 -fsanitize=address,undefined mean.c -o mean &amp;&amp; ./mean</kbd>
+8233.3 steps a day
+<kbd>$ gcc $W -g3 -Og mean.c -o mean &amp;&amp; ./mean</kbd>
+8233.3 steps a day
+<kbd>$ gcc $W -g -O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fstack-protector-strong -fstack-clash-protection -fPIE -pie -Wl,-z,relro,-z,now mean.c -o mean &amp;&amp; ./mean</kbd>
+8233.3 steps a day</samp></pre></figure>
+<p>And for the chip, we only translate <code class="whole">report.c</code>, <code class="whole">record.c</code> and <code class="whole">scale.c</code>, and do not link. For linking, we would need start code:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wundef -g -Os -mcpu=cortex-m3 -mthumb -ffreestanding -ffunction-sections -fdata-sections -fstack-usage -c record.c scale.c</kbd>
+<kbd>$ ls *.su</kbd>
+record.su  scale.su</samp></pre></figure>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Copy a set, and then understand it</span></p><p>Do not collect options from the internet until the command has three lines. For each option in your build, you should be able to say in one sentence why it is there. If you cannot, look it up, or remove it.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Where the options come from in practice</span></p><p>The programs of the chip makers create a project with ready-made options. That is practical for the beginning. Look at them once, all the same. Is the FPU switched on? Which <code class="whole">-O</code> level is set? Is <code class="whole">--gc-sections</code> there? It is not rare that a project calculates with <code class="whole">soft</code> for years on a chip with an FPU, only because nobody looked.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The FPU is there, and nobody uses it</span></p><p>A program for a Cortex-M4 with an FPU calculates with <code class="whole">float</code> everywhere, and is still slow. The options say <code class="whole">-mfloat-abi=hard</code>, so that is right. In the code, there is this line:</p>
+
+<figure class="code"><figcaption><span class="file">slow.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">float</span> <span class="t-fn">tenth</span>(<span class="t-key">float</span> x)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">return</span> x * <span class="t-num">0.1</span>;
+</span><span class="ln" data-n="4">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -O2 -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard -Wdouble-promotion -c slow.c</kbd>
+slow.c: In function &#x27;tenth&#x27;:
+slow.c:3:14: warning: implicit conversion from &#x27;float&#x27; to &#x27;double&#x27; to match other operand of binary expression [-Wdouble-promotion]
+    3 |     return x * 0.1;
+      |              ^
+<kbd>$ arm-none-eabi-nm slow.o</kbd>
+         U __aeabi_d2f
+         U __aeabi_dmul
+         U __aeabi_f2d
+00000000 T tenth</samp></pre></figure>
+<p><strong>What you see:</strong> a warning, and three functions that calculate in software: <code class="whole">__aeabi_f2d</code>, <code class="whole">__aeabi_dmul</code> and <code class="whole">__aeabi_d2f</code>.</p>
+<p><strong>Why:</strong> <code class="whole">0.1</code> is a <code class="whole">double</code>. So <code class="whole">x</code> is converted into a <code class="whole">double</code>, multiplied as a <code class="whole">double</code>, and converted back. But this FPU can only do <code class="whole">float</code>.</p>
+<p><strong>Fixed:</strong> <code class="whole">x * 0.1f</code></p>
+<p><strong>How to avoid it:</strong> <code class="whole">-Wdouble-promotion</code> for every chip with a <code class="whole">float</code> FPU. And look into the map file, or use <code class="whole">nm</code>, to see whether a name with <code class="whole">aeabi_d</code> is in there.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Believing that the net replaces the check</span></p><figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* The canary will catch it. */</span>
+</span><span class="ln" data-n="2"><span class="t-fn">strcpy</span>(text, name);
+</span></code></pre></figure>
+<p><strong>What you see:</strong> in your tests, <code class="whole">stack smashing detected</code>, and the program stops. So it seems to be safe.</p>
+<p><strong>Why:</strong> it is a crash all the same. If a web server crashes at each such name, an attacker can switch it off as often as they like. And if the array is in a structure, with a variable <code class="whole">is_admin</code> behind it, the canary may see nothing at all.</p>
+<p><strong>Fixed:</strong> check the length, for example with <code class="whole">snprintf</code> and its result, as in <a href="06-12-building-and-splitting-strings.html">Building and splitting strings</a>.</p>
+<p><strong>How to avoid it:</strong> write the program as if there were no net. Then switch it on.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code class="whole">-D_FORTIFY_SOURCE=3</code> without <code class="whole">-O</code>.</strong> It has no effect.</li>
+<li><strong><code class="whole">-mcpu</code> only when translating.</strong> When linking, GCC chooses the library by these options. If they are missing there, it takes one for the wrong processor.</li>
+<li><strong><code class="whole">-ffreestanding</code> for a normal PC program.</strong> It then loses useful warnings and improvements for library functions.</li>
+<li><strong><code class="whole">-nostdlib</code> without <code class="whole">-lgcc</code>.</strong> Then functions such as <code class="whole">__aeabi_fmul</code> are missing.</li>
+<li><strong><code class="whole">-march=native</code> for a program that you give away.</strong> It may stop on other computers. See <a href="11-02-gcc-for-everyday-work.html">11-02</a>.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Do the security options make my program slower?</strong> A little. The canary costs a few instructions in each function with an array. For most programs, you cannot measure it. Nearly all Linux distributions translate all their programs in this way.</p>
+<p><strong>Why was <code class="whole">-O2</code> in the first example, and not <code class="whole">-O0</code>?</strong> Because the optimised version shows more clearly what an attacker sees, and because <code class="whole">_FORTIFY_SOURCE</code> needs it.</p>
+<p><strong>Do I need an Arm board now?</strong> No. Everything here runs on your PC. From Part 16 on, you will also <em>run</em> programs for the Cortex-M3, on a simulated board. The Cortex-M3 has no FPU, so for these chapters, <code class="whole">-mcpu=cortex-m3 -mthumb</code> is enough.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="all-nets-with-one-option-and-more-about-the-processor">All nets with one option, and more about the processor</h2><span class="tag">Deeper</span></summary><p><strong><code class="whole">-fhardened</code></strong> exists since GCC 14. It switches on the usual security options together. It is made for release builds on Linux. You can ask what it contains:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc --help=hardened</kbd>
+The following options are enabled by -fhardened:
+  -D_FORTIFY_SOURCE=3 (or =2 for glibc &lt; 2.35)
+  -D_GLIBCXX_ASSERTIONS
+  -ftrivial-auto-var-init=zero
+  -fPIE  -pie
+  -Wl,-z,now
+  -Wl,-z,relro
+  -fstack-protector-strong
+  -fstack-clash-protection
+  -fcf-protection=full</samp></pre></figure>
+<p>Most of these you know from the table above. <code>-ftrivial-auto-var-init=zero</code> lets uninitialised local variables begin with 0, and <code class="whole">-fcf-protection</code> allows jumps only to places that are meant for it. If you already set one of them yourself, <code class="whole">-fhardened</code> leaves your choice alone, and tells you about it with a warning.</p>
+<p><strong><code class="whole">-mcpu</code>, <code class="whole">-march</code> and <code class="whole">-mtune</code>.</strong> On Arm, <code class="whole">-mcpu</code> names an exact processor. <code class="whole">-march</code> names only a generation, such as <code class="whole">armv7-m</code>. The code then runs on all processors of this generation. <code class="whole">-mtune</code> says: &quot;make it fast for <em>this</em> one, but use only instructions that <code class="whole">-march</code> allows.&quot; On x86-64, the names are used differently: there, <code class="whole">-march=</code> also takes the name of an exact processor.</p>
+<p><strong>Which libraries belong to my options?</strong> An Arm GCC brings the C library along in many variants, one for each useful combination. <code>arm-none-eabi-gcc -print-multi-directory</code>, with your <code class="whole">-m</code> options in front, prints which one is taken:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -mcpu=cortex-m3 -mthumb -print-multi-directory</kbd>
+thumb/v7-m/nofp
+<kbd>$ arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard -print-multi-directory</kbd>
+thumb/v7e-m+fp/hard</samp></pre></figure>
+<p>If a program for a chip crashes directly at the start, look for this folder in the map file. If the libraries there come from another folder, an <code class="whole">-m</code> option is missing in the link command.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li>Freestanding, in C17, guarantees these headers: <code class="whole">float.h</code>, <code class="whole">iso646.h</code>, <code class="whole">limits.h</code>, <code class="whole">stdalign.h</code>, <code class="whole">stdarg.h</code>, <code class="whole">stdbool.h</code>, <code class="whole">stddef.h</code>, <code class="whole">stdint.h</code> and <code class="whole">stdnoreturn.h</code>. In C23, a few more are added, and some functions of <code class="whole">string.h</code>.</li>
+<li>The macro <code class="whole">__STDC_HOSTED__</code> is 1 in a hosted environment, and 0 in a freestanding one. <code class="whole">-ffreestanding</code> sets it to 0.</li>
+<li><code class="whole">-ffreestanding</code> contains <code class="whole">-fno-builtin</code>. In addition, <code class="whole">main</code> is then an ordinary function without special rules: no warning about its parameters, and no automatic <code class="whole">return 0</code>.</li>
+<li><code class="whole">-nostartfiles</code> leaves out only the start code, <code class="whole">-nodefaultlibs</code> only the libraries. <code class="whole">-nostdlib</code> is both together.</li>
+<li>The canary itself comes from the C library or the start code. On a chip, you have to provide the variable <code class="whole">__stack_chk_guard</code> and the function <code class="whole">__stack_chk_fail</code> yourself, if you want to use <code class="whole">-fstack-protector</code>.</li>
+<li><code class="whole">_FORTIFY_SOURCE</code> is a feature of the C library (glibc), and not of the compiler alone. Level 3 needs GCC 12 or newer, and glibc 2.35 or newer. Other libraries, such as newlib, support less of it or nothing.</li>
+<li>On Linux, the processor refuses to carry out machine code that lies on the stack. So an attacker cannot simply write instructions into an array. If the linker warns about an &quot;executable stack&quot;, some object file has switched this protection off, usually an old one written in assembly.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/11-04/</code>, and check them from there with
+<code>python3 ../../tools/try.py 11-04 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>This program builds a canary by hand. The array <code class="whole">memory</code> has 12 places. The first 8 are for a name, and the last 4 are the guard, filled with <code class="whole">#</code>. <code class="whole">memcpy</code> writes the name with its end mark, without checking whether it fits into 8 places. (It always fits into 12, so nothing undefined happens here.) What is printed?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> ROOM <span class="t-num">8</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> GUARD <span class="t-num">4</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">guard_is_intact</span>(<span class="t-key">const</span> <span class="t-key">char</span> *memory)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = ROOM; i &lt; ROOM + GUARD; i++) {
+</span><span class="ln" data-n="11">        <span class="t-key">if</span> (memory[i] != <span class="t-str">&#x27;#&#x27;</span>) {
+</span><span class="ln" data-n="12">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="13">        }
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">const</span> <span class="t-key">char</span> *names[] = {<span class="t-str">&quot;Ada&quot;</span>, <span class="t-str">&quot;Barbara&quot;</span>, <span class="t-str">&quot;Margaret&quot;</span>};
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="23">        <span class="t-key">char</span> memory[ROOM + GUARD];
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">        <span class="t-fn">memset</span>(memory, <span class="t-str">&#x27;#&#x27;</span>, <span class="t-key">sizeof</span> memory);
+</span><span class="ln" data-n="26">        <span class="t-fn">memcpy</span>(memory, names[i], <span class="t-fn">strlen</span>(names[i]) + <span class="t-num">1</span>);
+</span><span class="ln" data-n="27">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s\n&quot;</span>, names[i],
+</span><span class="ln" data-n="28">               <span class="t-fn">guard_is_intact</span>(memory) ? <span class="t-str">&quot;intact&quot;</span> : <span class="t-str">&quot;damaged&quot;</span>);
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p3">Type what you think this program prints, then compare.</label><textarea id="p3" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Ada: intact
+Barbara: intact
+Margaret: damaged</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>. Now do it as <code class="whole">_FORTIFY_SOURCE</code> does: check <em>before</em> writing. Write a function <code>bool copy_checked(char *target, size_t size, const char *text)</code>, which writes only if the text and its end mark fit. If they do not fit, the program should print <code class="whole">refused</code>. The guard stays, as a second net:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">Ada: intact
+</span><span class="ln" data-n="2">Barbara: intact
+</span><span class="ln" data-n="3">Margaret: refused
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>How many characters does &quot;Margaret&quot; have, and how many places does it need?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The function gets the size <code class="whole">ROOM</code>, and not <code class="whole">sizeof memory</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> ROOM <span class="t-num">8</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> GUARD <span class="t-num">4</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">guard_is_intact</span>(<span class="t-key">const</span> <span class="t-key">char</span> *memory)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = ROOM; i &lt; ROOM + GUARD; i++) {
+</span><span class="ln" data-n="11">        <span class="t-key">if</span> (memory[i] != <span class="t-str">&#x27;#&#x27;</span>) {
+</span><span class="ln" data-n="12">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="13">        }
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">copy_checked</span>(<span class="t-key">char</span> *target, size_t size, <span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    size_t needed = <span class="t-fn">strlen</span>(text) + <span class="t-num">1</span>;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (needed &gt; size) {
+</span><span class="ln" data-n="23">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-fn">memcpy</span>(target, text, needed);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">const</span> <span class="t-key">char</span> *names[] = {<span class="t-str">&quot;Ada&quot;</span>, <span class="t-str">&quot;Barbara&quot;</span>, <span class="t-str">&quot;Margaret&quot;</span>};
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="34">        <span class="t-key">char</span> memory[ROOM + GUARD];
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">        <span class="t-fn">memset</span>(memory, <span class="t-str">&#x27;#&#x27;</span>, <span class="t-key">sizeof</span> memory);
+</span><span class="ln" data-n="37">        <span class="t-key">if</span> (!<span class="t-fn">copy_checked</span>(memory, ROOM, names[i])) {
+</span><span class="ln" data-n="38">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: refused\n&quot;</span>, names[i]);
+</span><span class="ln" data-n="39">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="40">        }
+</span><span class="ln" data-n="41">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s\n&quot;</span>, names[i],
+</span><span class="ln" data-n="42">               <span class="t-fn">guard_is_intact</span>(memory) ? <span class="t-str">&quot;intact&quot;</span> : <span class="t-str">&quot;damaged&quot;</span>);
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Ada: intact
+Barbara: intact
+Margaret: refused</samp></pre></figure></div></div></div>
+<p>&quot;Margaret&quot; has 8 letters, and needs 9 places. Only the end mark falls into the guard, one single byte. A real canary would notice it, too: on Linux, its first byte is a zero, but the <em>last</em> zero of a string falls exactly on it. So an overflow by one single zero can go unnoticed. The check in front has no such gap.</p>
+</details><p>Save your program as <code>my-work/11-04/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-04 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-04 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-04#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the small library</span></h3><p>Without a standard library, you have to provide <code class="whole">memset</code> and <code class="whole">memcmp</code> yourself. Complete the two functions. Here, they have names of their own, so that they do not get in the way of the real ones. <code class="whole">my_memcmp</code> hands back 0 if all bytes are equal. Otherwise, the first different byte decides: a negative number if it is smaller in <code class="whole">a</code>, and a positive one if it is larger. The bytes are compared as <code class="whole">unsigned char</code>. Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">my_memset</span>(<span class="t-key">void</span> *target, <span class="t-key">int</span> value, size_t count)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> target;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">my_memcmp</span>(<span class="t-key">const</span> <span class="t-key">void</span> *a, <span class="t-key">const</span> <span class="t-key">void</span> *b, size_t count)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">unsigned</span> <span class="t-key">char</span> bytes[<span class="t-num">5</span>] = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">4</span>, <span class="t-num">5</span>};
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-fn">assert</span>(<span class="t-fn">my_memset</span>(bytes, <span class="t-num">0</span>, <span class="t-num">3</span>) == bytes);
+</span><span class="ln" data-n="22">    <span class="t-fn">assert</span>(bytes[<span class="t-num">0</span>] == <span class="t-num">0</span> &amp;&amp; bytes[<span class="t-num">2</span>] == <span class="t-num">0</span> &amp;&amp; bytes[<span class="t-num">3</span>] == <span class="t-num">4</span>);
+</span><span class="ln" data-n="23">    <span class="t-fn">my_memset</span>(bytes, <span class="t-num">0x1FF</span>, <span class="t-num">1</span>);             <span class="t-com">/* only the lowest byte counts */</span>
+</span><span class="ln" data-n="24">    <span class="t-fn">assert</span>(bytes[<span class="t-num">0</span>] == <span class="t-num">0xFF</span> &amp;&amp; bytes[<span class="t-num">1</span>] == <span class="t-num">0</span>);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-fn">assert</span>(<span class="t-fn">my_memcmp</span>(<span class="t-str">&quot;abc&quot;</span>, <span class="t-str">&quot;abd&quot;</span>, <span class="t-num">2</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="27">    <span class="t-fn">assert</span>(<span class="t-fn">my_memcmp</span>(<span class="t-str">&quot;abc&quot;</span>, <span class="t-str">&quot;abd&quot;</span>, <span class="t-num">3</span>) &lt; <span class="t-num">0</span>);
+</span><span class="ln" data-n="28">    <span class="t-fn">assert</span>(<span class="t-fn">my_memcmp</span>(<span class="t-str">&quot;\xF0&quot;</span>, <span class="t-str">&quot;\x10&quot;</span>, <span class="t-num">1</span>) &gt; <span class="t-num">0</span>);
+</span><span class="ln" data-n="29">    <span class="t-fn">assert</span>(<span class="t-fn">my_memcmp</span>(<span class="t-str">&quot;x&quot;</span>, <span class="t-str">&quot;y&quot;</span>, <span class="t-num">0</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Store each <code class="whole">void *</code> in a pointer to <code class="whole">unsigned char</code> first. Then you can go through the bytes with an index.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">(unsigned char)value</code> keeps only the lowest byte.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">my_memset</span>(<span class="t-key">void</span> *target, <span class="t-key">int</span> value, size_t count)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">unsigned</span> <span class="t-key">char</span> *bytes = target;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="10">        bytes[i] = (<span class="t-key">unsigned</span> <span class="t-key">char</span>)value;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> target;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">my_memcmp</span>(<span class="t-key">const</span> <span class="t-key">void</span> *a, <span class="t-key">const</span> <span class="t-key">void</span> *b, size_t count)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *left = a;
+</span><span class="ln" data-n="18">    <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *right = b;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (left[i] != right[i]) {
+</span><span class="ln" data-n="22">            <span class="t-key">return</span> left[i] &lt; right[i] ? -<span class="t-num">1</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-key">unsigned</span> <span class="t-key">char</span> bytes[<span class="t-num">5</span>] = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">4</span>, <span class="t-num">5</span>};
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-fn">assert</span>(<span class="t-fn">my_memset</span>(bytes, <span class="t-num">0</span>, <span class="t-num">3</span>) == bytes);
+</span><span class="ln" data-n="33">    <span class="t-fn">assert</span>(bytes[<span class="t-num">0</span>] == <span class="t-num">0</span> &amp;&amp; bytes[<span class="t-num">2</span>] == <span class="t-num">0</span> &amp;&amp; bytes[<span class="t-num">3</span>] == <span class="t-num">4</span>);
+</span><span class="ln" data-n="34">    <span class="t-fn">my_memset</span>(bytes, <span class="t-num">0x1FF</span>, <span class="t-num">1</span>);             <span class="t-com">/* only the lowest byte counts */</span>
+</span><span class="ln" data-n="35">    <span class="t-fn">assert</span>(bytes[<span class="t-num">0</span>] == <span class="t-num">0xFF</span> &amp;&amp; bytes[<span class="t-num">1</span>] == <span class="t-num">0</span>);
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-fn">assert</span>(<span class="t-fn">my_memcmp</span>(<span class="t-str">&quot;abc&quot;</span>, <span class="t-str">&quot;abd&quot;</span>, <span class="t-num">2</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="38">    <span class="t-fn">assert</span>(<span class="t-fn">my_memcmp</span>(<span class="t-str">&quot;abc&quot;</span>, <span class="t-str">&quot;abd&quot;</span>, <span class="t-num">3</span>) &lt; <span class="t-num">0</span>);
+</span><span class="ln" data-n="39">    <span class="t-fn">assert</span>(<span class="t-fn">my_memcmp</span>(<span class="t-str">&quot;\xF0&quot;</span>, <span class="t-str">&quot;\x10&quot;</span>, <span class="t-num">1</span>) &gt; <span class="t-num">0</span>);
+</span><span class="ln" data-n="40">    <span class="t-fn">assert</span>(<span class="t-fn">my_memcmp</span>(<span class="t-str">&quot;x&quot;</span>, <span class="t-str">&quot;y&quot;</span>, <span class="t-num">0</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="41">    <span class="t-fn">printf</span>(<span class="t-str">&quot;All tests passed.\n&quot;</span>);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>All tests passed.</samp></pre></figure></div></div></div>
+<p>If you ever write a real <code class="whole">memset</code> for a chip, there is a trap: GCC may recognise the loop as &quot;this is a <code class="whole">memset</code>&quot;, and replace it by a call of <code class="whole">memset</code>, so by a call of itself, without end. For this one file, one switches that off, with <code>-fno-tree-loop-distribute-patterns</code>.</p>
+</details><p>Save your program as <code>my-work/11-04/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-04 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-04 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-04#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the stack report</span></h3><p>This program reads a <code class="whole">.su</code> file from the standard input, so you can start it with <code class="whole">./ex3 &lt; report.su</code>. Each line has the form <code>FILE:LINE:COLUMN:FUNCTION</code>, then a tab, the bytes, a tab, and the word <code class="whole">static</code> or <code class="whole">dynamic</code>. It should print every function that needs more than 100 bytes, every function whose size is <code class="whole">dynamic</code>, and at the end the largest number. For</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">a.c:4:5:add	16	static
+</span><span class="ln" data-n="2">a.c:9:6:show	528	static
+</span><span class="ln" data-n="3">b.c:3:6:any	48	dynamic
+</span></code></pre></figure>
+<p>it should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">show needs 528 bytes
+</span><span class="ln" data-n="2">any has no fixed size
+</span><span class="ln" data-n="3">largest: 528
+</span></code></pre></figure>
+<p>There are three mistakes in it. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> LIMIT <span class="t-num">100</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> line[<span class="t-num">300</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> largest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="12">        <span class="t-key">char</span> place[<span class="t-num">200</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="13">        <span class="t-key">char</span> kind[<span class="t-num">20</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="14">        <span class="t-key">int</span> bytes = <span class="t-num">0</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%199s %d %19s&quot;</span>, place, &amp;bytes, kind) != <span class="t-num">3</span>) {
+</span><span class="ln" data-n="17">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="18">        }
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">        <span class="t-key">const</span> <span class="t-key">char</span> *name = <span class="t-fn">strchr</span>(place, <span class="t-str">&#x27;:&#x27;</span>) + <span class="t-num">1</span>;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">        <span class="t-key">if</span> (bytes &lt; LIMIT) {
+</span><span class="ln" data-n="23">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s needs %d bytes\n&quot;</span>, name, bytes);
+</span><span class="ln" data-n="24">        }
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (kind == <span class="t-str">&quot;dynamic&quot;</span>) {
+</span><span class="ln" data-n="26">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s has no fixed size\n&quot;</span>, name);
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">        <span class="t-key">if</span> (bytes &gt; largest) {
+</span><span class="ln" data-n="29">            largest = bytes;
+</span><span class="ln" data-n="30">        }
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;largest: %d\n&quot;</span>, largest);
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>The name of the function stands behind the <em>last</em> colon. Which function searches from the end?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>One of the mistakes gives a warning with <code class="whole">-Wall</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> LIMIT <span class="t-num">100</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> line[<span class="t-num">300</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> largest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="12">        <span class="t-key">char</span> place[<span class="t-num">200</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="13">        <span class="t-key">char</span> kind[<span class="t-num">20</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="14">        <span class="t-key">int</span> bytes = <span class="t-num">0</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%199s %d %19s&quot;</span>, place, &amp;bytes, kind) != <span class="t-num">3</span>) {
+</span><span class="ln" data-n="17">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="18">        }
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">        <span class="t-key">const</span> <span class="t-key">char</span> *colon = <span class="t-fn">strrchr</span>(place, <span class="t-str">&#x27;:&#x27;</span>);
+</span><span class="ln" data-n="21">        <span class="t-key">const</span> <span class="t-key">char</span> *name = colon == NULL ? place : colon + <span class="t-num">1</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">        <span class="t-key">if</span> (bytes &gt; LIMIT) {
+</span><span class="ln" data-n="24">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s needs %d bytes\n&quot;</span>, name, bytes);
+</span><span class="ln" data-n="25">        }
+</span><span class="ln" data-n="26">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(kind, <span class="t-str">&quot;dynamic&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="27">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s has no fixed size\n&quot;</span>, name);
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29">        <span class="t-key">if</span> (bytes &gt; largest) {
+</span><span class="ln" data-n="30">            largest = bytes;
+</span><span class="ln" data-n="31">        }
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;largest: %d\n&quot;</span>, largest);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a.c:4:5:add	16	static
+a.c:9:6:show	528	static
+show needs 528 bytes
+b.c:3:6:any	48	dynamic
+any has no fixed size
+largest: 528</samp></pre></figure></div></div></div>
+<p>The mistakes: <code class="whole">strchr</code> finds the <em>first</em> colon, the comparison was the wrong way round, and <code class="whole">==</code> compares the addresses of two strings. In addition, the solution checks whether there is a colon at all. <code class="whole">strchr(...) + 1</code> would otherwise calculate with <code class="whole">NULL</code>.</p>
+</details><p>Save your program as <code>my-work/11-04/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-04 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-04 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-04#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write <code class="whole">ex4.c</code>, a small helper for your own work. It gets the name of a set, and prints the options of this set in one line, with a space between them. (These sets are a little shorter than those in the chapter.)</p>
+<ul>
+<li><code class="whole">learning</code>: <code>-std=c17 -Wall -Wextra -Wpedantic -g -O0 -fsanitize=address,undefined</code></li>
+<li><code class="whole">debug</code>: <code>-std=c17 -Wall -Wextra -Wpedantic -g3 -Og</code></li>
+<li><code class="whole">release</code>: <code>-std=c17 -Wall -Wextra -Wpedantic -g -O2 -D_FORTIFY_SOURCE=3</code></li>
+<li><code class="whole">chip</code>: <code>-std=c17 -Wall -Wextra -Wpedantic -g -Os -mcpu=cortex-m3 -mthumb</code></li>
+</ul>
+<p>The first four options are the same everywhere, and should stand only <em>once</em> in your source text. With an unknown name, or without exactly one argument, print this on <code class="whole">stderr</code>, and hand back 2:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">Usage: ex4 SET
+</span><span class="ln" data-n="2">sets: learning debug release chip
+</span></code></pre></figure>
+<p>Then you can write <code>gcc $(./ex4 debug) mean.c -o mean</code>. (<code class="whole">$(...)</code> puts the output of a program into the command.)</p>
+
+<details class="hint"><summary>Hint</summary><p>A table: an array of structures with a name and the special options. Two string literals side by side are joined, and a macro can hold the common part.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Let the usage message go through the same table. Then a new set needs only one new line.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> COMMON <span class="t-str">&quot;-std=c17 -Wall -Wextra -Wpedantic &quot;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> <span class="t-fn">COUNT</span>(list) (<span class="t-key">sizeof</span> (list) / <span class="t-key">sizeof</span> (list)[<span class="t-num">0</span>])
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> set {
+</span><span class="ln" data-n="8">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="9">    <span class="t-key">const</span> <span class="t-key">char</span> *options;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> set sets[] = {
+</span><span class="ln" data-n="13">    {<span class="t-str">&quot;learning&quot;</span>, COMMON <span class="t-str">&quot;-g -O0 -fsanitize=address,undefined&quot;</span>},
+</span><span class="ln" data-n="14">    {<span class="t-str">&quot;debug&quot;</span>, COMMON <span class="t-str">&quot;-g3 -Og&quot;</span>},
+</span><span class="ln" data-n="15">    {<span class="t-str">&quot;release&quot;</span>, COMMON <span class="t-str">&quot;-g -O2 -D_FORTIFY_SOURCE=3&quot;</span>},
+</span><span class="ln" data-n="16">    {<span class="t-str">&quot;chip&quot;</span>, COMMON <span class="t-str">&quot;-g -Os -mcpu=cortex-m3 -mthumb&quot;</span>},
+</span><span class="ln" data-n="17">};
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> set *<span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-fn">COUNT</span>(sets); i++) {
+</span><span class="ln" data-n="22">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(sets[i].name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="23">            <span class="t-key">return</span> &amp;sets[i];
+</span><span class="ln" data-n="24">        }
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">const</span> <span class="t-key">struct</span> set *set = argc == <span class="t-num">2</span> ? <span class="t-fn">find</span>(argv[<span class="t-num">1</span>]) : NULL;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-key">if</span> (set == NULL) {
+</span><span class="ln" data-n="34">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 SET\nsets:&quot;</span>);
+</span><span class="ln" data-n="35">        <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-fn">COUNT</span>(sets); i++) {
+</span><span class="ln" data-n="36">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot; %s&quot;</span>, sets[i].name);
+</span><span class="ln" data-n="37">        }
+</span><span class="ln" data-n="38">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="39">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, set-&gt;options);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 debug</code><button type="button" class="copy" data-copy="./ex4 debug">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 debug)</span></figcaption><pre tabindex="0"><samp>-std=c17 -Wall -Wextra -Wpedantic -g3 -Og</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 chip)</span></figcaption><pre tabindex="0"><samp>-std=c17 -Wall -Wextra -Wpedantic -g -Os -mcpu=cortex-m3 -mthumb</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 fast; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 SET
+sets: learning debug release chip</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 SET
+sets: learning debug release chip</samp></pre></figure></div></div></div>
+<p>From <span class="soon" title="This chapter is not written yet">the next chapter</span> on, a Makefile keeps your options, and you will not need this helper any more.</p>
+</details><p>Save your program as <code>my-work/11-04/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-04 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-04 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-04#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The deepest call</span></h3><p><code class="whole">-fstack-usage</code> tells you what each function needs by itself. But how much stack does the whole program need, in the worst case? The program reads two kinds of lines from the standard input:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">stack main 32
+</span><span class="ln" data-n="2">stack show 528
+</span><span class="ln" data-n="3">stack log 64
+</span><span class="ln" data-n="4">stack blink 16
+</span><span class="ln" data-n="5">call main show
+</span><span class="ln" data-n="6">call main blink
+</span><span class="ln" data-n="7">call show log
+</span></code></pre></figure>
+<p><code class="whole">stack</code> names a function and its bytes. <code class="whole">call A B</code> means that <code class="whole">A</code> calls <code class="whole">B</code>. Write <code class="whole">ex5.c</code>, which prints the deepest way that begins at <code class="whole">main</code>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">main 32
+</span><span class="ln" data-n="2">show 528
+</span><span class="ln" data-n="3">log 64
+</span><span class="ln" data-n="4">total 624
+</span></code></pre></figure>
+<ul>
+<li>If two ways need the same, take the one whose <code class="whole">call</code> line comes first.</li>
+<li>If a function calls itself, directly or by a detour, and can be reached from <code class="whole">main</code>, print only <code>no limit: recursion through NAME</code>. <code class="whole">NAME</code> is the first function that you meet for the second time on your way.</li>
+<li>At most 50 functions and 200 calls are needed. All functions have a <code class="whole">stack</code> line before the first <code class="whole">call</code>. If a <code class="whole">call</code> line names an unknown function, ignore the line.</li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p>The need of a function is: its own bytes, plus the largest need among all the functions that it calls. This is a function that calls itself.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For recursion: mark a function as &quot;on the way&quot; when you enter it, and take the mark away when you leave it. If you come to a function that has this mark, there is a circle.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Remember for each function which of its calls was the deepest one. Then you can print the way at the end, from <code class="whole">main</code> on.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> MAX_FUNCTIONS <span class="t-num">50</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> MAX_CALLS <span class="t-num">200</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> function {
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> name[<span class="t-num">40</span>];
+</span><span class="ln" data-n="10">    <span class="t-key">long</span> bytes;
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> deepest;                <span class="t-com">/* the index of the next one, or -1 */</span>
+</span><span class="ln" data-n="12">    <span class="t-key">bool</span> on_the_way;
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">struct</span> call {
+</span><span class="ln" data-n="16">    <span class="t-key">int</span> from;
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> to;
+</span><span class="ln" data-n="18">};
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">struct</span> program {
+</span><span class="ln" data-n="21">    <span class="t-key">struct</span> function functions[MAX_FUNCTIONS];
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> function_count;
+</span><span class="ln" data-n="23">    <span class="t-key">struct</span> call calls[MAX_CALLS];
+</span><span class="ln" data-n="24">    <span class="t-key">int</span> call_count;
+</span><span class="ln" data-n="25">};
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">struct</span> program *p, <span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; p-&gt;function_count; i++) {
+</span><span class="ln" data-n="30">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(p-&gt;functions[i].name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="31">            <span class="t-key">return</span> i;
+</span><span class="ln" data-n="32">        }
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">read_program</span>(<span class="t-key">struct</span> program *p)
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    <span class="t-key">char</span> line[<span class="t-num">200</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="42">        <span class="t-key">char</span> first[<span class="t-num">40</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="43">        <span class="t-key">char</span> second[<span class="t-num">40</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="44">        <span class="t-key">long</span> bytes = <span class="t-num">0</span>;
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;stack %39s %ld&quot;</span>, first, &amp;bytes) == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="47">            <span class="t-key">if</span> (p-&gt;function_count &lt; MAX_FUNCTIONS) {
+</span><span class="ln" data-n="48">                <span class="t-key">struct</span> function *f = &amp;p-&gt;functions[p-&gt;function_count];
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">                <span class="t-fn">strcpy</span>(f-&gt;name, first);
+</span><span class="ln" data-n="51">                f-&gt;bytes = bytes;
+</span><span class="ln" data-n="52">                f-&gt;deepest = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="53">                p-&gt;function_count++;
+</span><span class="ln" data-n="54">            }
+</span><span class="ln" data-n="55">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;call %39s %39s&quot;</span>, first, second) == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="56">            <span class="t-key">int</span> from = <span class="t-fn">find</span>(p, first);
+</span><span class="ln" data-n="57">            <span class="t-key">int</span> to = <span class="t-fn">find</span>(p, second);
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59">            <span class="t-key">if</span> (from &gt;= <span class="t-num">0</span> &amp;&amp; to &gt;= <span class="t-num">0</span> &amp;&amp; p-&gt;call_count &lt; MAX_CALLS) {
+</span><span class="ln" data-n="60">                p-&gt;calls[p-&gt;call_count] = (<span class="t-key">struct</span> call){from, to};
+</span><span class="ln" data-n="61">                p-&gt;call_count++;
+</span><span class="ln" data-n="62">            }
+</span><span class="ln" data-n="63">        }
+</span><span class="ln" data-n="64">    }
+</span><span class="ln" data-n="65">}
+</span><span class="ln" data-n="66"> 
+</span><span class="ln" data-n="67"><span class="t-com">/* The need of a function and everything below it. If there is a circle,</span>
+</span><span class="ln" data-n="68"><span class="t-com">   the result is -1, and *circle is the function that was met again. */</span>
+</span><span class="ln" data-n="69"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">need</span>(<span class="t-key">struct</span> program *p, <span class="t-key">int</span> index, <span class="t-key">int</span> *circle)
+</span><span class="ln" data-n="70">{
+</span><span class="ln" data-n="71">    <span class="t-key">struct</span> function *f = &amp;p-&gt;functions[index];
+</span><span class="ln" data-n="72">    <span class="t-key">long</span> most = <span class="t-num">0</span>;
+</span><span class="ln" data-n="73"> 
+</span><span class="ln" data-n="74">    <span class="t-key">if</span> (f-&gt;on_the_way) {
+</span><span class="ln" data-n="75">        *circle = index;
+</span><span class="ln" data-n="76">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="77">    }
+</span><span class="ln" data-n="78">    f-&gt;on_the_way = <span class="t-key">true</span>;
+</span><span class="ln" data-n="79">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; p-&gt;call_count; i++) {
+</span><span class="ln" data-n="80">        <span class="t-key">if</span> (p-&gt;calls[i].from == index) {
+</span><span class="ln" data-n="81">            <span class="t-key">long</span> below = <span class="t-fn">need</span>(p, p-&gt;calls[i].to, circle);
+</span><span class="ln" data-n="82"> 
+</span><span class="ln" data-n="83">            <span class="t-key">if</span> (below &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="84">                <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="85">            }
+</span><span class="ln" data-n="86">            <span class="t-key">if</span> (below &gt; most) {
+</span><span class="ln" data-n="87">                most = below;
+</span><span class="ln" data-n="88">                f-&gt;deepest = p-&gt;calls[i].to;
+</span><span class="ln" data-n="89">            }
+</span><span class="ln" data-n="90">        }
+</span><span class="ln" data-n="91">    }
+</span><span class="ln" data-n="92">    f-&gt;on_the_way = <span class="t-key">false</span>;
+</span><span class="ln" data-n="93">    <span class="t-key">return</span> f-&gt;bytes + most;
+</span><span class="ln" data-n="94">}
+</span><span class="ln" data-n="95"> 
+</span><span class="ln" data-n="96"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="97">{
+</span><span class="ln" data-n="98">    <span class="t-key">static</span> <span class="t-key">struct</span> program p;
+</span><span class="ln" data-n="99">    <span class="t-key">int</span> circle = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="100"> 
+</span><span class="ln" data-n="101">    <span class="t-fn">read_program</span>(&amp;p);
+</span><span class="ln" data-n="102"> 
+</span><span class="ln" data-n="103">    <span class="t-key">int</span> start = <span class="t-fn">find</span>(&amp;p, <span class="t-str">&quot;main&quot;</span>);
+</span><span class="ln" data-n="104"> 
+</span><span class="ln" data-n="105">    <span class="t-key">if</span> (start &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="106">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;there is no main\n&quot;</span>);
+</span><span class="ln" data-n="107">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="108">    }
+</span><span class="ln" data-n="109"> 
+</span><span class="ln" data-n="110">    <span class="t-key">long</span> total = <span class="t-fn">need</span>(&amp;p, start, &amp;circle);
+</span><span class="ln" data-n="111"> 
+</span><span class="ln" data-n="112">    <span class="t-key">if</span> (total &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="113">        <span class="t-fn">printf</span>(<span class="t-str">&quot;no limit: recursion through %s\n&quot;</span>, p.functions[circle].name);
+</span><span class="ln" data-n="114">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="115">    }
+</span><span class="ln" data-n="116">    <span class="t-key">for</span> (<span class="t-key">int</span> i = start; i &gt;= <span class="t-num">0</span>; i = p.functions[i].deepest) {
+</span><span class="ln" data-n="117">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s %ld\n&quot;</span>, p.functions[i].name, p.functions[i].bytes);
+</span><span class="ln" data-n="118">    }
+</span><span class="ln" data-n="119">    <span class="t-fn">printf</span>(<span class="t-str">&quot;total %ld\n&quot;</span>, total);
+</span><span class="ln" data-n="120">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="121">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>stack main 32
+stack show 528
+stack log 64
+stack blink 16
+call main show
+call main blink
+call show log
+main 32
+show 528
+log 64
+total 624</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>stack main 8
+stack a 16
+stack b 16
+call main a
+call a b
+call b a
+no limit: recursion through a</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>stack main 8
+stack a 16
+stack lost 900
+call lost lost
+call main a
+call main gone
+main 8
+a 16
+total 24</samp></pre></figure></div></div></div>
+<p>In the last test, <code class="whole">lost</code> calls itself, but nobody calls <code class="whole">lost</code>. So it does not matter. A real tool gets the calls from the compiler, with the option <code class="whole">-fcallgraph-info=su</code>. What no tool sees by itself are calls through function pointers, and the interrupts, which can come on top at any time.</p>
+</details><p>Save your program as <code>my-work/11-04/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-04 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-04 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-04#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">stack smashing detected</code> mean?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The canary in front of the return address was changed, so an array on the stack was overrun</span><span class="fb" hidden>Yes. The function noticed it before its <code class="whole">return</code>, and stopped the program.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The stack was full</span><span class="fb" hidden>An overflow of the whole stack normally ends in a segmentation fault.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>An attack has taken place</span><span class="fb" hidden>Perhaps. Most of the time, it is an ordinary mistake in your own program.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Look for the array in the function that stopped, and use AddressSanitizer to find the exact line.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You translate with <code class="whole">-O0 -D_FORTIFY_SOURCE=3</code>. What does the second option do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It protects all arrays on the stack</span><span class="fb" hidden>This is the task of <code class="whole">-fstack-protector-strong</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>Nothing</span><span class="fb" hidden>Yes. It needs at least <code class="whole">-O1</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It adds the sanitizers</span><span class="fb" hidden>These are independent options.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The compiler finds out the sizes of the targets only when it optimises.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A chip has a Cortex-M4 with an FPU for <code class="whole">float</code>. Which options let it work, and pass parameters in its registers?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">-mcpu=cortex-m4 -mthumb</code></span><span class="fb" hidden>Whether the FPU is used is not certain then, and depends on defaults. Name it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code>-mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=soft</code></span><span class="fb" hidden>With <code class="whole">soft</code>, everything is calculated with whole numbers.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span><code>-mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard</code></span><span class="fb" hidden>Yes. And all files and libraries must be translated in this way.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">-mfpu</code> says which one is there, and <code class="whole">-mfloat-abi</code> how it is used.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the difference between <code class="whole">-ffreestanding</code> and <code class="whole">-nostdlib</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span>There is none, both leave out the library</span><span class="fb" hidden>They speak to different programs.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span><code class="whole">-ffreestanding</code> is for Arm, <code class="whole">-nostdlib</code> for the PC</span><span class="fb" hidden>Both exist everywhere.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span>The first one tells the compiler what it may not assume, the second one tells the linker what it should not add</span><span class="fb" hidden>Yes. In firmware, one often needs both.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Even with both, the compiler may still ask for <code class="whole">memcpy</code>, <code class="whole">memmove</code>, <code class="whole">memset</code> and <code class="whole">memcmp</code>.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which set belongs to a program that you hand on to users of a PC?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q8"> <span><code>-g -O0 -fsanitize=address,undefined</code></span><span class="fb" hidden>Slow, large, and made for testing.</span></label><label class="opt" data-ok="1"><input type="radio" name="q8"> <span><code class="whole">-O2</code>, with <code class="whole">_FORTIFY_SOURCE</code>, canary and PIE</span><span class="fb" hidden>Yes. Fast, and with nets.</span></label><label class="opt" data-ok="0"><input type="radio" name="q8"> <span><code class="whole">-Os -nostdlib</code></span><span class="fb" hidden>Without the standard library, it would not even link.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>And run your tests with exactly this set as well.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Security options turn &quot;taken over&quot; into &quot;crashed&quot;. They do not repair anything.</li>
+<li><code class="whole">_FORTIFY_SOURCE</code> needs <code class="whole">-O1</code> or more. Ubuntu switches most nets on, other compilers do not.</li>
+<li>For a chip: always name the processor, and use the same <code class="whole">-m</code> options for all files and for linking.</li>
+<li><code class="whole">hard</code>, <code class="whole">softfp</code> and <code class="whole">soft</code> say who calculates with <code class="whole">float</code>, and where parameters travel.</li>
+<li><code class="whole">-ffreestanding</code> speaks to the compiler, <code class="whole">-nostdlib</code> to the linker. <code class="whole">memcpy</code> and its three relatives are always needed.</li>
+<li><code class="whole">-fstack-usage</code> measures single functions, and <code class="whole">-Wstack-usage=</code> sets a limit.</li>
+</ul>
+<p><strong>All flags of the last four chapters:</strong></p>
+<table>
+<thead>
+<tr>
+  <th>Purpose</th>
+  <th>Flags</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>language</td>
+  <td><code class="whole">-std=c17</code>, <code class="whole">-std=gnu17</code></td>
+</tr>
+<tr>
+  <td>warnings</td>
+  <td><code>-Wall -Wextra -Wpedantic -Wshadow -Wconversion</code>, <code class="whole">-Wundef</code>, <code class="whole">-Wdouble-promotion</code></td>
+</tr>
+<tr>
+  <td>stop after a stage</td>
+  <td><code class="whole">-E</code>, <code class="whole">-S</code>, <code class="whole">-c</code>, and <code class="whole">-save-temps</code></td>
+</tr>
+<tr>
+  <td>optimise</td>
+  <td><code class="whole">-O0</code>, <code class="whole">-Og</code>, <code class="whole">-O2</code>, <code class="whole">-Os</code>, <code class="whole">-flto</code></td>
+</tr>
+<tr>
+  <td>find mistakes</td>
+  <td><code class="whole">-g</code>, <code class="whole">-g3</code>, <code>-fsanitize=address,undefined</code>, <code>-fno-sanitize-recover=all</code></td>
+</tr>
+<tr>
+  <td>find files</td>
+  <td><code class="whole">-I folder</code>, <code class="whole">-L folder</code>, <code class="whole">-lname</code></td>
+</tr>
+<tr>
+  <td>settings</td>
+  <td><code class="whole">-DNAME=value</code>, <code class="whole">-UNAME</code>, <code class="whole">-DNDEBUG</code></td>
+</tr>
+<tr>
+  <td>make it smaller</td>
+  <td><code>-ffunction-sections -fdata-sections -Wl,--gc-sections</code></td>
+</tr>
+<tr>
+  <td>look inside</td>
+  <td><code class="whole">-Wl,-Map=x.map</code>, then <code class="whole">size</code>, <code class="whole">nm -S --size-sort</code>, <code class="whole">objdump -h</code></td>
+</tr>
+<tr>
+  <td>libraries</td>
+  <td><code class="whole">-fPIC -shared</code>, <code class="whole">-static</code></td>
+</tr>
+<tr>
+  <td>nets</td>
+  <td><code>-fstack-protector-strong -D_FORTIFY_SOURCE=3 -fPIE -pie</code></td>
+</tr>
+<tr>
+  <td>processor</td>
+  <td><code class="whole">-mcpu=</code>, <code class="whole">-mthumb</code>, <code class="whole">-mfpu=</code>, <code class="whole">-mfloat-abi=</code></td>
+</tr>
+<tr>
+  <td>without a system</td>
+  <td><code class="whole">-ffreestanding -nostdlib</code>, and <code class="whole">-lgcc</code> at the end</td>
+</tr>
+<tr>
+  <td>stack</td>
+  <td><code class="whole">-fstack-usage</code>, <code class="whole">-Wstack-usage=300</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>The commands have become long. Nobody wants to type three lines each time, and with ten files, you would also have to remember which one you have changed. There is a program for that, and it is nearly as old as C itself. It is called <code class="whole">make</code>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="11-04-gcc-security-and-target-flags"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="11-03-gcc-linking-and-size.html"><small>Previous</small>GCC linking and size</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

@@ -488,13 +488,13 @@ Before finishing a chapter, check its text against its lines here and update the
 11-03 | reviewed | -fPIC
 11-03 | reviewed | map files
 11-03 | reviewed | objdump, nm, size
-11-04 | todo | security flags
-11-04 | todo | target flags (-mcpu -mthumb -mfpu -mfloat-abi)
-11-04 | todo | -ffreestanding
-11-04 | todo | -nostdlib
-11-04 | todo | -fstack-usage
-11-04 | todo | flag cheat sheet
-11-04 | todo | ready-made flag sets for learning, debug, release and embedded
+11-04 | reviewed | security flags
+11-04 | reviewed | target flags (-mcpu -mthumb -mfpu -mfloat-abi)
+11-04 | reviewed | -ffreestanding
+11-04 | reviewed | -nostdlib
+11-04 | reviewed | -fstack-usage
+11-04 | reviewed | flag cheat sheet
+11-04 | reviewed | ready-made flag sets for learning, debug, release and embedded
 11-05 | todo | Make basics: rules, targets, variables
 11-05 | todo | timestamps
 11-06 | todo | pattern rules

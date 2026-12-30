@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 11-04 (GCC security and target flags)**.
+**Write 11-05 (Make basics)**.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10-99 (eight modules).
@@ -115,6 +115,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 11-04, Raspbian, armel and armhf, 2012 (read; the pages give no date, the year is that of the first Raspberry Pi): raspbian.org/RaspbianAbout, raspbian.org/RaspbianFAQ
 - 11-03, the program of 45 bytes, Brian Raiter (read): muppetlabs.com/~breadbox/software/tiny/teensy.html
 - 11-02, gevent, -Ofast and the subnormal numbers, 6 September 2022 (read): moyix.blogspot.com/2022/09/someones-been-messing-with-my-subnormals.html; changed for -shared in GCC 13: gcc.gnu.org/gcc-13/changes.html (read)
 - 11-01, Debian and the random numbers of OpenSSL, September 2006 to May 2008 (read): research.swtch.com/openssl, lists.debian.org/debian-security-announce/2008/msg00152.html, wiki.debian.org/SSLkeys
@@ -401,6 +402,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | warnings | a proof-reader with a tick list | GCC never asks whether you really wanted to say this | 11-01 |
 | options of GCC | ordering a bicycle with a form | a wrong drawing can seem to work with one tick and fail with another | 11-02 |
 | `--gc-sections` | moving boxes that the movers do not open | things do not ask for each other, functions do | 11-03 |
+| security options | a net under a tightrope | the net catches only some falls | 11-04 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -522,6 +524,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 11-01 | `-save-temps`, `a.out`, groups of warnings, `-Q --help=warnings`, `-Wformat=2`, `-Wfloat-equal`, `-Wno-...`, `-Werror=...`, `(void)name;`, `#pragma GCC diagnostic`, `__STDC_VERSION__`, `__STRICT_ANSI__`, default `-std` of each GCC, stray character, [Deeper] `-isystem`, `-pedantic-errors`, `#warning` |
 | 11-02 | `-O` levels measured, `-O9`, `strip`, `<optimized out>`, search order of headers, `-H`, `-D` with default and text, `-U`, `-DNDEBUG`, `-fsanitize` combinations, `-fno-sanitize-recover=all`, `-Ofast`, [Deeper] `-march=native`, `-g3`, `-fno-omit-frame-pointer`, `ASAN_OPTIONS` |
 | 11-03 | flash = text + data, `nm -S --size-sort`, `objdump -h`, section, `-ffunction-sections`, `-fdata-sections`, `--gc-sections`, `--print-gc-sections`, map file, `-static`, `-s`, `-flto`, `-Wlto-type-mismatch`, PIC and PIE, `--undefined=`, newlib-nano (named) |
+| 11-04 | `-fstack-protector-strong`, `_FORTIFY_SOURCE`, `-pie`, relro, cross-compiling, `arm-none-eabi-gcc`, `-mcpu`, `-mthumb`, FPU, `-mfpu`, `-mfloat-abi` (soft, softfp, hard), hosted and freestanding, `-ffreestanding`, `-nostdlib`, `libgcc`, `-Wstack-usage=`, `-Wdouble-promotion`, four sets of options, [Deeper] `-fhardened`, `-march`, `-mtune` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -640,6 +643,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 11-01 | ask for warnings, understand them, then repair; always write `-std` | `-Wall` means all; making a warning go away solves it | demo |
 | 11-02 | four families: how fast, what help, where, which settings; sanitizers in every step | `-g` makes a program slower; `-L` is for headers | question |
 | 11-03 | the linker takes whole sections: small boxes and strict movers | unused functions never get into the program; `ls` shows what a program needs | true story |
+| 11-04 | options turn "taken over" into "crashed"; the same `-m` options everywhere | the net replaces the check; without a library the compiler needs no functions | broken program |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -818,7 +822,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 11-01-gcc-stages-and-warnings | GCC stages and warnings | reviewed
 - 11-02-gcc-for-everyday-work | GCC for everyday work | reviewed
 - 11-03-gcc-linking-and-size | GCC linking and size | reviewed
-- 11-04-gcc-security-and-target-flags | GCC security and target flags | todo
+- 11-04-gcc-security-and-target-flags | GCC security and target flags | reviewed
 - 11-05-make-basics | Make basics | todo
 - 11-06-make-for-real-projects | Make for real projects | todo
 - 11-07-cmake-first-steps | CMake first steps | todo
