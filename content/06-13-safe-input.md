@@ -2,7 +2,7 @@
 
 How many wrong answers are there to the question "How old are you?" Try to think of some before you read on. `forty`. Nothing at all, only the Enter key. `4o`, with a letter in place of the zero. `-3`. `99999999999999`. `42 years`. `42.5`. Ctrl+D. A text with 5000 letters, because a cat is sleeping on the keyboard.
 
-`scanf("%d", &age)` cannot cope with most of them. It takes `42.5` for 42 and leaves `.5` for the next question. With `forty`, it leaves everything lying there. For the number that is too large, the behaviour is even undefined.
+`scanf("%d", &age)` cannot cope with most of them. It takes `42.5` for 42 and leaves `.5` for the next question. With `forty`, it reads nothing, and the letters wait for the next `scanf`, which then fails as well. For the number that is too large, the behaviour is even undefined.
 
 In this chapter, you build one function, `read_int`, which gets along with *all* of these. Together with two small helpers, it fits on one page, and you will use it in many programs from now on. For it, you need two tools: `fgets`, which reads a whole line and never writes too far, and `strtol`, which turns a text into a number and tells you exactly where it stopped.
 
@@ -31,7 +31,7 @@ With `scanf`, both happen at once, and that is where the trouble comes from: if 
 
 ## fgets: a whole line, with a limit [Core]
 
-`fgets(line, size, stdin)` reads characters until a line is finished, but at most `size - 1`, and then sets an end mark. `stdin` stands for the *standard input*, so normally the keyboard. (With another word there, you will later read from files.)
+`fgets(line, size, stdin)` reads characters up to and including the new line, but at most `size - 1`, and then sets an end mark. `stdin` stands for the *standard input*, so normally the keyboard. (With another word there, you will later read from files.)
 
 ```c file=line.c input="Ada Lovelace\n"
 #include <stdio.h>
@@ -71,7 +71,9 @@ At last, you can read names with spaces, too.
 
 ### Lines that are too long
 
-If a line has more characters than fit, `fgets` takes the first part. The rest stays in the queue, and the next `fgets` would take it for a new line. How do you notice this? *There is no new line in the array.* Then throw away the rest:
+If a line has more characters than fit, `fgets` takes the first part. The rest waits in the input, and the next `fgets` would take it for a new line. How do you notice this? *There is no new line in the array.* Then read the rest and throw it away.
+
+For this, there is `getchar()`. It reads a single character and hands it back as a number, or the special negative number `EOF` ("end of file") if the input has ended. That is why its result is stored in an `int` and not in a `char`: `EOF` must be different from every character.
 
 ```c file=long-line.c input="abcdefghijkl\nxyz\n"
 #include <stdbool.h>
@@ -122,17 +124,17 @@ xyz
 [xyz]
 ```
 
-The last line of a file may also lack its new line, without being too long. That is why `cut` becomes `true` only if there really was another character.
+`cut` does not become `true` at once when the new line is missing. There are two cases in which nothing has been cut off: a line that fits exactly, so that only its new line had no room, and the last line of a file, if nobody pressed Enter behind it. So `cut` becomes `true` only if there really was another character. (`(int)size` is there because `fgets` wants an `int`.)
 
 ::: mental-model The secretary
-`scanf` is like a clerk who tears single words off your letter and gives you back the rest. If the first word does not fit, the clerk stands there with the letter, and you do not know what is still in it. `fgets` is like a secretary who takes the *whole* letter from you, puts it on the desk and then reads it calmly. If it is nonsense, it goes into the bin as a whole, and you may write a new one.
+`scanf` is like a clerk who tears single words off your letter and leaves the rest of it on the counter. The next question is then answered with this rest, and not with a new letter. `fgets` is like a secretary who takes the *whole* letter from you, puts it on the desk and then reads it calmly. If it is nonsense, it goes into the bin as a whole, and you may write a new one.
 
 **Where this breaks down:** a secretary takes letters of any length. `fgets` has a desk of a certain size. What hangs over the edge, you have to clear away yourself.
 :::
 
 ## strtol: a text becomes a number [Core]
 
-`strtol(text, &end, 10)` ("string to long") reads a whole number at the beginning of the text and hands it back as a `long`. The 10 stands for the decimal system. The interesting part is the second argument: the function stores there the *address of the first character that no longer belongs to the number*.
+`strtol(text, &end, 10)` ("string to long") reads a whole number at the beginning of the text and hands it back as a `long`. Spaces in front of it are skipped, and a sign is allowed. The 10 stands for the decimal system. The interesting part is the second argument: the function stores there the *address of the first character that no longer belongs to the number*.
 
 ```c file=strtol.c
 #include <stdio.h>
@@ -161,7 +163,7 @@ forty     value   0, read 0, rest [forty]
           value   0, read 0, rest []
 ```
 
-This is where `end` points in the case of `42 years`:
+(`%td` prints the difference of two addresses.) This is where `end` points in the case of `42 years`:
 
 ```layers alt="The text 42 years, character by character. 4 and 2 belong to the number. end points to the space at place 2, the first character that no longer belongs to it."
 Place | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
@@ -183,9 +185,9 @@ There is an older function, `atoi(text)`. It does the same without `end`. For `"
 
 ### Too large: errno
 
-What does `strtol` do with `99999999999999999999`? The number does not fit into a `long`. It hands back the largest possible value, `LONG_MAX`. But this could also have been typed as a real number. In order to tell them apart, there is a second messenger: **`errno`**.
+What does `strtol` do with `99999999999999999999`? The number does not fit into a `long`. It hands back the largest possible value, `LONG_MAX`. But perhaps the user has typed exactly this number, and then it is right. From the result alone, you cannot tell the two cases apart. So `strtol` uses a second way to report the error: **`errno`**.
 
-`errno` comes from the header `errno.h`. It is a kind of global variable in which functions of the library leave a number if something goes wrong. For "outside of the range", the number is called `ERANGE`.
+`errno` comes from the header `errno.h`. It is a kind of global variable in which functions of the library leave a number if something goes wrong. For "outside of the range", the number is called `ERANGE`. (In this program, the second argument is `NULL`. That is allowed, and means "I do not want to know where the number ended".)
 
 ```c file=errno.c
 #include <errno.h>
@@ -211,12 +213,12 @@ largest value: 1, ERANGE: 1
 value 5, errno still ERANGE: 1
 ```
 
-The second line shows the trap. After a call that *succeeds*, `errno` is **not** set back. The old number is still there. So the rule is:
+The first line says twice "yes": the result was the largest value, and `errno` was `ERANGE`. The second line shows the trap. After a call that *succeeds*, `errno` is **not** set back. The old number is still there. So the rule is:
 
 1. Directly **before** the call: `errno = 0;`
 2. Directly **after** the call: look at it. Other functions in between could change it.
 
-And look at `errno` only if a function promises in its description to use it. More about it comes in [Part 9](09-15-errno-and-reporting-errors.md).
+And look at `errno` only if a function promises in its manual page, for example `man strtol`, to use it. More about it comes in [Part 9](09-15-errno-and-reporting-errors.md).
 
 ```quiz
 Q: `long n = strtol("12abc", &end, 10);` What do you know afterwards?
@@ -228,7 +230,7 @@ why: `end` tells you how far the number went.
 
 ## The function read_int [Core]
 
-Now we put everything together. The function asks until the answer is right. It hands back `false` only if there is no more input at all:
+Now we put everything together. The function asks until the answer is right. (`for (;;)` is a loop without a condition. It ends only with one of the two `return`s.) It hands back `false` only if there is no more input at all:
 
 ```c file=read-int.c input="forty\n\n42 years\n99999999999999999999\n130\n  42  \n"
 #include <ctype.h>
@@ -413,29 +415,29 @@ Paying 1
 
 Some shorter ones:
 
-- **`feof(stdin)` as the condition of a loop.** The end is known only *after* a failed attempt to read. So test the result of `fgets`, and nothing else.
+- **`while (!feof(stdin))`.** You will find this in many programs. `feof` says whether the end of the input has been reached. But that is known only *after* a failed attempt to read, so the loop runs once too often. Test the result of `fgets`, and nothing else.
 - **Forgetting the new line at the end.** `strcmp(line, "quit")` is never 0 if `line` contains `"quit\n"`.
 - **`errno` without setting it to 0 before.** Then you see an error of long ago.
-- **`gets`.** It has no limit, and it no longer exists since C11. In old texts, you still find it.
+- **`gets(line)`.** This is the old function for reading a line. It has no limit, so it writes beyond the end of the array if the line is too long. Since C11, it no longer exists, but you still find it in old texts.
 
 ::: wondering
 **Why does the parameter `size` of `fgets` have the type `int`?** For historical reasons. For normal sizes, the cast is harmless.
 
 **What does `strtol` do with other bases?** With 16, it reads hex, and also accepts `0x` in front. With 0, it looks at the beginning by itself: `0x` means hex, and a leading `0` means octal. So for people, always write 10.
 
-**How do I read a `double`?** With `strtod(text, &end)`. It works in the same way, without the base. Remember that it also accepts `nan` and `inf`. That is exercise 4.
+**How do I read a `double`?** With `strtod(text, &end)`, also from `stdlib.h`. It works in the same way, without the base. For a number that is too large, such as `1e999`, it hands back infinity. Remember that it also accepts the words `nan` and `inf`. That is exercise 4.
 
 **Must I copy these functions into each program?** For now, yes. In [Part 9](09-07-header-files.md), you learn how to put them into a file of their own and use them from everywhere.
 :::
 
 ::: tip Test with a file of nonsense
-Write all the wrong inputs that you can think of into a text file, one per line, and let your program read it with `./prog < nonsense.txt`. Then you do not have to type them again after each change. This is how the recordings in this book were made, too.
+Write all the wrong inputs that you can think of into a text file, one per line, and let your program read it with `./prog < nonsense.txt`. With the `<`, the program gets the content of the file as if somebody had typed it. Then you do not have to type it again after each change. This is how the recordings in this book were made, too.
 :::
 
 ::: bug-story One share for 610,000 yen
-On 8 December 2005, an employee of the Japanese bank Mizuho was to sell *one* share of the company J-Com for *610,000 yen*. What was typed in: sell *610,000* shares for *1 yen* each. The two numbers were in the wrong fields.
+A *share* is a small part of a company that one can buy and sell. On 8 December 2005, an employee of the Japanese bank Mizuho was to sell *one* share of the company J-Com for *610,000 yen*. What was typed in: sell *610,000* shares for *1 yen* each. The two numbers were in the wrong fields.
 
-That was about 40 times more shares than existed at all. But the systems accepted the order. The bank tried several times to take it back, and that failed as well. Within a short time, others bought what they could get. So the bank had now sold many shares that it did not have, and that nobody could deliver. In the end, it cost the bank at least 27 billion yen, more than 200 million dollars.
+That was about 40 times more shares than existed at all. But the systems accepted the order. The bank tried several times to take it back, and that failed as well, because the computers of the stock exchange did not carry it out. Within a short time, others bought what they could get. So the bank had now sold many shares that it did not have, and that nobody could deliver. It had to buy shares back, at a much higher price than the one it had sold them for. In the end, it cost the bank at least 27 billion yen, more than 200 million dollars.
 
 Both inputs were whole numbers. `strtol` would not have had anything to say against them. So checking the *form* is only the first half. The second half is the question whether the value *makes sense*: more shares than exist? A price of one yen? That is why `read_int` has the parameters `low` and `high`. Do not simply put in `INT_MIN` and `INT_MAX`.
 :::
@@ -740,7 +742,7 @@ Celsius: 21.5
 If the input is not usable, it prints `Not usable.` and returns 1. The formula is `c * 9 / 5 + 32`. Save it as `ex4.c`.
 
 ::: hint
-If you ask for the *allowed* range, `n >= low && n <= high`, `nan` and `inf` are refused all by themselves.
+If you ask for the *allowed* range, `n >= low && n <= high`, `nan` and `inf` are refused all by themselves: every comparison with `nan` is false, and `inf` is larger than every normal `high`. That is also why you need no `errno` here.
 :::
 
 ::: hint
@@ -859,7 +861,7 @@ Write a program that calculates lines such as `12 + 30`, until the input ends or
 Nothing that a user can type may make it crash or show a wrong result. Think of `-2147483648 / -1`, of `5 5`, of `1 + 2 + 3`, and of a line with 1000 characters.
 
 ::: hint
-Go through the line with `strtol` and `end`: first number, skip spaces, sign, second number, skip spaces, end mark. Write a helper `bool take_int(const char **position, int *value)`.
+Go through the line with `strtol` and `end`: first number, skip spaces, one of the characters `+ - * /`, second number, skip spaces, end mark. Write a helper `bool take_int(const char **position, int *value)`. In it, `strtol(*position, &end, 10)` needs a variable `char *end` of its own, and afterwards, `*position = end` moves the caller's pointer.
 :::
 
 ::: hint
