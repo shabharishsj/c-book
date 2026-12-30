@@ -43,7 +43,7 @@ Read line 7 like an English sentence: *if the temperature is less than 20, do th
 
 Line 12 stands after the closing brace. So it runs in both cases.
 
-Now change the 17 to 23 and predict the output. Only the last line is left:
+Here is the same program with 23 in place of 17. Which lines does it print?
 
 ```c file=heat-warm.c
 #include <stdio.h>
@@ -66,9 +66,11 @@ int main(void)
 Room: 23 degrees
 ```
 
+Only the last line is left. The condition is false, so the program jumped over the two `printf`s.
+
 A group of statements between braces is called a **block**. Everything in it moves four spaces to the right, so you can see at a glance what depends on the condition. There is no semicolon after the condition, and none after the closing brace.
 
-This book puts the opening brace of an `if` at the end of the line. For `main`, it stands on a line of its own. That is a common style, and many projects use it.
+This book puts the opening brace of an `if` at the end of the line. For `main`, it stands on a line of its own. Many projects do it like this.
 
 ## Either, or [Core]
 
@@ -167,9 +169,9 @@ The conditions are tested from top to bottom:
 
 This has a useful consequence. When the program arrives at `temperature < 20`, you know already that the temperature is at least 5. Otherwise it would have left earlier. So you do not have to test that again.
 
-But it also means that the *order* matters. If the line with `< 26` stood first, the line with `< 20` could never win. Put the strictest condition first.
+But it also means that the *order* matters. If the line with `< 26` stood first, the line with `< 20` could never win, because every number below 20 is also below 26. So put the condition that fits the fewest values first.
 
-The last `else` catches everything that is left. It is a good habit to have one, even if you think that nothing can be left. Then a surprise becomes visible.
+The last `else` catches everything that is left. With it, exactly one block runs. Without it, it is possible that no block runs at all, if none of the conditions is true. It is a good habit to have one, even if you think that nothing can be left. Then a surprise becomes visible.
 
 ### Several questions, or one question with several answers?
 
@@ -197,7 +199,7 @@ passed
 excellent
 ```
 
-These are two separate questions, so both blocks can run. With `else if`, only the first one would. Neither is wrong. Ask yourself: may more than one of these things be true and happen? Then use separate `if`s. Does exactly one of them fit? Then use `else if`.
+These are two separate questions, so both blocks can run. With `else if`, only the first block would run. Neither is wrong. Ask yourself what you want for 95 points: both lines, or only one? If several blocks may run, use separate `if`s. If only one of them should run, use `else if`, and put `points >= 90` first.
 
 ## Always use braces [Core]
 
@@ -231,7 +233,7 @@ Heating on.
 
 It is 23 degrees, and the heating goes on. Without braces, an `if` controls **exactly one statement**. The second `printf` only looks as if it belonged to it. It always runs.
 
-GCC notices that the layout and the meaning do not fit together. "This `if` does not guard" means "this line does not depend on the `if`":
+GCC notices that the layout and the meaning do not fit together. "This `if` does not guard this statement" means "this line does not depend on the `if`". And "misleadingly indented" means that the spaces at its beginning make you believe that it does:
 
 ```output for=no-braces.c tool=compiler
 no-braces.c: In function ‘main’:
@@ -243,10 +245,10 @@ no-braces.c:9:9: note: ...this statement, but the latter is misleadingly indente
       |         ^~~~~~
 ```
 
-This book therefore always writes the braces, even around a single statement. They cost two characters, and they take away a whole class of mistakes.
+This book therefore always writes the braces, even around a single statement. They cost two characters, and this kind of mistake can no longer happen. (There is one exception, and you have seen it: between `else` and the next `if` of an `else if`, no brace is needed.)
 
 ::: bug-story Two lines in a row
-[The chapter on layout](02-02-comments-names-and-layout.md) began with Apple's mistake of 2014: an iPhone did not check properly whether a website is really the bank. Now you know enough C to understand the code. In simplified form, it looked like this. (`jump_to_the_end` stands for a real C statement that does this.)
+[The chapter on layout](02-02-comments-names-and-layout.md) began with Apple's mistake of 2014: an iPhone did not check properly whether a website is really the bank. Now you know enough C to understand the code. In simplified form, it looked like this. (`jump_to_the_end` stands for a real C statement. It goes to the end of the check, where the result is reported: "everything is fine", if no test has failed.)
 
 ```c
 if (last_test_failed)
@@ -255,7 +257,7 @@ if (last_test_failed)
 do_the_most_important_test;
 ```
 
-There were no braces. So only the first `jump_to_the_end` belonged to the `if`. The second one ran every time, and the most important test was never done. With braces, the extra line would have done no harm, because it would have stood inside the block:
+There were no braces. So only the first `jump_to_the_end` belonged to the `if`. The second one ran every time, and the most important test was never done. So the phone reported "everything is fine", also for a website that only pretended to be the bank. With braces, the extra line would have done no harm, because it would have stood inside the block:
 
 ```c
 if (last_test_failed) {
@@ -267,7 +269,7 @@ do_the_most_important_test;
 :::
 
 ::: in-firmware Two limits are better than one
-A real thermostat does not use the same temperature for switching on and off. Imagine the limit is 20, and it is almost exactly 20 degrees in the room. The measurement jumps between 19.9 and 20.1, and the heating would switch on and off every few seconds. That damages it.
+A real thermostat does not use the same temperature for switching on and off. Imagine the limit is 20, and it is almost exactly 20 degrees in the room. The measurement jumps between 19.9 and 20.1, and the heating would switch on and off every few seconds. That damages the heating.
 
 So there are two limits: on below 19, off above 21, and in between nothing changes. This is called *hysteresis*:
 
@@ -277,7 +279,7 @@ Below 19 degrees? -no-> Above 21 degrees? -yes-> Switch the heating off
 Above 21 degrees? -no-> Change nothing: on stays on, off stays off
 ```
 
-In C, a variable such as `heating_on` remembers the state, and an `if` changes it only at the two limits:
+In C, a variable such as `heating_on`, of the type `bool`, remembers the state, and an `if` changes it only at the two limits:
 
 ```c
 if (temperature < 19) {
@@ -313,7 +315,7 @@ Heating on.
 
 **What you see:** the heating is always on.
 
-**Why:** the `;` ends the `if`. A `;` on its own is a statement that does nothing, and here it is the only thing that depends on the condition. The block after it is an ordinary block that always runs. GCC warns you:
+**Why:** the `;` ends the `if`. A `;` on its own is a statement that does nothing, and here it is the only thing that depends on the condition. The block after it is an ordinary block that always runs. GCC warns you. ("Empty body" means that nothing depends on the condition except this `;`.)
 
 ```output for=semicolon.c tool=compiler
 semicolon.c: In function ‘main’:
@@ -330,7 +332,7 @@ semicolon.c:7:28: note: ...this statement, but the latter is misleadingly indent
 
 **Fixed:** `if (temperature < 20) {`
 
-**How to avoid it:** a semicolon ends a statement. After `if (...)`, the statement has only just begun.
+**How to avoid it:** think of the line `if (...)` as a heading. The block below belongs to it, and a heading has no semicolon.
 :::
 
 ::: mistake One = in the condition
@@ -352,9 +354,9 @@ int main(void)
 ALARM!
 ```
 
-**What you see:** an alarm, although `alarm` is 0.
+**What you see:** an alarm, although `alarm` was 0.
 
-**Why:** `alarm = 1` stores 1, and the value of the assignment is 1, so true. In a condition, GCC notices it:
+**Why:** the line does not ask whether `alarm` is 1. It makes it 1: `alarm = 1` stores 1, and the value of the assignment is 1, so true. In a condition, GCC notices it:
 
 ```output for=assign.c tool=compiler
 assign.c: In function ‘main’:
@@ -404,8 +406,8 @@ passed
 
 Some shorter ones:
 
-- **`else (x > 5)`.** An `else` has no condition. You need `else if (x > 5)`.
-- **`if temperature < 20 {`.** The round brackets around the condition are required.
+- **`else (x > 5)`.** An `else` has no condition. You need `else if (x > 5)`. GCC reports an error.
+- **`if temperature < 20 {`.** The round brackets around the condition are required. GCC reports `expected ‘(’`.
 - **`if (door_open == true)`.** This is not wrong for a `bool`, only longer than necessary. `if (door_open)` says the same.
 - **A forgotten closing brace.** GCC reports `expected declaration or statement at end of input`, at the end of the file. Good indentation shows you where it is missing.
 
@@ -435,15 +437,15 @@ You have now met several kinds of statements. These are the names that the stand
 
 A declaration such as `int n = 5;` also ends with a semicolon, but the standard does not count it as a statement.
 
-An expression statement is any expression with a semicolon after it. The value of the expression is worked out and thrown away. For `n = 7;`, that does not matter, because the *effect* counts: `n` has changed. For `n + 1;`, there is no effect, and GCC warns.
+An expression is a piece of code that has a value, such as `n + 1`. A call of `printf` has a value, too, the number of printed characters. If you put a semicolon after an expression, you have an expression statement. The value is worked out and thrown away. For `n = 7;`, that does not matter, because the *effect* counts: `n` has changed. For `n + 1;`, there is no effect, and GCC warns.
 
 A compound statement counts as *one* statement, however many are in it. That is why the rule "an `if` controls exactly one statement" fits with blocks, too: with braces, the one statement is the block. Even an empty block, `{ }`, is allowed.
 
-A null statement is the lonely `;` from the first mistake above. It does nothing. Because it is a correct statement, GCC gives no error for a semicolon too many, only a warning at best. You will see one good use for it in [the chapter on `for`](03-06-counting-with-for.md).
+A null statement is the lonely `;` from the first mistake above. It does nothing. Because it is a correct statement, GCC gives no error for a semicolon too many. Sometimes it gives a warning, and sometimes nothing. You will see one good use for it in [the chapter on `for`](03-06-counting-with-for.md).
 
 ## The dangling else [Deeper]
 
-To which `if` does this `else` belong?
+"To dangle" means to hang loosely. In this program, the `else` hangs between two `if`s. To which `if` does this `else` belong?
 
 ```c file=dangling.c broken
 #include <stdio.h>
@@ -477,7 +479,7 @@ dangling.c:8:8: warning: suggest explicit braces to avoid ambiguous ‘else’ [
       |        ^
 ```
 
-The indentation says that the `else` belongs to the first `if`. Then "Warm enough." should be printed. But an `else` always belongs to the *nearest* `if` above it that has none yet. Here that is the inner one. The first condition is false, so everything is skipped, including the `else`.
+The indentation says that the `else` belongs to the first `if`. Then "Warm enough." should be printed. But an `else` always belongs to the *nearest* `if` above it that has no `else` yet. Here that is the inner one. The first condition is false, so everything is skipped, including the `else`.
 
 "Ambiguous" means that a reader could understand it in two ways. If you always write braces, the question never comes up.
 
@@ -520,7 +522,7 @@ The engine runs.
 Fuel: 12
 ```
 
-Now change only the value of `fuel`, so that "Refuel now!" and "Fuel: 0" are printed, but not "The engine runs."
+Then change only the value of `fuel`, so that "Refuel now!" and "Fuel: 0" are printed, but not "The engine runs."
 
 ::: hint
 For which values is the second condition `fuel > 0` false?
@@ -581,7 +583,7 @@ int main(void)
 }
 ```
 
-Test it with 5, 6, 17 and 18 as well, and set it back to 17 for the script.
+Test it with 5, 6, 17 and 18 as well. Before you check it with `try.py`, set it back to 17.
 
 ::: hint
 One case is missing between the two others. Where does it have to stand?
@@ -728,7 +730,7 @@ Missing: 27
 :::
 
 ::: challenge 5 The smaller one first
-Two variables, `a` and `b`, hold 42 and 17. Write a program that makes sure that the smaller value is in `a` and the larger one in `b`. Only then does it print them, with *one* `printf` that is always the same: `printf("%d %d\n", a, b);`. If they are in the right order already, nothing should change.
+Two variables, `a` and `b`, hold 42 and 17. Write a program that makes sure that the smaller value is in `a` and the larger one in `b`. At the end, it prints them with `printf("%d %d\n", a, b);`. This line stands in the program only once. If they are in the right order already, nothing should change.
 
 You know how to exchange two values from [the chapter on variables](02-01-variables-and-int.md).
 
@@ -814,7 +816,7 @@ why: 0 is false, and every other value is true. `if (n % 2 != 0)` says the same 
 | only in one case | `if (a < b) { ... }` |
 | one or the other | `if (a < b) { ... } else { ... }` |
 | one of many | `if (...) { ... } else if (...) { ... } else { ... }` |
-| do nothing in the middle | leave out the last `else` |
+| do nothing if no condition is true | leave out the last `else` |
 :::
 
 Your programs can decide now. But what if a decision depends on two things at once, for example "too cold *and* the window is closed"? That is the next chapter.
