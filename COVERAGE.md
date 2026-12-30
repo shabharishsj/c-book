@@ -303,10 +303,10 @@ Before finishing a chapter, check its text against its lines here and update the
 08-02 | reviewed | struct assignment and comparison
 08-02 | reviewed | nested struct
 08-02 | reviewed | pointers to structs and ->
-08-03 | todo | designated initialisers
-08-03 | todo | compound literals
-08-03 | todo | typedef
-08-03 | todo | tags and their namespace
+08-03 | reviewed | designated initialisers
+08-03 | reviewed | compound literals
+08-03 | reviewed | typedef
+08-03 | reviewed | tags and their namespace
 08-04 | todo | enum
 08-04 | todo | enum flags
 08-04 | todo | enums with switch

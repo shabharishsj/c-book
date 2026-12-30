@@ -10,16 +10,22 @@ struct value {
     };
 };
 
-int main(void)
+static struct value make_hello(void)
 {
     struct value v = {.is_text = 1};
 
     v.text = malloc(6);
-    if (v.text == NULL) {
-        return 1;
+    if (v.text != NULL) {
+        strcpy(v.text, "Hello");
     }
-    strcpy(v.text, "Hello");
-    printf("%s\n", v.text);
+    return v;
+}
+
+int main(void)
+{
+    struct value v = make_hello();
+
+    printf("%s\n", v.text != NULL ? v.text : "(no memory)");
 
     v = (struct value){.is_text = 0, .number = 7};
     printf("%ld\n", v.number);

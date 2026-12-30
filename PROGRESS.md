@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Review 08-03 and 08-04** (drafted, both pass the check), then write 08-05.
+**Review 08-04 and 08-05** (drafted, both pass the check), then write 08-06.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
@@ -546,7 +546,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 ### Part 8: Custom types
 - 08-01-structs | Structs | reviewed
 - 08-02-structs-in-functions | Structs in functions | reviewed
-- 08-03-clean-initialising-and-names | Clean initialising and names | todo
+- 08-03-clean-initialising-and-names | Clean initialising and names | reviewed
 - 08-04-enums-and-flags | Enums and flags | todo
 - 08-05-unions | Unions | todo
 - 08-06-struct-layout | Struct layout | todo

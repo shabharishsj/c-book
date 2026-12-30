@@ -1,6 +1,6 @@
 # Clean initialising and names
 
-A colleague adds *one* member to a structure. The compiler has nothing to complain about. Which line in the program is wrong now?
+Yesterday, a colleague added *one* member to a structure. The program compiles without any warning. But one line in it is wrong now. Which one?
 
 ```c file=settings.c broken
 #include <stdio.h>
@@ -31,7 +31,7 @@ contrast 300
 timeout 0 s
 ```
 
-The line with `night` used to be `{2, 10, 300}`, and GCC warned that a value was missing. So somebody wrote a 0 behind it, and the warning was gone. Now the contrast is 300, and the screen switches off after 0 seconds.
+The line with `night` used to be `{2, 10, 300}`, and GCC warned that a value was missing. So your colleague wrote a 0 behind it, and the warning was gone. Now the contrast is 300, and the screen switches off after 0 seconds.
 
 A list of naked numbers says nothing about what it means. This chapter shows how to write start values and types so that such a thing cannot happen.
 
@@ -104,9 +104,9 @@ int main(void)
 0 9 9 0 0 11 0
 ```
 
-You can hardly make a mistake with such a table: the value stands next to its name, and the order of the lines does not matter. (The names count up from 0 by themselves. More about this in [the next chapter](08-04-enums-and-flags.md).)
+You can hardly make a mistake with such a table: the value stands next to its name, and the order of the lines does not matter. (The names count up from 0 by themselves: `MONDAY` is 0, `SUNDAY` is 6, and so `DAYS` is 7, just the number of days. More about this in [the next chapter](08-04-enums-and-flags.md).)
 
-Both together work as well. `.start.hour = 9` reaches into a structure in a structure, and `[2].name = "Mia"` into one element of an array of structures.
+Both together work as well. For the meeting from [the last chapter](08-02-structs-in-functions.md), with its two times inside, one can write `struct meeting m = {.title = "Planning", .start.hour = 9, .end.hour = 11};`. And for an array of runners: `struct runner race[10] = {[2] = {.name = "Mia", .number = 9}};`.
 
 ```quiz
 Q: `struct settings s = {.timeout = 60};` What is `s.volume`?
@@ -169,7 +169,7 @@ With names, there is a label at each box. A compound literal is a filled-in slip
 
 ## typedef: a second name for a type [Core]
 
-`struct point` is long, and `int (*)(const void *, const void *)` is even longer. With `typedef`, you give a type a name:
+`struct point` is long, and `int (*)(const void *, const void *)` is even longer. With `typedef`, you give a type a name. In this program, `Point` is the name of a structure (which needs no tag of its own then), and `Compare` the name of a kind of function:
 
 ```c file=typedefs.c
 #include <stdio.h>
@@ -216,6 +216,8 @@ You have already used such names: `size_t` and `uint8_t` were created with `type
 
 **How to read it:** cover the word `typedef`. What is left looks like the declaration of a variable. `int number;` would create a variable `number` of the type `int`. `typedef int number;` makes `number` *another name for the type* `int`. The name stands exactly where the name of the variable would stand.
 
+It works the same way for a function. `int compare(const void *, const void *);` is the prototype of one function `compare`. With `typedef` in front, `Compare` becomes the name for *all functions of this form*: two addresses in, one `int` out. And `Compare *compare` is a pointer to such a function. It means the same as `int (*compare)(const void *, const void *)`, but one can read it.
+
 `typedef` does **not create a new type**. It is only a nickname. If you write `typedef int Metres; typedef int Seconds;`, then the compiler still lets you add metres and seconds without a word. If you want protection, take a structure with one member:
 
 ```c file=units.c should-fail
@@ -257,18 +259,18 @@ There are three ways to describe a structure:
 | `typedef struct { ... } Point;` | `Point p;` | no, there is no tag |
 | `typedef struct point { ... } Point;` | both | yes, with `struct point *` |
 
-Tags live in a **namespace** of their own. That means that the tag `point` and a variable `point` do not get in each other's way: `struct point point;` is allowed. For the same reason, one may even write `typedef struct point point;`. The word `struct` in front tells the compiler in which drawer to look.
+The compiler keeps two separate lists of names: one for the tags, and one for variables, functions and the names from `typedef`. (Such a list is called a **namespace**.) After the word `struct`, it looks in the list of the tags. Without `struct`, it looks in the other one. That is why the same name may be in both: `struct point point;` creates a variable `point`. And one may even write `typedef struct point point;`.
 
 Which form is better? There are two schools:
 
 - **Always `struct`**, as in the Linux kernel: you see at once that it is a structure, and not a number. This book mostly does it this way.
-- **`typedef`**, as in the libraries of nearly all chip manufacturers: shorter, and good for types whose inside is nobody's business.
+- **`typedef`**, as in the libraries of nearly all chip manufacturers: shorter, and good for types that one only hands on to functions without ever accessing their members.
 
 Both are fine. Keep to what the project does, and do not mix them.
 
 One thing, however, is discouraged by nearly everybody: **hiding a pointer in a `typedef`**. After `typedef struct point *PointPtr;`, one no longer sees that `PointPtr a = b;` copies only an address. And `const PointPtr p` does not mean what you think (see below).
 
-```flow alt="Should I use typedef? For function pointers and for types whose inside does not matter: yes. For a pointer to a structure: no. For an ordinary structure: do as the project does."
+```flow alt="Should I use typedef? For function pointers: yes. For a pointer to a structure: no. For an ordinary structure: do as the project does."
 what is the type? --> a function or function pointer --> typedef
 what is the type? --> a structure --> as the project does
 what is the type? --> a pointer to data --> no typedef
@@ -425,7 +427,7 @@ primes   2 3 5 7
 squares  1 4 9
 ```
 
-So there are compound literals for arrays as well, and here, they give each line of the table an array of its own length. The same code *inside* a function without `static` would also work, but only within the block.
+So there are compound literals for arrays as well, and here, they give each line of the table an array of its own length. If this table stood *inside* a function, its arrays would live only until the end of the block. You could use them there, but you must not hand back an address of them.
 
 With them, one can also imitate something that C does not have: parameters with names.
 
@@ -856,7 +858,7 @@ Write the types `Celsius` and `Fahrenheit` as structures with one `double value`
 - `Fahrenheit to_fahrenheit(Celsius c)` and `Celsius to_celsius(Fahrenheit f)`
 - `Celsius celsius_average(const Celsius *values, size_t count)`; for 0 values, the result is 0
 
-Create a table for the seven days with designated initialisers and an `enum`, in which only Monday (18.0), Wednesday (21.5) and Friday (24.5) have been measured. But now there is a problem: 0 degrees is a real temperature. So how do you recognise a day without a measurement? Find a solution in which the unmentioned days are automatically "not measured".
+Test one of the two conversions with `assert`. Create a table for the seven days with designated initialisers and the `enum` from the beginning of this chapter, in which only Monday (18.0), Wednesday (21.5) and Friday (24.5) have been measured. But now there is a problem: 0 degrees is a real temperature. So how do you recognise a day without a measurement? Find a solution in which the unmentioned days are automatically "not measured".
 
 The program prints the average of the measured days in both units:
 
@@ -871,7 +873,7 @@ Which value do unmentioned members get? Then give each day a second member for w
 :::
 
 ::: hint
-`typedef struct { bool measured; Celsius temperature; } Day;` and `[MONDAY] = {true, {18.0}}`. Collect the measured ones in an array.
+`typedef struct { bool measured; Celsius temperature; } Day;` (with `stdbool.h`) and `[MONDAY] = {true, {18.0}}`. Collect the measured ones in an array.
 :::
 
 ::: solution
