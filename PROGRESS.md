@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 14-04 (Doubly linked and intrusive lists)**: see COVERAGE.
+**Write 14-05 (Stacks and queues)**: see COVERAGE.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -121,6 +121,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 14-04, linked lists and the change of the Linux kernel to C11, February 2022 (read): lwn.net/Articles/885941 (Jakob Koschel, Linus Torvalds, Arnd Bergmann). That version 5.18 made the change is general knowledge.
 - 14-03, Joshua Bloch, "Does anyone actually use LinkedList?", April 2015 (search result; quoted in blog.jooq.org and javaspecialists.eu/archive/Issue334-ArrayList-vs-LinkedList-Puzzle.html)
 - 14-02, folly, FBVector and the factor 1.5 (read): github.com/facebook/folly/blob/main/folly/docs/FBVector.md
 - 14-01, O(n²) in a check of Windows (WMI), Bruce Dawson, 8 December 2019 (read): randomascii.wordpress.com/2019/12/08/on2-again-now-in-wmi
@@ -508,6 +509,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Big-O | invitations to a party: radio, telephone, everybody shakes hands | handshakes can happen at the same time | 14-01 |
 | growing array | moving house with boxes | an array tells nobody its new address | 14-02 |
 | linked list | a treasure hunt with notes; `arrow` is the line on the paper | a note in the bin can still be read | 14-03 |
+| ring with sentinel | a round dance; the child with the red cap | a child notices if the neighbour goes home | 14-04 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -674,6 +676,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 14-01 | logarithm, class, Big-O, O(1), O(log n), O(n), O(n log n), O(n²), O(2ⁿ), constant factor, best, worst and average case, doubling test, hidden loop, two-pointer technique, [Expert] definition with c and n₀ |
 | 14-02 | dynamic array, growth factor, amortised, reserve, insert, remove with and without order, one pass with read and write place, `vector` with `item_size` and `void *`, hysteresis (named), [Deeper] `DEFINE_ARRAY` macro |
 | 14-03 | node, head, pointer to the arrow (`struct node **`), `end`, walking against the cache, [Deeper] reversing, [Expert] tortoise and hare |
+| 14-04 | doubly linked, `prev`, ring, sentinel, `list.h` with `struct link`, intrusive list in full, several hooks, walking with removal, LRU, round robin, [Deeper] splice, [Expert] XOR list, `hlist` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -837,6 +840,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 14-01 | one after the other: add, inside each other: multiply; double the data and look at the factor | O(n²) is always slow | demo: ten times the data, a hundred times the work |
 | 14-02 | grow by a factor; if you do not know what to take, take an array | a larger fixed step solves the problem | guess: which of three rules copies least? |
 | 14-03 | inserting is O(1), finding the place is not; the arrow has no special case | lists are faster for inserting in the middle | true story: LinkedList and its author |
+| 14-04 | one hook, one ring; no `NULL`, no `if` | `free` takes a thing out of its lists | a device whose tasks change lists |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1070,7 +1074,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 14-01-counting-the-work | Counting the work | reviewed
 - 14-02-dynamic-array | Dynamic array | reviewed
 - 14-03-linked-list | Linked list | reviewed
-- 14-04-doubly-linked-and-intrusive-lists | Doubly linked and intrusive lists | todo
+- 14-04-doubly-linked-and-intrusive-lists | Doubly linked and intrusive lists | reviewed
 - 14-05-stacks-and-queues | Stacks and queues | todo
 - 14-06-ring-buffer | Ring buffer | todo
 - 14-07-hash-table | Hash table | todo

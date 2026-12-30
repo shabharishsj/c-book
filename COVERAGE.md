@@ -647,8 +647,8 @@ Before finishing a chapter, check its text against its lines here and update the
 14-02 | reviewed | growth factor
 14-03 | reviewed | linked list
 14-03 | reviewed | insert, remove, free
-14-04 | todo | doubly linked lists
-14-04 | todo | intrusive lists
+14-04 | reviewed | doubly linked lists
+14-04 | reviewed | intrusive lists
 14-05 | todo | stack
 14-05 | todo | queue
 14-06 | todo | ring buffer

@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doubly linked and intrusive lists - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="14-04" data-slug="14-04-doubly-linked-and-intrusive-lists">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 14: Data structures <i>/</i> <b>Doubly linked and intrusive lists</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 14-04</p>
+<h1>Doubly linked and intrusive lists</h1>
+<p>A small device has several tasks: read the sensor, control the pump, answer the radio. Some of them are <em>ready</em>, others <em>wait</em>. So the program needs two lists, and all day long, tasks change from one to the other. Suppose the radio reports something: &quot;task 17 can go on&quot;. The program holds the address of task 17 in its hand. Now it has to take it out of the list of the waiting ones, and hang it behind the ready ones.</p>
+<p>With the list of the last chapter, it would have to walk through all waiting tasks, only to find the node <em>before</em> task 17. And many programs keep things in lists by creating a node for each of them with <code class="whole">malloc</code>. What if there is no memory at the moment of the change?</p>
+<p>There is a list in which this change takes eight assignments, always the same number, without a walk, without <code class="whole">malloc</code>, and without a single <code class="whole">if</code>. The Linux kernel uses it in thousands of places. This chapter builds it.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Give each node an arrow in both directions</li>
+<li>Get rid of all special cases with a ring</li>
+<li>Hang one thing into several lists at the same time</li>
+<li>Remove nodes safely while you walk through the list</li>
+</ul>
+</section>
+
+<h2 id="an-arrow-in-both-directions">An arrow in both directions</h2>
+<p>In a <strong>doubly linked list</strong>, each node knows its successor <em>and</em> its predecessor:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="2">    <span class="t-key">struct</span> node *next;
+</span><span class="ln" data-n="3">    <span class="t-key">struct</span> node *prev;          <span class="t-com">/* &quot;previous&quot;, the one before */</span>
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="5">};
+</span></code></pre></figure>
+<p>So a node can leave the list without anybody walking. Its two neighbours shake hands over its head:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">n-&gt;prev-&gt;next = n-&gt;next;
+</span><span class="ln" data-n="2">n-&gt;next-&gt;prev = n-&gt;prev;
+</span></code></pre></figure>
+<p>Read the first line aloud: &quot;the <em>next</em> of my predecessor becomes my successor&quot;. That is the whole removal, and it is O(1).</p>
+<p>But there is a problem at both ends. The first node has no predecessor, so <code class="whole">n-&gt;prev</code> is <code class="whole">NULL</code>, and <code class="whole">n-&gt;prev-&gt;next</code> crashes. So one would need an <code class="whole">if</code> for the first one, one for the last one, and one for the empty list. In every function.</p>
+
+<h2 id="the-ring-no-more-special-cases">The ring: no more special cases</h2>
+<p>There is a beautiful trick. Let the list be a <strong>ring</strong>: the last node points to the first one again. And put one additional node into the ring that contains nothing. It marks the beginning, and it is called the <strong>sentinel</strong> (a guard). Now <em>every</em> node has two neighbours, always:</p>
+<p>In the picture, each line shows a name, its address and its value. <code class="whole">ready</code> is the sentinel, and <code class="whole">pump</code> and <code class="whole">radio</code> are two nodes:</p>
+
+<figure class="activity memory"><figcaption class="act-head">A ring with two tasks</figcaption><div class="stage" data-stage="0"><p class="stage-cap">The sentinel is the beginning and the end</p><div class="mem"><table class="stack"><caption>ready</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="2" data-to="5"><th scope="row">next</th><td class="addr">1000</td><td class="val">2000 <span class="to">→ pump.next</span></td></tr><tr data-id="3" data-to="8"><th scope="row">prev</th><td class="addr">1008</td><td class="val">3000 <span class="to">→ radio.next</span></td></tr></tbody></table><table class="stack"><caption>pump</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="5" data-to="8"><th scope="row">next</th><td class="addr">2000</td><td class="val">3000 <span class="to">→ radio.next</span></td></tr><tr data-id="6" data-to="2"><th scope="row">prev</th><td class="addr">2008</td><td class="val">1000 <span class="to">→ ready.next</span></td></tr></tbody></table><table class="stack"><caption>radio</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="8" data-to="2"><th scope="row">next</th><td class="addr">3000</td><td class="val">1000 <span class="to">→ ready.next</span></td></tr><tr data-id="9" data-to="5"><th scope="row">prev</th><td class="addr">3008</td><td class="val">2000 <span class="to">→ pump.next</span></td></tr></tbody></table></div></div><p class="note">The addresses are made up, to keep them short.</p></figure>
+<p>(As always, an arrow to the first member means the whole node.) Follow <code class="whole">next</code>, beginning at <code class="whole">ready</code>: pump, radio, <code class="whole">ready</code> again. And <code class="whole">prev</code>: radio, pump, <code class="whole">ready</code>.</p>
+<p>An <em>empty</em> list is a ring with only the sentinel, which points to itself in both directions. So there is not a single null pointer in the whole list.</p>
+
+<figure class="code"><figcaption><span class="file">list.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> LIST_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> LIST_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* A ring of links. The sentinel is a link of its own. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> link {
+</span><span class="ln" data-n="9">    <span class="t-key">struct</span> link *next;
+</span><span class="ln" data-n="10">    <span class="t-key">struct</span> link *prev;
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* From the address of a member to the address of its structure. */</span>
+</span><span class="ln" data-n="14"><span class="t-pre">#define</span> <span class="t-fn">container_of</span>(pointer, type, member) \
+</span><span class="ln" data-n="15">    ((type *)((<span class="t-key">char</span> *)(pointer) - <span class="t-fn">offsetof</span>(type, member)))
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">void</span> <span class="t-fn">list_begin</span>(<span class="t-key">struct</span> link *list)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    list-&gt;next = list;
+</span><span class="ln" data-n="20">    list-&gt;prev = list;
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">bool</span> <span class="t-fn">list_is_empty</span>(<span class="t-key">const</span> <span class="t-key">struct</span> link *list)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> list-&gt;next == list;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-com">/* Inserts n between two neighbours. */</span>
+</span><span class="ln" data-n="29"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">void</span> <span class="t-fn">link_between</span>(<span class="t-key">struct</span> link *n, <span class="t-key">struct</span> link *before, <span class="t-key">struct</span> link *after)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    n-&gt;prev = before;
+</span><span class="ln" data-n="32">    n-&gt;next = after;
+</span><span class="ln" data-n="33">    before-&gt;next = n;
+</span><span class="ln" data-n="34">    after-&gt;prev = n;
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">void</span> <span class="t-fn">list_push_front</span>(<span class="t-key">struct</span> link *list, <span class="t-key">struct</span> link *n)
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    <span class="t-fn">link_between</span>(n, list, list-&gt;next);
+</span><span class="ln" data-n="40">}
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">void</span> <span class="t-fn">list_push_back</span>(<span class="t-key">struct</span> link *list, <span class="t-key">struct</span> link *n)
+</span><span class="ln" data-n="43">{
+</span><span class="ln" data-n="44">    <span class="t-fn">link_between</span>(n, list-&gt;prev, list);
+</span><span class="ln" data-n="45">}
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47"><span class="t-com">/* Takes n out of its list, whichever it is. After that, n is a ring of its own. */</span>
+</span><span class="ln" data-n="48"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">void</span> <span class="t-fn">list_remove</span>(<span class="t-key">struct</span> link *n)
+</span><span class="ln" data-n="49">{
+</span><span class="ln" data-n="50">    n-&gt;prev-&gt;next = n-&gt;next;
+</span><span class="ln" data-n="51">    n-&gt;next-&gt;prev = n-&gt;prev;
+</span><span class="ln" data-n="52">    <span class="t-fn">list_begin</span>(n);
+</span><span class="ln" data-n="53">}
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p>Look for an <code class="whole">if</code>. There is none. Inserting in front means &quot;between the sentinel and its successor&quot;. Inserting at the end means &quot;between its predecessor and the sentinel&quot;. With an empty list, both neighbours are the sentinel itself, and it works all the same.</p>
+<p>And <code class="whole">list_remove</code> does not even need to know <em>which</em> list it is.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A round dance</span></p><p>Children dance in a circle and hold hands. One child wears a red cap and marks where the circle begins (the sentinel).</p>
+<p>If somebody leaves, the two neighbours take each other's hand. If somebody joins, two children let go of each other, and take the hands of the new one. Nobody else notices anything. And if only the child with the red cap is left, it holds its own hands.</p>
+<p><strong>Where this breaks down:</strong> a child notices if its neighbour has gone home. A pointer does not. If a node is freed without leaving the ring first, its neighbours go on holding a hand that no longer exists.</p>
+</section>
+
+<h2 id="the-hook-is-in-the-thing-itself">The hook is in the thing itself</h2>
+<p><code class="whole">struct link</code> contains no value. Where is the data? You know the answer from <a href="08-09-flexible-members-and-container-of.html">Flexible members and container_of</a>: the link is a <em>member</em> of the structure that is to be in the list, like a hook on its back. <code class="whole">container_of</code> calculates back from the hook to the whole thing. Such a list is called <strong>intrusive</strong>, because it &quot;intrudes&quot; into the structure.</p>
+<p>Now the device from the beginning:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">tasks.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;list.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> wakeups;
+</span><span class="ln" data-n="7">    <span class="t-key">struct</span> link hook;           <span class="t-com">/* in the list ready or waiting */</span>
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">struct</span> link ready;
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">struct</span> link waiting;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">char</span> *title, <span class="t-key">const</span> <span class="t-key">struct</span> link *list)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s:&quot;</span>, title);
+</span><span class="ln" data-n="16">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> link *l = list-&gt;next; l != list; l = l-&gt;next) {
+</span><span class="ln" data-n="17">        <span class="t-key">const</span> <span class="t-key">struct</span> task *t = <span class="t-fn">container_of</span>(l, <span class="t-key">const</span> <span class="t-key">struct</span> task, hook);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">        <span class="t-fn">printf</span>(<span class="t-str">&quot; %s&quot;</span>, t-&gt;name);
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-com">/* Somebody has reported something for this task. */</span>
+</span><span class="ln" data-n="25"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">wake_up</span>(<span class="t-key">struct</span> task *t)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    t-&gt;wakeups++;
+</span><span class="ln" data-n="28">    <span class="t-fn">list_remove</span>(&amp;t-&gt;hook);
+</span><span class="ln" data-n="29">    <span class="t-fn">list_push_back</span>(&amp;ready, &amp;t-&gt;hook);
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-key">struct</span> task sensor = {.name = <span class="t-str">&quot;sensor&quot;</span>};
+</span><span class="ln" data-n="35">    <span class="t-key">struct</span> task pump = {.name = <span class="t-str">&quot;pump&quot;</span>};
+</span><span class="ln" data-n="36">    <span class="t-key">struct</span> task radio = {.name = <span class="t-str">&quot;radio&quot;</span>};
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-fn">list_begin</span>(&amp;ready);
+</span><span class="ln" data-n="39">    <span class="t-fn">list_begin</span>(&amp;waiting);
+</span><span class="ln" data-n="40">    <span class="t-fn">list_push_back</span>(&amp;ready, &amp;sensor.hook);
+</span><span class="ln" data-n="41">    <span class="t-fn">list_push_back</span>(&amp;waiting, &amp;pump.hook);
+</span><span class="ln" data-n="42">    <span class="t-fn">list_push_back</span>(&amp;waiting, &amp;radio.hook);
+</span><span class="ln" data-n="43">    <span class="t-fn">show</span>(<span class="t-str">&quot;ready  &quot;</span>, &amp;ready);
+</span><span class="ln" data-n="44">    <span class="t-fn">show</span>(<span class="t-str">&quot;waiting&quot;</span>, &amp;waiting);
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">    <span class="t-fn">wake_up</span>(&amp;radio);
+</span><span class="ln" data-n="47">    <span class="t-fn">show</span>(<span class="t-str">&quot;ready  &quot;</span>, &amp;ready);
+</span><span class="ln" data-n="48">    <span class="t-fn">show</span>(<span class="t-str">&quot;waiting&quot;</span>, &amp;waiting);
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">    <span class="t-fn">wake_up</span>(&amp;pump);
+</span><span class="ln" data-n="51">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">list_is_empty</span>(&amp;waiting) ? <span class="t-str">&quot;nobody waits&quot;</span> : <span class="t-str">&quot;somebody waits&quot;</span>);
+</span><span class="ln" data-n="52">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="53">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion tasks.c -o tasks</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion tasks.c -o tasks">Copy</button></div><div class="cmd"><code>./tasks</code><button type="button" class="copy" data-copy="./tasks">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>ready  : sensor
+waiting: pump radio
+ready  : sensor radio
+waiting: pump
+nobody waits</samp></pre></figure></div></div></div>
+<p>There is no <code class="whole">malloc</code> in the whole program. The tasks are ordinary variables, and the lists only connect them. <code class="whole">wake_up</code> works for a task that waits, and also for one that is already ready: then it only moves to the end.</p>
+<p>The loop has another condition than before. It does not end at <code class="whole">NULL</code>, but when it comes back to the sentinel: <code class="whole">l != list</code>.</p>
+
+<h3 id="several-hooks">Several hooks</h3>
+<p>A thing can have more than one hook, and then be in several lists at the same time. A book is in the list of all books, and perhaps also in the list of the lent ones:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">struct</span> book {
+</span><span class="ln" data-n="2">    <span class="t-key">const</span> <span class="t-key">char</span> *title;
+</span><span class="ln" data-n="3">    <span class="t-key">struct</span> link all;            <span class="t-com">/* hook for the list of all books */</span>
+</span><span class="ln" data-n="4">    <span class="t-key">struct</span> link lent;           <span class="t-com">/* hook for the list of the lent ones */</span>
+</span><span class="ln" data-n="5">};
+</span></code></pre></figure>
+<p>If the book comes back, <code class="whole">list_remove(&amp;b-&gt;lent)</code> takes it out of one list, and it remains in the other. With a list that copies the values into its own nodes, the book would exist twice, and one of the two would soon be out of date.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>One and the same task should be in the list <code class="whole">ready</code> and in the list <code class="whole">important</code>. What does it need?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>nothing, one hook is enough for both</span><span class="fb" hidden>Then, inserting it into the second list would overwrite its neighbours in the first one, and both rings would be broken.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>a hook of its own for each list</span><span class="fb" hidden>Yes. Each hook is in at most one ring.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>a copy of the task for the second list</span><span class="fb" hidden>Changes to one copy would not appear in the other.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>One hook, one ring.</p></details></fieldset>
+
+<h2 id="what-does-what-cost">What does what cost?</h2>
+<table>
+<thead>
+<tr>
+  <th>Operation</th>
+  <th>Array</th>
+  <th>Singly linked</th>
+  <th>Ring, doubly linked</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>insert in front</td>
+  <td>O(n)</td>
+  <td>O(1)</td>
+  <td>O(1)</td>
+</tr>
+<tr>
+  <td>append</td>
+  <td>amortised O(1)</td>
+  <td>O(1) with <code class="whole">end</code></td>
+  <td>O(1)</td>
+</tr>
+<tr>
+  <td>remove, if you hold the thing in your hand</td>
+  <td>O(n), or O(1) without order</td>
+  <td>O(n)</td>
+  <td><strong>O(1)</strong></td>
+</tr>
+<tr>
+  <td>take out the last one</td>
+  <td>O(1)</td>
+  <td>O(n)</td>
+  <td>O(1)</td>
+</tr>
+<tr>
+  <td>append a whole list with m elements</td>
+  <td>O(m)</td>
+  <td>O(1) with <code class="whole">end</code></td>
+  <td>O(1)</td>
+</tr>
+<tr>
+  <td>walk through</td>
+  <td>O(n), fast</td>
+  <td>O(n)</td>
+  <td>O(n)</td>
+</tr>
+<tr>
+  <td>pointers for each thing</td>
+  <td>-</td>
+  <td>1</td>
+  <td>2</td>
+</tr>
+</tbody>
+</table>
+<p>The third line is the reason for this list. It is the one that you need whenever things <em>change their place</em>: tasks in an operating system, connections in a server, timers, pages in a cache.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">A list decides which C the Linux kernel uses</span></p><p>For thirty years, the Linux kernel was written in C89, with some extensions of GCC. One of the rules of this old C is that a loop variable must be declared at the beginning of the block, so <em>before</em> the loop. The kernel has a macro for walking through its lists, <code class="whole">list_for_each_entry</code>. It contains a <code class="whole">for</code> loop, and its loop variable had to be declared before it, too.</p>
+<p>In February 2022, the developer Jakob Koschel examined the code around these lists. He found places at which this variable was still used <em>after</em> the loop. In a ring, this is dangerous. If the loop was left with <code class="whole">break</code>, the variable points to the element that was found. But if the loop went through to the end, it points to the sentinel, and <code class="whole">container_of</code> calculates the address of a thing that does not exist. One of these mistakes was in the part for USB devices.</p>
+<p>People discussed how one could make this impossible. Linus Torvalds remarked that the cause was the old rule: if one could declare the variable <em>in</em> the <code class="whole">for</code>, nobody could use it after the loop. But for this, one needs C99 or newer. So why not simply change to it? Another developer suggested going directly to C11. Torvalds agreed, and in the same spring, with version 5.18, the kernel changed to C11. So a mistake with a linked list was the reason why the kernel left C89 after thirty years.</p>
+</section>
+
+<h2 id="removing-while-walking">Removing while walking</h2>
+<p>If you take the current node out of the list during the loop, <code class="whole">l-&gt;next</code> is no longer the old successor. With our <code class="whole">list_remove</code>, <code class="whole">l-&gt;next</code> is then <code class="whole">l</code> itself, and the loop never ends. So remember the successor <em>before</em>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">expired.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;list.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> timer {
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> seconds_left;
+</span><span class="ln" data-n="7">    <span class="t-key">struct</span> link hook;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* One second passes. Timers that have run out are removed and freed. */</span>
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">tick</span>(<span class="t-key">struct</span> link *timers)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> expired = <span class="t-num">0</span>;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">for</span> (<span class="t-key">struct</span> link *l = timers-&gt;next, *next; l != timers; l = next) {
+</span><span class="ln" data-n="16">        <span class="t-key">struct</span> timer *t = <span class="t-fn">container_of</span>(l, <span class="t-key">struct</span> timer, hook);
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">        next = l-&gt;next;
+</span><span class="ln" data-n="19">        t-&gt;seconds_left--;
+</span><span class="ln" data-n="20">        <span class="t-key">if</span> (t-&gt;seconds_left &lt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="21">            <span class="t-fn">list_remove</span>(l);
+</span><span class="ln" data-n="22">            <span class="t-fn">free</span>(t);
+</span><span class="ln" data-n="23">            expired++;
+</span><span class="ln" data-n="24">        }
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> expired;
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">const</span> <span class="t-key">int</span> seconds[] = {<span class="t-num">2</span>, <span class="t-num">1</span>, <span class="t-num">3</span>, <span class="t-num">2</span>};
+</span><span class="ln" data-n="32">    <span class="t-key">struct</span> link timers;
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">    <span class="t-fn">list_begin</span>(&amp;timers);
+</span><span class="ln" data-n="35">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="36">        <span class="t-key">struct</span> timer *t = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *t);
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">        <span class="t-key">if</span> (t == NULL) {
+</span><span class="ln" data-n="39">            <span class="t-key">break</span>;                      <span class="t-com">/* the loop below frees the others */</span>
+</span><span class="ln" data-n="40">        }
+</span><span class="ln" data-n="41">        t-&gt;seconds_left = seconds[i];
+</span><span class="ln" data-n="42">        <span class="t-fn">list_push_back</span>(&amp;timers, &amp;t-&gt;hook);
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-key">for</span> (<span class="t-key">int</span> second = <span class="t-num">1</span>; !<span class="t-fn">list_is_empty</span>(&amp;timers); second++) {
+</span><span class="ln" data-n="45">        <span class="t-fn">printf</span>(<span class="t-str">&quot;second %d: %d expired\n&quot;</span>, second, <span class="t-fn">tick</span>(&amp;timers));
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion expired.c -o expired</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion expired.c -o expired">Copy</button></div><div class="cmd"><code>./expired</code><button type="button" class="copy" data-copy="./expired">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>second 1: 1 expired
+second 2: 2 expired
+second 3: 1 expired</samp></pre></figure></div></div></div>
+<p><code class="whole">next</code> is fetched at the beginning of each round, before anything can happen to <code class="whole">l</code>. That is enough as long as only the <em>current</em> element is removed. If the loop calls a function that may also remove <em>others</em>, even the remembered successor can be gone. Then a common way out is: take the first element out of the list, deal with it, and begin again with the new first one, until the list is empty.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Lists and interrupts</span></p><p>In firmware, such lists are often used by the main program and by interrupt functions. Then the four assignments of an insertion are a critical section. If an interrupt comes between the third one and the fourth one, it finds a ring that is only half closed: forwards, the new link is there, and backwards, it is missing. So switch interrupts off for these few instructions, as in <a href="13-16-inline-assembly.html">Inline assembly</a>. Because every operation is O(1), this time is short, and it is always the same. With an operation that walks through the list, this would not be so.</p>
+<p>FreeRTOS and Zephyr, two well-known operating systems for chips, manage their tasks with exactly such rings.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Freeing without removing</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">ghost.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;list.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> item {
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="7">    <span class="t-key">struct</span> link hook;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">struct</span> link list;
+</span><span class="ln" data-n="13">    <span class="t-key">struct</span> item last = {.value = <span class="t-num">2</span>};
+</span><span class="ln" data-n="14">    <span class="t-key">struct</span> item *first = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *first);
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (first == NULL) {
+</span><span class="ln" data-n="17">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    first-&gt;value = <span class="t-num">1</span>;
+</span><span class="ln" data-n="20">    <span class="t-fn">list_begin</span>(&amp;list);
+</span><span class="ln" data-n="21">    <span class="t-fn">list_push_back</span>(&amp;list, &amp;first-&gt;hook);
+</span><span class="ln" data-n="22">    <span class="t-fn">list_push_back</span>(&amp;list, &amp;last.hook);
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-fn">free</span>(first);                        <span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="25">    <span class="t-fn">list_remove</span>(&amp;last.hook);
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">list_is_empty</span>(&amp;list));
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ghost.c -o ghost</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ghost.c -o ghost">Copy</button></div><div class="cmd"><code>./ghost</code><button type="button" class="copy" data-copy="./ghost">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Sanitizer report</figcaption><pre tabindex="0"><samp>[...]
+==556==ERROR: AddressSanitizer: heap-use-after-free on address 0x7ac72ede0048 at pc 0x57ebb201e7c1 bp 0x7ffcbb8d98b0 sp 0x7ffcbb8d98a0
+WRITE of size 8 at 0x7ac72ede0048 thread T0
+[...]</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> the crash comes in <code class="whole">list_remove</code>, for a completely different element.</p>
+<p><strong>Why:</strong> the neighbour of <code class="whole">last</code> was freed, but it is still in the ring. Removing <code class="whole">last</code> writes into the freed memory.</p>
+<p><strong>How to avoid it:</strong> whoever frees a thing takes it out of <em>all</em> lists first, each time <code class="whole">list_remove</code> before <code class="whole">free</code>. A function <code class="whole">item_destroy</code> that does both is a good idea.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Inserting the same hook twice</span></p><p><strong>What you see:</strong> walking through the list never ends, or elements have disappeared.</p>
+<p><strong>Why:</strong> the second insertion overwrites <code class="whole">next</code> and <code class="whole">prev</code> of the hook. The old neighbours still point to it, but it no longer points to them.</p>
+<p><strong>How to avoid it:</strong> a thing that may already be in a list is removed first, as in <code class="whole">wake_up</code>. For this, <code class="whole">list_remove</code> leaves the hook as a ring of its own, and every new hook begins with <code class="whole">list_begin(&amp;t-&gt;hook)</code>. Then <code class="whole">list_remove</code> is allowed at any time, even if the hook is in no list. (In <code class="whole">tasks.c</code>, this was not necessary, because each task was put into a list at once.)</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code class="whole">l != NULL</code> as the condition.</strong> In a ring, there is no <code class="whole">NULL</code>. The loop runs for ever, and visits the sentinel as if it were a thing.</li>
+<li><strong><code class="whole">container_of</code> for the sentinel.</strong> The sentinel is not inside of a thing. The result is an address in the middle of something else.</li>
+<li><strong>The wrong hook in <code class="whole">container_of</code>.</strong> With two hooks, the compiler does not notice it.</li>
+<li><strong>Copying a structure with a hook.</strong> The copy points to the neighbours, but they do not know it. Call <code class="whole">list_begin</code> for the hook of the copy.</li>
+</ul>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">A test that finds broken rings</span></p><p>Write a function that walks through the ring and checks for each link: <code class="whole">l-&gt;next-&gt;prev == l</code>. In a debug build, call it with <code class="whole">assert</code> after each change. Most mistakes then show at the place where they are made, and not a thousand lines later.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why does the kernel not create a node for each entry?</strong> Because of <code class="whole">malloc</code>. Then, putting something into a list could <em>fail</em>, if there is no memory. In the middle of an interrupt, this would be fatal. With a hook, it can never fail.</p>
+<p><strong>Isn't it ugly that a task knows about lists?</strong> It is a price. The type must have a hook for each list in which it is to be. If you cannot change a type, for example because it belongs to somebody else's library, you need a list with nodes of its own.</p>
+<p><strong>Do two pointers for each element cost much?</strong> 16 bytes on a PC, 8 on a Cortex-M. For large things such as tasks, this is nothing. For a list of single numbers, an array is right anyway.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="sorting-into-a-ring-and-cutting-it">Sorting into a ring, and cutting it</h2><span class="tag">Deeper</span></summary><p>Inserting at the right place needs a walk, but no special cases. One looks for the first one that is larger. If there is none, the loop ends at the sentinel, and &quot;in front of the sentinel&quot; is the end of the list, just as it should be:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">insert_sorted</span>(<span class="t-key">struct</span> link *list, <span class="t-key">struct</span> item *new_item)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">struct</span> link *l = list-&gt;next;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">    <span class="t-key">while</span> (l != list &amp;&amp; <span class="t-fn">container_of</span>(l, <span class="t-key">struct</span> item, hook)-&gt;value &lt;= new_item-&gt;value) {
+</span><span class="ln" data-n="6">        l = l-&gt;next;
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">    <span class="t-fn">link_between</span>(&amp;new_item-&gt;hook, l-&gt;prev, l);
+</span><span class="ln" data-n="9">}
+</span></code></pre></figure>
+<p>With <code class="whole">&lt;=</code>, a new element is placed <em>behind</em> equal ones, so the order of arrival is kept.</p>
+<p>A whole ring can be hung behind another one with four assignments, however long both are. The kernel calls this <em>splice</em>. The first link of the second ring is hung behind the last one of the first ring. The last link of the second ring is connected with the first sentinel, so that the large ring is closed. After that, the second list is empty:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">list_append_all</span>(<span class="t-key">struct</span> link *list, <span class="t-key">struct</span> link *other)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">if</span> (<span class="t-fn">list_is_empty</span>(other)) {
+</span><span class="ln" data-n="4">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="5">    }
+</span><span class="ln" data-n="6">    list-&gt;prev-&gt;next = other-&gt;next;
+</span><span class="ln" data-n="7">    other-&gt;next-&gt;prev = list-&gt;prev;
+</span><span class="ln" data-n="8">    other-&gt;prev-&gt;next = list;
+</span><span class="ln" data-n="9">    list-&gt;prev = other-&gt;prev;
+</span><span class="ln" data-n="10">    <span class="t-fn">list_begin</span>(other);
+</span><span class="ln" data-n="11">}
+</span></code></pre></figure>
+</details>
+<details class="tier tier-expert"><summary><h2 id="saving-one-of-the-two-pointers">Saving one of the two pointers</h2><span class="tag">Expert</span></summary><p>Two old tricks that you may come across:</p>
+<ul>
+<li><strong>XOR lists.</strong> Each node stores only one number: the address of the predecessor XOR that of the successor. If you come from one side, you can calculate the other one. This halves the memory for pointers, but debuggers and tools such as Valgrind cannot follow such &quot;pointers&quot;, and one can no longer remove a node without knowing one of its neighbours. Today, it is hardly worth it.</li>
+<li><strong><code class="whole">hlist</code>.</strong> The Linux kernel has a second kind of list for cases in which there are thousands of lists, most of them empty. (You will meet such a case with the hash table.) There, the head should be as small as possible. The head has only one pointer. Each node has <code class="whole">next</code> and, in place of <code class="whole">prev</code>, the <em>address of the arrow</em> that points to it (<code class="whole">struct node **</code>). You know this idea from the last chapter. So a node can still be removed in O(1).</li>
+</ul>
+<p>One remark about <code class="whole">container_of</code>: it calculates backwards from a member to the structure around it. Experts disagree on whether the text of the standard allows that in every case. In practice, all large compilers support it, and the Linux kernel relies on it everywhere.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/14-04/</code>, and check them from there with
+<code>python3 ../../tools/try.py 14-04 1</code>. You need the file <code class="whole">list.h</code> for all of them. Copy it from
+<code>code/14-04-doubly-linked-and-intrusive-lists/</code> into your folder.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then go backwards</span></h3><p>What does this program print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;list.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> item {
+</span><span class="ln" data-n="5">    <span class="t-key">char</span> name;
+</span><span class="ln" data-n="6">    <span class="t-key">struct</span> link hook;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> item a = {.name = <span class="t-str">&#x27;a&#x27;</span>};
+</span><span class="ln" data-n="12">    <span class="t-key">struct</span> item b = {.name = <span class="t-str">&#x27;b&#x27;</span>};
+</span><span class="ln" data-n="13">    <span class="t-key">struct</span> item c = {.name = <span class="t-str">&#x27;c&#x27;</span>};
+</span><span class="ln" data-n="14">    <span class="t-key">struct</span> link list;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-fn">list_begin</span>(&amp;list);
+</span><span class="ln" data-n="17">    <span class="t-fn">list_push_back</span>(&amp;list, &amp;a.hook);
+</span><span class="ln" data-n="18">    <span class="t-fn">list_push_front</span>(&amp;list, &amp;b.hook);
+</span><span class="ln" data-n="19">    <span class="t-fn">list_push_back</span>(&amp;list, &amp;c.hook);
+</span><span class="ln" data-n="20">    <span class="t-fn">list_remove</span>(&amp;a.hook);
+</span><span class="ln" data-n="21">    <span class="t-fn">list_push_front</span>(&amp;list, &amp;a.hook);
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">struct</span> link *l = list.next; l != &amp;list; l = l-&gt;next) {
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%c&quot;</span>, <span class="t-fn">container_of</span>(l, <span class="t-key">struct</span> item, hook)-&gt;name);
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>abc</samp></pre></figure></details></section></div></div></div>
+<p>Change only the <code class="whole">for</code> line, so that the list is printed from the back to the front: <code class="whole">cba</code>. Save it as <code class="whole">ex1.c</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Write down the row after each line: a, then ba, then ...</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;list.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> item {
+</span><span class="ln" data-n="5">    <span class="t-key">char</span> name;
+</span><span class="ln" data-n="6">    <span class="t-key">struct</span> link hook;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> item a = {.name = <span class="t-str">&#x27;a&#x27;</span>};
+</span><span class="ln" data-n="12">    <span class="t-key">struct</span> item b = {.name = <span class="t-str">&#x27;b&#x27;</span>};
+</span><span class="ln" data-n="13">    <span class="t-key">struct</span> item c = {.name = <span class="t-str">&#x27;c&#x27;</span>};
+</span><span class="ln" data-n="14">    <span class="t-key">struct</span> link list;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-fn">list_begin</span>(&amp;list);
+</span><span class="ln" data-n="17">    <span class="t-fn">list_push_back</span>(&amp;list, &amp;a.hook);
+</span><span class="ln" data-n="18">    <span class="t-fn">list_push_front</span>(&amp;list, &amp;b.hook);
+</span><span class="ln" data-n="19">    <span class="t-fn">list_push_back</span>(&amp;list, &amp;c.hook);
+</span><span class="ln" data-n="20">    <span class="t-fn">list_remove</span>(&amp;a.hook);
+</span><span class="ln" data-n="21">    <span class="t-fn">list_push_front</span>(&amp;list, &amp;a.hook);
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">struct</span> link *l = list.prev; l != &amp;list; l = l-&gt;prev) {
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%c&quot;</span>, <span class="t-fn">container_of</span>(l, <span class="t-key">struct</span> item, hook)-&gt;name);
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>cba</samp></pre></figure></div></div></div>
+<p>a, ba, bac, bc, abc. A ring can be walked in both directions with the same loop.</p>
+</details><p>Save your program as <code>my-work/14-04/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-04 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-04 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-04#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Count and check</span></h3><p>Complete the two functions. <code class="whole">list_length</code> counts the things in the list, so without the sentinel. <code class="whole">list_is_intact</code> returns <code class="whole">true</code> if for every link in the ring, also for the sentinel, the successor points back to it. Save it as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;list.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">list_length</span>(<span class="t-key">const</span> <span class="t-key">struct</span> link *list)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="7">    (<span class="t-key">void</span>)list;
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">list_is_intact</span>(<span class="t-key">const</span> <span class="t-key">struct</span> link *list)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="14">    (<span class="t-key">void</span>)list;
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">struct</span> link list;
+</span><span class="ln" data-n="21">    <span class="t-key">struct</span> link a;
+</span><span class="ln" data-n="22">    <span class="t-key">struct</span> link b;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-fn">list_begin</span>(&amp;list);
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, <span class="t-fn">list_length</span>(&amp;list), <span class="t-fn">list_is_intact</span>(&amp;list));
+</span><span class="ln" data-n="26">    <span class="t-fn">list_push_back</span>(&amp;list, &amp;a);
+</span><span class="ln" data-n="27">    <span class="t-fn">list_push_back</span>(&amp;list, &amp;b);
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, <span class="t-fn">list_length</span>(&amp;list), <span class="t-fn">list_is_intact</span>(&amp;list));
+</span><span class="ln" data-n="29">    b.prev = &amp;list;
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, <span class="t-fn">list_length</span>(&amp;list), <span class="t-fn">list_is_intact</span>(&amp;list));
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>It should print <code class="whole">0 1</code>, <code class="whole">2 1</code> and <code class="whole">2 0</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>For the second one, begin at the sentinel and check it as well. A <code class="whole">do ... while</code> fits.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;list.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">list_length</span>(<span class="t-key">const</span> <span class="t-key">struct</span> link *list)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> link *l = list-&gt;next; l != list; l = l-&gt;next) {
+</span><span class="ln" data-n="9">        length++;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> length;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">list_is_intact</span>(<span class="t-key">const</span> <span class="t-key">struct</span> link *list)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> <span class="t-key">struct</span> link *l = list;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">do</span> {
+</span><span class="ln" data-n="19">        <span class="t-key">if</span> (l-&gt;next-&gt;prev != l) {
+</span><span class="ln" data-n="20">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="21">        }
+</span><span class="ln" data-n="22">        l = l-&gt;next;
+</span><span class="ln" data-n="23">    } <span class="t-key">while</span> (l != list);
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">struct</span> link list;
+</span><span class="ln" data-n="30">    <span class="t-key">struct</span> link a;
+</span><span class="ln" data-n="31">    <span class="t-key">struct</span> link b;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-fn">list_begin</span>(&amp;list);
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, <span class="t-fn">list_length</span>(&amp;list), <span class="t-fn">list_is_intact</span>(&amp;list));
+</span><span class="ln" data-n="35">    <span class="t-fn">list_push_back</span>(&amp;list, &amp;a);
+</span><span class="ln" data-n="36">    <span class="t-fn">list_push_back</span>(&amp;list, &amp;b);
+</span><span class="ln" data-n="37">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, <span class="t-fn">list_length</span>(&amp;list), <span class="t-fn">list_is_intact</span>(&amp;list));
+</span><span class="ln" data-n="38">    b.prev = &amp;list;
+</span><span class="ln" data-n="39">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, <span class="t-fn">list_length</span>(&amp;list), <span class="t-fn">list_is_intact</span>(&amp;list));
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="41">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0 1
+2 1
+2 0</samp></pre></figure></div></div></div>
+<p>In the last line, walking forwards still works, so the length is right. Only the check notices that the way back is broken. Without it, the mistake would show much later, at a removal.</p>
+</details><p>Save your program as <code>my-work/14-04/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-04 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-04 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-04#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The loop that never ends</span></h3><p>This program should remove all things with an even number. But it does not end. Repair <code class="whole">remove_even</code>. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;list.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> item {
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="6">    <span class="t-key">struct</span> link hook;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">remove_even</span>(<span class="t-key">struct</span> link *list)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">struct</span> link *l = list-&gt;next; l != list; l = l-&gt;next) {
+</span><span class="ln" data-n="12">        <span class="t-key">if</span> (<span class="t-fn">container_of</span>(l, <span class="t-key">struct</span> item, hook)-&gt;value % <span class="t-num">2</span> == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="13">            <span class="t-fn">list_remove</span>(l);
+</span><span class="ln" data-n="14">        }
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">struct</span> item items[<span class="t-num">6</span>];
+</span><span class="ln" data-n="21">    <span class="t-key">struct</span> link list;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-fn">list_begin</span>(&amp;list);
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">6</span>; i++) {
+</span><span class="ln" data-n="25">        items[i].value = i + <span class="t-num">1</span>;
+</span><span class="ln" data-n="26">        <span class="t-fn">list_push_back</span>(&amp;list, &amp;items[i].hook);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-fn">remove_even</span>(&amp;list);
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">struct</span> link *l = list.next; l != &amp;list; l = l-&gt;next) {
+</span><span class="ln" data-n="30">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, <span class="t-fn">container_of</span>(l, <span class="t-key">struct</span> item, hook)-&gt;value);
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<p>It should print <code class="whole">1 3 5 </code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Where does <code class="whole">l-&gt;next</code> point after <code class="whole">list_remove(l)</code>? Look into <code class="whole">list.h</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;list.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> item {
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="6">    <span class="t-key">struct</span> link hook;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">remove_even</span>(<span class="t-key">struct</span> link *list)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">struct</span> link *l = list-&gt;next, *next; l != list; l = next) {
+</span><span class="ln" data-n="12">        next = l-&gt;next;
+</span><span class="ln" data-n="13">        <span class="t-key">if</span> (<span class="t-fn">container_of</span>(l, <span class="t-key">struct</span> item, hook)-&gt;value % <span class="t-num">2</span> == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="14">            <span class="t-fn">list_remove</span>(l);
+</span><span class="ln" data-n="15">        }
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">struct</span> item items[<span class="t-num">6</span>];
+</span><span class="ln" data-n="22">    <span class="t-key">struct</span> link list;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-fn">list_begin</span>(&amp;list);
+</span><span class="ln" data-n="25">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">6</span>; i++) {
+</span><span class="ln" data-n="26">        items[i].value = i + <span class="t-num">1</span>;
+</span><span class="ln" data-n="27">        <span class="t-fn">list_push_back</span>(&amp;list, &amp;items[i].hook);
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-fn">remove_even</span>(&amp;list);
+</span><span class="ln" data-n="30">    <span class="t-key">for</span> (<span class="t-key">struct</span> link *l = list.next; l != &amp;list; l = l-&gt;next) {
+</span><span class="ln" data-n="31">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, <span class="t-fn">container_of</span>(l, <span class="t-key">struct</span> item, hook)-&gt;value);
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 3 5</samp></pre></figure></div></div></div>
+<p>After the removal, the link is a ring of its own, so <code class="whole">l-&gt;next</code> is <code class="whole">l</code> again. It is good that it stands still at this place: with a list that leaves the old pointers, the mistake would be there as well, but it would show only sometimes.</p>
+</details><p>Save your program as <code>my-work/14-04/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-04 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-04 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-04#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>A cache remembers the last pages that somebody has visited, but at most three. If a fourth one comes, the page that was <em>not used for the longest time</em> is thrown out. This rule is called <strong>LRU</strong> (<em>least recently used</em>).</p>
+<p>Write <code class="whole">ex4.c</code>. The pages lie in an array of three structures, each with a name (at most 20 characters) and a hook. The list is in the order of use, the last used one in front. For each word of the input, the program prints <code class="whole">hit</code> if the page is in the cache (then it moves to the front), and otherwise <code class="whole">miss</code>, and if another one had to go, also <code class="whole">, out: NAME</code>. At the end, it prints the cache from front to back. For the input <code class="whole">a b c a d b</code>, it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">miss
+</span><span class="ln" data-n="2">miss
+</span><span class="ln" data-n="3">miss
+</span><span class="ln" data-n="4">hit
+</span><span class="ln" data-n="5">miss, out: b
+</span><span class="ln" data-n="6">miss, out: c
+</span><span class="ln" data-n="7">b d a
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>Use two lists: <code class="whole">used</code> and <code class="whole">unused</code>. At the beginning, all three structures are in <code class="whole">unused</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>On a miss: take a structure from <code class="whole">unused</code>, or if this list is empty, the <em>last</em> one from <code class="whole">used</code>. Its hook is <code class="whole">used.prev</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;list.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { PAGES = <span class="t-num">3</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> page {
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> name[<span class="t-num">21</span>];
+</span><span class="ln" data-n="9">    <span class="t-key">struct</span> link hook;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">struct</span> page *<span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">struct</span> link *used, <span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (<span class="t-key">struct</span> link *l = used-&gt;next; l != used; l = l-&gt;next) {
+</span><span class="ln" data-n="15">        <span class="t-key">struct</span> page *p = <span class="t-fn">container_of</span>(l, <span class="t-key">struct</span> page, hook);
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(p-&gt;name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="18">            <span class="t-key">return</span> p;
+</span><span class="ln" data-n="19">        }
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">static</span> <span class="t-key">struct</span> page pages[PAGES];
+</span><span class="ln" data-n="27">    <span class="t-key">struct</span> link used;
+</span><span class="ln" data-n="28">    <span class="t-key">struct</span> link unused;
+</span><span class="ln" data-n="29">    <span class="t-key">char</span> name[<span class="t-num">21</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-fn">list_begin</span>(&amp;used);
+</span><span class="ln" data-n="32">    <span class="t-fn">list_begin</span>(&amp;unused);
+</span><span class="ln" data-n="33">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; PAGES; i++) {
+</span><span class="ln" data-n="34">        <span class="t-fn">list_push_back</span>(&amp;unused, &amp;pages[i].hook);
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-key">while</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%20s&quot;</span>, name) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="37">        <span class="t-key">struct</span> page *p = <span class="t-fn">find</span>(&amp;used, name);
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">        <span class="t-key">if</span> (p != NULL) {
+</span><span class="ln" data-n="40">            <span class="t-fn">printf</span>(<span class="t-str">&quot;hit\n&quot;</span>);
+</span><span class="ln" data-n="41">        } <span class="t-key">else</span> <span class="t-key">if</span> (!<span class="t-fn">list_is_empty</span>(&amp;unused)) {
+</span><span class="ln" data-n="42">            p = <span class="t-fn">container_of</span>(unused.next, <span class="t-key">struct</span> page, hook);
+</span><span class="ln" data-n="43">            <span class="t-fn">printf</span>(<span class="t-str">&quot;miss\n&quot;</span>);
+</span><span class="ln" data-n="44">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="45">            p = <span class="t-fn">container_of</span>(used.prev, <span class="t-key">struct</span> page, hook);
+</span><span class="ln" data-n="46">            <span class="t-fn">printf</span>(<span class="t-str">&quot;miss, out: %s\n&quot;</span>, p-&gt;name);
+</span><span class="ln" data-n="47">        }
+</span><span class="ln" data-n="48">        <span class="t-fn">strcpy</span>(p-&gt;name, name);
+</span><span class="ln" data-n="49">        <span class="t-fn">list_remove</span>(&amp;p-&gt;hook);
+</span><span class="ln" data-n="50">        <span class="t-fn">list_push_front</span>(&amp;used, &amp;p-&gt;hook);
+</span><span class="ln" data-n="51">    }
+</span><span class="ln" data-n="52">    <span class="t-key">for</span> (<span class="t-key">struct</span> link *l = used.next; l != &amp;used; l = l-&gt;next) {
+</span><span class="ln" data-n="53">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s%s&quot;</span>, <span class="t-fn">container_of</span>(l, <span class="t-key">struct</span> page, hook)-&gt;name, l-&gt;next != &amp;used ? <span class="t-str">&quot; &quot;</span> : <span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="56">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a b c a d b
+miss
+miss
+miss
+hit
+miss, out: b
+miss, out: c
+b d a</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>x x y
+miss
+hit
+miss
+y x</samp></pre></figure></div></div></div>
+<p>In all three cases, the end is the same: take it out of its list, and put it in front. In a real cache, a hash table finds the page in O(1), and this list decides in O(1) who has to go. The two together are one of the most used combinations of all.</p>
+</details><p>Save your program as <code>my-work/14-04/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-04 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-04 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-04#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A tiny operating system</span></h3><p>Write <code class="whole">ex5.c</code>, which simulates tasks with importance. There are three lists of ready tasks, for the levels 0 (highest) to 2, and one list of sleeping ones. The input consists of commands:</p>
+<table>
+<thead>
+<tr>
+  <th>Command</th>
+  <th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">new NAME LEVEL</code></td>
+  <td>a new task (at most 8, names up to 10 characters), ready at the end of its level</td>
+</tr>
+<tr>
+  <td><code class="whole">run</code></td>
+  <td>the first task of the highest level that is not empty runs for one step, and then goes to the end of its level. Prints its name, or <code class="whole">idle</code>.</td>
+</tr>
+<tr>
+  <td><code class="whole">sleep NAME N</code></td>
+  <td>the task sleeps until <code class="whole">run</code> was called N more times. N is at least 1. With 1, it is ready again at the very next <code class="whole">run</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>At each <code class="whole">run</code>, first all sleeping tasks get one step closer to waking up. Those that have reached 0 are ready again, at the end of their level, in the order in which they fell asleep. Only then is somebody chosen. For the input</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">new radio 0
+</span><span class="ln" data-n="2">new pump 1
+</span><span class="ln" data-n="3">new log 1
+</span><span class="ln" data-n="4">run
+</span><span class="ln" data-n="5">sleep radio 3
+</span><span class="ln" data-n="6">run
+</span><span class="ln" data-n="7">run
+</span><span class="ln" data-n="8">run
+</span></code></pre></figure>
+<p>it prints <code class="whole">radio</code>, <code class="whole">pump</code>, <code class="whole">log</code>, <code class="whole">radio</code>. Unknown names after <code class="whole">sleep</code> are ignored.</p>
+
+<details class="hint"><summary>Hint</summary><p>Each task needs only one hook, because at any moment, it is in exactly one of the four lists.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For waking up, you need the loop with a remembered successor, because the current task leaves the list.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;list.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { LEVELS = <span class="t-num">3</span>, TASKS = <span class="t-num">8</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> task {
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> name[<span class="t-num">11</span>];
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> level;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> sleep_left;
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> link hook;           <span class="t-com">/* in ready[level] or in sleeping */</span>
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">struct</span> link ready[LEVELS];
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">struct</span> link sleeping;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">make_ready</span>(<span class="t-key">struct</span> task *t)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-fn">list_remove</span>(&amp;t-&gt;hook);
+</span><span class="ln" data-n="20">    <span class="t-fn">list_push_back</span>(&amp;ready[t-&gt;level], &amp;t-&gt;hook);
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">for</span> (<span class="t-key">struct</span> link *l = sleeping.next, *next; l != &amp;sleeping; l = next) {
+</span><span class="ln" data-n="26">        <span class="t-key">struct</span> task *t = <span class="t-fn">container_of</span>(l, <span class="t-key">struct</span> task, hook);
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">        next = l-&gt;next;
+</span><span class="ln" data-n="29">        t-&gt;sleep_left--;
+</span><span class="ln" data-n="30">        <span class="t-key">if</span> (t-&gt;sleep_left == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="31">            <span class="t-fn">make_ready</span>(t);
+</span><span class="ln" data-n="32">        }
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-key">for</span> (<span class="t-key">int</span> level = <span class="t-num">0</span>; level &lt; LEVELS; level++) {
+</span><span class="ln" data-n="35">        <span class="t-key">if</span> (!<span class="t-fn">list_is_empty</span>(&amp;ready[level])) {
+</span><span class="ln" data-n="36">            <span class="t-key">struct</span> task *t = <span class="t-fn">container_of</span>(ready[level].next, <span class="t-key">struct</span> task, hook);
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, t-&gt;name);
+</span><span class="ln" data-n="39">            <span class="t-fn">make_ready</span>(t);
+</span><span class="ln" data-n="40">            <span class="t-key">return</span>;
+</span><span class="ln" data-n="41">        }
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-fn">printf</span>(<span class="t-str">&quot;idle\n&quot;</span>);
+</span><span class="ln" data-n="44">}
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="47">{
+</span><span class="ln" data-n="48">    <span class="t-key">static</span> <span class="t-key">struct</span> task tasks[TASKS];
+</span><span class="ln" data-n="49">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="50">    <span class="t-key">char</span> line[<span class="t-num">80</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52">    <span class="t-fn">list_begin</span>(&amp;sleeping);
+</span><span class="ln" data-n="53">    <span class="t-key">for</span> (<span class="t-key">int</span> level = <span class="t-num">0</span>; level &lt; LEVELS; level++) {
+</span><span class="ln" data-n="54">        <span class="t-fn">list_begin</span>(&amp;ready[level]);
+</span><span class="ln" data-n="55">    }
+</span><span class="ln" data-n="56">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="57">        <span class="t-key">char</span> name[<span class="t-num">11</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="58">        <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;new %10s %d&quot;</span>, name, &amp;number) == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="61">            <span class="t-key">if</span> (count &lt; TASKS &amp;&amp; number &gt;= <span class="t-num">0</span> &amp;&amp; number &lt; LEVELS) {
+</span><span class="ln" data-n="62">                <span class="t-key">struct</span> task *t = &amp;tasks[count];
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64">                <span class="t-fn">strcpy</span>(t-&gt;name, name);
+</span><span class="ln" data-n="65">                t-&gt;level = number;
+</span><span class="ln" data-n="66">                <span class="t-fn">list_begin</span>(&amp;t-&gt;hook);
+</span><span class="ln" data-n="67">                <span class="t-fn">make_ready</span>(t);
+</span><span class="ln" data-n="68">                count++;
+</span><span class="ln" data-n="69">            }
+</span><span class="ln" data-n="70">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;sleep %10s %d&quot;</span>, name, &amp;number) == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="71">            <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="72">                <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(tasks[i].name, name) == <span class="t-num">0</span> &amp;&amp; number &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="73">                    tasks[i].sleep_left = number;
+</span><span class="ln" data-n="74">                    <span class="t-fn">list_remove</span>(&amp;tasks[i].hook);
+</span><span class="ln" data-n="75">                    <span class="t-fn">list_push_back</span>(&amp;sleeping, &amp;tasks[i].hook);
+</span><span class="ln" data-n="76">                }
+</span><span class="ln" data-n="77">            }
+</span><span class="ln" data-n="78">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strncmp</span>(line, <span class="t-str">&quot;run&quot;</span>, <span class="t-num">3</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="79">            <span class="t-fn">run</span>();
+</span><span class="ln" data-n="80">        }
+</span><span class="ln" data-n="81">    }
+</span><span class="ln" data-n="82">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="83">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>new radio 0
+new pump 1
+new log 1
+run
+radio
+sleep radio 3
+run
+pump
+run
+log
+run
+radio</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>run
+idle
+new a 2
+sleep a 2
+run
+idle
+run
+a
+run
+a</samp></pre></figure></div></div></div>
+<p><code class="whole">pump</code> and <code class="whole">log</code> have the same level and take turns, because each one goes to the end of the list after its step. This is called <em>round robin</em>. You will build a real scheduler in Part 19, and its lists will look like these.</p>
+</details><p>Save your program as <code>my-work/14-04/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-04 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-04 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-04#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the advantage of the sentinel?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>It makes the list faster to walk through</span><span class="fb" hidden>The number of steps is the same.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>Every node has two neighbours, so no operation needs a special case</span><span class="fb" hidden>Yes. Not even the empty list is special.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>It stores the length of the list</span><span class="fb" hidden>It contains nothing except the two pointers.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>No null pointers, no <code class="whole">if</code>.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>How does a loop over the ring end?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>with <code class="whole">l != NULL</code></span><span class="fb" hidden>There is no null pointer in a ring.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>with <code class="whole">l-&gt;next != NULL</code></span><span class="fb" hidden>The same problem.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>with <code class="whole">l != list</code></span><span class="fb" hidden>Yes. As soon as one is back at the sentinel.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The sentinel is the beginning and the end.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does &quot;intrusive&quot; mean?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q5"> <span>The pointers of the list are a member of the thing itself</span><span class="fb" hidden>Yes. So the list needs no memory of its own.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The list may change the values</span><span class="fb" hidden>It does not even know them.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Interrupts can disturb it</span><span class="fb" hidden>This can happen to any list.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The hook is part of the thing.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You free a thing. What must happen before?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>nothing, <code class="whole">free</code> takes it out of all lists</span><span class="fb" hidden><code class="whole">free</code> knows nothing about lists.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>its hook must be set to <code class="whole">NULL</code></span><span class="fb" hidden>Then the neighbours still point to it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>it must be removed from every list in which it is</span><span class="fb" hidden>Yes. Otherwise, the neighbours point to freed memory.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The neighbours have to learn that it is gone.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>When is an ordinary array better than this list?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span>if things often change from one group to another</span><span class="fb" hidden>This is the strength of the list.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span>if one mostly walks through all elements, and they are small</span><span class="fb" hidden>Yes. The array lies in one piece, and needs no pointers.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span>if other parts keep the addresses of the elements</span><span class="fb" hidden>In a growing array, they would become invalid.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The list pays with two pointers for each element, and with slower walking.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>With an arrow in each direction, a node can be removed in O(1), if one holds it in one's hand.</li>
+<li>As a ring with a sentinel, the list needs no special cases and no null pointers.</li>
+<li>An intrusive list has its hook in the thing itself. It needs no <code class="whole">malloc</code>, so putting something in can never fail.</li>
+<li>One hook for each list in which a thing can be at the same time.</li>
+<li>Remember the successor before you remove during a walk. Remove before you free.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>empty list</td>
+  <td><code>list-&gt;next = list-&gt;prev = list;</code></td>
+</tr>
+<tr>
+  <td>walk through</td>
+  <td><code>for (l = list-&gt;next; l != list; l = l-&gt;next)</code></td>
+</tr>
+<tr>
+  <td>walk with removals</td>
+  <td><code>for (l = list-&gt;next; l != list; l = next) { next = l-&gt;next; ... }</code></td>
+</tr>
+<tr>
+  <td>from the hook to the thing</td>
+  <td><code>container_of(l, struct task, hook)</code></td>
+</tr>
+<tr>
+  <td>remove</td>
+  <td><code>n-&gt;prev-&gt;next = n-&gt;next; n-&gt;next-&gt;prev = n-&gt;prev;</code></td>
+</tr>
+<tr>
+  <td>check</td>
+  <td><code class="whole">l-&gt;next-&gt;prev == l</code> for every link</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>In the last exercise, tasks were put in at the back and taken out at the front. &quot;First come, first served&quot; is a rule that occurs everywhere, and so is its opposite, &quot;last in, first out&quot;. Both have names of their own, and they are the subject of the next chapter.</p>
+
+<label class="tick read"><input type="checkbox" data-read="14-04-doubly-linked-and-intrusive-lists"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="14-03-linked-list.html"><small>Previous</small>Linked list</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
