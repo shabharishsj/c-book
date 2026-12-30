@@ -264,7 +264,7 @@ int main(void)
 ```
 
 ```output for=too-large.c tool=sanitizer match="signed integer overflow" lines=1-1
-too-large.c:6:9: runtime error: signed integer overflow: 30 * 86400000 cannot be represented in type 'int'
+too-large.c:7:9: runtime error: signed integer overflow: 2592000 * 1000 cannot be represented in type 'int'
 ```
 
 **What you see:** without the sanitizer, usually a negative number, and no warning. With 20 days, everything was still right.
