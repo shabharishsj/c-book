@@ -3,7 +3,7 @@
 
 int main(void)
 {
-    const float values[3] = {20.5F, 21.0F, 19.5F};
+    const float values[3] = {20.1F, 21.0F, 19.5F};
     unsigned char packet[32] = {0};
 
     memcpy(packet, "temp:", 5);

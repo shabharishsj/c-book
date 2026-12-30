@@ -286,11 +286,11 @@ Before finishing a chapter, check its text against its lines here and update the
 07-06 | reviewed | how a heap manager works
 07-06 | reviewed | fragmentation
 07-06 | reviewed | dynamic memory in safety-critical systems
-07-07 | todo | alignment
-07-07 | todo | _Alignas
-07-07 | todo | _Alignof
-07-07 | todo | max_align_t
-07-07 | todo | aligned_alloc
+07-07 | reviewed | alignment
+07-07 | reviewed | _Alignas
+07-07 | reviewed | _Alignof
+07-07 | reviewed | max_align_t
+07-07 | reviewed | aligned_alloc
 07-08 | todo | virtual vs physical memory
 07-08 | todo | cache basics
 07-08 | todo | PC vs microcontroller memory

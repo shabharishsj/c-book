@@ -21,7 +21,7 @@ int main(void)
 
 On your PC, the right result comes out: 10,000. On many small chips, the same program stops at `*value`, with an error of the processor. There are even some on which it goes on, and prints a *wrong* number.
 
-What is wrong? The bytes are right, and the type is right. But the number lies at the wrong *address*. An `int` wants to lie at an address that can be divided by 4. `packet + 1` may be such an address, or it may not.
+What is wrong? The bytes are right. But the number lies at the wrong *address*. An `int` wants to lie at an address that can be divided by 4. `packet + 1` may be such an address, or it may not.
 
 ::: goals
 - Say what alignment is, and why processors care about it
@@ -56,6 +56,8 @@ What happens if the rule is broken? For C, the answer is short: **undefined beha
 - Many chips report an error (*bus error*, *hard fault*), and the program stops.
 - Some older ones silently ignore the last bits of the address, and deliver something else.
 - With `-O2`, the compiler can assume that the rule is kept, and choose instructions that fail otherwise, also on a PC.
+
+(There is even a second rule that the first program breaks: a row of bytes may not simply be read as if it were an `int`, not even at a suitable address. Both problems have the same solution.)
 
 Normally, you do not have to do anything. The compiler places every variable correctly, `malloc` gives suitable addresses, and in an array, each element follows the rule by itself. You break it only if you *turn an address into another type yourself*. The sanitizer sees it:
 
@@ -95,6 +97,8 @@ int main(void)
 ```output for=copy-out.c
 sensor 7: 10000
 ```
+
+And reading from `packet + 1`? That is allowed, because `memcpy` treats both sides as rows of single *bytes*, and bytes may lie anywhere.
 
 That looks like a detour. But the compiler knows `memcpy`, and on a PC, it makes one single instruction out of it. You lose nothing.
 
@@ -166,7 +170,7 @@ What does one need more for?
 
 - **Special instructions** that process 16, 32 or 64 bytes at once often want to have their data aligned in this way.
 - **Hardware** that fetches data from memory by itself (*DMA*) often demands it in the manual of the chip.
-- **Whole cache lines**: if two parts of a program work at the same time, they should not write to the same 64 bytes. ([The next chapter](07-08-virtual-memory-and-cache.md))
+- **Speed**: the processor fetches memory in pieces of 64 bytes. Sometimes it is worth having a table begin exactly at such a border. ([The next chapter](07-08-virtual-memory-and-cache.md) explains these pieces.)
 
 ### On the heap
 
@@ -202,7 +206,7 @@ does an int really live there? -no, only bytes-> memcpy, or shifts
 ```
 
 ::: in-firmware The hard fault after the update
-A device receives messages by radio. The program reads the length from the message with `*(uint16_t *)(message + 3)`. In the test, everything works, for years. Then somebody adds one byte to the beginning of the message. Now the number lies at an odd address, and the processor, a small Cortex-M0, stops with a *hard fault*. Its larger relatives, such as the Cortex-M4, do it without complaint for single numbers, but not for two at once.
+A device receives messages by radio. The program reads the length from the message with `*(uint16_t *)(message + 3)`. In the test, everything works, for years. Then somebody adds one byte to the beginning of the message. Now the number lies at an odd address, and the processor, a small Cortex-M0, stops with a *hard fault*. Its larger relatives, such as the Cortex-M4, do it without complaint for a single number. But they also have instructions that load two or more numbers at once, and these stop as well.
 
 That is why one often reads in coding rules for firmware: never turn a pointer to bytes into a pointer to something larger.
 :::
@@ -244,7 +248,7 @@ silence.c:10:20: runtime error: load of misaligned address 0x6f46e54f0021 for ty
 :::
 
 ::: mistake Aligning only the beginning
-You request a buffer with `aligned_alloc(16, 100)` and divide it into parts yourself: the first one with 10 bytes, and behind it an `int`.
+You request a buffer with `aligned_alloc(16, 160)` and divide it into parts yourself: the first one with 10 bytes, and behind it an `int`.
 
 **What you see:** the `int` lies at address + 10, so it is wrong again.
 
@@ -459,7 +463,7 @@ type 3, length 258, serial 1000000
 :::
 
 ::: exercise 3 Repair the measurement
-Three measurements of the type `float` have been written into a row of bytes, directly behind a text of 5 letters. The program should print `temp: 20.5 21.0 19.5`. It has three mistakes. Compile it with the sanitizers. Save it as `ex3.c`.
+Three measurements of the type `float` have been written into a row of bytes, directly behind a text of 5 letters. The program should print `temp: 20.1 21.0 19.5`. It has three mistakes. Compile it with the sanitizers. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -467,7 +471,7 @@ Three measurements of the type `float` have been written into a row of bytes, di
 
 int main(void)
 {
-    const float values[3] = {20.5F, 21.0F, 19.5F};
+    const float values[3] = {20.1F, 21.0F, 19.5F};
     unsigned char packet[32] = {0};
 
     memcpy(packet, "temp:", 5);
@@ -499,7 +503,7 @@ For the text, `%.5s` helps. For the numbers, copy them *back* into a real array 
 
 int main(void)
 {
-    const float values[3] = {20.5F, 21.0F, 19.5F};
+    const float values[3] = {20.1F, 21.0F, 19.5F};
     unsigned char packet[32] = {0};
     float back[3] = {0.0F};
 
@@ -518,7 +522,7 @@ int main(void)
 ```
 
 ```output for=ex3.c
-temp: 20.5 21.0 19.5
+temp: 20.1 21.0 19.5
 ```
 :::
 :::
@@ -599,7 +603,7 @@ You need `size + alignment - 1` bytes, so that there is always a suitable place,
 :::
 
 ::: hint
-Start at `(uintptr_t)raw + sizeof(void *)`, and round up. How far this is from the beginning, you get by subtraction. Then use this distance with an `unsigned char *`, so that you keep the origin of the pointer. Store the address with `memcpy`.
+Start at `(uintptr_t)raw + sizeof(void *)`, and round up. How far this is from the beginning, you get by subtraction. Then use this distance with an `unsigned char *`, because a pointer should always be formed from the piece to which it belongs. (See [Where an address comes from](06-09-void-pointers.md).) Store the address with `memcpy`.
 :::
 
 ::: solution

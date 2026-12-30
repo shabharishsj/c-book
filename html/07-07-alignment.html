@@ -37,7 +37,7 @@
 </span><span class="ln" data-n="10">}
 </span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic packet.c -o packet</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic packet.c -o packet">Copy</button></div><div class="cmd"><code>./packet</code><button type="button" class="copy" data-copy="./packet">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>10000</samp></pre></figure></div></div></div>
 <p>On your PC, the right result comes out: 10,000. On many small chips, the same program stops at <code class="whole">*value</code>, with an error of the processor. There are even some on which it goes on, and prints a <em>wrong</em> number.</p>
-<p>What is wrong? The bytes are right, and the type is right. But the number lies at the wrong <em>address</em>. An <code class="whole">int</code> wants to lie at an address that can be divided by 4. <code class="whole">packet + 1</code> may be such an address, or it may not.</p>
+<p>What is wrong? The bytes are right. But the number lies at the wrong <em>address</em>. An <code class="whole">int</code> wants to lie at an address that can be divided by 4. <code class="whole">packet + 1</code> may be such an address, or it may not.</p>
 
 <section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
 <li>Say what alignment is, and why processors care about it</li>
@@ -90,6 +90,7 @@
 <li>Some older ones silently ignore the last bits of the address, and deliver something else.</li>
 <li>With <code class="whole">-O2</code>, the compiler can assume that the rule is kept, and choose instructions that fail otherwise, also on a PC.</li>
 </ul>
+<p>(There is even a second rule that the first program breaks: a row of bytes may not simply be read as if it were an <code class="whole">int</code>, not even at a suitable address. Both problems have the same solution.)</p>
 <p>Normally, you do not have to do anything. The compiler places every variable correctly, <code class="whole">malloc</code> gives suitable addresses, and in an array, each element follows the rule by itself. You break it only if you <em>turn an address into another type yourself</em>. The sanitizer sees it:</p>
 
 <figure class="term"><figcaption>Sanitizer report</figcaption><pre tabindex="0"><samp>packet.c:8:5: runtime error: load of misaligned address 0x6d9fbb8f0021 for type &#x27;int&#x27;, which requires 4 byte alignment
@@ -117,6 +118,7 @@
 </span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
 </span><span class="ln" data-n="13">}
 </span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic copy-out.c -o copy-out</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic copy-out.c -o copy-out">Copy</button></div><div class="cmd"><code>./copy-out</code><button type="button" class="copy" data-copy="./copy-out">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>sensor 7: 10000</samp></pre></figure></div></div></div>
+<p>And reading from <code class="whole">packet + 1</code>? That is allowed, because <code class="whole">memcpy</code> treats both sides as rows of single <em>bytes</em>, and bytes may lie anywhere.</p>
 <p>That looks like a detour. But the compiler knows <code class="whole">memcpy</code>, and on a PC, it makes one single instruction out of it. You lose nothing.</p>
 <p><strong>2. Put the number together from its bytes, with shifts:</strong></p>
 
@@ -167,7 +169,7 @@ buffer divisible by 64: 1</samp></pre></figure></div></div></div>
 <ul>
 <li><strong>Special instructions</strong> that process 16, 32 or 64 bytes at once often want to have their data aligned in this way.</li>
 <li><strong>Hardware</strong> that fetches data from memory by itself (<em>DMA</em>) often demands it in the manual of the chip.</li>
-<li><strong>Whole cache lines</strong>: if two parts of a program work at the same time, they should not write to the same 64 bytes. (<span class="soon" title="This chapter is not written yet">The next chapter</span>)</li>
+<li><strong>Speed</strong>: the processor fetches memory in pieces of 64 bytes. Sometimes it is worth having a table begin exactly at such a border. (<a href="07-08-virtual-memory-and-cache.html">The next chapter</a> explains these pieces.)</li>
 </ul>
 
 <h3 id="on-the-heap">On the heap</h3>
@@ -193,7 +195,7 @@ buffer divisible by 64: 1</samp></pre></figure></div></div></div>
 
 <figure class="diagram flow" role="img" aria-label="Do you have an address and want to read a number of a certain type there? Does it come from a variable, an array or malloc of this type? Then read directly. If it comes from a row of bytes, copy with memcpy or put it together with shifts."><div aria-hidden="true"><div class="flow-row"><span class="node">an int is to be read at p</span><span class="arrow"><b>→</b></span><span class="node ask">does an int really live there?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">*p is fine</span></div><div class="flow-row"><span class="node ask">does an int really live there?</span><span class="arrow"><i>no, only bytes</i><b>→</b></span><span class="node">memcpy, or shifts</span></div></div></figure>
 
-<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The hard fault after the update</span></p><p>A device receives messages by radio. The program reads the length from the message with <code>*(uint16_t *)(message + 3)</code>. In the test, everything works, for years. Then somebody adds one byte to the beginning of the message. Now the number lies at an odd address, and the processor, a small Cortex-M0, stops with a <em>hard fault</em>. Its larger relatives, such as the Cortex-M4, do it without complaint for single numbers, but not for two at once.</p>
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The hard fault after the update</span></p><p>A device receives messages by radio. The program reads the length from the message with <code>*(uint16_t *)(message + 3)</code>. In the test, everything works, for years. Then somebody adds one byte to the beginning of the message. Now the number lies at an odd address, and the processor, a small Cortex-M0, stops with a <em>hard fault</em>. Its larger relatives, such as the Cortex-M4, do it without complaint for a single number. But they also have instructions that load two or more numbers at once, and these stop as well.</p>
 <p>That is why one often reads in coding rules for firmware: never turn a pointer to bytes into a pointer to something larger.</p>
 </section>
 
@@ -219,7 +221,7 @@ buffer divisible by 64: 1</samp></pre></figure></div></div></div>
 <p><strong>How to avoid it:</strong> compile with <code class="whole">-Wcast-align=strict</code>. Then GCC warns about direct casts of this kind, also on a PC. Against the detour through <code class="whole">void *</code>, only attention helps, and the sanitizer.</p>
 </section>
 
-<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Aligning only the beginning</span></p><p>You request a buffer with <code class="whole">aligned_alloc(16, 100)</code> and divide it into parts yourself: the first one with 10 bytes, and behind it an <code class="whole">int</code>.</p>
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Aligning only the beginning</span></p><p>You request a buffer with <code class="whole">aligned_alloc(16, 160)</code> and divide it into parts yourself: the first one with 10 bytes, and behind it an <code class="whole">int</code>.</p>
 <p><strong>What you see:</strong> the <code class="whole">int</code> lies at address + 10, so it is wrong again.</p>
 <p><strong>Why:</strong> the alignment of the buffer says something about its <em>beginning</em>, and nothing about the places in it.</p>
 <p><strong>Fixed:</strong> round up each place: <code class="whole">(place + a - 1) / a * a</code> is the next one that is divisible by <code class="whole">a</code>.</p>
@@ -383,14 +385,14 @@ buffer divisible by 64: 1</samp></pre></figure></div></div></div>
 </span><span class="ln" data-n="22">}
 </span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>type 3, length 258, serial 1000000</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/07-07/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-07 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-07 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-07#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
 
-<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the measurement</span></h3><p>Three measurements of the type <code class="whole">float</code> have been written into a row of bytes, directly behind a text of 5 letters. The program should print <code class="whole">temp: 20.5 21.0 19.5</code>. It has three mistakes. Compile it with the sanitizers. Save it as <code class="whole">ex3.c</code>.</p>
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the measurement</span></h3><p>Three measurements of the type <code class="whole">float</code> have been written into a row of bytes, directly behind a text of 5 letters. The program should print <code class="whole">temp: 20.1 21.0 19.5</code>. It has three mistakes. Compile it with the sanitizers. Save it as <code class="whole">ex3.c</code>.</p>
 
 <figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
 </span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
 </span><span class="ln" data-n="3"> 
 </span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
 </span><span class="ln" data-n="5">{
-</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">float</span> values[<span class="t-num">3</span>] = {<span class="t-num">20.5F</span>, <span class="t-num">21.0F</span>, <span class="t-num">19.5F</span>};
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">float</span> values[<span class="t-num">3</span>] = {<span class="t-num">20.1F</span>, <span class="t-num">21.0F</span>, <span class="t-num">19.5F</span>};
 </span><span class="ln" data-n="7">    <span class="t-key">unsigned</span> <span class="t-key">char</span> packet[<span class="t-num">32</span>] = {<span class="t-num">0</span>};
 </span><span class="ln" data-n="8"> 
 </span><span class="ln" data-n="9">    <span class="t-fn">memcpy</span>(packet, <span class="t-str">&quot;temp:&quot;</span>, <span class="t-num">5</span>);
@@ -417,7 +419,7 @@ buffer divisible by 64: 1</samp></pre></figure></div></div></div>
 </span><span class="ln" data-n="3"> 
 </span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
 </span><span class="ln" data-n="5">{
-</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">float</span> values[<span class="t-num">3</span>] = {<span class="t-num">20.5F</span>, <span class="t-num">21.0F</span>, <span class="t-num">19.5F</span>};
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">float</span> values[<span class="t-num">3</span>] = {<span class="t-num">20.1F</span>, <span class="t-num">21.0F</span>, <span class="t-num">19.5F</span>};
 </span><span class="ln" data-n="7">    <span class="t-key">unsigned</span> <span class="t-key">char</span> packet[<span class="t-num">32</span>] = {<span class="t-num">0</span>};
 </span><span class="ln" data-n="8">    <span class="t-key">float</span> back[<span class="t-num">3</span>] = {<span class="t-num">0.0F</span>};
 </span><span class="ln" data-n="9"> 
@@ -433,7 +435,7 @@ buffer divisible by 64: 1</samp></pre></figure></div></div></div>
 </span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
 </span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
 </span><span class="ln" data-n="21">}
-</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>temp: 20.5 21.0 19.5</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/07-07/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-07 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-07 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-07#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>temp: 20.1 21.0 19.5</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/07-07/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-07 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-07 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-07#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
 
 <section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a program <code class="whole">ex4.c</code> with a function <code>size_t place_for(size_t *used, size_t size, size_t alignment)</code>. It hands back the next suitable place in a buffer, and makes <code class="whole">*used</code> larger accordingly. With it, place the following things one after the other: a <code class="whole">char</code>, a <code class="whole">double</code>, another <code class="whole">char</code>, an <code class="whole">int</code>, a <code class="whole">short</code>. Print each place, and at the end how many bytes are used, and how many of them are gaps:</p>
 
@@ -493,7 +495,7 @@ short  at 24
 <details class="hint"><summary>Hint</summary><p>You need <code class="whole">size + alignment - 1</code> bytes, so that there is always a suitable place, plus <code class="whole">sizeof(void *)</code> for the original address.</p>
 </details>
 
-<details class="hint"><summary>Hint</summary><p>Start at <code>(uintptr_t)raw + sizeof(void *)</code>, and round up. How far this is from the beginning, you get by subtraction. Then use this distance with an <code class="whole">unsigned char *</code>, so that you keep the origin of the pointer. Store the address with <code class="whole">memcpy</code>.</p>
+<details class="hint"><summary>Hint</summary><p>Start at <code>(uintptr_t)raw + sizeof(void *)</code>, and round up. How far this is from the beginning, you get by subtraction. Then use this distance with an <code class="whole">unsigned char *</code>, because a pointer should always be formed from the piece to which it belongs. (See <a href="06-09-void-pointers.html">Where an address comes from</a>.) Store the address with <code class="whole">memcpy</code>.</p>
 </details>
 
 <details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
@@ -614,7 +616,7 @@ short  at 24
 <p>&quot;The processor fetches memory in groups&quot;: that was only half of the truth. Between it and the memory, there are several more stations, and the addresses that you see are not even the real ones. In the last chapter of this part, you look at the way of a single number, from the memory chip to the register.</p>
 
 <label class="tick read"><input type="checkbox" data-read="07-07-alignment"> I have finished reading this chapter</label>
-<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="07-06-how-a-heap-works.html"><small>Previous</small>How a heap works</a></nav>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="07-06-how-a-heap-works.html"><small>Previous</small>How a heap works</a><a class="next" href="07-08-virtual-memory-and-cache.html"><small>Next</small>Virtual memory and cache</a></nav>
 </main>
 <aside id="rail" aria-label="Your progress and this page">
 <section class="progress-card"></section>
