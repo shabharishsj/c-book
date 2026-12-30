@@ -3,7 +3,8 @@
 int main(void)
 {
     int days = 30;
-    int milliseconds = days * 24 * 60 * 60 * 1000;
+    int seconds = days * 24 * 60 * 60;
+    int milliseconds = seconds * 1000;
 
     printf("%d\n", milliseconds);
     return 0;

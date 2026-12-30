@@ -214,7 +214,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 02-05-numbers-with-a-decimal-point | Numbers with a decimal point | reviewed
 - 02-06-characters | Characters | reviewed
 - 02-07-true-false-and-comparing | True, false and comparing | reviewed
-- 02-08-when-c-makes-no-promise | When C makes no promise | todo
+- 02-08-when-c-makes-no-promise | When C makes no promise | reviewed
   - Note: Introduce undefined behaviour early; full detail is in 13-02.
 - 02-99 Part 2 wrap-up - todo
   - Project: unit converter with fixed values

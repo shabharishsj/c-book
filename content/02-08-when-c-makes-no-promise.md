@@ -71,7 +71,7 @@ These are the places in this part where the guarantee ends:
 
 The last one is new, and you saw it at the beginning. An `int` has a largest value, on your computer 2,147,483,647. If the result of a calculation is larger, there is an **overflow**, and for an `int`, that is undefined behaviour.
 
-What happened in `more.c`? For the first question, the processor really added. The bits ran over, and a large negative number came out. That is not larger than `people`, so the answer is 0. For the second question, GCC reasoned: "Overflow never happens in a correct program. So a number plus one is always larger.
+What happened in `more.c`? For the first question, the processor really added. An `int` has 32 bits, and the correct result needs more. So the pattern of bits that came out stands for a large negative number. ([Part 4](04-07-how-integers-are-stored.md) explains why it is negative.) That is not larger than `people`, so the answer is 0. For the second question, GCC reasoned: "Overflow never happens in a correct program. So a number plus one is always larger.
 I do not even have to calculate." So the answer is 1.
 
 Both ways are allowed, because the program had left the guarantee. You cannot rely on seeing these two answers either. Another compiler, or the next version of GCC, may give others.
@@ -142,6 +142,8 @@ int main(void)
 -56
 ```
 
+A `char` has eight bits. The same eight bits that mean 200 in one range mean 200 - 256 = -56 in the other. This is the same program with the other choice:
+
 ```console
 $ gcc -std=c17 -Wall -Wextra -Wpedantic -funsigned-char big-char.c -o big-char
 $ ./big-char
@@ -206,9 +208,9 @@ There is a third effect, and it surprises even experienced people. Compilers *us
 very strange ways.
 
 ::: bug-story The check that disappeared
-In 2009, a mistake was found in Linux, in a part that handles network connections. The code first *used* a certain address in memory, and one line later it checked whether the address was valid. That is the wrong way round, but it looked harmless, because the check was there.
+In 2009, a mistake was found in Linux, in a part that handles network connections. The code first read something from a certain place in memory, and one line later it checked whether there was such a place at all. That is the wrong way round, but it looked harmless, because the check was there.
 
-GCC reasoned as described above: "The address has been used. In a correct program, it must have been valid. So the check is not needed." It removed the check from the machine code. With this, somebody who had an ordinary account on the computer could become its administrator.
+GCC reasoned as described above: "The place has been used. In a correct program, it must exist. So the check is not needed." It removed the check from the machine code. With this, somebody who had an ordinary account on the computer could become its administrator.
 
 In the source code, everybody could see the check. In the finished program, it did not exist. The order was corrected, and the Linux developers now also tell GCC not to remove such checks.
 :::
@@ -223,7 +225,7 @@ A program also often moves from one chip to another. Everything that is implemen
 
 You do not have to know every rule by heart. There are more than two hundred kinds of undefined behaviour, and hardly anybody knows them all. These habits protect you from most of them:
 
-1. **Compile with all warnings, and fix every one.** GCC already found three of the five cases in the table by itself.
+1. **Compile with all warnings, and fix every one.** GCC finds the first three cases in the table by itself, and also a division by a 0 that stands in the code.
 2. **Give every variable a value when you declare it.**
 3. **Before each division, ask whether it can be 0. Before each large multiplication, ask how large it can get.**
 4. **Let the program check itself.** Add `-fsanitize=undefined` while you are writing and testing.
@@ -241,7 +243,7 @@ This helper is called the *undefined behaviour sanitizer*. It has a relative, `-
 But remember: the sanitizer sees only what really happens while the program runs. If your test never divides by zero, it says nothing. **No report does not mean that the program is correct.**
 
 ::: tip Three questions for a strange program
-The option `-O2` asks GCC to make the program faster. GCC then reasons much more, as it did in `more.c`. So if a program behaves strangely, ask: does it behave differently with `-O2`? Does it change when I add a `printf` that has nothing to do with the problem? Does it work on one computer and not on another? If one answer is yes, look for undefined behaviour first.
+GCC reasoned about `more.c` even without a special option. It does so much more with `-O2`, which asks for a faster program: `gcc -std=c17 -Wall -Wextra -Wpedantic -O2 more.c -o more`. This is called *optimising*. So if a program behaves strangely, ask: does it behave differently with `-O2`? Does it change when I add a `printf` that has nothing to do with the problem? Does it work on one computer and not on another? If one answer is yes, look for undefined behaviour first.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -253,7 +255,8 @@ The option `-O2` asks GCC to make the program faster. GCC then reasons much more
 int main(void)
 {
     int days = 30;
-    int milliseconds = days * 24 * 60 * 60 * 1000;
+    int seconds = days * 24 * 60 * 60;
+    int milliseconds = seconds * 1000;
 
     printf("%d\n", milliseconds);
     return 0;
@@ -268,7 +271,7 @@ too-large.c:6:9: runtime error: signed integer overflow: 30 * 86400000 cannot be
 
 **Why:** 30 days have 2,592,000,000 milliseconds. That is more than an `int` can hold.
 
-**Fixed:** use a smaller unit count, such as seconds, or a `double`. In [Part 4](04-06-integer-types-and-limits.md), you will get larger whole number types.
+**Fixed:** stay with the seconds. 2,592,000 fits easily. If you really need milliseconds, calculate with a `double`: `double milliseconds = seconds * 1000.0;`. The literal needs its point, because otherwise two `int`s are multiplied first. In [Part 4](04-06-integer-types-and-limits.md), you will get larger whole number types.
 
 **How to avoid it:** estimate. If a result can reach two billion, an `int` is the wrong type.
 :::
@@ -386,7 +389,7 @@ With `n` equal to 0, the last line would divide by zero. `0 / n` is fine as long
 :::
 
 ::: exercise 2 Complete the sum
-This program should add three numbers and print `sum: 60`. Its author left out something, and GCC may or may not notice it. Save it as `ex2.c`, compile it with all warnings, and complete it. `30` should be added as well.
+This program should add 10, 20 and 30, and print `sum: 60`. Two things are missing: the 30, and something that makes the program undefined. Save it as `ex2.c`, compile it with all warnings, and complete it.
 
 ```c file=ex2-starter.c starter
 #include <stdio.h>
@@ -497,7 +500,7 @@ The three places: `%d` for a `double`, a variable without a value, and a divisio
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that finds out by calculation how many full days can be counted in *milliseconds* before an `int` overflows. The largest `int` is 2147483647, and a day has 86,400,000 milliseconds. Print:
+A device counts the milliseconds since it was switched on, in an `int`. The largest `int` is 2147483647, and a day has 86,400,000 milliseconds. Write a program `ex4.c` that works out how many full days the device can run before the number becomes too large, and how many milliseconds are left after those days. Print:
 
 ```
 full days: 24

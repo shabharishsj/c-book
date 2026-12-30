@@ -69,8 +69,8 @@ Before finishing a chapter, check its text against its lines here and update the
 02-07 | reviewed | stdbool.h
 02-07 | reviewed | comparison operators
 02-07 | reviewed | = vs ==
-02-08 | todo | undefined behaviour introduced early
-02-08 | todo | unspecified and implementation-defined, first look
+02-08 | reviewed | undefined behaviour introduced early
+02-08 | reviewed | unspecified and implementation-defined, first look
 02-99 | todo | part project and mixed revision quiz
 
 ## Part 3: Control flow
