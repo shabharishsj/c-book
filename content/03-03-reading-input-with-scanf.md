@@ -152,14 +152,14 @@ It looks like a result, but it is nonsense. And if `age` had no first value, rea
 ```quiz
 Q: `scanf("%d", &n)` gives back 0. What is in `n`?
 - [ ] 0 :: The 0 is the number of values that were read. It is not the value itself.
-- [x] The same as before :: Yes. Nothing was read, so nothing was stored.
 - [ ] The number of the first letter :: `scanf` does not turn letters into numbers here.
+- [x] The same as before :: Yes. Nothing was read, so nothing was stored.
 why: The result of `scanf` says how many values it read. The values themselves go into the variables.
 
 Q: Why does `printf("%d\n", age)` work without a `&`?
-- [x] It only needs the value, not the place :: Yes. It changes nothing.
 - [ ] Because `printf` is older :: Age has nothing to do with it.
 - [ ] It is a mistake. `printf` needs a `&` as well :: With a `&`, `printf` would get the address, and GCC would warn you.
+- [x] It only needs the value, not the place :: Yes. It changes nothing.
 why: Who only reads needs the value. Who wants to change the variable needs its place.
 ```
 
@@ -766,25 +766,25 @@ I do not understand.
 ```quiz
 Q: What does `scanf("%d %d", &a, &b)` hand back if the user types `5 five`?
 - [ ] 5 :: That is the value that went into `a`. `scanf` hands back a count.
-- [x] 1 :: Yes. The first value was read, and the second one was not.
 - [ ] 0 :: One value did work.
+- [x] 1 :: Yes. The first value was read, and the second one was not.
 why: The result is the number of values that were read successfully.
 
 Q: You read an `int` and then a `char` with `"%c"`. The program does not wait for the letter. Why?
-- [ ] The `&` is missing :: Then GCC would warn you, and something else would happen.
 - [x] `%c` took the new line that was left over from the first input :: Yes. Write `" %c"`, with a space.
+- [ ] The `&` is missing :: Then GCC would warn you, and something else would happen.
 - [ ] One `scanf` after another is not allowed :: You can use as many as you like.
 why: Pressing Enter leaves a `\n` in the input. `%d` skips it, and `%c` takes it.
 
 Q: Which line reads a `double` correctly?
 - [ ] `scanf("%f", &x)` :: That is for `float`. GCC warns you.
-- [ ] `scanf("%lf", x)` :: `scanf` needs the place of the variable: `&x`.
 - [x] `scanf("%lf", &x)` :: Yes. The letters fit, and the `&` is there. You still have to check the result.
+- [ ] `scanf("%lf", x)` :: `scanf` needs the place of the variable: `&x`.
 why: `%lf` for reading, `%f` for printing.
 
 Q: Why do you test `scanf(...) != 1` and not `age == 0`?
-- [ ] It is shorter :: It is longer, in fact.
 - [x] Because 0 could be a real input :: Yes. Only the result of `scanf` tells you whether something was read.
+- [ ] It is shorter :: It is longer, in fact.
 - [ ] Because `age` is always 0 :: It is 0 only if the reading failed, or if the user typed 0.
 why: Do not use a possible value as the sign for "no value".
 ```

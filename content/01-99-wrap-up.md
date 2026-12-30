@@ -222,27 +222,27 @@ appears after you check each answer.
 
 ```quiz
 Q: You type `./card`, and the shell says `No such file or directory`. The file `card.c` is in the folder. What is most likely?
-- [x] You have not compiled it yet :: Yes. `card.c` is only the source code. There is no program called `card`.
 - [ ] The program has an error in it :: Then GCC would have told you, when you compiled.
 - [ ] You need `sudo` :: Running your own program never needs that.
+- [x] You have not compiled it yet :: Yes. `card.c` is only the source code. There is no program called `card`.
 why: `gcc` makes the program from the source file. Before that, there is nothing to run.
 
 Q: What does `printf("a\\nb\n");` print?
 - [ ] `a` and `b` on two lines :: Read the text in pairs. `\\` is a backslash, and then comes an ordinary `n`.
-- [x] `a\nb` on one line :: Yes. `\\` prints one backslash, `n` is just a letter, and the last `\n` ends the line.
 - [ ] `a\\nb` on one line :: Two backslashes in the code print one.
+- [x] `a\nb` on one line :: Yes. `\\` prints one backslash, `n` is just a letter, and the last `\n` ends the line.
 why: Inside quotes, `\\` is one escape sequence. The `n` after it has nothing to do with it.
 
 Q: You are in `/home/ada/c-book/my-work/01-05`. Which command takes you to `/home/ada/c-book/tools`?
-- [ ] `cd ../tools` :: One step up is `my-work`, and it has no `tools`.
 - [x] `cd ../../tools` :: Yes. Two steps up is the book folder.
+- [ ] `cd ../tools` :: One step up is `my-work`, and it has no `tools`.
 - [ ] `cd /tools` :: A path that starts with `/` begins at the top of the tree.
 why: Go up once for each folder you want to leave, and then down.
 
 Q: Which of these numbers is the same as `0x1a`?
+- [x] 26 :: Yes. 16 + 10.
 - [ ] 11 :: `a` is 10, and the `1` is worth 16.
 - [ ] `00011100` :: That is `0x1c`. The right half should be `1010`.
-- [x] 26 :: Yes. 16 + 10.
 why: `0x1a` is 1 x 16 + 10, or `00011010`.
 
 Q: `./check && ./start` prints only the text of `check`. What do you know?
@@ -258,8 +258,8 @@ Q: GCC shows a warning in line 9 and, below it, an error in line 14. What do you
 why: GCC reads from top to bottom, so begin where the trouble begins.
 
 Q: Where is your program while it runs?
-- [ ] Only on the disk :: The file stays there, but the processor works with what is in memory.
 - [x] In memory, as a process :: Yes. When it ends, Linux takes the memory back.
+- [ ] Only on the disk :: The file stays there, but the processor works with what is in memory.
 - [ ] In the terminal :: The terminal shows the output. It does not run the program.
 why: Starting a program loads it into memory. A process is the running program with its memory.
 
@@ -270,15 +270,15 @@ Q: A path in a garden is 20 metres long, and there is a lamp every 5 metres, als
 why: It is the fence again. This kind of mistake is called off-by-one.
 
 Q: You compile a correct program with `-std=c17` and later with `-std=c23`. What do you expect?
-- [x] Nearly always the same result :: Yes. Most of the language did not change.
 - [ ] Two completely different programs :: The versions of the standard differ in details, not in the basics.
+- [x] Nearly always the same result :: Yes. Most of the language did not change.
 - [ ] An error, because a file can have only one version :: The option belongs to the command, not to the file.
 why: New versions of the standard take care not to break old code. The exceptions are rare.
 
 Q: What does the backslash do in `printf("\"");`?
 - [ ] It is printed in front of the quote :: Only `\\` prints a backslash.
-- [x] It says that the quote after it belongs to the text :: Yes. Without it, the text would end there.
 - [ ] It starts a new line :: That is `\n`.
+- [x] It says that the quote after it belongs to the text :: Yes. Without it, the text would end there.
 why: A `"` normally ends the text. `\"` prints one instead.
 ```
 

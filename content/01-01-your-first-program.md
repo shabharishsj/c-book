@@ -98,8 +98,8 @@ text that is not correct C, it stops and shows an error message, and there is no
 ```quiz
 Q: You make a typing mistake in the last line of a program, and the compiler reports an error. What do you see from the lines before it?
 - [ ] They run, and the program stops at the mistake :: That would happen if the computer read your text line by line while running. In C, the whole file is translated first.
-- [x] Nothing. No line runs :: Right. The compiler could not finish, so there is no program to run.
 - [ ] The compiler repairs the mistake and everything runs :: A compiler may suggest a repair, but it does not change your code.
+- [x] Nothing. No line runs :: Right. The compiler could not finish, so there is no program to run.
 why: Compiling comes first and covers the whole file. Only after it succeeds is there a program that can run.
 ```
 
@@ -722,20 +722,20 @@ Q: Where does a C program begin?
 why: The name `main` marks the starting place.
 
 Q: What does `return 0;` at the end of `main` tell the system?
-- [x] That everything went well :: Yes. Zero means success.
 - [ ] That the program printed nothing :: The number has nothing to do with what was printed.
 - [ ] That the program should run again :: It ends `main`. Nothing is repeated.
+- [x] That everything went well :: Yes. Zero means success.
 why: `main` hands one whole number to the system that started the program, and zero means "everything went well".
 
 Q: How many lines of output does this produce? `printf("A\nB"); printf("C\n");`
-- [ ] One :: There is a `\n` between A and B, so there is more than one line.
 - [x] Two :: Right. The lines are `A` and `BC`.
+- [ ] One :: There is a `\n` between A and B, so there is more than one line.
 - [ ] Three :: Nothing ends the line after B, so C joins it.
 why: Only `\n` ends a line. The second `printf` carries on where the first one stopped.
 
 Q: What does this print? `printf("Red"); printf("Blue\n");`
-- [ ] `Red` and `Blue` on two lines :: Nothing ends the line after `Red`. A new `printf` does not start a new line.
 - [x] `RedBlue` on one line :: Right. There is no `\n` and no space between the two words.
+- [ ] `Red` and `Blue` on two lines :: Nothing ends the line after `Red`. A new `printf` does not start a new line.
 - [ ] `Red Blue` on one line :: There is no space between the quotes, so none is printed.
 why: `printf` prints exactly what is between the quotes. It adds nothing, not even a space.
 

@@ -120,9 +120,9 @@ Watch it happen. The program jumps from line 7 to line 10:
 
 ```quiz
 Q: `int n = 5; if (n > 5) { printf("A"); } else { printf("B"); } printf("C");` What is printed?
+- [x] `BC` :: Yes. The `else` block runs, and then the program goes on.
 - [ ] `AC` :: 5 is not larger than 5, so the first block is skipped.
 - [ ] `B` :: `B` is right. But the last `printf` does not belong to the `if`, so it always runs.
-- [x] `BC` :: Yes. The `else` block runs, and then the program goes on.
 why: One of the two blocks runs, and after that everything that follows.
 ```
 
@@ -751,8 +751,8 @@ Try it with 17 and 42, too, and with two equal numbers. This small step, "exchan
 ```quiz
 Q: What is wrong with this? `if (x > 10); { printf("big\n"); }`
 - [ ] Nothing :: It compiles, but it does not do what it seems to.
-- [x] `big` is always printed :: Yes. The semicolon ends the `if`, and the block after it has nothing to do with the condition.
 - [ ] `big` is never printed :: The block stands on its own, so it runs every time.
+- [x] `big` is always printed :: Yes. The semicolon ends the `if`, and the block after it has nothing to do with the condition.
 why: Never write a semicolon directly after the condition.
 
 Q: In a chain of `if`, `else if` and `else`, how many blocks run?
@@ -762,8 +762,8 @@ Q: In a chain of `if`, `else if` and `else`, how many blocks run?
 why: Without the final `else`, it can also be none.
 
 Q: Without braces, what belongs to an `if`?
-- [ ] All lines that are indented :: The compiler does not look at the indentation.
 - [x] Exactly one statement :: Yes, the next one.
+- [ ] All lines that are indented :: The compiler does not look at the indentation.
 - [ ] Everything up to the next empty line :: Empty lines mean nothing to the compiler.
 why: That is why this book always writes braces.
 

@@ -199,9 +199,9 @@ So choose your examples with care. Try a normal case, and then try to break your
 
 ```quiz
 Q: You trace the *repaired* steps with a list that has only one number, 7. What is the result?
-- [x] 7 :: Yes. You remember 7. There is no next number, so you stop.
 - [ ] 0 :: That would come from the version that starts with 0, and only for a number that is not higher than 0.
 - [ ] There is no result :: Step 1 already remembers a number. The list has one, so there is a result.
+- [x] 7 :: Yes. You remember 7. There is no next number, so you stop.
 why: Follow the steps exactly: remember the first number, look for the next one, find none, stop.
 ```
 
@@ -633,21 +633,21 @@ In binary: 0110
 
 ```quiz
 Q: What should you have before you write the first line of code?
-- [ ] A plan for every detail :: A complete plan is rarely possible, and it changes as soon as you begin.
 - [x] At least one example, with its correct result, and rough steps :: Yes. Without an example you cannot tell whether the program is right.
+- [ ] A plan for every detail :: A complete plan is rarely possible, and it changes as soon as you begin.
 - [ ] Nothing. The code shows you the way :: Sometimes it does. More often you end up with code that solves a different problem.
 why: The example says *what* should happen, and the steps say *how*.
 
 Q: You read a book from page 10 to page 20, both included. How many pages is that?
 - [ ] 10 :: 20 - 10 counts the steps between the pages. Test it with pages 10 to 11: that is two pages.
-- [x] 11 :: Yes. It is the fence problem: one page more than there are gaps between them.
 - [ ] 12 :: Test it with the smallest case. From page 10 to page 10 is one page.
+- [x] 11 :: Yes. It is the fence problem: one page more than there are gaps between them.
 why: When you are unsure, try the smallest case. It shows whether you need the extra one.
 
 Q: While you trace, step 3 gives a result that you know is wrong. What do you do?
 - [ ] Write down the correct value and go on :: Then the table shows what you wanted, not what the steps do.
-- [x] Write down what the step gives, and then find out why :: Yes. You have found a mistake in the steps, and that is the purpose of tracing.
 - [ ] Start to write the code, because the computer will do it right :: The computer follows the same steps, and it gets the same wrong result.
+- [x] Write down what the step gives, and then find out why :: Yes. You have found a mistake in the steps, and that is the purpose of tracing.
 why: Tracing works only if you do exactly what the steps say.
 
 Q: Your new program of 40 lines prints nonsense. What would have made the search easier?

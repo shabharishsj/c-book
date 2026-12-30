@@ -65,8 +65,8 @@ If your computer already runs Linux, the first two layers are one, and step 1 wi
 
 ```quiz
 Q: You have typed a program and saved it as `hello.c`. Which tool do you need next to make it run?
-- [ ] The editor :: The editor has done its work. The file is saved, but it is still only text.
 - [x] The compiler :: Yes. It turns the source code into a program. You ask for it by typing a command in the terminal.
+- [ ] The editor :: The editor has done its work. The file is saved, but it is still only text.
 - [ ] A word processor :: A word processor is for letters and reports. It adds hidden formatting that a compiler cannot read.
 why: Editor, compiler, run: always in that order. The terminal is where you ask for the last two.
 ```
@@ -341,8 +341,8 @@ Edit -> Save -> Compile -> Run
 ```quiz
 Q: You fix a spelling mistake in `hello.c`, save it, and run `./hello`. The old spelling is still there. Why?
 - [ ] The fix was wrong :: The source code may be perfect. The question is whether the program was made from it.
-- [x] You did not compile after the change :: Yes. `hello` still holds what you compiled last time.
 - [ ] The terminal shows old output :: The terminal shows what the program prints now. It is the program that is old.
+- [x] You did not compile after the change :: Yes. `hello` still holds what you compiled last time.
 why: Compiling makes a program from the source code at that moment. Later changes do not reach it until you compile again.
 ```
 
@@ -755,21 +755,21 @@ The `\n` in `\new` would begin a new line in the middle of the text.
 
 ```quiz
 Q: GCC prints nothing at all after you compile. What does that mean?
-- [ ] The program printed nothing :: The program has not run yet. Compiling and running are separate commands.
 - [x] GCC had nothing to report, and the program is ready to run :: Yes. No message is the good case.
+- [ ] The program printed nothing :: The program has not run yet. Compiling and running are separate commands.
 - [ ] GCC did not find your file :: Then it would say "No such file or directory".
 why: Many commands are silent when all is well. Run the program with `./` and its name to see its output.
 
 Q: In `gcc -std=c17 -Wall -Wextra -Wpedantic game.c -o play`, how do you run the result?
 - [ ] `./game` :: The source file is called `game.c`, but the name of the program is what stands after `-o`.
-- [x] `./play` :: Right. `-o play` named the program.
 - [ ] `./game.c` :: That is the source code. It is text for people and for the compiler.
+- [x] `./play` :: Right. `-o play` named the program.
 why: The name after `-o` is the name of the program, and `./` says that it is in this folder.
 
 Q: The terminal says `game: command not found`, but the file `game` is in your folder. What do you type?
 - [ ] `sudo game` :: That asks for administrator rights. They do not help to find the file.
-- [ ] `gcc game` :: GCC would try to use a finished program as its input.
 - [x] `./game` :: Yes. The dot names this folder.
+- [ ] `gcc game` :: GCC would try to use a finished program as its input.
 why: For a bare name, Linux looks only where installed commands live.
 
 Q: Why does this book make you type the three `-W` options?

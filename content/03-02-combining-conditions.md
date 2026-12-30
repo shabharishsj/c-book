@@ -153,7 +153,7 @@ Think of `&&` as two doors, one behind the other. Behind the second one, there i
 if (!(mark >= 0 && mark <= 100)) {
 ```
 
-The other way is to turn each part around:
+The other way is to replace each part by its opposite:
 
 ```c
 if (mark < 0 || mark > 100) {
@@ -161,7 +161,7 @@ if (mark < 0 || mark > 100) {
 
 Look at what happened. `>=` became `<`, `<=` became `>`, and *`&&` became `||`*. The last step is the one that people forget. If something is not "at least 0 and at most 100", then it is below 0 *or* above 100. It can never be both.
 
-This rule has a name, De Morgan's law, and it is easy to remember: **"not" turns every comparison around, and it exchanges "and" and "or".**
+This rule has a name, De Morgan's law, and it is easy to remember: **"not" replaces every comparison by its opposite, and it exchanges "and" and "or".** The opposite of `<` is `>=`, because the limit has to belong to one side.
 
 | Condition | Opposite |
 |---|---|
@@ -170,7 +170,7 @@ This rule has a name, De Morgan's law, and it is easy to remember: **"not" turns
 | `x && y` | `!x \|\| !y` |
 | `x \|\| y` | `!x && !y` |
 
-Watch the brackets. `!` binds very tightly: `!mark >= 0` means `(!mark) >= 0`, and that is always true.
+Watch the brackets. `!` is done before a comparison: `!mark >= 0` means `(!mark) >= 0`, and that is always true.
 
 ## Which one comes first? [Core]
 
@@ -211,7 +211,7 @@ Microsoft explains on its website why it has not been repaired: nearly all dates
 
 ## Choosing a value [Core]
 
-Often you do not want to choose between two *actions*, but between two *values*. With `if`, that takes several lines. C has an operator for it, with three operands:
+Often you do not want to choose between two *actions*, but between two *values*. With `if`, that takes several lines. C has an operator for it that takes three expressions:
 
 `condition ? value_if_true : value_if_false`
 
@@ -241,10 +241,10 @@ It is called the **conditional operator**. Read line 9 as: "`larger` becomes: is
 
 The second use shows its strength: it can stand in the middle of a `printf`. Only one of the two values is worked out, just as in an `if`.
 
-Use it for short choices between two values. If you want to nest several, or if one part changes a variable, an `if` is clearer.
+Use it for short choices between two values. If you want to put one inside another, or if one part changes a variable, an `if` is clearer.
 
 ::: in-firmware Is this measurement possible?
-A sensor whose wire has come off does not say "I am broken". It delivers a number, often the smallest or the largest possible one. If a thermostat takes that for a real temperature, it heats without end. So firmware checks first:
+A sensor whose wire has come off does not say "I am broken". It delivers a number, often the smallest or the largest possible one. If a thermostat takes that for a real temperature, it heats without end. So firmware, the software inside such a device, checks first:
 
 `if (reading > 0 && reading < 4095) { ... }`
 
@@ -345,7 +345,7 @@ Some shorter ones:
 - **Conditions that are too long.** If you have to read a condition three times, give its parts names with `bool` variables.
 
 ::: wondering
-**Is `a && b` faster than two nested `if`s?** They become the same machine code. `if (a) { if (b) { ... } }` and `if (a && b) { ... }` do the same. Choose the one that is easier to read, which is usually the second.
+**Is `a && b` faster than two `if`s, one inside the other?** They become the same machine code. `if (a) { if (b) { ... } }` and `if (a && b) { ... }` do the same. Choose the one that is easier to read, which is usually the second.
 
 **Is there an "exactly one of them"?** Not as a logical operator. With two `bool` variables, you can write `a != b`: they are different, so exactly one is true.
 
@@ -388,11 +388,11 @@ The conditional operator has the same promise. In `count != 0 ? total / count : 
 
 ## The type of a ? b : c [Expert]
 
-If the two values of a conditional operator have different number types, both are brought to a common type, whichever one is chosen. `1 ? 2 : 3.5` has the type `double` and the value 2.0. So `printf("%d\n", 1 ? 2 : 3.5);` is wrong, although the 2 is chosen.
+If the two values of a conditional operator have different number types, both are brought to a common type, whichever one is chosen. `1 ? 2 : 3.5` has the type `double` and the value 2.0. So `printf("%d\n", 1 ? 2 : 3.5);` is undefined behaviour, although the 2 is chosen: `%d` gets a `double`.
 
 The conditional operator stands very low in the order of operators, just above the assignments. `a + b > 10 ? 1 : 0` therefore works without brackets. But `printf("%d\n", 5 + ok ? 1 : 0);` means `(5 + ok) ? 1 : 0`, and that is always 1. Inside larger expressions, put it in brackets.
 
-For chains such as `a ? 1 : b ? 2 : 3`, C groups from the right. They can be read like `if`, `else if`, `else`. Some projects like them, and others forbid them.
+A chain such as `a ? 1 : b ? 2 : 3` means `a ? 1 : (b ? 2 : 3)`. It can be read like `if`, `else if`, `else`. Some projects like them, and others forbid them.
 
 ## Exercises [Core]
 
@@ -712,8 +712,8 @@ int main(void)
 
 ```quiz
 Q: When is `a || b` false?
-- [ ] When one of them is false :: Then the other one can still be true.
 - [x] Only when both are false :: Yes.
+- [ ] When one of them is false :: Then the other one can still be true.
 - [ ] When both are true :: Then it is true. "Or" in C includes "both".
 why: For "or", one true part is enough.
 
@@ -727,12 +727,12 @@ Q: What is the opposite of `age >= 18 && has_ticket`?
 - [ ] `age < 18 && !has_ticket` :: Then somebody who is 20 and has no ticket would not count. But the condition is false for them.
 - [x] `age < 18 || !has_ticket` :: Yes. If only one of the two is missing, the whole condition is false.
 - [ ] `age <= 18 || !has_ticket` :: The opposite of `>=` is `<`, without the equal sign.
-why: Turn each part around, and exchange `&&` and `||`.
+why: Replace each part by its opposite, and exchange `&&` and `||`.
 
 Q: What does `printf("%s\n", n % 2 == 0 ? "even" : "odd");` print for `n` equal to 7?
 - [ ] `even` :: 7 % 2 is 1, so the condition is false.
-- [x] `odd` :: Yes. The value after the `:` is chosen.
 - [ ] Both words :: Only one of the two values is used.
+- [x] `odd` :: Yes. The value after the `:` is chosen.
 why: Condition, `?`, value for true, `:`, value for false.
 ```
 
@@ -742,7 +742,7 @@ why: Condition, `?`, value for true, `:`, value for false.
 - `&&` needs both, `||` needs at least one, and `!` turns true into false.
 - C works from the left, and stops as soon as the answer is known. So a check on the left can protect the right side.
 - On both sides of `&&` and `||`, there must be a complete question.
-- "Not" turns the comparisons around, and exchanges "and" and "or".
+- "Not" replaces each comparison by its opposite, and exchanges "and" and "or".
 - `condition ? x : y` chooses between two values.
 
 | To ask this | Write this |

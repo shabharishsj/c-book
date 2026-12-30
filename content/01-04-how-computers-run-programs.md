@@ -209,9 +209,9 @@ run the last line. GCC gave no warning here, not even with all three warning opt
 
 ```quiz
 Q: What is the difference between a program and a process?
+- [x] A program is a file, and a process is that program while it runs :: Yes. One program can have no process, one, or many.
 - [ ] There is none :: The words are often mixed up in daily speech. But a program can lie on the disk for years without running.
 - [ ] A program is source code, and a process is machine code :: Both the file `hello` and the running process contain machine code.
-- [x] A program is a file, and a process is that program while it runs :: Yes. One program can have no process, one, or many.
 why: The recipe can stay on the shelf. The process exists only from the start to the end of the cooking.
 ```
 
@@ -623,26 +623,26 @@ int main(void)
 
 ```quiz
 Q: What does the file `hello` contain after you compile `hello.c`?
-- [ ] The same text as `hello.c`, but checked :: `cat hello` would then show your code. It shows strange signs instead.
 - [x] Machine code, and information for the operating system :: Yes. The compiler translated your text into the processor's instructions.
+- [ ] The same text as `hello.c`, but checked :: `cat hello` would then show your code. It shows strange signs instead.
 - [ ] The output of the program :: The output appears only when the program runs.
 why: Source code is for people, and machine code is for the processor. The compiler makes one from the other.
 
 Q: You start the same program in two terminals at the same time. What do you have?
-- [ ] Two programs and one process :: It is the other way round. There is still only one program file.
 - [x] One program and two processes :: Right. Each process has its own memory.
+- [ ] Two programs and one process :: It is the other way round. There is still only one program file.
 - [ ] An error, because the program is already running :: Linux can start the same program many times.
 why: A process is one run of a program. Every start makes a new one.
 
 Q: You compiled `hello.c`, and then you deleted it by accident. What does `./hello` do?
-- [x] It runs as before :: Yes. The program file holds everything it needs. But you can no longer change it.
 - [ ] It fails, because the source code is gone :: The processor never reads the source code.
+- [x] It runs as before :: Yes. The program file holds everything it needs. But you can no longer change it.
 - [ ] It asks GCC to make the source code again :: GCC translates in one direction only. Your text cannot be recovered from the program.
 why: Building needs the source code. Running does not.
 
 Q: One core, fifty processes. How do they all make progress?
-- [ ] The core runs all fifty in the same moment :: In any one moment, a process either has the core or waits for it.
 - [x] They take very short turns :: Yes. The operating system switches between them many times in a second.
+- [ ] The core runs all fifty in the same moment :: In any one moment, a process either has the core or waits for it.
 - [ ] Each one runs to its end before the next one starts :: Then your clock would stand still until you closed the browser.
 why: The operating system stops one process, remembers where it was, and lets another one go on.
 ```

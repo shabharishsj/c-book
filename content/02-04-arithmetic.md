@@ -109,8 +109,8 @@ It is 10 o'clock. What time is it in 5 hours? Not 15, but 3, at least on a clock
 ```quiz
 Q: What are `17 / 5` and `17 % 5`?
 - [ ] 3.4 and 0 :: Both numbers are whole, so `/` gives a whole number.
-- [x] 3 and 2 :: Yes. 5 fits three times, and 17 - 15 = 2 are left.
 - [ ] 2 and 3 :: The other way round: `/` says how often it fits, and `%` says what is left.
+- [x] 3 and 2 :: Yes. 5 fits three times, and 17 - 15 = 2 are left.
 why: Think of sharing: 17 sweets, 5 children, 3 each, 2 left.
 
 Q: A train has wagons with 40 seats. 100 people want to travel. What does `100 / 40` tell you?
@@ -697,26 +697,26 @@ From the bottom to the top, that is `10011`, or 16 + 2 + 1.
 ```quiz
 Q: What does `17 % 5` give?
 - [ ] 3 :: That is `17 / 5`, the whole-number division.
-- [x] 2 :: Yes. 5 fits into 17 three times, and 2 is left over.
 - [ ] 3.4 :: Both numbers are `int`, so nothing after a decimal point is kept.
+- [x] 2 :: Yes. 5 fits into 17 three times, and 2 is left over.
 why: `/` tells you how often it fits, and `%` gives the remainder.
 
 Q: `int x = 4; x *= 2 + 1;` What is `x`?
-- [ ] 9 :: That would be `x * 2 + 1`. In a compound assignment, the whole right side is worked out first.
 - [x] 12 :: Yes: `x = x * (2 + 1)`.
+- [ ] 9 :: That would be `x * 2 + 1`. In a compound assignment, the whole right side is worked out first.
 - [ ] 8 :: The `+ 1` belongs to the right side as well.
 why: Imagine brackets around everything on the right.
 
 Q: How do you find out whether `year` can be divided by 4 without a rest?
 - [ ] `year / 4` is 0 :: That is true only for years below 4.
-- [x] `year % 4` is 0 :: Yes. A remainder of 0 means that it fits exactly.
 - [ ] `year % 4` is 4 :: A remainder of a division by 4 is at most 3.
+- [x] `year % 4` is 0 :: Yes. A remainder of 0 means that it fits exactly.
 why: The remainder says what is left. Nothing left means that it comes out even.
 
 Q: Your program works out `total / count`, and `count` is 0. What happens?
 - [ ] The result is 0 :: On some computers it may look like that. You cannot rely on it.
-- [ ] The result is a very large number :: C makes no such promise.
 - [x] Nobody can say in general. On many PCs the process is stopped :: Yes. The behaviour is undefined.
+- [ ] The result is a very large number :: C makes no such promise.
 why: Make sure that you never divide by 0. C does not catch it for you.
 ```
 

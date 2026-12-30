@@ -130,13 +130,13 @@ takes you home.
 ```quiz
 Q: You are in `/home/ada/c-book/my-work/01-02`. You type `cd ../01-01`. Where are you now?
 - [ ] `/01-01` :: The path does not start with `/`, so it does not begin at the top of the tree.
-- [x] `/home/ada/c-book/my-work/01-01` :: Yes. One folder up is `my-work`, and from there you go into `01-01`.
 - [ ] `/home/ada/c-book/01-01` :: That is two folders up and then down. There is only one `..` here.
+- [x] `/home/ada/c-book/my-work/01-01` :: Yes. One folder up is `my-work`, and from there you go into `01-01`.
 why: Take a relative path one piece at a time, starting from where you are: `..` goes up to `my-work`, and `01-01` goes down.
 
 Q: You are in `my-work/01-02`, and you type `cd my-work/01-01`. What happens?
-- [ ] You go to `my-work/01-01` :: You would, if you were in the book folder. The shell starts looking where you are now.
 - [x] You get an error, because there is no `my-work` inside `01-02` :: Right. `cd ../01-01` would work.
+- [ ] You go to `my-work/01-01` :: You would, if you were in the book folder. The shell starts looking where you are now.
 - [ ] The shell searches the whole computer for `my-work` :: The shell never searches. It follows the path exactly.
 why: A relative path begins at the working directory. The same path can be right in one folder and wrong in another.
 ```
@@ -223,8 +223,8 @@ content is gone. Add the option `-i`, as in `cp -i notes.txt plan.txt`, and they
 
 ```quiz
 Q: A folder contains only `a.txt`. You type `cp a.txt b.txt` and then `mv b.txt c.txt`. Which files are there now?
-- [ ] `a.txt`, `b.txt` and `c.txt` :: `mv` does not leave the old name behind.
 - [x] `a.txt` and `c.txt` :: Yes. The copy was made and then renamed.
+- [ ] `a.txt`, `b.txt` and `c.txt` :: `mv` does not leave the old name behind.
 - [ ] `c.txt` :: `cp` leaves the original where it was.
 why: `cp` adds a file. `mv` only changes the name or the place of one.
 ```
@@ -896,8 +896,8 @@ Windows path: C:\Users\Ada\notes.txt
 
 ```quiz
 Q: Which command goes to the same folder, wherever you are when you type it?
-- [ ] `cd practice` :: This looks for `practice` inside the folder you are in now.
 - [x] `cd /usr/bin` :: Yes. A path that starts with `/` begins at the top of the tree.
+- [ ] `cd practice` :: This looks for `practice` inside the folder you are in now.
 - [ ] `cd ..` :: "One folder up" depends on where you are.
 why: Absolute paths start with `/` and always mean the same place. Relative paths start from the working directory.
 
@@ -908,15 +908,15 @@ Q: You are about to type `rm *.txt`. What is the best thing to do first?
 why: `ls` with the same names shows you the result before it is too late.
 
 Q: A program prints `ERROR!` and ends with `return 0;`. What does the shell think?
-- [x] That it succeeded :: Right. The shell looks only at the exit status.
 - [ ] That it failed, because of the text :: The shell does not read what a program prints.
+- [x] That it succeeded :: Right. The shell looks only at the exit status.
 - [ ] It cannot tell :: It can. The exit status is 0, and 0 means success.
 why: The text is for people and the exit status is for other programs. A good program makes them agree.
 
 Q: What does `mv a.txt b.txt` do if there is already a file `b.txt`?
 - [ ] It asks you what to do :: It would ask with the option `-i`. Normally it does not.
-- [ ] It keeps both files :: Two files in one folder cannot have the same name.
 - [x] It replaces `b.txt`, and the old content is lost :: Yes. `cp` does the same.
+- [ ] It keeps both files :: Two files in one folder cannot have the same name.
 why: `cp` and `mv` replace files silently. Add `-i` if you want them to ask.
 ```
 

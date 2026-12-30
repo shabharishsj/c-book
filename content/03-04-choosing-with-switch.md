@@ -170,8 +170,8 @@ For April, the program begins at `case 4`, walks past the next three labels, and
 
 ```quiz
 Q: `int n = 2; switch (n) { case 1: printf("A"); case 2: printf("B"); case 3: printf("C"); break; default: printf("D"); }` What is printed?
-- [ ] `B` :: There is no `break` after `B`, so the program goes on.
 - [x] `BC` :: Yes. It begins at `case 2`, falls into `case 3`, and leaves at the `break`.
+- [ ] `B` :: There is no `break` after `B`, so the program goes on.
 - [ ] `ABC` :: The program begins at the case that fits, not at the first one.
 why: Find the label that fits, and then read down until the first `break`.
 ```
@@ -864,27 +864,27 @@ You may have been surprised by `a != (int)a`. In Part 2, you learned not to comp
 
 ```quiz
 Q: What does `break` do in a `switch`?
-- [ ] It ends the program :: That is what `return` does in `main`.
 - [x] It leaves the `switch`, and the program goes on after its closing brace :: Yes.
+- [ ] It ends the program :: That is what `return` does in `main`.
 - [ ] It jumps to the next `case` :: That is what happens *without* a `break`, more or less.
 why: `break` ends the nearest `switch` around it. An `if` in between does not count.
 
 Q: When does the code after `default:` run?
 - [ ] Always, at the end :: Only if the program jumps there or falls into it.
-- [x] When no `case` fits :: Yes. (Or when the case above it falls through.)
 - [ ] When there is an error :: `default` is a normal label.
+- [x] When no `case` fits :: Yes. (Or when the case above it falls through.)
 why: It is the `else` of the `switch`.
 
 Q: Which of these is better written with `if`?
 - [ ] A menu with six letters :: One value, six fixed cases: that is made for `switch`.
-- [x] A discount that depends on whether the price is above 100 :: Yes. A `case` cannot ask for a range.
 - [ ] The number of days in a month :: That works well with `switch`.
+- [x] A discount that depends on whether the price is above 100 :: Yes. A `case` cannot ask for a range.
 why: `switch` compares with single constants only.
 
 Q: `char c = '2'; switch (c) { case 2: printf("two"); break; default: printf("other"); }` What is printed?
 - [ ] `two` :: `'2'` is the character, with the number 50.
-- [x] `other` :: Yes. `case '2':` would fit.
 - [ ] An error :: Both are whole numbers, so it compiles.
+- [x] `other` :: Yes. `case '2':` would fit.
 why: The digit and the number are different values.
 ```
 

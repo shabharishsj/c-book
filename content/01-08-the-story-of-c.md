@@ -47,8 +47,8 @@ mistakes that other languages prevent.
 
 ```quiz
 Q: What was the main advantage of writing Unix in C and not in assembly language?
-- [ ] C programs are always faster than assembly :: Assembly can be at least as fast. C was fast *enough*.
 - [x] Most of the code could be used again on a different computer :: Yes. A compiler for the new machine translates the same source code.
+- [ ] C programs are always faster than assembly :: Assembly can be at least as fast. C was fast *enough*.
 - [ ] C needs no compiler :: It does. Assembly needs a translator as well, but a simpler one.
 why: Assembly belongs to one kind of processor. C source code can be compiled for many.
 ```
@@ -534,8 +534,8 @@ $ printf '%x %x\n' 1972 2018
 
 ```quiz
 Q: What is the C standard?
-- [ ] The compiler that all others are measured against :: No compiler has that role. The rules are written in a document.
 - [x] A document with the rules for C programs and compilers :: Yes. A committee works on it, and ISO publishes it.
+- [ ] The compiler that all others are measured against :: No compiler has that role. The rules are written in a document.
 - [ ] A library of ready-made functions :: That is the standard *library*. It is described in the standard.
 why: The standard says what C is. Compilers put it into practice.
 
@@ -546,15 +546,15 @@ Q: Your program uses an extension of GCC. What does that mean?
 why: Only what is in the standard is the same everywhere.
 
 Q: Which job would you probably *not* do in C?
+- [x] A website for a small shop :: Right. It is possible in C, but other languages get you there much faster.
 - [ ] The software inside a heart-rate sensor :: Small memory, close to the hardware: a typical job for C.
 - [ ] A part of an operating system :: That is what C was made for.
-- [x] A website for a small shop :: Right. It is possible in C, but other languages get you there much faster.
 why: C is strong where programs must be small, fast or close to the hardware.
 
 Q: A friend's compiler gives a different *warning* for the same correct program. What do you conclude?
 - [ ] One of the two compilers is broken :: Compilers may choose their warnings. The standard leaves that to them.
-- [x] Nothing bad. Compilers use their own words and look for different things :: Yes. Read both. A second opinion is useful.
 - [ ] The program is not C :: The message was a warning about a correct program.
+- [x] Nothing bad. Compilers use their own words and look for different things :: Yes. Read both. A second opinion is useful.
 why: The standard says which rules a compiler must check, but not how the messages look, and extra warnings are allowed.
 ```
 

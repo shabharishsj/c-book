@@ -112,8 +112,8 @@ tested.c:5:9: note: ‘visitors’ was declared here
 ```quiz
 Q: A program with undefined behaviour prints the right result, a hundred times in a row. What does that prove?
 - [ ] That it is correct :: It has only been lucky a hundred times.
-- [x] Nothing :: Yes. The right result is one of the things that may happen. The next compiler or the next computer may do something else.
 - [ ] That this kind of undefined behaviour is harmless :: There is no harmless kind.
+- [x] Nothing :: Yes. The right result is one of the things that may happen. The next compiler or the next computer may do something else.
 why: C does not promise the result. So nobody can rely on it, however often it appeared.
 ```
 
@@ -593,19 +593,19 @@ why: The word is about the missing promise, not about a certain result.
 
 Q: Your program works. With `-O2`, it prints nonsense. What is the most likely reason?
 - [ ] GCC has a bug :: That happens, but very rarely. Look at your own code first.
-- [x] The program has undefined behaviour :: Yes. Different options may lead to different results only if the program left the guarantee, or depended on something unspecified.
 - [ ] `-O2` is meant only for experts :: It is used for most finished programs.
+- [x] The program has undefined behaviour :: Yes. Different options may lead to different results only if the program left the guarantee, or depended on something unspecified.
 why: For a correct program, `-O2` changes the speed, not the result.
 
 Q: Which of these is *not* undefined behaviour?
-- [ ] `int x; printf("%d\n", x);` :: The variable has no value.
 - [x] `int x = 5 / 10;` :: Right. By a clear rule, the result is 0.
+- [ ] `int x; printf("%d\n", x);` :: The variable has no value.
 - [ ] `int x = 2147483647 + 1;`, with an `int` of 32 bits :: That is an overflow.
 why: A result that surprises you can still be exactly defined.
 
 Q: The sanitizer reports nothing. What do you know?
-- [x] In this run, it did not see any of the problems it can recognise :: Yes, no more than that.
 - [ ] The program has no undefined behaviour :: It may appear with other values, or it may be of a kind that this tool does not see.
+- [x] In this run, it did not see any of the problems it can recognise :: Yes, no more than that.
 - [ ] The program is correct :: Even a program without undefined behaviour can print the wrong result.
 why: A tool can prove that there *is* a mistake. It cannot prove that there is none.
 ```

@@ -68,8 +68,8 @@ Now do it with your hand. Let your thumb be 1, and the fingers after it 2, 4, 8 
 
 ```quiz
 Q: The binary number `1010` is which decimal number?
-- [ ] One thousand and ten :: That would be the decimal number 1010. In binary, the places are worth 8, 4, 2 and 1.
 - [x] 10 :: Yes. 8 + 2 = 10.
+- [ ] One thousand and ten :: That would be the decimal number 1010. In binary, the places are worth 8, 4, 2 and 1.
 - [ ] 5 :: That is `0101`, or 4 + 1. You read the places from the wrong end. The 1 is on the right.
 why: Write 8, 4, 2, 1 above the digits, and add the ones that have a 1 below them.
 ```
@@ -198,15 +198,15 @@ This `printf` is a command of the shell. It is related to the one in C, but it i
 
 ```quiz
 Q: What is `0x2f` in binary?
-- [x] `00101111` :: Yes. `2` is `0010`, and `f` is `1111`.
 - [ ] `11110010` :: The digits are swapped. `2` comes first, so its four bits come first.
+- [x] `00101111` :: Yes. `2` is `0010`, and `f` is `1111`.
 - [ ] `10111` :: Each hex digit needs four bits, also when they begin with zeros. `2` is `0010`, and `f` is `1111`.
 why: Translate digit by digit, four bits each, in the same order.
 
 Q: How many bytes is `0xdeadbeef`?
 - [ ] 8 :: It has eight hex digits, but two digits make one byte.
-- [x] 4 :: Right. Two hex digits for each byte: `de`, `ad`, `be`, `ef`.
 - [ ] 32 :: That is the number of bits.
+- [x] 4 :: Right. Two hex digits for each byte: `de`, `ad`, `be`, `ef`.
 why: One hex digit is four bits, and two hex digits are one byte.
 ```
 
@@ -590,8 +590,8 @@ $ ./ex5 | od -An -tx1
 
 ```quiz
 Q: How many different values can a byte hold?
-- [ ] 255 :: That is the largest value. Zero is a value, too.
 - [x] 256 :: Yes: 0 to 255.
+- [ ] 255 :: That is the largest value. Zero is a value, too.
 - [ ] 8 :: That is the number of bits.
 why: Each extra bit doubles the number of patterns, and eight doublings give 256.
 
@@ -609,8 +609,8 @@ why: In binary, each place to the left is worth twice as much.
 
 Q: Why do programmers like hex?
 - [ ] The computer stores numbers in hex :: The computer stores bits.
-- [x] It is short, and each digit shows exactly four bits :: Yes. You can see the bits without calculating.
 - [ ] Hex numbers use less memory :: The number in memory is the same. Only the way it is written differs.
+- [x] It is short, and each digit shows exactly four bits :: Yes. You can see the bits without calculating.
 why: Sixteen is the number of patterns of four bits, so hex and binary fit together perfectly.
 ```
 

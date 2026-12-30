@@ -80,9 +80,9 @@ Before finishing a chapter, check its text against its lines here and update the
 03-01 | reviewed | compound statements
 03-01 | reviewed | null statements
 03-01 | reviewed | dangling else
-03-02 | todo | logical operators
-03-02 | todo | short-circuit evaluation
-03-02 | todo | conditional operator
+03-02 | reviewed | logical operators
+03-02 | reviewed | short-circuit evaluation
+03-02 | reviewed | conditional operator
 03-03 | todo | input with checked scanf
 03-03 | todo | what & means here (full story in 06-01)
 03-03 | todo | leftover input

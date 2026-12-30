@@ -262,8 +262,8 @@ These questions come from Parts 1 and 2. Try to answer before you look at the ch
 ```quiz
 Q: `int a = 9; int b = 2; double q = a / b;` What is `q`?
 - [ ] 4.5 :: The type of `q` does not influence the division. Two `int`s are divided.
-- [x] 4.0 :: Yes. `9 / 2` is 4, and then the 4 is stored as a `double`.
 - [ ] 5.0 :: The division of `int`s does not round.
+- [x] 4.0 :: Yes. `9 / 2` is 4, and then the 4 is stored as a `double`.
 why: C works out the right side first, on its own. `(double)a / b` would give 4.5.
 
 Q: What does `printf("[%4d]\n", 12);` print?
@@ -273,15 +273,15 @@ Q: What does `printf("[%4d]\n", 12);` print?
 why: Without a flag, a number stands on the right side of its field.
 
 Q: GCC reports an error in line 12, but line 12 is correct. What do you do?
-- [ ] Rewrite line 12 in another way :: The mistake would still be there.
 - [x] Look at the lines before it, for a missing `;`, quote or bracket :: Yes. GCC names the place where it noticed the problem.
+- [ ] Rewrite line 12 in another way :: The mistake would still be there.
 - [ ] Turn off the warnings :: It is an error, and it would not go away.
 why: The cause stands at the named place or before it.
 
 Q: `int x = 3; x == 5; printf("%d\n", x);` What is printed?
 - [ ] 5 :: `==` does not change anything.
-- [x] 3 :: Yes. The second statement asks a question and ignores the answer.
 - [ ] 0 :: 0 is the answer to the question, but `x` is still 3.
+- [x] 3 :: Yes. The second statement asks a question and ignores the answer.
 why: `==` compares, and `=` stores. GCC warns about a `statement with no effect`.
 
 Q: Which number is `0x1f`?
@@ -291,33 +291,33 @@ Q: Which number is `0x1f`?
 why: The left digit is worth 16, and the right one 1.
 
 Q: `char c = 'x'; c++;` What is in `c`?
-- [ ] An error :: A `char` holds a number, so you can add 1.
 - [x] `'y'` :: Yes. The letters stand in order.
+- [ ] An error :: A `char` holds a number, so you can add 1.
 - [ ] `'x1'` :: Adding does not join characters.
 why: A character is a number, and the next number is the next letter.
 
 Q: Which of these is undefined behaviour?
 - [ ] `int n = 7.9;` :: The part after the point is cut off. That is a clear rule.
-- [ ] `int n = -7 / 2;` :: The result is -3, by a clear rule.
 - [x] `int n; int m = n + 1;` :: Yes. `n` is read before it has a value.
+- [ ] `int n = -7 / 2;` :: The result is -3, by a clear rule.
 why: Surprising results can be well defined. Reading a variable without a value is not.
 
 Q: `./convert && echo done` prints the output of `convert`, but not `done`. Why?
-- [ ] `echo` is only for numbers :: It prints any arguments.
 - [x] `main` in `convert` returned a number other than 0 :: Yes. `&&` goes on only after success.
+- [ ] `echo` is only for numbers :: It prints any arguments.
 - [ ] `convert` printed a newline at the end :: The shell does not look at the output.
 why: 0 means success. Look at the `return` of the program.
 
 Q: You add 0.1 ten times to a `double` that starts at 0.0. Then `sum == 1.0` gives 0. Why?
-- [x] 0.1 cannot be stored exactly, and the small errors add up :: Yes. Never use `==` for calculated `double`s.
 - [ ] `==` is not allowed for `double` :: It is allowed, but it asks for equality to the last bit.
+- [x] 0.1 cannot be stored exactly, and the small errors add up :: Yes. Never use `==` for calculated `double`s.
 - [ ] Because the processor makes mistakes when it is fast :: It works exactly by its rules.
 why: Most decimal numbers are stored only approximately.
 
 Q: A box holds 12 bottles. You have 50 bottles. Which expression gives the number of bottles in the box that is *not* full?
 - [ ] `50 / 12` :: That is the number of full boxes, 4.
-- [x] `50 % 12` :: Yes. 50 - 48 = 2.
 - [ ] `12 % 50` :: That asks what is left when 12 is divided by 50: 12.
+- [x] `50 % 12` :: Yes. 50 - 48 = 2.
 why: `/` says how often it fits, and `%` says what is left.
 ```
 

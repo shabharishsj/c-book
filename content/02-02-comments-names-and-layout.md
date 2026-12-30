@@ -652,13 +652,13 @@ C has 2 forms of comments.
 ```quiz
 Q: Which comment is the most useful?
 - [ ] `count = count + 1;  // add 1 to count` :: The code already says that.
-- [x] `count = count + 1;  // the driver needs a seat, too` :: Yes. It gives the reason, which you cannot see in the code.
 - [ ] `count = count + 1;  // important!!!` :: Why is it important? The comment does not say.
+- [x] `count = count + 1;  // the driver needs a seat, too` :: Yes. It gives the reason, which you cannot see in the code.
 why: The code shows what happens. A comment should add what the code cannot show.
 
 Q: Does a long variable name make the program slower?
-- [x] No. The finished program normally contains no names of variables :: Yes. The names are for you and the compiler.
 - [ ] Yes, because the processor has to read it each time :: The processor sees places in memory, not names.
+- [x] No. The finished program normally contains no names of variables :: Yes. The names are for you and the compiler.
 - [ ] Only if it is longer than 31 characters :: Speed has nothing to do with the length.
 why: A name is a label for people. After the translation, a variable is only a place in memory.
 
@@ -669,9 +669,9 @@ Q: Your program has the wrong indentation, but it compiles without a message. Wh
 why: Layout is for people. The compiler goes by braces and semicolons.
 
 Q: Which of these can be the name of a variable in C?
+- [x] `Return` :: It is allowed, because capital and small letters differ. But it is a bad name, because it is so easy to confuse.
 - [ ] `return` :: That is a keyword.
 - [ ] `max-speed` :: The `-` means minus.
-- [x] `Return` :: It is allowed, because capital and small letters differ. But it is a bad name, because it is so easy to confuse.
 why: The rules tell you what is *possible*. Good judgement tells you what is wise.
 ```
 

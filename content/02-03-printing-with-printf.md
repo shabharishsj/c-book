@@ -256,8 +256,8 @@ Only the `%` and the letter are required. So `%-8.2f` reads: on the left, at lea
 
 ```quiz
 Q: You want to print prices up to 9999.99 in a column that ends on the right, with two digits after the point. Which specifier fits?
-- [ ] `%4.2f` :: The width counts all places, also the point and the digits after it. 9999.99 needs seven.
 - [x] `%7.2f` :: Yes. Four digits, the point and two digits make seven places.
+- [ ] `%4.2f` :: The width counts all places, also the point and the digits after it. 9999.99 needs seven.
 - [ ] `%-7.2f` :: The minus moves the numbers to the left, so their points do not stand below each other.
 why: Width is the total number of places. The precision is a part of it.
 ```
@@ -764,15 +764,15 @@ You wrote nearly the same line three times. In [Part 3](03-06-counting-with-for.
 
 ```quiz
 Q: What does `printf("%3d|", 12345);` print?
-- [ ] `123|` :: `printf` never cuts a number.
 - [x] `12345|` :: Yes. The width is only a minimum.
+- [ ] `123|` :: `printf` never cuts a number.
 - [ ] `***|` :: Some other systems do that when a number does not fit. C does not.
 why: If the value needs more places than the width, it gets them.
 
 Q: Which line prints `Total: 7.50`?
+- [x] `printf("Total: %.2f\n", 7.5);` :: Yes. The point makes the 2 a precision.
 - [ ] `printf("Total: %d\n", 7.5);` :: `%d` is for whole numbers. GCC warns, and the output is nonsense.
 - [ ] `printf("Total: %2f\n", 7.5);` :: That is a width of 2. You would see `7.500000`.
-- [x] `printf("Total: %.2f\n", 7.5);` :: Yes. The point makes the 2 a precision.
 why: In front of the point stands the width, and after it the precision.
 
 Q: GCC says `format ‘%d’ expects argument of type ‘int’, but argument 2 has type ‘double’`. What do you do?
@@ -783,8 +783,8 @@ why: The letter in the format string and the type of the value have to match.
 
 Q: How do you print a column of names that begins at the left?
 - [ ] `%10s` :: Without a flag, the text stands on the right side of its field.
-- [x] `%-10s` :: Yes. The minus moves it to the left.
 - [ ] `%.10s` :: That is a precision. For texts, it is the largest number of characters.
+- [x] `%-10s` :: Yes. The minus moves it to the left.
 why: The normal position is on the right, which is good for numbers. Texts usually need the `-`.
 ```
 

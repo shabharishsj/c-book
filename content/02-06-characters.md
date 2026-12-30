@@ -64,8 +64,8 @@ Imagine a drawer with 128 rubber stamps, numbered from 0 to 127. Stamp 65 prints
 
 ```quiz
 Q: `char c = 'a';` What does `printf("%d\n", c);` print?
-- [ ] `a` :: `%d` asks for a number. For the letter, you need `%c`.
 - [x] `97` :: Yes. That is the number of the small a in ASCII.
+- [ ] `a` :: `%d` asks for a number. For the letter, you need `%c`.
 - [ ] Nothing. GCC reports an error :: A `char` holds a number, so `%d` is allowed.
 why: The variable holds 97. The format string decides how it is shown.
 ```
@@ -606,21 +606,21 @@ Q: What is the difference between `'5'` and `5`?
 why: The quotes say "the character that looks like this".
 
 Q: What does `printf("%c\n", 'a' + 3);` print?
-- [x] `d` :: Yes. Three steps after a.
 - [ ] `a3` :: The `+` adds numbers. It does not join characters.
 - [ ] `100` :: That is the value. But `%c` shows it as a character.
+- [x] `d` :: Yes. Three steps after a.
 why: 97 + 3 is 100, and character number 100 is d.
 
 Q: Which one is correct for a single quote as a character?
-- [ ] `'''` :: The second quote ends the character too early.
 - [x] `'\''` :: Yes. The backslash says that this quote belongs to the content.
+- [ ] `'''` :: The second quote ends the character too early.
 - [ ] `"'"` :: That is a text that consists of a quote.
 why: Between single quotes, the single quote needs a backslash.
 
 Q: Why should you write `'A'` in your code and not 65?
+- [x] Because a reader understands it at once :: Yes. The number means nothing to most people.
 - [ ] 65 is slower :: Both are the same for the processor.
 - [ ] 65 gives a warning :: It does not. It is a correct value for a `char`.
-- [x] Because a reader understands it at once :: Yes. The number means nothing to most people.
 why: Code is read more often than it is written.
 ```
 

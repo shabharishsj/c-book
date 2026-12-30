@@ -251,7 +251,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 
 ### Part 3: Control flow
 - 03-01-making-decisions-with-if | Making decisions with if | reviewed
-- 03-02-combining-conditions | Combining conditions | todo
+- 03-02-combining-conditions | Combining conditions | reviewed
 - 03-03-reading-input-with-scanf | Reading input with scanf | todo
   - Note: Teach checked scanf with `if`; fgets + strtol wait until after pointers (06-13).
 - 03-04-choosing-with-switch | Choosing with switch | todo

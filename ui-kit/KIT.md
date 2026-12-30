@@ -62,7 +62,8 @@ Options: `continue` (same shell and files as the console block before), `setup="
 
 ## Activities
 ```` ```quiz ````: `Q: question`, options `- [x] text :: feedback` and `- [ ] text`, then
-`why: explanation`. Exactly one [x]. Repeat for more questions.
+`why: explanation`. Exactly one [x]. Repeat for more questions. The page keeps this order, so put
+the right answer in a different place each time.
 
 ```` ```step-through for=swap.c vars="main::a, *x, temp" ````: rows `LINE | note`; --fill adds
 the values just before that line runs. Lines are stops in running order, so repeat a line for

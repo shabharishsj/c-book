@@ -132,8 +132,8 @@ stays where it was. And as you will soon see, not even a new variable is empty.
 
 ```quiz
 Q: `int apples = 4;` What does `printf("I have %d apples\n", apples);` print?
-- [x] `I have 4 apples` :: Yes. The `%d` is replaced by the value. The word `apples` inside the quotes is only text.
 - [ ] `I have %d 4` :: The gap is filled in its place. Nothing is added at the end, and the text stays.
+- [x] `I have 4 apples` :: Yes. The `%d` is replaced by the value. The word `apples` inside the quotes is only text.
 - [ ] `I have 4 4` :: Inside the quotes, `apples` is not the variable. It is just six letters.
 why: Only what stands after the comma is the variable. In the text, only `%d` is special.
 ```
@@ -756,8 +756,8 @@ red 4, blue 7
 
 ```quiz
 Q: What does `int age = 30;` do?
-- [ ] It checks whether `age` is 30 :: Here `=` does not ask anything. It stores a value.
 - [x] It creates a variable called `age` and stores 30 in it :: Yes. Declaration and first value in one line.
+- [ ] It checks whether `age` is 30 :: Here `=` does not ask anything. It stores a value.
 - [ ] It changes the variable `age` to 30 :: That would be `age = 30;`, without `int`. With `int`, the variable is new.
 why: `int` creates, and `=` stores.
 
@@ -769,13 +769,13 @@ why: An assignment copies a value once.
 
 Q: What is wrong with `int total; total = total + 10;`?
 - [ ] The variable must be called `sum` :: You choose the names.
-- [ ] Nothing. The result is 10 :: Only if `total` started at 0, and nobody said so.
 - [x] `total` is read before it has a value :: Yes. The right side needs the old value of `total`, and there is none.
+- [ ] Nothing. The result is 10 :: Only if `total` started at 0, and nobody said so.
 why: Give each variable a first value: `int total = 0;`.
 
 Q: Which line prints the *value* of `speed`?
-- [ ] `printf("speed\n");` :: This prints the word "speed".
 - [x] `printf("%d\n", speed);` :: Yes. `%d` is the gap, and `speed` fills it.
+- [ ] `printf("speed\n");` :: This prints the word "speed".
 - [ ] `printf("%d speed\n");` :: There is a gap, but no value for it.
 why: The variable stands after the comma, outside the quotes.
 ```

@@ -669,14 +669,14 @@ that is 67%
 
 ```quiz
 Q: What does `x == 5` do?
-- [ ] It stores 5 in `x` :: That is `x = 5`, with one sign.
 - [x] It asks whether `x` is 5, and gives 1 or 0 :: Yes. `x` does not change.
+- [ ] It stores 5 in `x` :: That is `x = 5`, with one sign.
 - [ ] It gives an error if `x` is not 5 :: No error. The answer is 0.
 why: One `=` is an order, and two are a question.
 
 Q: A program should accept numbers from 100 on. Which comparison is right?
-- [ ] `n > 100` :: Then 100 itself is left out.
 - [x] `n >= 100` :: Yes. 100 belongs to it.
+- [ ] `n > 100` :: Then 100 itself is left out.
 - [ ] `n => 100` :: This operator does not exist.
 why: Check the value at the limit.
 
@@ -687,8 +687,8 @@ Q: `bool b = 20;` What does `printf("%d\n", b);` print?
 why: Storing in a `bool` asks: is it different from 0?
 
 Q: What is wrong with `0 <= mark <= 100`?
-- [ ] Nothing. It checks whether `mark` is between 0 and 100 :: In mathematics, yes. In C, it does not.
 - [x] The second comparison compares 0 or 1 with 100 :: Yes. So the answer is always 1.
+- [ ] Nothing. It checks whether `mark` is between 0 and 100 :: In mathematics, yes. In C, it does not.
 - [ ] It does not compile :: It does. With our options, GCC warns you.
 why: C works out `0 <= mark` first and gets 0 or 1. You need two comparisons, joined with `&&`.
 ```

@@ -131,8 +131,8 @@ an option that does.)
 ```quiz
 Q: What is the value of `x` after `double x = 1 / 2;`?
 - [ ] 0.5 :: That is what most people expect. But the division happens before anything is stored.
-- [x] 0.0 :: Yes. `1 / 2` is a division of two `int`s, so 0. Then the 0 is stored as 0.0.
 - [ ] 1.0 :: Nothing is rounded up.
+- [x] 0.0 :: Yes. `1 / 2` is a division of two `int`s, so 0. Then the 0 is stored as 0.0.
 why: The type of the variable on the left has no influence on the calculation on the right.
 ```
 
@@ -638,20 +638,20 @@ Q: What does `printf("%.1f\n", 3 / 2 + 0.5);` print?
 why: Look at one operator at a time, in the order of calculation.
 
 Q: `int n = 9.99;` What is `n`?
-- [x] 9 :: Yes. The part after the point is cut off.
 - [ ] 10 :: An `int` does not round. For that, add 0.5 first.
 - [ ] GCC reports an error :: It is allowed, and with our options there is not even a warning.
+- [x] 9 :: Yes. The part after the point is cut off.
 why: From `double` to `int`, C always cuts towards zero.
 
 Q: Why is `0.1 + 0.2` not exactly 0.3?
-- [ ] The processor adds in a wrong way :: The addition is as exact as it can be.
 - [x] 0.1 and 0.2 cannot be stored exactly in binary :: Yes. Both are rounded before the addition even begins.
+- [ ] The processor adds in a wrong way :: The addition is as exact as it can be.
 - [ ] `printf` shows random digits at the end :: The digits are not random. They show the value that is really stored.
 why: In binary, 0.1 never ends, just as one third never ends in decimal.
 
 Q: `a` and `b` are `int` variables. How do you divide them and keep the part after the point?
-- [ ] `(double)(a / b)` :: Here the `int` division happens first, and the rest is lost.
 - [x] `(double)a / b` :: Yes. The cast changes `a`, and so the division is done with `double`s.
+- [ ] `(double)(a / b)` :: Here the `int` division happens first, and the rest is lost.
 - [ ] `double a / b` :: A cast needs the round brackets around the type.
 why: At least one side of the `/` has to be a `double` *before* the division.
 ```

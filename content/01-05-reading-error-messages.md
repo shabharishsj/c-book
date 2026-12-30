@@ -219,8 +219,8 @@ A `note` is not a problem of its own. It belongs to the message above it and add
 
 ```quiz
 Q: GCC printed one warning and no error. What is true?
-- [ ] There is no program, because something is wrong :: That is how errors work. A warning does not stop GCC.
 - [x] There is a program, but it probably does not do what you meant :: Yes. Read the warning before you trust the program.
+- [ ] There is no program, because something is wrong :: That is how errors work. A warning does not stop GCC.
 - [ ] Everything is fine :: The program runs, but GCC saw something that looks like a mistake.
 why: Errors stop the build. Warnings do not, and that makes them easier to overlook and more dangerous.
 ```
@@ -768,15 +768,15 @@ Q: GCC reports an error in line 8, but line 8 is correct. Where is the mistake m
 why: The number says where GCC noticed the problem. The cause is there or earlier.
 
 Q: What does `undefined reference to ‘main’` tell you?
-- [ ] Line 1 is wrong :: The message names no line, because every line could be translated.
 - [x] The linker found no function called `main` :: Yes. The name is probably misspelt.
+- [ ] Line 1 is wrong :: The message names no line, because every line could be translated.
 - [ ] `main` needs a semicolon :: A missing or extra semicolon gives a message from the compiler, with a line number.
 why: The compiler translated your code. Then the linker could not put the program together.
 
 Q: Why should you fix warnings, although the program runs?
 - [ ] Because GCC deletes programs with warnings :: It does not. The program is there and can be run.
-- [x] Because a warning usually points to something you did not mean :: Yes. In `forgot.c`, a whole line of output was missing.
 - [ ] Because warnings make the program slow :: Warnings are only messages. They do not change the program.
+- [x] Because a warning usually points to something you did not mean :: Yes. In `forgot.c`, a whole line of output was missing.
 why: The compiler found something suspicious and told you for free. Finding it yourself later takes much longer.
 ```
 
