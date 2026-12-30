@@ -1,35 +1,82 @@
-# Learn C from zero
+# The C Book
 
-This is a free C book for people who have never written a line of code. It starts with "what is a
-program?", and the plan is to go all the way to programming small chips.
+Learn C from your very first program to the software inside a device.
 
-I wanted a book that explains things slowly and clearly, so there are lots of diagrams, small
-examples, exercises with hints and solutions, and quizzes. There are also true stories about
-bugs that really happened, like the update that left people with a cold house in winter.
+This book is for people who have never written a line of code. It's a website that you open on your
+own computer: no account, no installation, no internet needed.
 
-## How to read it
+![A page of the book about memory, with a coloured diagram of the stack and the heap](docs/images/memory.png)
+
+## Start reading
 
 1. Click the green **Code** button at the top of this page, then **Download ZIP**.
-2. Unzip it.
+2. Unzip the file.
 3. Open the `html` folder and double-click `index.html`.
 
-That's it. The book opens in your browser and works without internet.
+Start with chapter 1 and go in order. Each chapter only uses what you've already learned.
 
-To try out the programs yourself, you need a C compiler. Chapter 1-02 shows you how to set one up
-on Windows, Mac or Linux.
+You can read everything without installing anything. To run the programs yourself, you need a C
+compiler. Chapter 2 shows you how to get one on Windows, Mac or Linux, step by step.
 
-## How far is it?
+## What's inside
 
-Parts 1 to 10 are finished. That's 119 chapters: the whole basic language, pointers, memory, files,
-bigger programs and the standard library. Parts 11 to 20 are still to come: build tools, debugging,
-data structures, Linux and firmware.
+**Small programs that you can copy and run.** You always see what they print.
 
-## Found a mistake?
+![A first C program with the commands to run it and its output, in dark mode](docs/images/first-program.png)
 
-Please open an issue and tell me which chapter it's in. If something is hard to understand, that
-counts as a mistake too.
+**Programs in slow motion.** Click through the code line by line and watch what happens.
 
-## Want to change something?
+![A program with one line highlighted, and buttons to go to the next step](docs/images/step-through.png)
 
-The chapters are the `.md` files in the `content` folder. The web pages are made from them, so
-please don't edit the `html` folder directly. Everything else you need is in [AGENTS.md](AGENTS.md).
+**True stories.** Bugs that really happened, and what you can learn from them. This one deleted
+people's files:
+
+![The story of a bug in Steam, with a table that shows which command ran](docs/images/real-bug.png)
+
+**Questions and exercises.** Every exercise has a solution, and most have hints. The book remembers
+what you've done, but only on your own computer.
+
+![A quiz question with three answers](docs/images/quiz.png)
+
+You also build one project over many chapters: a thermostat. It starts as a few lines and grows
+with what you learn.
+
+Short on time? Turn on **Core only** at the top of the page, and the book hides the extra details.
+
+## What you'll learn
+
+| Part | Topic | |
+|---|---|---|
+| 1 | Start: your first program, the terminal, error messages | ready |
+| 2 | Basics: variables, printing, arithmetic | ready |
+| 3 | Control flow: decisions and loops | ready |
+| 4 | Functions | ready |
+| 5 | Arrays and strings | ready |
+| 6 | Pointers and text | ready |
+| 7 | Memory | ready |
+| 8 | Your own types: structures and more | ready |
+| 9 | Larger programs and how they are built | ready |
+| 10 | The standard library | ready |
+| 11 | Build tools | planned |
+| 12 | Debugging and testing | planned |
+| 13 | Advanced C | planned |
+| 14 | Data structures | planned |
+| 15 | Linux system programming | planned |
+| 16 to 19 | Embedded systems and firmware | planned |
+| 20 | Good practice | planned |
+
+119 of 269 chapters are ready.
+
+## Can you trust it?
+
+The programs and their outputs are checked by a script with a real compiler, so what you see is what
+you should get. The text is written with the help of AI, and the true stories are based on
+public sources. Mistakes can still slip through. If you find one, please tell me.
+
+## Found a mistake, or something unclear?
+
+[Open an issue](https://github.com/shabharishsj/c-book/issues) and say which chapter it's in.
+"I didn't understand this part" is useful feedback too.
+
+If you'd like to change something yourself, read [AGENTS.md](AGENTS.md) first. In short: edit the
+files in `content`, not the ones in `html`.
