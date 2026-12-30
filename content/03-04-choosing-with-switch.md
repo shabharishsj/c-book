@@ -1,9 +1,12 @@
 # Choosing with switch
 
-On 15 January 1990, about half of all long-distance calls in the AT&T telephone network in the USA failed. One of the large computers that connect the calls had a small problem and started again. When it came back, it told its neighbours. That message made the neighbours start again as well, and they told *their* neighbours. Within minutes, the
-trouble had spread to more than a hundred of them.
+On 15 January 1990, about half of all long-distance telephone calls in the network of the American company AT&T failed, for nine hours. More than a hundred large computers connected the calls in this network, and all of them ran the same program. This is what happened:
 
-The software was written in C. According to the reports that were published later, the cause was a single `break` in a `switch`. It ended more than the programmer had in mind.
+```flow alt="One computer had a small problem and started again. When it was back, it sent a message to its neighbours: I am back. Because of a mistake in the program, this message made the neighbours start again. When they were back, they sent the same message to their neighbours."
+One computer had a small problem and started again -> It sent the message "I am back" to its neighbours -> A mistake in the program: the message made the neighbours start again, too -> When they were back, they sent the message to their neighbours -> One computer after the other started again, over and over [bad]
+```
+
+The program was written in C. According to the reports that were published later, the mistake was a single `break` in a `switch`. It ended more than the programmer had in mind.
 
 `switch` is a useful statement, and it is not difficult. But it has one habit that you must know. This chapter shows you both.
 
@@ -114,7 +117,13 @@ Shoes
 Toys
 ```
 
-The program starts at `case 1`, prints "Shoes", and then goes on into `case 2`, although `floor` is not 2. Only there does it find a `break`. This is called **fall-through**.
+This is the way of the program:
+
+```flow alt="floor is 1, so the program jumps to case 1. It prints Shoes. There is no break, so it goes on into case 2 and prints Toys. There it finds a break and leaves the switch."
+`floor` is 1: jump to `case 1` -> Print "Shoes" -> No `break` here: go on into `case 2` -> Print "Toys" -> `break`: leave the `switch`
+```
+
+It goes into `case 2`, although `floor` is not 2. This is called **fall-through**.
 
 GCC knows how often this happens by mistake, and `-Wextra` includes a warning for it:
 
@@ -196,16 +205,16 @@ So how do you choose between the two?
 | only two cases | `if` |
 | a `double` or a text | `if` |
 
-```flow alt="Do you compare one whole number with fixed single values? If yes, and there are three or more, use switch. Otherwise use if."
-One whole number, fixed values? -yes-> Three or more cases? -yes-> switch
-One whole number, fixed values? -no-> if
-Three or more cases? -no-> if
+```flow alt="Do you compare one whole number with single, fixed values? No: use if. Yes: are there three or more cases? No: use if. Yes: use switch."
+Do you compare one whole number with single, fixed values? -no-> `if`
+Do you compare one whole number with single, fixed values? -yes-> Three or more cases? -no-> `if`
+Three or more cases? -yes-> `switch`
 ```
 
 If both are possible, take the one that is easier to read. A `switch` tells the reader at once: "Here, everything depends on this one value."
 
 ::: bug-story What the break ended
-Back to the telephone network. In the published descriptions, the code had roughly this form:
+Back to the telephone network. This is the part of the program that dealt with an incoming message. In the published descriptions, it had roughly this form:
 
 ```c
 switch (message) {
@@ -219,10 +228,15 @@ case INCOMING:
     break;
 }
 ```
- The programmer seems to have thought that the `break` would end the *`if`*. But a `break` knows nothing about `if`. It ends the nearest `switch` (or, as you will soon see, the
-nearest loop).
 
-So the program jumped too far. It left out the important work below, and other data was overwritten. The switching computers noticed that something was wrong and started again, and this message set off the same mistake in the next one.
+The programmer seems to have thought that the `break` would end the *`if`*, and that the program would go on with the important work. But a `break` knows nothing about `if`. It ends the nearest `switch` (or, as you will soon see, the
+nearest loop). So the program jumped to the end of the whole `switch`:
+
+| | The programmer wanted | What really happened |
+|---|---|---|
+| the partner is not ready | leave the `if`, then do the important work | leave the `switch`, and leave out the important work |
+
+Because the important work was missing, some data in the computer was wrong. The computer noticed that and started again, to repair itself. Then it sent its message "I am back", and the same thing happened in the next one.
 
 The code had been checked and tested before. But the mistake showed up only when two messages arrived within a very short time. So remember what a `break` does, and draw the way of the program on paper when `switch` and `if` are mixed.
 :::

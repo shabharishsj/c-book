@@ -66,9 +66,9 @@ Read it as: *as long as `n` is greater than 0, do this.* At the closing brace, t
 
 Such a repetition is called a **loop**. The block is its *body*, and one run through it is an **iteration**.
 
-```flow alt="Is n greater than 0? If yes, print n, subtract 1 and ask again. If no, print Go."
-n > 0? -yes-> print n -> n-- -> back to the question
-n > 0? -no-> print Go!
+```flow alt="n starts with 3. Is n greater than 0? If yes, print n, subtract 1, and go back to the question. If no, print Go."
+`int n = 3` -> `n > 0`? -yes-> Print `n` -> `n--` -> `n > 0`?
+`n > 0`? -no-> Print "Go!"
 ```
 
 Follow every step. Notice how often line 7 comes up:
@@ -225,7 +225,15 @@ Please type a number: 36
 Next year: 37
 ```
 
-This is the longest program so far, so take it in pieces:
+This is the longest program so far. First look at the way it takes:
+
+```flow alt="Try to read a number with scanf. Did it work? Yes: go on with the program. No: throw away the rest of the line. Has the input ended? Yes: give up. No: ask again, and go back to reading."
+Try to read a number: `scanf` -> Did it work? -yes-> Go on with the program [good]
+Did it work? -no-> Throw away the rest of the line -> Has the input ended? -yes-> Give up: `return 1` [bad]
+Has the input ended? -no-> Print "Please type a number" -> Try to read a number: `scanf`
+```
+
+Now take the code in pieces:
 
 1. **Line 8** reads *and* tests. As long as `scanf` does not get a number, the body runs.
 2. **Lines 9 to 12** throw away characters up to and including the new line. This is a loop inside a loop.
@@ -285,7 +293,7 @@ A loop that prints nothing just seems to hang. First check that there is no semi
 ::: bug-story The day the music players stood still
 On 31 December 2008, thousands of music players of the type Zune 30, made by Microsoft, stopped working in the same night. They showed their start screen and nothing else. A day later, they worked again, as if nothing had happened.
 
-When it was switched on, the player worked out the year from the number of days since 1980. In simplified form, it did this:
+The player had a clock that only counted days: how many days have passed since 1980? When it was switched on, it had to work out the year from this number. The idea is easy: take away 365 days for each year, or 366 for a leap year, until less than a year is left. In simplified form, it did this:
 
 ```c
 while (days > 365) {
@@ -301,7 +309,16 @@ while (days > 365) {
 }
 ```
 
-2008 was a leap year, and 31 December was its day number 366. Trace it: 366 is greater than 365, so the body runs. It is a leap year. Is 366 greater than 366? No. So nothing changes, and the loop asks the same question again, for ever.
+2008 was a leap year, and 31 December was its day number 366. So after all the years before 2008 had been taken away, `days` was 366. Trace the next iteration:
+
+| Question | Answer | What follows |
+|---|---|---|
+| `366 > 365`? | yes | the body runs |
+| `is_leap_year`? | yes, 2008 | go to the inner question |
+| `366 > 366`? | **no** | `days` and `year` stay as they are |
+| back to `366 > 365`? | yes | the same again, for ever |
+
+On 1 January, `days` was 367. Then the answer to the third question was yes again, and the loop ended.
 
 The mistake had been there from the beginning, and it waited for one single day. Test your loops at the limits, and ask for each way through the body: *does something change here?*
 :::

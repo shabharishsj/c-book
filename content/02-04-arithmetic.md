@@ -54,7 +54,7 @@ The first three lines hold no surprise. The last two belong together.
 When both operands are `int`, `/` gives a whole number. **The part after the decimal point is thrown away.** It is not rounded: 23 / 7 is 3.28..., so you get 3, and 20 / 7 is 2.85..., so you
 get 2.
 
-What is left over is not lost. The operator `%` gives you the **remainder**: 23 % 7 is 2, because 3 times 7 is 21, and from 21 to 23 there are 2 more. In code, `%` has nothing to do with per cent. Read it as
+What is left over is not lost. The operator `%` gives you the **remainder**: 23 % 7 is 2, because 3 times 7 is 21, and from 21 to 23 there are 2 more. Between two numbers, `%` has nothing to do with per cent, and nothing with the `%` in a format string. Read it as
 "remainder of 23 divided by 7", or, as programmers say, "23 modulo 7".
 
 | Expression | Value | Because |
@@ -65,7 +65,7 @@ What is left over is not lost. The operator `%` gives you the **remainder**: 23 
 | `5 / 7` | 0 | 7 does not fit into 5 at all |
 | `5 % 7` | 5 | so everything is left over |
 
-The two always fit together: `(a / b) * b + a % b` gives `a` again.
+The two always fit together: `(a / b) * b + a % b` gives `a` again. For 23 and 7, that is 3 * 7 + 2 = 23.
 
 This pair does a job that you often need. It splits a number into larger and smaller units:
 
@@ -122,7 +122,7 @@ why: With positive whole numbers, the result of a division is never rounded up. 
 
 ## The order of calculation [Core]
 
-C knows the rule from school: multiplication and division come before addition and subtraction. The `%` belongs to the first group. This order is called **precedence**. Operators of the same group work from left to right.
+C knows the rule from school: multiplication and division come before addition and subtraction. The `%` belongs to the first group. This order is called **precedence**. Operators of the same group work from left to right. What stands in round brackets is always worked out first.
 
 ```c file=order.c
 #include <stdio.h>
@@ -203,7 +203,7 @@ Check each step of your trace:
 13 | 3 - 1 | points = 2
 ```
 
-One trap is hidden here. In a compound assignment, the *whole* right side is worked out first. `total *= 2 + 3;` means `total = total * (2 + 3);`.
+These short forms have one trap. In a compound assignment, the *whole* right side is worked out first. `total *= 2 + 3;` means `total = total * (2 + 3);`, so 5 times as much, and not `total * 2 + 3`.
 
 ## Division by zero [Core]
 
@@ -238,7 +238,7 @@ Before
 bash: line 3: 59041 Floating point exception   ./zero
 ```
 
-Ignore the two numbers: they are a line number of the shell and the number of the process. The message itself is misleading. "Floating point" refers to numbers with a decimal point, and there are none in this program. It is an old name for all kinds of arithmetic trouble.
+In your terminal, the message may be shorter: `Floating point exception` is the important part. The 59041 is only the number of the process. The message itself is misleading. "Floating point" refers to numbers with a decimal point, and there are none in this program. It is an old name for all kinds of arithmetic trouble.
 
 Do not rely on this stop. On a computer with an Arm processor, such as a newer Mac, the same division usually gives 0, and the program goes on with a wrong number. C allows both, and anything else as well.
 
@@ -249,6 +249,8 @@ Before
 zero.c:9:27: runtime error: division by zero
 ```
 
+A *runtime error* is a mistake that shows up while the program runs, not while it is compiled. After this message, Linux still stops the program, as before. But now you know the line.
+
 You do not have to remember the option today. The script `try.py` uses it when it checks your exercises.
 
 **Before you divide, ask yourself: can this be 0?** From Part 3 on, your program can check that itself.
@@ -256,18 +258,18 @@ You do not have to remember the option today. The script `try.py` uses it when i
 ::: bug-story One zero, one helpless ship
 In September 1997, the American warship *Yorktown* was at sea off the coast of Virginia. It was testing a new computer system, which also controlled its engines.
 
-1. Somebody worked on a fuel valve, and typed a 0 for it into a database. It should not have been a 0.
+1. The system stored some numbers about each fuel valve, for example how it was adjusted. A man on the ship had to correct such numbers for one valve, and typed a 0. The value 0 makes no sense there, but the system accepted it.
 2. A program read this number and divided by it. The program stopped, as `zero.c` did.
 3. The computers on the ship were connected, and other programs needed the results of the first one. So they failed as well.
-4. In the end, the engines could not be controlled any more. The ship lay still in the water for almost three hours.
+4. One of these programs controlled the engines. So nobody could control the engines any more. The ship lay still in the water for almost three hours.
 
 Typing a wrong number is a human mistake, and people will always make those. The real mistake was in the software. It should have checked the number before the
 division, and it should have refused a 0.
 :::
 
 ::: in-firmware Division costs time
-A processor needs longer for a division than for an addition, and the smallest chips, such as those with an Arm Cortex-M0, have no instruction for it at all. The compiler then puts in a small piece of code that does it in many steps. You will still use `/` and `%`
-in firmware. But inside a piece of code that runs 100,000 times a second, you will look twice.
+A processor needs longer for a division than for an addition, and the smallest chips, such as those with an Arm Cortex-M0, cannot divide at all. The compiler then puts in a small piece of code that does it in many steps. You will still use `/` and `%`
+in firmware. But in a piece of code that runs 100,000 times a second, firmware developers avoid them if they can.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -349,7 +351,7 @@ average: 20
 
 Some shorter ones:
 
-- **`x^2` for "x squared".** `^` exists in C, but it does something quite different with bits. Write `x * x`.
+- **`x^2` for "x squared".** `^` exists in C, but it compares the bits of two numbers, and `5^2` gives 7. GCC does not always warn you. Write `x * x`.
 - **`=+` in place of `+=`.** `total =+ 5;` is correct C, but it means "total becomes plus five", because you may write `+5` for 5, just as you write `-5`. The old value is lost, and GCC says nothing.
 - **Expecting `/` to round.** 199 / 100 is 1.
 - **`count + 1;`** changes nothing. You need `count += 1;` or `count++;`.
@@ -360,14 +362,14 @@ Some shorter ones:
 
 **Is `count++` faster than `count = count + 1`?** No. The compiler makes the same machine code from both. It is only shorter to write.
 
-**Can I put `count++` into the middle of a calculation?** C allows it, but it is hard to read, and sometimes it is a mistake that nobody notices. Change one variable in each statement, and you are always safe.
+**Can I put `count++` into the middle of a calculation, such as `total = 5 * count++;`?** C allows it, but it is hard to read, and sometimes it is a mistake that nobody notices. Change one variable in each statement, and you are always safe.
 :::
 
 ## Negative numbers [Deeper]
 
 What is -7 / 2? It is -3.5, and C throws away the part after the point. That leaves -3, not -4. The result always moves *towards zero*.
 
-The remainder has to fit to that, so it gets the sign of the left operand:
+What is the remainder then? The rule from above must still be true: `(a / b) * b + a % b` gives `a` again. For -7 and 2, that is -3 * 2 + ? = -7. So the remainder must be -1. In general, the remainder is negative if the *left* number is negative:
 
 ```c file=negative.c
 #include <stdio.h>
@@ -387,15 +389,16 @@ int main(void)
 -3 1
 ```
 
-This matters when you test whether a number is odd. "The remainder is 1" fails for -7, because its remainder is -1. "The remainder is not 0" is always right.
+This matters when you want to know whether a number is odd. If you ask "is the remainder of `n % 2` equal to 1?", you get a wrong answer for -7, because its remainder is -1. Ask "is it different from 0?", and the answer is always right. (How a program asks such questions
+is the topic of [a later chapter](02-07-true-false-and-comparing.md).)
 
-Not all languages do it like this. In the language Python, the same division gives -4, with a remainder of 1. In the first C standard, it was even left to the compiler. Since C99, the rule is fixed.
+Not all languages do it like this. In the language Python, -7 divided by 2 gives -4, with a remainder of 1. In C89, the first C standard, each compiler could choose the direction. Since C99, the rule is fixed.
 
-If you want to go round in a circle with negative steps, like the clock, add the size of the circle first: `(hour - 5 + 12) % 12`.
+On a clock, you sometimes go back: what time was it 5 hours before 3 o'clock? `(3 - 5) % 12` gives -2, which is on no clock. So add 12 first: `(3 - 5 + 12) % 12` gives 10, the right answer. This works for up to 12 hours back.
 
 ## ++ in front or behind [Deeper]
 
-`count++` and `++count` both add 1. The difference shows only if you use the value in the same moment. `count++` gives you the *old* value, and `++count` gives you the *new* one:
+`count++` and `++count` both add 1. The difference shows only if they stand inside a larger statement, such as `int x = count++;`. Then `x` gets the *old* value of `count`. With `int x = ++count;`, it gets the *new* one:
 
 ```c file=prefix.c
 #include <stdio.h>
@@ -419,7 +422,7 @@ a is 6, and we got 5
 b is 6, and we got 6
 ```
 
-As a statement of its own, there is no difference. Do not use `++` on a variable that appears a second time in the same statement, as in `a = a++;` or `printf("%d %d\n", a++, a);`. C does not say which of the two is done first. That is undefined behaviour, and [a later chapter](04-10-order-in-expressions.md) explains why.
+As a statement of its own, there is no difference. Do not use `++` on a variable that appears a second time in the same statement, as in `a = a++;` or `printf("%d %d\n", a++, a);`. C does not say what is done first: storing the result, adding the 1, or reading `a` for the second value. That is undefined behaviour, and [a later chapter](04-10-order-in-expressions.md) explains why.
 
 ## Exercises [Core]
 
@@ -487,7 +490,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the cash machine
-A machine pays out 186 with as few notes and coins as possible. It has pieces of 50, 20, 5 and 1. The first two are done. Save the program as `ex2.c` and complete it.
+A cash machine has to pay out 186 euros with as few notes and coins as possible. It has 50-euro notes, 20-euro notes, 5-euro notes and 1-euro coins. The first two are done. Save the program as `ex2.c` and complete it.
 
 ```c file=ex2-starter.c starter
 #include <stdio.h>
@@ -548,7 +551,7 @@ Check: 3 * 50 + 1 * 20 + 3 * 5 + 1 = 186.
 :::
 
 ::: exercise 3 Repair the program
-A class wants to know its average mark and how full the room is. The program should print `Average: 8` and `Full: 75%`. It has three mistakes, and GCC finds none of them. Save it as `ex3.c`.
+Three pupils got the marks 7, 8 and 9. A class wants to know the average of these marks, and how full its room is. The program should print `Average: 8` and `Full: 75%`. It has three mistakes, and GCC finds none of them. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -642,9 +645,10 @@ int main(void)
 :::
 
 ::: challenge 5 Let the program find the bits
-In [the chapter on binary](01-06-binary-and-hex.md), you wrote numbers in binary by asking which places fit. There is a second way, which begins at the right end: the last bit of a number is `number % 2`, and `number / 2` removes that bit.
+In [the chapter on binary](01-06-binary-and-hex.md), you wrote numbers in binary by asking which places fit. There is a second way, which begins at the right end. In decimal, `number % 10` is the last digit, and `number / 10` is the number without its last digit. In binary, it is the same with 2: `number % 2` is the last bit, and `number / 2` is the number
+without it.
 
-Write a program that starts with `int number = 19;` and prints its five lowest bits, from the *right* to the left, one on each line:
+Write a program that starts with `int number = 19;` and prints the five bits of this number, `10011`. Begin with the last bit, which has the place value 1, and print one bit on each line:
 
 ```
 1s place:  1

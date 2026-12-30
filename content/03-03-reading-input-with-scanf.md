@@ -27,7 +27,7 @@ Your age: 36
 In ten years, you will be 46.
 ```
 
-You will understand every sign in line 8 at the end of this chapter, also the strange `&` and the `!= 1`. Many books leave out the second one at first. This book does not, because reading input without a check is one of the most frequent mistakes in C.
+You will understand every sign in line 8 at the end of this chapter, also the strange `&` and the `!= 1`. Many books leave out the second one at first. This book explains it from the start, because reading input without a check is one of the most frequent mistakes in C.
 
 ::: goals
 - Read numbers and characters from the keyboard
@@ -202,11 +202,17 @@ if (scanf("%d", &age) != 1 || age < 0 || age > 130) {
 The order matters. Because of [the short circuit](03-02-combining-conditions.md), `age` is looked at only if the reading worked.
 
 ::: bug-story The most expensive number plate in California
-A security expert in California thought it would be funny to drive with the number plate `NULL`. In many computer systems, this word stands for "no data". Perhaps, so the joke went, the computers would not be able to send a fine to such a car.
+In California, you can choose the text on the number plate of your car. A security expert chose `NULL`. In many computer systems, this word stands for "no data". He thought it was a good joke: perhaps the computers of the police would not be able to send
+a fine to a car with the plate "no data".
 
-The opposite happened. When a police officer had written a ticket and left the field for the plate empty, a computer system stored that as "NULL". Then it looked for the owner of this car, and found one. Bills for other people's tickets arrived, about 12,000 dollars in total. The expert told the story at a conference in 2019.
+The opposite happened:
 
-Somebody had used a possible *value* as the sign for "nothing". That is exactly why `scanf` tells you in a separate number whether it worked. Do not decide "if `age` is 0, there was no input". Somebody may be 0 years old.
+1. Sometimes, a police officer writes a parking ticket and forgets to fill in the number plate.
+2. A computer system stored such tickets with the word `NULL` in the place of the plate. It was meant as "nobody has filled this in".
+3. Then the system looked for the owner of the car with the plate `NULL`, and this time there was one.
+4. So the expert got the bills for the tickets of many other people, about 12,000 dollars in total. He told the story at a conference in 2019.
+
+The system had used the same word for two things: for "nothing was filled in", and for a plate that can really exist. That is exactly why `scanf` tells you in a separate number whether it worked. Do not decide "if `age` is 0, there was no input". Somebody may be 0 years old.
 :::
 
 ## Input that is left over [Core]
@@ -215,11 +221,11 @@ Where is the input between the moment when the user types it and the moment when
 
 Suppose that the user types `42 7` and Enter:
 
-| Step | What is waiting |
-|---|---|
-| after typing | `4` `2` ` ` `7` `\n` |
-| the first `scanf("%d", ...)` reads 42 | ` ` `7` `\n` |
-| the second `scanf("%d", ...)` skips the space and reads 7 | `\n` |
+```layers alt="The queue of characters. After typing: 4, 2, space, 7, new line. After the first scanf has read 42: space, 7, new line. After the second scanf has skipped the space and read 7: only the new line."
+After typing | `4` | `2` | space | `7` | `\n`
+After the first `%d`: it took 42 | | | space | `7` | `\n`
+After the second `%d`: it took 7 | | | | | `\n`
+```
 
 The Enter key counts as a character, too. It is the `\n` at the end, and it stays in the queue. For numbers, that does no harm, because the next `%d` skips white space. But `%c` takes *any* character, and a new line is one:
 
@@ -249,7 +255,11 @@ How many? 5
 Gift wrapping (y/n)? count 5, answer is character number 10
 ```
 
-The program did not wait for the second answer at all. It took the `\n` that was left over from the first one, character number 10. The user never had a chance to type `y`.
+The program did not wait for the second answer at all. It took the `\n` that was left over from the first one, character number 10. The user never had a chance to type `y`:
+
+```flow alt="The user types 5 and Enter. The queue holds 5 and a new line. percent d takes the 5. The new line stays. percent c takes the next character, whatever it is: the new line. So answer is the new line, and the program does not wait."
+The user types 5 and Enter -> In the queue: `5`, `\n` -> `%d` takes the `5` -> In the queue: `\n` -> `%c` takes the next character: the `\n` -> The program goes on without waiting for `y` [bad]
+```
 
 The cure is one space in the format string. `" %c"` means: first skip all white space, and then read one character:
 
@@ -280,8 +290,8 @@ Gift wrapping (y/n)? y
 count 5, answer y
 ```
 
-```flow alt="The user types 5 and Enter. The number is read, but the new line stays. A percent c alone takes the new line. A space and percent c skips it and waits for the next real character."
-5 and Enter -> %d takes the 5 -> the new line is left -> " %c" skips it -> waits for y
+```flow alt="With a space in front of percent c: the queue holds only the new line. The space in the format string skips it. Now the queue is empty, so scanf waits. The user types y and Enter, and percent c takes the y."
+Left in the queue: `\n` -> The space in `" %c"` skips it -> The queue is empty: `scanf` waits -> The user types `y` and Enter -> `%c` takes the `y` [good]
 ```
 
 There is a second case. If the user types `cat` where you want a number, all of `cat` stays in the queue, and the next `%d` fails on the same letters again. In this chapter, your programs end after a wrong input, so it does not matter. In [the chapter on `while`](03-05-repeating-with-while.md), you will learn how to throw the rest away.
