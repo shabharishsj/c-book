@@ -107,7 +107,7 @@ int main(void)
 
 `int (*operation)(int, int)` is read: *operation is a pointer to a function that takes two int and hands back an int.*
 
-Two times, the line `operation(3, 4)` is exactly the same, and two times, something different happens. *Which* function runs is decided only while the program is running.
+The call `operation(3, 4)` stands in the program twice, and both times it looks exactly the same. But the first one adds, and the second one multiplies. *Which* function runs is decided only while the program is running.
 
 A few things about the notation:
 
@@ -405,14 +405,14 @@ Some shorter ones:
 - **`if (is_ready)` in place of `if (is_ready())`.** The address of a function is never `NULL`, so this is always true. GCC warns.
 - **A cast to make the types match.** Calling a function through a pointer of another type is undefined behaviour, even if it "seems to work". Write a small function in between that has the right type.
 - **Forgetting the brackets around the star.** `int *f(int)` declares a function, and not a pointer.
-- **A table with a hole.** An index without an entry contains `NULL`. Check the index *and* the entry.
+- **A table with a hole.** In `{[0] = add, [2] = multiply}`, nothing is said about the entry 1. The rest of an array is filled with zeros, and for pointers, that means `NULL`. So check the index *and* the entry.
 
 ::: wondering
 **Is a call through a pointer slower?** A little. The processor has to fetch the address first, and the compiler cannot insert the function directly. For nearly all programs, it does not matter. In the innermost loop of a picture filter, it does.
 
 **Can I print or compare a function pointer?** Compare with `==`: yes. Print with `%p`: the standard does not guarantee it, because on some machines, addresses of functions are of a different kind.
 
-**Can a function get additional information in the callback?** The function `is_frost` has a fixed limit. If the limit should be variable, one hands over a second argument, mostly a `void *`. That is a topic of [the next chapter](06-09-void-pointers.md).
+**Can a function get additional information in the callback?** The function `is_frost` has a fixed limit. If the limit should be variable, one gives the callback type a second parameter for such information, and `count_if` passes it on. [The next chapter](06-09-void-pointers.md) shows how.
 :::
 
 ::: tip Give the function type a name that describes its task
@@ -429,7 +429,7 @@ It is funny, as long as it is a game. With a web server, exactly the same method
 
 ## State machines with functions [Deeper]
 
-You know [state machines](03-04-choosing-with-switch.md) from the traffic light. There is a form in which each state is a *function*. It does its work and hands back the next state. To be exact, it hands back its number, because a function cannot simply have itself as its result type:
+You know [state machines](03-04-choosing-with-switch.md) from the traffic light. There is a form in which each state is a *function*. It does its work and hands back the *number* of the next state. With this number, the main loop finds the next function in a table:
 
 ```c file=states.c
 #include <stdio.h>
@@ -480,10 +480,10 @@ The main loop has one single line, no matter how many states there are. (`typede
 
 ## The exact rules [Expert]
 
-- The name of a function turns into its address everywhere, except behind `sizeof` and `&`. Even `*add` is again a function, which immediately turns into its address. So `(***add)(3, 4)` is correct C, and useless.
-- Function pointers and data pointers are different worlds. The conversion of a function pointer to `void *` is not defined in standard C. POSIX demands it, because the function `dlsym` for loading libraries needs it. With `-Wpedantic`, GCC warns.
+- The name of a function turns into its address everywhere, except behind `sizeof` and `&`. If you put a star in front of this address, you get the function again, and that turns into its address at once. So `(*add)(3, 4)` is the same as `add(3, 4)`, and even `(***add)(3, 4)` is correct C, and useless.
+- Function pointers and data pointers are different worlds. The conversion of a function pointer to `void *` is not defined in standard C. The rules for Unix systems (POSIX) demand it nevertheless, because programs there can load additional functions while they are running, and get their addresses as a `void *`. With `-Wpedantic`, GCC warns.
 - You may cast a function pointer to another function type and back again. The result is the original. You must not *call* it with the wrong type in between.
-- For calls through a pointer, the compiler can mostly not check whether the pointer is valid. Modern processors help: they allow indirect jumps only to places that are marked as the beginning of a function (Intel CET, ARM BTI). GCC sets these marks with `-fcf-protection` or `-mbranch-protection`.
+- For calls through a pointer, the compiler can mostly not check whether the pointer is valid. Modern processors help: they allow a jump through a pointer only to places that are marked as the beginning of a function (Intel calls it CET, and Arm calls it BTI). GCC sets these marks with `-fcf-protection` or `-mbranch-protection`.
 - `static` in front of a function and its address do not disturb each other: a function that is only visible in its file can still be called from everywhere through a pointer. This is how libraries hide their insides.
 
 ## Exercises [Core]
@@ -833,7 +833,7 @@ int main(void)
 :::
 
 ::: challenge 5 A menu from a table
-Build a small command interpreter in which the main program does not know any command. There are two arrays of equal length: one with the names, and one with the functions. Each command function has the type `bool (*Command)(void)`, and it hands back `false` if the program should end.
+Build a small command interpreter in which the main program does not know any command. There are two arrays of equal length: one with the names, and one with the functions. Each command is a function without parameters, such as `bool up(void)`, and it hands back `false` if the program should end. The type for the table is `typedef bool (*Command)(void);`.
 
 Build in these commands: `up` adds 1 to a counter, `down` takes 1 away, `show` prints it, `help` prints all names in one line, and `quit` ends. An unknown word gives `Unknown: ` and the word. There is no prompt. The counter is a `static` variable at the top of the file.
 

@@ -229,9 +229,9 @@ Before finishing a chapter, check its text against its lines here and update the
 06-07 | reviewed | reading declarations
 06-07 | reviewed | pointer to array vs array of pointers
 06-07 | reviewed | variably modified types
-06-08 | todo | function pointers
-06-08 | todo | callbacks
-06-08 | todo | tables of functions
+06-08 | reviewed | function pointers
+06-08 | reviewed | callbacks
+06-08 | reviewed | tables of functions
 06-09 | todo | void pointers
 06-09 | todo | pointer conversions
 06-09 | todo | uintptr_t
