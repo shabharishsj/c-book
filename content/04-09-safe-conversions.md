@@ -70,20 +70,20 @@ The names for the limits are in `limits.h` (`INT_MIN`, `INT_MAX`) and in `stdint
 
 The check is the easy part. The more important question is what comes after it. There is no answer that is always right, but there are three usual ones:
 
-| Answer | When it fits | Example |
+| Answer | When to choose it | Example |
 |---|---|---|
 | **refuse** it: message, error value | the value is an input, or it is plainly wrong | an age of 900 |
 | **limit** it to the smallest or largest value | "too much" means the same as "the maximum" | brightness, volume, motor power |
-| **stop** with `assert` | it cannot happen unless the program has a mistake | an index that you calculated yourself |
+| **stop** with `assert` | it cannot happen unless the program has a mistake | a month that your own loop has counted wrongly |
 
-What is hardly ever right is going on as if nothing had happened. But to switch off without a word is just as bad. That is what the computer in the Ariane did, because there was no piece of code for this error. There was a second computer for the case that the first one fails. But it had the same software and the same number, so it had switched itself off a moment before.
+What is hardly ever right is going on as if nothing had happened. But giving up completely can be just as bad. In the Ariane, there was no code for this one error, and for all such errors, the rule was: report it, and switch the computer off. The engineers had thought of broken *devices*. If one computer breaks, a second one is ready to take over. But this was a mistake in the *software*. Both computers were running all the time, with the same software and the same numbers. So the second one had switched itself off for the same reason, a moment before. Nobody was left to take over.
 
 ::: mental-model A guard at the gate
 At the entrance to a small room stands a guard with a list: "from 0 to 255". The guard looks at each number *before* it goes in. Inside, nobody has to check any more, because only numbers that fit can be there.
 
 If you look only inside the room, it is too late. A number that did not fit has been squeezed until it did, and it looks like all the others.
 
-**Where this breaks down:** a real guard would also stop somebody who climbs in through the window. In C, every assignment is a window. `-Wconversion` shows you where they are.
+**Where this breaks down:** a real guard would also stop somebody who climbs in through the window. In C, a value can get into a small type at every assignment, also where there is no guard. `-Wconversion` shows you these places.
 :::
 
 ## From double to a whole number [Core]
@@ -127,9 +127,9 @@ int main(void)
 too large: 30000000000
 ```
 
-Why `INT_MAX + 1.0` and not `value <= INT_MAX`? Because 2147483647.9 also fits: the part after the point is cut off. The `1.0` makes sure that the addition is done with `double`s. `INT_MAX + 1` would be an overflow.
+Why `INT_MAX + 1.0` and not `value <= INT_MAX`? Because 2147483647.9 also fits: the part after the point is cut off. The `1.0` makes sure that the addition is done with `double`s. `INT_MAX + 1` would be an overflow. At the lower end, it is the same: -2147483648.9 is cut off to -2147483648, and that is the smallest `int`. (`3e10` is a 3 with the point moved 10 places to the right, so 30,000,000,000.)
 
-There is one more kind of value to think of. A `double` can also hold special values such as "infinity" and "not a number". For both, `fits_int` gives false, because it asks whether the value *is* in the range. The reason: *every* comparison with "not a number" is false. If you ask the other way round, "is it too small or too large?", both answers are no, and it slips through. [04-14](04-14-strange-floating-point-values.md) tells you more about it. So always **ask for what is allowed, not for what is forbidden.**
+There is one more kind of value to think of. A `double` can also hold special values such as "infinity" and "not a number". For both, `fits_int` gives false. Infinity is simply larger than `INT_MAX`. With "not a number", *every* comparison is false, so it is never in the range. Now suppose that somebody asks the other way round: `if (value < INT_MIN || value > INT_MAX)`, then refuse it, else convert it. With "not a number", both comparisons are false again. So it is not refused, and it gets converted. [04-14](04-14-strange-floating-point-values.md) tells you more about it. So always **ask for what is allowed, not for what is forbidden.**
 
 **The part after the point.** A conversion cuts it off. You know the trick to round a positive number, `(int)(x + 0.5)`. For negative numbers, it goes wrong:
 
@@ -162,7 +162,7 @@ int main(void)
 
 -2.7 plus 0.5 is -2.2, and cut off, that is -2. But the nearest whole number is -3. For negative values, you have to *subtract* 0.5.
 
-`round_to_int` itself does not check the range. If you need both, round *first*, still as a `double`, and then check the rounded value with `fits_int`. The other way round, 2147483647.9 would pass the check, and the 0.5 would push it over the edge. (The library has functions for this, such as `lround`. They come in [Part 10](10-04-math.md).)
+`round_to_int` itself does not check the range. If you need both, round *first*, still as a `double`: `double rounded = value + 0.5;` for a value that is not negative. Then check with `fits_int(rounded)`, and only then convert `rounded`, which cuts off the rest. The other way round, 2147483647.9 would pass the check, and the 0.5 would push it over the edge. (The library has functions for this, such as `lround`. They come in [Part 10](10-04-math.md).)
 
 ```quiz
 Q: `double x = 70000.0; int16_t y = (int16_t)x;` What can you say about `y`?
@@ -180,9 +180,9 @@ You have met them one by one. Here they are together, because they have the same
 |---|---|---|
 | `for (unsigned i = n - 1; i >= 0; i--)` | never ends | `int`, or `for (unsigned i = n; i-- > 0; )` |
 | `if (a - b > 0)` | true for every `a` that is not equal to `b` | `if (a > b)` |
-| `if (count - 1 < limit)` with `count` equal to 0 | `count - 1` is enormous | `if (count < limit + 1)` |
-| `int` compared with `unsigned` | negative values become enormous | make both signed |
-| `unsigned x = -1;` | the largest value, without a word | only if you mean that |
+| `if (count - 1 < limit)` with `count` equal to 0 | `count - 1` is enormous | ask first whether `count` is 0 |
+| `int` compared with `unsigned` | negative values become enormous | make both signed: declare both as `int` |
+| `unsigned x = -1;` | the largest value, and no warning | only if you mean that |
 
 Why does one use unsigned types at all? Because sometimes you have no choice. `sizeof` and many functions of the library hand back a `size_t`, and that is unsigned. Then it is best to follow two rules:
 
@@ -217,7 +217,15 @@ int main(void)
 2 1 0
 ```
 
-The loop looks unusual, but it is a well-known pattern for counting down with an unsigned number. The condition compares first, and then `i--` makes it smaller, still before the body. So the body sees 2, 1 and 0, and the loop ends correctly.
+The loop looks unusual, but it is a well-known pattern for counting down with an unsigned number. There is nothing behind the second semicolon, because the condition itself makes `i` smaller. `i-- > 0` does two things: it compares the *old* value with 0, and then it subtracts 1. All of that happens before the body runs:
+
+```layers alt="The four tests of the condition. The old value 3 is above 0, and the body sees 2. The old value 2: the body sees 1. The old value 1: the body sees 0. The old value 0 is not above 0, and the loop ends."
+Compared: is it above 0? | 3 | 2 | 1 | 0
+Answer | yes | yes | yes | no
+The body sees | 2 | 1 | 0 | the loop ends
+```
+
+At the end, 1 is subtracted from 0 once more, and `i` goes round to the largest value. That does no harm, because `i` ends with the loop.
 
 ## Conversions at the edge of the program [Core]
 
@@ -263,16 +271,17 @@ int main(void)
 366
 ```
 
-The first condition is written as `!(celsius >= lowest)` and not as `celsius < lowest`, so that a "not a number" is caught as well. It becomes the lowest value. (A real driver should also report it, as you will see in a moment.)
+The first condition is written as `!(celsius >= lowest)` and not as `celsius < lowest`, so that a "not a number" is caught as well. It becomes the lowest value. (In a real device, one should also report it, as you will see in a moment.)
 
 The order is: limit, calculate, round, convert. After the limiting, the value is at most 999.9, so 9999 tenths, and an `int16_t` has room for that. The cast can no longer go wrong, whatever the sensor delivers. (The word `const` says that a variable must not be changed. It is a topic of [04-11](04-11-values-and-constants.md).)
 
 ::: in-firmware The sensor is always the enemy
-Think of a sensor for the outside temperature whose wire is broken. It delivers -273 or 850 degrees. If this value is squeezed into a small type, it may look like 14 degrees, and the heating behaves as on a spring day. That is why a good driver does two things: it limits the value so that nothing can overflow, *and* it reports that the measurement was not plausible. Only the first one makes the program safe. Only the second one gets the wire repaired.
+Think of a sensor for the outside temperature whose wire is broken. It delivers 850 degrees, for example. If this value is squeezed into a `uint8_t`, 850 - 3 x 256 = 82 is left, and that looks like a real measurement. That is why a good *driver*, the part of the program that talks to the sensor, does two things: it limits the value so that nothing can overflow, *and* it reports that the measurement was not plausible. Only the first one makes the program safe. Only the second one gets the wire repaired.
 :::
 
 ::: fun-fact Not even needed any more
-The calculation that destroyed the Ariane 5 had no purpose at that moment. It was needed for the preparation of the start, and in the old rocket, it was allowed to go on for some seconds after take-off, in case the countdown had to be stopped at the last moment. In the new rocket, that was no longer possible. But the code had worked, and so nobody wanted to touch it.
+The calculation that destroyed the Ariane 5 had no purpose at that moment. It was needed only on the ground, to prepare the start. Why was it still running in the air? In the old rocket, a countdown was sometimes stopped a few seconds before the start and then continued. If the calculation had been switched off by then, it would have taken a long time to prepare it again. So the engineers let it run a little longer, until some seconds after take-off. The new rocket did not need this any more. But the code had worked, and so nobody
+wanted to change it. It ran on in the air, and there it met the number that was too large.
 
 The report of the investigators is on the internet. It is short, clear and worth reading. One of its recommendations is: *switch off what is not needed.*
 :::
@@ -325,14 +334,6 @@ too-late.c:9:16: warning: comparison is always false due to limited range of dat
 
 int main(void)
 {
-    double value = 2147483647.5;
-
-    if (value + 1 <= INT_MAX) {
-        printf("fits\n");
-    } else {
-        printf("does not fit\n");
-    }
-
     float small = 2147483648.0F;
     if (small <= INT_MAX) {
         printf("fits: %f\n", small);
@@ -342,11 +343,10 @@ int main(void)
 ```
 
 ```output for=wrong-type-check.c
-does not fit
 fits: 2147483648.000000
 ```
 
-**What you see:** the second value is 2,147,483,648, one more than the largest `int`, and still the program says "fits".
+**What you see:** the value is 2,147,483,648, one more than the largest `int`, and still the program says "fits".
 
 **Why:** `float` is the smaller floating-point type, and the `F` makes a literal of this type. In the comparison, `INT_MAX` is converted to `float`. A `float` has only about 7 reliable digits, so 2,147,483,647 is rounded to 2,147,483,648. Then both are equal.
 
@@ -359,15 +359,15 @@ Some shorter ones:
 
 - **`if (x > 32768) { x = 32768; }` for an `int16_t`.** One too many. Use the names, `INT16_MAX`, not the numbers.
 - **Forgetting the lower limit.** Negative values are the ones that people overlook.
-- **`(uint8_t)-1`** is 255. If you use -1 as the sign for "no value", it must not go through an unsigned type.
-- **Comments such as "can never be larger".** Write an `assert` in its place. It reports itself as soon as somebody tests the program with the values of the new rocket. A comment stays silent.
+- **`(uint8_t)-1`** is 255. If you use -1 to say "no value", it must not go through an unsigned type.
+- **Comments such as "can never be larger".** Write an `assert` and not a comment. It stops the program as soon as somebody tests it with larger values. A comment does nothing.
 
 ::: wondering
-**Do I have to do this for every assignment?** No. From a smaller to a larger type with the same kind of sign, nothing can happen, for example from `uint8_t` to `uint32_t`, or from `int` to `long long` or `double`. Compile with `-Wconversion`, and look only at the places that it shows.
+**Do I have to do this for every assignment?** No. From a smaller to a larger type, both signed or both unsigned, nothing can go wrong, for example from `uint8_t` to `uint32_t`, or from `int` to `long long` or `double`. Compile with `-Wconversion`, and look only at the places that it shows.
 
 **Is limiting not a kind of lying?** It can be. For a volume control, it is right. For a bank account, it would be a disaster. That is why you have to decide it each time.
 
-**Is there a ready-made function in the library that checks?** For texts that are turned into numbers, yes, `strtol`, in [Part 6](06-13-safe-input.md). For calculations, C23 has some. For simple conversions, you write the two comparisons yourself.
+**Is there a ready-made function in the library that checks?** For texts that are turned into numbers, yes, `strtol`, in [Part 6](06-13-safe-input.md). For calculations that could overflow, C23 has the header `stdckdint.h`, in [Part 13](13-21-c23-library.md). For simple conversions, you write the two comparisons yourself.
 :::
 
 ::: tip One function for each conversion
@@ -399,7 +399,7 @@ int main(void)
 
 The last digit has changed. For a measurement, this does not matter. For an account number or the number of a message, it does. Such numbers do not belong into a `double`. This mistake is known from programs in which all numbers are floating-point numbers, as in the language JavaScript.
 
-A general test for "without loss" is to convert the value back and compare: `(long long)(double)id == id`. But near the largest `long long`, the rounded `double` can be too large for the way back. So before that, check that the `double` is less than 9.2e18.
+A general test for "without loss" is to convert the value back and compare: `(long long)(double)id == id`. But be careful with very large numbers. The largest `long long` is 9223372036854775807. As a `double`, it is rounded *up* to 9223372036854775808. That does not fit into a `long long` any more, so converting it back is undefined behaviour. For this reason, check first that the `double` lies between -9.2e18 and 9.2e18, a little below the limit.
 
 ## Checking a sum before it overflows [Deeper]
 
@@ -443,7 +443,7 @@ If you convert a `double` that is too large into an `int`, an x86 processor deli
 
 GCC does not include this check in `-fsanitize=undefined`. You have to switch it on separately, with `-fsanitize=float-cast-overflow`. Then you get a message such as `3e+10 is outside the range of representable values of type 'int'`.
 
-In the language Ada, in which the software of the Ariane was written, such a conversion is checked automatically, and an error is raised. The engineers had switched off the check for three variables on purpose, to save computing time. So when the processor reported the error, there was no code to deal with it.
+In the language Ada, in which the software of the Ariane was written, such an error is noticed automatically, and the program can contain code that reacts to it. For four of the seven conversions, the engineers had written such code. For the other three, they had left it out on purpose, because it costs computing time. So when the error was noticed, there was no code to deal with it, and the general rule was used: switch off.
 
 ## Exercises [Core]
 
@@ -551,7 +551,7 @@ First limit, then calculate, then convert.
 :::
 
 ::: hint
-With whole numbers, you can round if you add half of the divisor before you divide: `(percent * 255 + 50) / 100`.
+With whole numbers, you can round like this: if you divide by 100, add half of 100 first: `(percent * 255 + 50) / 100`.
 :::
 
 ::: solution
@@ -666,7 +666,7 @@ Weight in kg: 1.2345
 1235 g
 ```
 
-If the function hands back -1, or if the input is not a number, print `Not possible.` and return 1.
+If the function hands back -1, or if `scanf` cannot read a number, print `Not possible.` and return 1.
 
 ::: hint
 Which question is safer: "is it wrong?" or "is it right"? Write the condition for the allowed range, and refuse everything else.
@@ -735,7 +735,7 @@ Weight in kg: 0.02
 :::
 
 ::: challenge 5 The rocket, repaired
-Write a function `int16_t limit_to_int16(double value)`. It rounds correctly, limits values that are too large or too small, and hands back 0 for everything that is neither: `0.0 / zero`, with a `double zero = 0.0;`, gives such a "not a number". It must never contain undefined behaviour.
+Write a function `int16_t limit_to_int16(double value)`. It rounds correctly, limits values that are too large or too small, and hands back 0 for "not a number". (You get one for your test with `0.0 / zero`, if `zero` is a `double` with the value 0.0.) It must never contain undefined behaviour.
 
 Test it with `assert`. Then simulate the start: the sideways speed begins at 0 and grows by 1,000.7 in each second. For the seconds 30 to 36, print the second, the true value with one digit after the point, and what your function makes of it. The first and the last line are:
 
