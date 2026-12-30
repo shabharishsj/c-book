@@ -1,8 +1,8 @@
 # Values and constants
 
-A cinema has 48 seats. The number stands in the program: in the loop that prints the plan, in the check whether the hall is full, in the calculation of the income. Then a new hall opens, with 72 seats, and somebody replaces every 48 in the source code by 72.
+A cinema has 48 seats. The number stands in the program: in the loop that prints a plan of the seats, in the check whether the cinema is full, in the calculation of the income. Then the cinema is made larger. Now it has 72 seats, and somebody replaces every 48 in the source code by 72.
 
-The next day, all prices are wrong. One of the 48s had nothing to do with seats. It was the price of a family ticket.
+The next day, families have to pay 72 for their ticket. One of the 48s had nothing to do with seats. It was the price of a family ticket.
 
 A number in the code does not say what it means. In this chapter, you give such numbers a name, and you make sure that nobody can change them by accident. C has three ways to do that. To understand the difference between them, we first need to look at a word that you have already met in error messages: *lvalue*.
 
@@ -27,7 +27,7 @@ An expression that stands for a place in memory is called an **lvalue**. (Think 
 | `42` | only a value | no |
 | `total + 1` | only a value: the result of a calculation | no |
 | `total++` | only a value: the old one | no |
-| `larger(a, b)` | only a value: what comes back | no |
+| `f(3)`, a call | only a value: what comes back | no |
 
 ```c file=not-an-lvalue.c should-fail
 #include <stdio.h>
@@ -62,7 +62,7 @@ A place can also be used on the *right* side. Then its value is read. That is wh
 
 `total + 1` is not a locker. It is a slip of paper with a number, which exists for a moment and is then thrown away. You cannot put anything into a slip of paper.
 
-**Where this breaks down:** some places may be looked at, but nothing may be put in. They are like a locker with a glass door, and they are the topic of the next section.
+**Where this breaks down:** some places may be looked at, but nothing may be put in. They are like a locker with a glass door: you can see what is in it, but you cannot change it. Such a place is made with `const`, the topic of the next section.
 :::
 
 The same difference explains other messages as well. `&` needs a place, because only a place has an address: `scanf("%d", &total)` is fine, and `&42` is not. And `++` needs a place, because it stores something: `5++` makes no sense.
@@ -113,6 +113,8 @@ const-change.c:7:11: error: assignment of read-only variable ‘seats’
       |           ^
 ```
 
+"Read-only" means: you may only read it. `seats` is still a place in memory, so an lvalue. But it is the locker with the glass door. After the declaration, nothing new can be put in.
+
 That is the whole idea. `const` costs nothing while the program runs. It is a promise, and the compiler watches over it. It also helps the reader: whoever sees `const int seats`, knows at once that this value will still be the same a hundred lines further down.
 
 Because it cannot be changed later, a `const` variable must get its value in the declaration.
@@ -129,7 +131,7 @@ why: Reading is always allowed. After the declaration, writing is not.
 
 ## enum: names for whole numbers [Core]
 
-The second way makes real constants. With `enum`, you give a name to a whole number:
+The second way is for whole numbers only. After the word `enum` (short for "enumeration", a list), you write a pair of braces. In it stand names with their values, separated by commas, and at the end comes a semicolon. This can stand outside of all functions, so that all of them can use the names:
 
 ```c file=enum.c
 #include <stdio.h>
@@ -159,9 +161,9 @@ o o o o o o o o
 48 seats
 ```
 
-`SEATS` is not a variable. It has no place in memory, and it is no lvalue. It is only another way to write 48. The compiler replaces it while it translates.
+`SEATS` is not a variable. It has no place in memory, and it is no lvalue. It is only another way to write 48. The compiler knows its value already while it is compiling.
 
-The values may be calculated, as in the third one, but only from other constants. If you leave out the values, the compiler counts by itself, beginning with 0. That is handy for things that only have to be *different*:
+The values may be calculated, as in the third one, but only from other constants. If you leave out the values, the compiler counts by itself: the first name gets 0, the next one 1, the next one 2, and so on. That is handy for things that only have to be *different*:
 
 ```c file=levels.c
 #include <stdio.h>
@@ -220,16 +222,16 @@ int main(void)
 Lumiere: 456.00
 ```
 
-A line that begins with `#`, you know from `#include`. Such lines are not for the compiler proper, but for a step that comes before it, the **preprocessor**. It works only on the *text* of your program. `#define SEATS 48` tells it: "From here on, replace the word `SEATS` by `48`, everywhere outside of quotes." (Only the whole word is replaced. `SEATS_PER_ROW` would stay as it is.)
+You already know one kind of line that begins with `#`: `#include`. Such lines are not read by the compiler itself, but in a step that comes before it. This step is called the **preprocessor**. It works only on the *text* of your program. `#define SEATS 48` tells it: "From here on, replace the word `SEATS` by `48`, everywhere outside of quotes." (Only the whole word is replaced. `SEATS_PER_ROW` would stay as it is.)
 
 ```flow alt="You write SEATS times TICKET_PRICE. The preprocessor replaces the words by the text from the define lines: 48 times 9.50. The compiler sees only 48 times 9.50. It has never heard of SEATS."
 You write: `SEATS * TICKET_PRICE` -> The preprocessor replaces the words, as in a text editor -> The compiler sees only: `48 * 9.50` -> The result: 456.00
 ```
 
-A name that is defined like this is called a **macro**. Because it is only a replacement of text, it works for everything: whole numbers, `double`s, texts. But it also knows nothing about C, and that causes two classic mistakes. Look at them carefully:
+A name that is defined like this is called a **macro**. Because it is only a replacement of text, it works for everything: whole numbers, `double`s, texts. But the preprocessor knows nothing about C. So you have to keep to two rules:
 
 - There is **no `=`** and **no `;`** in the line. Whatever stands there becomes part of the replacement.
-- A calculation needs **brackets around it**: `#define TOTAL (40 + 8)`. You will see why in a moment.
+- A calculation needs **brackets around it**: `#define TOTAL (40 + 8)`. You will see why under "Mistakes everyone makes".
 
 There is much more to macros. They are the topic of [Part 9](09-10-macros.md).
 
@@ -239,10 +241,10 @@ There is much more to macros. They are the topic of [Part 9](09-10-macros.md).
 |---|---|---|---|
 | Kinds of values | all | whole numbers (`int`) | all |
 | Has a type, follows the rules of scope | yes | yes | **no**, it is only text |
-| Is a real constant for the compiler | **not in C17** | yes | yes |
-| The debugger knows its name (Part 5) | yes | yes | often not |
+| May stand after `case` | **not in C17** | yes | yes |
+| GDB, the tool for searching mistakes (Part 5), knows its name | yes | yes | often not |
 
-What does "a real constant" mean? At some places, C needs a value that is known while the program is *translated*. That is called a **constant expression**. You know one such place: the labels in a `switch`. And there, a `const` variable is not good enough:
+Why may a `const` variable not stand after `case`? At some places, C needs a value that is known while the program is *compiled*. That is called a **constant expression**. You know one such place: the labels in a `switch`. And there, a `const` variable is not good enough:
 
 ```c file=case-const.c should-fail
 #include <stdio.h>
@@ -271,17 +273,17 @@ case-const.c:9:5: error: case label does not reduce to an integer constant
       |     ^~~~
 ```
 
-This surprises many people. Is `family` not constant? For C, `const` means only "must not be changed". It does *not* mean "known in advance". `const int n = read_number();` is a `const` variable as well, and nobody knows its value before the program runs. Instead of making a difference between the two kinds, C17 says simply: a variable is never a constant expression, `const` or not.
+In plain words, the message says: "what stands after `case` is not a constant whole number". This surprises many people. Is `family` not constant? For C, `const` means only "must not be changed". It does *not* mean "known in advance". `const int n = read_number();` is a `const` variable as well, and nobody knows its value before the program runs. So C17 has a simple rule: a variable is never a constant expression, whether it is `const` or not.
 
 So this is a simple rule for choosing:
 
 ```flow alt="Is it a whole number that is fixed in the source code? Yes: enum. No: is it a value of some other type, or one that is known only when the program runs? Yes: const. No, for example a text: define."
-A whole number, fixed in the source code? -yes-> `enum`
-A whole number, fixed in the source code? -no-> A `double`, or known only at run time? -yes-> `const`
-A `double`, or known only at run time? -no-> `#define`, for example for a text
+Is it a whole number that you already know when you write the program? -yes-> `enum`
+Is it a whole number that you already know when you write the program? -no-> Is it a number with a point, or a value that is known only when the program runs? -yes-> `const`
+Is it a number with a point, or a value that is known only when the program runs? -no, it is a fixed text-> `#define`
 ```
 
-You will also use `#define` if the project does it that way. For the ticket price in `define.c`, a `const double` would have been the better choice.
+So in the examples above, `const int seats = 48;` and `#define SEATS 48` were only there to show you how it is written. An `enum` would be the better choice for them, and a `const double` for the ticket price: it has a type, and it follows the rules of scope. In many existing programs, everything is done with `#define`. If you work on such a program, do it in the same way.
 
 In C23, there is a fourth way that combines all advantages, `constexpr`. It is in [Part 13](13-18-c23-new-keywords.md).
 
@@ -293,16 +295,16 @@ A number in the code whose meaning one cannot see is called a **magic number**. 
 |---|---|
 | `if (t > 86400)` | `if (seconds > SECONDS_PER_DAY)` |
 | `price * 1.19` | `price * (1.0 + TAX_RATE)` |
-| `case 27:` | `case KEY_ESCAPE:` |
+| `case 27:` | `case KEY_ESCAPE:` (27 is the number of the Escape key) |
 
 Not every number needs a name. In `total / 2` or `i = 0`, nothing is magic. A good test is this question: *could this number change one day, or would a reader ask where it comes from?* If yes, give it a name.
 
-And names show relations. `SEATS_PER_ROW = SEATS / ROWS` says that the three belong together. If somebody changes `SEATS`, the other one follows by itself.
+And names show relations. `SEATS_PER_ROW = SEATS / ROWS` says that the three belong together. If somebody changes `SEATS`, `SEATS_PER_ROW` changes by itself.
 
 ::: in-firmware The whole chip is full of constants
-The maker of a chip supplies a file with thousands of `#define` lines: the addresses of all registers, the meaning of each bit, the speed of the clock. Without them, a program would consist of numbers such as `0x40021018`, and nobody could read or check it.
+A program controls a chip by writing numbers to certain places, its *registers*. The maker of the chip supplies a file with thousands of `#define` lines: the place of each register, the meaning of each bit, the speed of the chip. Without them, a program would consist of numbers such as `0x40021018`, and nobody could read or check it.
 
-`const` has a second meaning there. Variables lie in the memory for data, and it is small. Data that is `const` can stay in the flash memory together with the program, and there is much more of that. A large table without `const` can fill the whole data memory of a chip. You will see how this works in [Part 16](16-09-linker-scripts.md).
+And `const` saves memory there. A chip has two kinds of memory: a small one for variables, and a much larger one in which the program itself is stored, the *flash memory*. Data that is `const` can stay in the large one. If you forget the `const` for a thousand fixed numbers, they are copied into the small memory and can fill it completely. You will see how this works in [Part 16](16-09-linker-scripts.md).
 :::
 
 ## Mistakes everyone makes [Core]
@@ -343,7 +345,7 @@ define-semicolon.c:10:8: note: to match this ‘(’
 
 **What you see:** strange messages in lines that look perfectly right.
 
-**Why:** the `;` belongs to the replaced text. Line 7 becomes `int free_seats = 48; - 31;`. These are two statements: a declaration with a wrong value, and the lonely expression `- 31`, which has no effect. And line 10 becomes `if (free_seats < 48;) {`.
+**Why:** the `;` belongs to the replaced text. Line 7 becomes `int free_seats = 48; - 31;`. These are two statements: a declaration with a wrong value, and the lonely expression `- 31`, which has no effect. And line 10 becomes `if (free_seats < 48;) {`. For this one, GCC names line 3, because the wrong `;` stands there. The first `note` shows where the macro was used, and the second one, which opening bracket is still waiting for its partner.
 
 **Fixed:** `#define SEATS 48`
 
@@ -378,10 +380,10 @@ int main(void)
 
 Some shorter ones:
 
-- **`#define SEATS = 48`.** The `=` becomes part of the text, too.
+- **`#define SEATS = 48`.** The `=` becomes part of the text, too. `x = SEATS;` becomes `x = = 48;`, and GCC reports an error in this line.
 - **`const int n;` without a value.** It then has no value you may read, and because it is `const`, you cannot give it one later either.
 - **Names that are only the number.** `#define FORTY_EIGHT 48` helps nobody. What will you do when it becomes 72?
-- **Changing a `const` with a trick.** With an address, one can get around the check of the compiler. If you do that, the behaviour is undefined.
+- **Changing a `const` with a trick.** `scanf("%d", &seats)` also changes a variable. GCC warns if `seats` is `const`. If you do it all the same, the behaviour is undefined.
 
 ::: wondering
 **Is a program with `const` faster?** Rarely. The compiler usually sees by itself that a variable does not change. `const` is for people.
@@ -396,9 +398,9 @@ If you have to change a magic number in an old program, do not replace all of th
 :::
 
 ::: fun-fact When a parliament wanted to change a constant
-The number pi is about 3.14159. You need it to calculate with circles. In 1897, a doctor in the US state of Indiana believed that he had found something new about the circle, and that all mathematicians were wrong. He wanted his discovery to become a law, and wrote a text for the parliament. If one followed it, pi would have been 3.2, among other values.
+The number pi is about 3.14159. You need it to calculate with circles. In 1897, a doctor in the US state of Indiana believed that he had found something new about the circle, and that all mathematicians were wrong. He wanted his discovery to become a law, and wrote a text for the parliament. He did not write directly what pi should be. But from his rules, one could calculate it, and one of the results was 3.2.
 
-In the first of the two houses of the parliament, nobody understood the text, and not one member voted against it. By chance, a professor of mathematics, Clarence Waldo, was in the building that day. He was horrified, and explained the matter to the members of the second house. They put the text aside, and it never became law.
+In the first of the two houses of the parliament, nobody understood the text, and all members voted for it. By chance, a professor of mathematics, Clarence Waldo, was in the building that day. He was horrified, and explained the matter to the members of the second house. They put the text aside, and it never became law.
 
 Some constants cannot be changed, not even with a majority. In C, you would write `const double pi = 3.14159265358979;`.
 :::
@@ -407,7 +409,7 @@ Some constants cannot be changed, not even with a majority. In C, you would writ
 
 These are the places at which C17 requires a constant expression for a whole number: `case` labels, the values in an `enum`, the condition of `_Static_assert`, and some sizes that you will meet with arrays in Part 5 and with bit-fields in Part 8.
 
-The last one is useful. It is an `assert` that is checked while the program is *translated*. If the condition is false, there is no program:
+`_Static_assert` is especially useful. It is an `assert` that is checked while the program is *compiled*. If the condition is false, there is no program:
 
 ```c file=static-assert.c
 #include <limits.h>
@@ -431,7 +433,7 @@ int main(void)
 
 This is the best way to write down assumptions about types and constants. The check costs nothing at run time, and it cannot be forgotten. (With the header `assert.h`, you may write `static_assert`.)
 
-The first values of [global variables](04-03-scope-and-lifetime.md) must also be constant, but there the rules are a little wider: `double`s are allowed as well.
+The first values of [global variables](04-03-scope-and-lifetime.md) must also be constant. For them, the rule is less strict: a `double` such as 9.5 is allowed as well.
 
 ## What GCC allows beyond that [Expert]
 
@@ -475,7 +477,7 @@ int main(void)
 5
 ```
 
-Save it as `ex1.c`, and repair the one `#define` line so that the second number is 24. Then replace *all three* `#define`s by one `enum`.
+Save it as `ex1.c`, and repair the one `#define` line so that the second number is 24. Then replace *all three* `#define`s by one `enum` at the top of the file. (`DOUBLE_WIDTH` may stay where it is.)
 
 ::: hint
 What does the compiler see in the second `printf`?
@@ -511,7 +513,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the time table
-Save this program as `ex2.c`. Complete the `enum`: add the given numbers that are missing, and then *calculate* the seconds of an hour, a day and a week from the others. Use the names in `main` in place of the question marks. There must be no number in `main` except the 0 of `return`.
+Save this program as `ex2.c`. Complete the `enum`: add two more known numbers, the hours of a day and the days of a week. Then let the `enum` *calculate* the seconds of an hour, a day and a week from the others. In `main`, replace the three zeros after the texts by the right names. There must be no number in `main` except the 0 of `return`.
 
 ```c file=ex2-starter.c starter
 #include <stdio.h>
@@ -535,7 +537,7 @@ int main(void)
 :::
 
 ::: hint
-Two more given numbers are missing: the hours of a day and the days of a week.
+A day has 24 hours. So the seconds of a day are the seconds of an hour times 24, and for the 24, there should be a name.
 :::
 
 ::: solution
@@ -651,7 +653,7 @@ Tickets: 12
 12 tickets: 91.20
 ```
 
-If more tickets are wanted than there are seats left, print `Only 17 seats left.` For a wrong input or less than 1, return 1 without a message.
+If more tickets are wanted than there are seats left, print `Only 17 seats left.` and return 0. For a wrong input or less than 1, return 1 without a message.
 
 ::: hint
 Which values are whole numbers, and which ones are `double`? Which kind of constant fits for each?
@@ -841,7 +843,7 @@ why: For whole numbers, `enum` has all the advantages.
 | names that are only different | `enum { LOW, MEDIUM, HIGH };` |
 | a macro | `#define SEATS 48` |
 | a macro with a calculation | `#define SEATS (40 + 8)` |
-| a check during the translation | `_Static_assert(SEATS % ROWS == 0, "text");` |
+| a check while compiling | `_Static_assert(SEATS % ROWS == 0, "text");` |
 :::
 
 Numbers have names now. In the next chapter, you go in the opposite direction, as far down as possible: to the single bits of a number, and to the operators that can switch each of them on and off.
