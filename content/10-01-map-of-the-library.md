@@ -87,7 +87,7 @@ Dennis Ritchie, who developed C, tells in his history of the language how the li
 
 Around 1973, Ritchie's colleagues made C compilers for other computers as well, which did not have Unix. Now there was a problem: a program could be compiled there, but it could not print anything, because there was no Unix that it could ask. So Mike Lesk, a colleague, wrote a collection of functions for input and output that a program could call in the same way on every computer. Inside, they were different for each computer. It was later improved, and was then called the *standard input/output* functions. This name is still in the first line of your programs: `stdio.h`.
 
-So the library was not designed as a whole, on one day, by one person. It grew. People added what they needed for their own programs. That is why it is not always tidy: `remove`, which deletes a file, is in `stdio.h`, but `system`, which starts a program, is in `stdlib.h`.
+So the library was not designed as a whole, on one day, by one person. It grew. People added what they needed for their own programs. That is why it is not always tidy. For example, `stdlib.h` contains functions for memory, for random numbers, for sorting and for ending a program, all in one header.
 :::
 
 ## Reading a description [Core]

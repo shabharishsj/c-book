@@ -156,7 +156,7 @@ return 0;
 For an array of `double`, the subtraction is wrong for another reason. The comparison function hands back an `int`. So the difference of the two numbers has to be converted, and the conversion cuts off everything behind the point. For 1.5 and 1.2, the difference is 0.3, and this becomes 0. So the function says "equal", although 1.5 is larger.
 
 ::: bug-story Contradictions in the library
-In February 2002, the makers of the mail program Postfix wrote a short note about a correction. On the operating system Solaris, their program had sometimes crashed inside `qsort`. The reason was a comparison function of theirs that contradicted itself. After they had repaired this function, the crashes were gone.
+In February 2002, the makers of the mail program Postfix wrote a short note about a correction. On the operating system Solaris, their program had sometimes crashed inside `qsort`. The reason was one of their comparison functions. It contradicted itself: it could say "A comes before B", "B comes before C", and also "C comes before A". After they had repaired this function, the crashes were gone.
 
 More than twenty years later, researchers at the security company Qualys read this old note, and were surprised. A contradiction should give a wrong *order*. But why a *crash*? They wanted to know whether this could also happen on Linux, and read the source code of `qsort` in glibc, the C library of most Linux systems.
 
@@ -165,13 +165,17 @@ It could. In glibc, `qsort` had two different methods for sorting:
 - **Method 1** was the normal one. It needed additional memory, and asked for it with `malloc`.
 - **Method 2** was for emergencies. If `malloc` handed back `NULL`, because no memory was left, `qsort` used a method that needs no additional memory.
 
-The danger was in method 2. At the end, it does something that you would also do with playing cards in your hand. It takes an element, and compares it with its neighbour in front. If `compare` says "smaller", it goes one place further to the front, and compares with the next neighbour, and so on. It stops as soon as `compare` no longer says "smaller".
+The danger was in method 2. It works in two parts. In the first part, it brings the array *roughly* into order, and puts the smallest element at the very front. In the second part, it puts each element exactly into its place, as many people do with playing cards in their hand:
 
-But `qsort` never checked whether it had already arrived at the *beginning of the array*. Its makers had thought: this is not necessary. The smallest element stands at the very front, and nothing is smaller than the smallest one. So the walk always ends there. This is true, as long as `compare` tells the truth. If it contradicts itself, it can say "smaller" even there. Then `qsort` walked on, out of the array, and changed memory that belonged to something else.
+1. It takes one element out of the array, and compares it with its neighbour in front.
+2. If `compare` says "smaller", it moves this neighbour one place to the back, and compares with the next one in front, and so on.
+3. As soon as `compare` no longer says "smaller", it puts the element into the gap.
 
-That is why the program crashed. And it can be worse than a crash: an attacker who chooses the numbers skilfully may change important data of the program. As an example of a dangerous comparison function, the report names `return a - b`, the one from the beginning of this chapter. Qualys published the report in January 2024. All versions of glibc since 1992 were affected.
+But `qsort` never checked whether it had already arrived at the *beginning of the array*. Its makers had thought: this is not necessary. The smallest element already stands at the very front, and nothing is smaller than the smallest one. So the walk always ends there at the latest. This is true, as long as `compare` tells the truth. If it contradicts itself, it can say "smaller" even there. Then `qsort` went on in front of the array. It took the memory there for further elements, and moved it one place to the back as well. But this memory belonged to something else.
 
-Whose fault was it? The makers of glibc said: the program's. The standard demands a comparison function without contradictions, and promises nothing for others. They are right. But shortly before the report, they had also changed `qsort`, so that it now stops at the beginning of the array in any case.
+That is why the program crashed. And it can be worse than a crash: an attacker who chooses the numbers skilfully may change important data of the program. As an example of a dangerous comparison function, the report names `return a - b`, the one from the beginning of this chapter. Qualys published the report in January 2024. All versions of glibc from 1992 up to this time were affected.
+
+Whose fault was it? The makers of glibc said: the program's. The standard demands a comparison function without contradictions, and promises nothing for others. They are right. But shortly before the report, they had also changed `qsort` for the next version of glibc, so that it stops at the beginning of the array in any case.
 
 The lesson is for you as the *caller*: a wrong answer in a comparison function can not only give a wrong order. It can destroy memory, far away from the line with the mistake.
 :::

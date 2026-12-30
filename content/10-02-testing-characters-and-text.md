@@ -194,7 +194,11 @@ This function read an address character by character. It kept the present charac
 
 The function copied the characters into an array. Before it stored a character, it checked whether there was still room. But if the variable was "empty", there was nothing to store, and so it left out this check.
 
-Now the mistake. The address came as an array of `char`, and on the usual computers, a `char` has a sign. So the byte 255 did not become 255 in the `int` variable, but -1. For the function, this meant "empty", although there was a real character. An attacker could write an address in which this byte appears again and again, mixed with backslashes. In this case, the function stored the backslashes, but never checked the room. So it wrote beyond the end of the array.
+Now the mistake. The address came as an array of `char`, and on the usual computers, a `char` has a sign. So the byte 255 did not become 255 in the `int` variable, but -1. For the function, this meant "empty", although there was a real character. So it left out the check.
+
+This alone would not have been so bad, because in this case nothing was stored. But a backslash was treated in a special way. In an address, it means: "take the next character as it is." So the function did not store a backslash at once. It remembered it, and stored it only in the next step, in another place in the code. At this place, there was no check, because its authors believed that the normal check had already been made. If the character after the backslash was the byte 255, this was not true.
+
+So an attacker wrote an address with many pairs of backslash and byte 255. For each pair, the function stored a backslash without checking the room. In the end, it wrote far beyond the end of the array.
 
 You know from [Strings](05-05-strings.md) what this can lead to: the attacker can run their own commands on the server. Here, it was enough to send an e-mail. Nobody on the server had to open it.
 

@@ -210,13 +210,13 @@ A tool that is read by other programs, a server, or a device: no `setlocale` at 
 :::
 
 ::: bug-story The missing dot on the i
-PHP is a language in which many websites are written. In PHP, you can give names to the parts of your program. For some of these names, capital and small letters make no difference: `InfoOracle` and `infooracle` mean the same part. PHP does this with a simple trick. It turns every name into small letters, both when it stores the name and when it looks for it. Then both are always equal.
+PHP is a language in which many websites are written. In PHP, as in C, you give names to things in your program, for example to functions. But for many of these names, capital and small letters make no difference: `InfoOracle` and `infooracle` mean the same thing. PHP does this with a simple trick. It turns every name into small letters, both when it stores the name and when it looks for it. So the stored name and the wanted name are always written in the same way. PHP is a C program itself, and for the small letters, it used `tolower`, which follows `setlocale`.
 
-In July 2002, somebody reported a strange fault. Their website could be shown in several languages. In English, Spanish, French and Greek, everything worked. As soon as they switched it to Turkish, it stopped with an error: the part `InfoOracle` did not exist. But it did.
+In July 2002, somebody reported a strange fault. Their website could be shown in several languages. In English, Spanish, French and Greek, everything worked. As soon as they switched it to Turkish, it stopped with an error: there was nothing with the name `InfoOracle`. But there was.
 
 This is what had happened:
 
-1. When the website started, PHP read the source code of the website. In it, there was a part with the name `InfoOracle`. PHP stored the name in small letters: `infooracle`. At this time, the normal settings were still valid.
+1. When the website started, PHP read the source code of the website. In it, the name `InfoOracle` was defined. PHP stored it in small letters: `infooracle`. At this time, the normal settings were still valid.
 2. The website switched to Turkish, with `setlocale`.
 3. Now PHP looked for `InfoOracle`, and turned it into small letters again. But in Turkish, the small letter of `I` is not `i`. Turkish has two different letters: `I` and `ı` without a dot belong together, and so do `İ` and `i` with a dot.
 4. So this time, the `I` did not become an `i`. PHP looked for a name that began with a different character, and there was no such name in its list.

@@ -4,23 +4,23 @@ In January 2011, people found out that they could stop a web server by sending i
 
 `2.2250738585072011e-308`
 
-This is a very small number, 0.000...0002225, with 307 zeros between the point and the first 2. Otherwise, there is nothing special about it.
+This is a very small number, 0.000...0002225, with 307 zeros between the point and the first 2. You cannot see anything special about it.
 
 How can a number stop a server? Many websites are written in the language PHP. When you type something into a form on such a website, for example a price, the server first receives it as *text*. PHP then has to turn the text into a number. PHP itself is a large C program, and for this job, it had its own copy of a well-known C function: `strtod`. The name stands for "string to double".
 
-`strtod` works in steps. It first calculates a `double` that is nearly right. Then it compares this `double` with the number in the text, and corrects it a little. It repeats this until there is no better `double`.
+`strtod` works in steps. It first calculates a `double` that is nearly right. Then it calculates how far this `double` is away from the number in the text, and corrects it a little. It repeats this until there is no better `double`.
 
-On some computers with older 32-bit processors, this went wrong for exactly this number. These processors calculate with more digits than a `double` has room for. The additional digits are cut off only when the result is stored in memory. So this happened:
+On some computers with older 32-bit processors, this went wrong for exactly this number. A processor calculates in a few places of its own, the *registers*, and only afterwards stores the result in memory. In these older processors, a register had room for more digits than a `double`. So a result was more exact as long as it was in the register. When it was stored in memory as a `double`, the additional digits were rounded away. So this happened:
 
 1. The function corrected its result a little.
-2. The correction was so tiny that it was only in the additional digits. When the result was stored, it was rounded, and the correction was gone.
+2. For nearly all numbers, this correction is large enough to be seen in the `double`. But this number lies at a very special place: it is at the border below which a `double` can store fewer digits than usual. Here, the correction was so tiny that it was only in the additional digits. When the result was stored, it was rounded, and the correction was gone.
 3. The function compared again, saw the same difference as before, and went back to step 1.
 
 So it never finished. The program was in an endless loop, and kept the processor busy. Whoever sent the number a few times kept the whole server busy, and other visitors got no answer any more.
 
-The makers of PHP published a repaired version within a few days.
+The mistake was only in the copy that belonged to PHP. The makers of PHP published a repaired version within a few days.
 
-There are two lessons in this. Turning text into numbers is so hard that even experts made a mistake that nobody noticed for years. So do not write such a function yourself, and do not copy one into your program, where nobody repairs it any more. Use the one in the library of your system. And a text from outside can be *anything*, also something that nobody has ever tried. This chapter shows you all the functions for this job, what they accept without telling you, and how to check their results.
+There are two lessons in this. Turning text into numbers is so hard that even experts made a mistake that nobody noticed for years. So do not write such a function yourself, and do not copy one into your program, where nobody repairs it any more. Use the one in the library of your system. If a mistake is found in it, the next update repairs it. And a text from outside can be *anything*, also something that nobody has ever tried. This chapter shows you all the functions for this job, what they accept without telling you, and how to check their results.
 
 ::: goals
 - Choose the right function from the `strtol` family, and say why `atoi` is not one of them

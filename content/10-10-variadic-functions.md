@@ -352,7 +352,11 @@ reply(text);            /* what it was */
 reply("%s", text);      /* what it should have been */
 ```
 
-(The names are simplified here.) So the text of the user was used as the *format*. If somebody sent `hello`, this made no difference. But in June 2000, a program was published on the internet that sent a specially made text, with many `%` signs and `%n`. With it, it changed numbers in the memory of the server. In attacks of this kind, one usually changes a *return address*: the place at which the program goes on when a function is finished. The attacker lets it lead to commands of their own. WU-FTPD ran with the highest rights on the server, because it had to be able to log in every user. So the attacker's commands had these rights as well.
+(The names are simplified here.) So the text of the user was used as the *format*. If somebody sent `hello`, this made no difference. But in June 2000, a program was published on the internet that attacked such servers. It sent a specially made text to the server, with many `%` signs and with `%n`. The server used this text as a format, and so changed numbers in its own memory, in the way that you have just read.
+
+What can an attacker do with this? In attacks of this kind, the text also contains machine code, a small program of the attacker. When the server stores the text, this machine code is in its memory. Then the `%n` changes a *return address*. This is the place at which the server goes on when a function is finished. After the change, it is the place of the attacker's machine code. So the server itself runs the program of the attacker.
+
+WU-FTPD had the highest rights on its computer. It needed them because it had to open the files of many different users. So the attacker's program had these rights as well.
 
 According to CERT, a centre for computer security in the United States, the mistake had probably been in the program since 1993. The source code was public, so everybody could have seen it for seven years. But hardly anybody knew that such a line is dangerous. After these attacks, people searched for lines of this kind, and found them in many other programs.
 
