@@ -222,7 +222,7 @@ Heating on.
 
 It is 23 degrees, and the heating goes on. Without braces, an `if` controls **exactly one statement**. The second `printf` only looks as if it belonged to it. It always runs.
 
-GCC notices that the layout and the meaning do not fit together:
+GCC notices that the layout and the meaning do not fit together. "This `if` does not guard" means "this line does not depend on the `if`":
 
 ```output for=no-braces.c tool=compiler
 no-braces.c: In function ‘main’:
@@ -237,7 +237,7 @@ no-braces.c:9:9: note: ...this statement, but the latter is misleadingly indente
 This book therefore always writes the braces, even around a single statement. They cost two characters, and they take away a whole class of mistakes.
 
 ::: bug-story Two lines in a row
-You read about Apple's mistake of 2014 at the beginning of [the chapter on layout](02-02-comments-names-and-layout.md). Now you know enough C to understand it. In simplified form, the code looked like this:
+You read about Apple's mistake of 2014 at the beginning of [the chapter on layout](02-02-comments-names-and-layout.md). Now you know enough C to understand it. In simplified form, the code looked like this. (`skip_the_rest` stands for a real C statement that jumps to the end.)
 
 ```c
 if (something_went_wrong)
@@ -251,7 +251,17 @@ There were no braces. The first `skip_the_rest` belonged to the `if`. The second
 ::: in-firmware Two limits are better than one
 A real thermostat does not use the same temperature for switching on and off. Imagine the limit is 20, and it is almost exactly 20 degrees in the room. The measurement jumps between 19.9 and 20.1, and the heating would switch on and off every few seconds. That damages it.
 
-So there are two limits: on below 19, off above 21, and in between nothing changes. This is called *hysteresis*. In C, it is an `if` with an `else if` and *no* final `else`, on purpose. You will build it into your thermostat.
+So there are two limits: on below 19, off above 21, and in between nothing changes. This is called *hysteresis*. In C, a variable such as `heating_on` remembers the state, and an `if` changes it only at the two limits:
+
+```c
+if (temperature < 19) {
+    heating_on = true;
+} else if (temperature > 21) {
+    heating_on = false;
+}
+```
+
+There is no final `else`, on purpose. Between the limits, `heating_on` keeps its value. You will build this into your thermostat.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -277,7 +287,7 @@ Heating on.
 
 **What you see:** the heating is always on.
 
-**Why:** the `;` ends the `if`. It is an empty statement, and it is the only thing that depends on the condition. The block after it is an ordinary block that always runs. GCC warns you:
+**Why:** the `;` ends the `if`. A `;` on its own is a statement that does nothing, and here it is the only thing that depends on the condition. The block after it is an ordinary block that always runs. GCC warns you:
 
 ```output for=semicolon.c tool=compiler
 semicolon.c: In function ‘main’:
@@ -327,7 +337,7 @@ assign.c:7:9: warning: suggest parentheses around assignment used as truth value
       |         ^~~~~
 ```
 
-"Suggest parentheses" sounds as if you should add brackets. Do not. (They tell GCC that you did it on purpose, and then it is silent.)
+"Parentheses" are round brackets, and GCC suggests a second pair, `if ((alarm = 1))`. Do not follow it here. The second pair only tells GCC that you did it on purpose, and then the warning is gone, but not the mistake.
 
 **Fixed:** `if (alarm == 1) {`
 
@@ -370,7 +380,7 @@ Some shorter ones:
 
 - **`else (x > 5)`.** An `else` has no condition. You need `else if (x > 5)`.
 - **`if temperature < 20 {`.** The round brackets around the condition are required.
-- **`if (door_open == true)`.** It works for a `bool`, but `if (door_open)` says the same.
+- **`if (door_open == true)`.** This is not wrong for a `bool`, only longer than necessary. `if (door_open)` says the same.
 - **A forgotten closing brace.** GCC reports `expected declaration or statement at end of input`, at the end of the file. Good indentation shows you where it is missing.
 
 ::: wondering
@@ -382,27 +392,28 @@ Some shorter ones:
 :::
 
 ::: tip Test every way
-A program with an `if` has more than one path. One test is no longer enough. For `levels.c`, you need at least four values, one for each block, and also the values at the limits: 5, 20 and 26.
+A program with an `if` has more than one path. One test is no longer enough. For `levels.c`, test one value in each block, and the three limits as well. The values 4, 5, 20 and 26 do both jobs at once.
 :::
 
 ## What exactly is a statement? [Deeper]
 
-You have now met several kinds of statements. These are their names:
+You have now met several kinds of statements. These are the names that the standard gives them:
 
 | Kind | Example |
 |---|---|
-| declaration (strictly speaking, not a statement) | `int n = 5;` |
 | **expression statement** | `n = 7;` or `n++;` or `printf("Hi\n");` |
 | **compound statement**, the official name of a block | `{ n = 7; n++; }` |
 | **null statement** | `;` |
-| selection statement | `if (...) ...` |
-| jump statement | `return 0;` |
+| selection statement: it selects a way | `if (...) ...` |
+| jump statement: the program goes on in another place | `return 0;` |
+
+A declaration such as `int n = 5;` also ends with a semicolon, but the standard does not count it as a statement.
 
 An expression statement is any expression with a semicolon after it. The value of the expression is worked out and thrown away. For `n = 7;`, that does not matter, because the *effect* counts: `n` has changed. For `n + 1;`, there is no effect, and GCC warns.
 
 A compound statement counts as *one* statement, however many are in it. That is why the rule "an `if` controls exactly one statement" fits with blocks, too: with braces, the one statement is the block. Even an empty block, `{ }`, is allowed.
 
-A null statement does nothing. It is hardly ever useful, but it is the reason why a semicolon too many is usually no error. You will see one place for it in [the chapter on `for`](03-06-counting-with-for.md).
+A null statement is the lonely `;` from the first mistake above. It does nothing. Because it is a correct statement, GCC gives no error for a semicolon too many, only a warning at best. You will see one good use for it in [the chapter on `for`](03-06-counting-with-for.md).
 
 ## The dangling else [Deeper]
 

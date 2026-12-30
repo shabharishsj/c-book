@@ -74,12 +74,12 @@ Before finishing a chapter, check its text against its lines here and update the
 02-99 | reviewed | part project and mixed revision quiz
 
 ## Part 3: Control flow
-03-01 | todo | if
-03-01 | todo | else
-03-01 | todo | expression statements
-03-01 | todo | compound statements
-03-01 | todo | null statements
-03-01 | todo | dangling else
+03-01 | reviewed | if
+03-01 | reviewed | else
+03-01 | reviewed | expression statements
+03-01 | reviewed | compound statements
+03-01 | reviewed | null statements
+03-01 | reviewed | dangling else
 03-02 | todo | logical operators
 03-02 | todo | short-circuit evaluation
 03-02 | todo | conditional operator

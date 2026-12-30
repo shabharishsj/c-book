@@ -80,6 +80,11 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 03-02, Excel and 1900: learn.microsoft.com/office/troubleshoot/excel/wrongly-assumes-1900-is-leap-year
+- 03-03, number plate NULL, 2019: ioactive.com (how-a-null-license-plate-landed-one-hacker-in-ticket-hell),
+  schneier.com/blog/archives/2019/08/license_plate_n.html
+- 03-04 (planned), AT&T, 15 January 1990: users.csc.calpoly.edu/~jdalbey/SWE/Papers/att_collapse
+- 03-05 (planned), Zune, 31 December 2008: learn.microsoft.com/archive/blogs/asklar/hello-w0rld0
 - 02-99, Gimli Glider, July 1983: faa.gov/lessonslearned/transportairplane/accidents/CGAUN, en.wikipedia.org/wiki/Gimli_Glider
 - 02-05, Patriot battery, Dhahran 1991: gao.gov/assets/imtec-92-26.pdf
 - 02-06, DEL and paper tape: en.wikipedia.org/wiki/Delete_character, history.computer.org/pioneers/bemer.html
@@ -245,7 +250,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Project: unit converter with fixed values
 
 ### Part 3: Control flow
-- 03-01-making-decisions-with-if | Making decisions with if | todo
+- 03-01-making-decisions-with-if | Making decisions with if | reviewed
 - 03-02-combining-conditions | Combining conditions | todo
 - 03-03-reading-input-with-scanf | Reading input with scanf | todo
   - Note: Teach checked scanf with `if`; fgets + strtol wait until after pointers (06-13).
