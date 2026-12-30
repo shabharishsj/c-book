@@ -175,11 +175,11 @@ Now back to the surprise. Try to write one third as a decimal number: 0.3333... 
 
 The computer has the same problem with other numbers, because it works in binary. After the point, the places in binary are worth 1/2, 1/4, 1/8, 1/16 and so on. With these, some numbers can be written exactly:
 
-| Number | In binary | Because |
+| Ordinary number | Written in binary | Because |
 |---|---|---|
-| 0.5 | `0.1` | 1/2 |
-| 0.75 | `0.11` | 1/2 + 1/4 |
-| 0.1 | `0.000110011001100...` | it never ends |
+| one half, 0.5 | `0.1` | 1/2 |
+| three quarters, 0.75 | `0.11` | 1/2 + 1/4 |
+| one tenth, 0.1 | `0.000110011001100...` | it never ends |
 
 A `double` has 64 bits. When they are used up, the rest is cut away and rounded. So what is stored for 0.1 is not 0.1, but the nearest number that fits:
 
@@ -201,7 +201,11 @@ int main(void)
 0.75000000000000000000
 ```
 
-The difference is tiny. A `double` is right to about 15 decimal digits. That is enough to measure the distance from here to the Moon to less than the thickness of a hair. With `%.2f`, you do not see anything of it.
+The digits after the row of zeros are not random. They belong to the number that is really stored.
+
+This explains the program at the beginning. 0.1 and 0.2 are both stored a little too large. Their sum is rounded once more, to the nearest number that a `double` can hold, and that one begins with 0.30000000000000004.
+
+The difference is tiny. The stored value agrees with the number you wrote in about the first 15 digits. That is enough to measure the distance from here to the Moon to less than the thickness of a hair. With `%.2f`, you do not see anything of it.
 
 ::: mental-model A ruler
 Imagine a ruler with very fine marks. You can put a number only *on a mark*, never between two of them. 0.5 and 0.75 have a mark. 0.1 has none, so it is put on the nearest one. Every calculation ends on a mark again, and each time a tiny error may be added.
@@ -216,9 +220,9 @@ What does that mean for your programs? Three rules are enough for now:
 3. **Count in whole numbers whenever you can.** Money in cents, time in seconds or milliseconds. An `int` is always exact.
 
 ::: bug-story A clock that was a third of a second wrong
-On 25 February 1991, during the Gulf War, a Patriot battery in Dhahran in Saudi Arabia failed to stop an incoming missile. It hit a building where soldiers were living, and 28 people died.
+On 25 February 1991, during the Gulf War, a Patriot system in Dhahran in Saudi Arabia, which shoots down attacking missiles, failed to stop one. It hit a building where soldiers were living, and 28 people died.
 
-The system counted time in tenths of a second. To get seconds, it multiplied by 0.1, and that number was stored with only 24 bits. The error in one step was less than a millionth of a second. But the battery had been running for over 100 hours, and by then the error had
+The system counted time in tenths of a second. To get seconds, it multiplied by 0.1, and that number was stored with only 24 bits. The error in one step was less than a millionth of a second. But the system had been running for over 100 hours, and by then the error had
 grown to about a third of a second. In that time, a missile flies more than 500 metres. The system looked for it in the wrong place.
 
 A corrected version of the software arrived the day after. Small errors that are repeated millions of times are not small.
@@ -305,7 +309,7 @@ int main(void)
 Some shorter ones:
 
 - **`%d` for a `double`, or `%f` for an `int`.** GCC warns you. Choose the letter that fits the value, or use a cast.
-- **`%` with a `double`.** `7.5 % 2` is an error: `invalid operands to binary %`. The remainder exists only for whole numbers.
+- **`%` with a `double`.** `7.5 % 2` is an error: `invalid operands to binary %`. ("Binary" means here that the operator has two operands. It has nothing to do with zeros and ones.) The remainder exists only for whole numbers.
 - **A comma in place of the point.** `double x = 3,5;` gives a confusing message about `expected identifier`.
 - **Asking whether two `double`s are equal.** After a few calculations, they rarely are, not to the last bit. [Part 4](04-14-strange-floating-point-values.md) shows how to compare them.
 
@@ -396,14 +400,14 @@ int main(void)
 3
 ```
 
-Now move or add brackets, so that the third line prints 1.25 and the last one 3 *because of rounding*: use 2.75 + 0.5 in it, and no `+ 1`.
+Now make two changes. Remove one pair of brackets in the third line, so that it prints 1.25. And in the last line, use the rounding trick from this chapter to round 2.75, without the `+ 1`.
 
 ::: hint
 In the third line, the brackets make sure that the division comes first. That is too early.
 :::
 
 ::: hint
-In the last line, the cast must apply to the whole sum.
+In the last line, add 0.5 to 2.75. The cast must apply to the whole sum.
 :::
 
 ::: solution
@@ -554,7 +558,7 @@ Turn the kilograms into whole grams first. Then you know two operators that do t
 :::
 
 ::: hint
-2.5 kg are 2.5 * 1000 grams. Store that in an `int`, and use `/` and `%`.
+2.5 kg are 2.5 * 1000 grams. Round that when you store it in an `int`, just to be safe, and then use `/` and `%`.
 :::
 
 ::: solution
@@ -595,7 +599,8 @@ Use rounding, not cutting, when you turn the price into cents.
 :::
 
 ::: hint
-3001 cents: `/ 100` gives the part before the point, and `% 100` the part after it. The part after the point needs two digits, also when it is 1.
+3001 cents: `/ 100` gives the part before the point, and `% 100` the part after it. The part after the point needs two digits, also when it
+is 1. You know the flag for that from the clock in [the chapter on printf](02-03-printing-with-printf.md): `%02d`.
 :::
 
 ::: solution
@@ -644,7 +649,7 @@ Q: Why is `0.1 + 0.2` not exactly 0.3?
 - [ ] `printf` shows random digits at the end :: The digits are not random. They show the value that is really stored.
 why: In binary, 0.1 never ends, just as one third never ends in decimal.
 
-Q: `a` and `b` are `int` variables. How do you get their exact quotient, with the part after the point?
+Q: `a` and `b` are `int` variables. How do you divide them and keep the part after the point?
 - [ ] `(double)(a / b)` :: Here the `int` division happens first, and the rest is lost.
 - [x] `(double)a / b` :: Yes. The cast changes `a`, and so the division is done with `double`s.
 - [ ] `double a / b` :: A cast needs the round brackets around the type.
@@ -663,7 +668,7 @@ why: At least one side of the `/` has to be a `double` *before* the division.
 | To do this | Write this |
 |---|---|
 | a variable for measurements | `double width = 3.2;` |
-| an exact quotient of two `int`s | `(double)a / b` |
+| divide two `int`s and keep the part after the point | `(double)a / b` |
 | cut off the part after the point | `(int)x` |
 | round a positive number | `(int)(x + 0.5)` |
 | print with two digits after the point | `printf("%.2f\n", x);` |

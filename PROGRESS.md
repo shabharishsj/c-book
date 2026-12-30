@@ -210,7 +210,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 02-02-comments-names-and-layout | Comments, names and layout | reviewed
 - 02-03-printing-with-printf | Printing with printf | reviewed
 - 02-04-arithmetic | Arithmetic | reviewed
-- 02-05-numbers-with-a-decimal-point | Numbers with a decimal point | todo
+- 02-05-numbers-with-a-decimal-point | Numbers with a decimal point | reviewed
 - 02-06-characters | Characters | todo
 - 02-07-true-false-and-comparing | True, false and comparing | todo
 - 02-08-when-c-makes-no-promise | When C makes no promise | todo

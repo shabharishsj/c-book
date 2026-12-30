@@ -56,11 +56,11 @@ Before finishing a chapter, check its text against its lines here and update the
 02-04 | reviewed | compound assignment
 02-04 | reviewed | increment and decrement
 02-04 | reviewed | first look at precedence
-02-05 | todo | double
-02-05 | todo | floating literals
-02-05 | todo | mixing int and double
-02-05 | todo | first rounding surprise
-02-05 | todo | first look at casts
+02-05 | reviewed | double
+02-05 | reviewed | floating literals
+02-05 | reviewed | mixing int and double
+02-05 | reviewed | first rounding surprise
+02-05 | reviewed | first look at casts
 02-06 | todo | characters and ASCII
 02-06 | todo | char
 02-06 | todo | character constants
