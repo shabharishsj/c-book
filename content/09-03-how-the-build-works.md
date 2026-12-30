@@ -1,6 +1,6 @@
 # How the build works
 
-You type `gcc main.c square.c -o squares`, and after the blink of an eye, there is a program. With the option `-v`, GCC says what it has really done, in many long lines. (`grep` and `tr` pick out only the names of the programs here. You need not remember this command.) Here are the names of the programs that it has called:
+This program consists of two files. You type `gcc main.c square.c -o squares`, and after the blink of an eye, there is a finished program:
 
 ```c file=main.c with="square.c"
 #include <stdio.h>
@@ -31,6 +31,8 @@ int square(int x)
 1 4 9
 ```
 
+But what has really happened? With the option `-v`, GCC says which other programs it has called, in many long lines. Here, `grep` and `tr` pick out only the names of these programs. (You need not remember this command.)
+
 ```console
 $ gcc -std=c17 -v main.c square.c -o squares 2>&1 | grep -oE '(cc1|as|collect2) -' | tr -d ' -'
 cc1
@@ -40,7 +42,7 @@ as
 collect2
 ```
 
-Five calls of three different programs! `cc1` is the actual compiler, `as` the assembler, and `collect2` calls the linker, a program with the name `ld`. `gcc` itself translates nothing at all. It is only the boss, who passes on the work.
+Five calls of three different programs! `cc1` is the actual compiler, and it also contains the preprocessor. `as` is the assembler. Both were called twice, once for each `.c` file. At the end, `collect2` calls the linker, a program with the name `ld`. `gcc` itself translates nothing at all. It is only the boss, who passes on the work.
 
 In this chapter, you do the work of the boss by hand, step by step, and look at the file after each one.
 
@@ -68,12 +70,11 @@ The C library, ready-made -> The linker puts everything together: the program `s
 
 ## Step 1: the preprocessor [Core]
 
-The preprocessor works only with *text*. It knows nothing about C. It does everything that begins with `#`:
+The preprocessor works only with *text*. It knows nothing about C. It removes the comments, and it carries out all lines that begin with `#`:
 
 - `#include <stdio.h>`: put the text of this file here.
 - `#define LIMIT 3`: from now on, write `3` in place of `LIMIT`. Such a name is called a **macro**.
 - `#if` and its relatives: leave out this part, or not. (See [Conditional compilation](09-12-conditional-compilation.md).)
-- And it removes the comments.
 
 ```console continue
 $ gcc -std=c17 -E main.c -o main.i
@@ -97,13 +98,13 @@ int main(void)
 }
 ```
 
-From 15 lines, several hundred have become. Nearly all of them come from `stdio.h` and the files that it includes. At the end is your own code. `LIMIT` has disappeared, and there is a 3. The compiler will never find out that there was ever a name. (The lines with `#` and a number tell the compiler which file and which line this comes from, so that its messages name the right place.)
+(`wc -l` counts the lines, and `tail -n 13` shows the last 13.) From 15 lines, several hundred have become. Nearly all of them come from `stdio.h` and the files that it includes. At the end is your own code. `LIMIT` has disappeared, and there is a 3. The compiler will never find out that there was ever a name. (The lines with `#` and a number tell the compiler which file and which line this comes from, so that its messages name the right place.)
 
 If you ever do not understand a message in connection with `#define`, look into this file. There you see what the compiler really gets.
 
 ## Step 2: the compiler [Core]
 
-The compiler reads the `.i` file and writes assembly. You know its inner life from [the last](09-01-how-a-compiler-works.md) [two chapters](09-02-what-the-optimiser-may-do.md).
+The compiler takes the text that the preprocessor has made, and writes assembly. (If you give `gcc -S` a `.c` file, as here, it calls the preprocessor first.) You know its inner life from [the last](09-01-how-a-compiler-works.md) [two chapters](09-02-what-the-optimiser-may-do.md).
 
 ```console continue
 $ gcc -std=c17 -O1 -S -masm=intel -fno-asynchronous-unwind-tables square.c
@@ -132,11 +133,13 @@ main.o	square.o
 
 `square.o` was made from the assembly of the last step. For `main.o`, we have started from the `.c` file. That is allowed as well: `-c` means "do everything up to the object file, and then stop", no matter where you begin.
 
+(`file` says what kind of file something is. *ELF* is the format for programs and object files on Linux. The important word is *relocatable*: its parts have no fixed addresses yet.)
+
 There is real machine code in it, for your processor. But it cannot run yet. For one thing, it does not contain any `printf`. For another, there are gaps in it. In `main.o`, there is a call of `square`, but at which address? The assembler does not know it. So it puts in zeros, and writes a note: "Put in the address of `square` here."
 
 ## Step 4: the linker [Core]
 
-The linker gets all object files and libraries, and makes *one* program out of them. It has two jobs:
+The linker gets all object files, and makes *one* program out of them. It has two jobs:
 
 1. **Find a place for everything.** It puts the machine code of all files one behind the other, and then also the data. Now it is clear at which address each function lies.
 2. **Fill the gaps.** It goes through all the notes and puts in the right addresses.
@@ -149,7 +152,7 @@ $ file squares | cut -d, -f1-4
 squares: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked
 ```
 
-It says "dynamically linked": `printf` is *not* in your program. The linker has only written down that the C library is needed. It is found when the program starts. That is the job of the **loader**, and more about it comes in [Loading a program](09-05-loading-a-program.md).
+This file is an *executable*, so a finished program. And it says "dynamically linked". The C library with `printf` is a special case: it is *not* copied into your program. The linker looks into it, sees that there is a `printf`, and writes down in your program: "I need the C library." So this one gap stays open until the program is started. Then the **loader** brings the library into memory and fills in the address. More about it comes in [Loading a program](09-05-loading-a-program.md).
 
 ::: mental-model A magazine
 A magazine is created by several authors. Everybody writes an article by themselves, without having seen the others. In one of them is written: "for more, see the article about lighthouses on page ___". The author knows that there will be such an article, but not on which page.
@@ -174,10 +177,10 @@ why: One translation unit at a time.
 Why does the compiler not simply read everything at once? For three reasons:
 
 - **Time.** A large program has thousands of files. If you change one, only this one has to be translated again, and then everything is linked. This takes seconds in place of an hour.
-- **Libraries.** The authors of the C library have translated their files long ago. You only get the `.o` files (packed into an archive) and the header files.
+- **Libraries.** The authors of the C library have translated their files long ago. You need only the finished machine code and the header files, and not their source text.
 - **Languages.** The linker does not care where an object file comes from. So C, C++, assembly, Fortran and Rust can be in the same program.
 
-Try the first one:
+Try the first one. (The command with `sed` changes the file `square.c`: it replaces `x * x` by `x * x * x`. You can do the same in your editor.)
 
 ```console continue
 $ sed -i 's/x \* x;/x * x * x;/' square.c
@@ -193,7 +196,7 @@ $ ./squares
 
 Now you can put every message in the right place. This saves a lot of time, because you look for each kind in a different way.
 
-**1. The compiler complains.** (Here, `printf` only writes a small file with a mistake in it.) It names a file and a line of your source code:
+**1. The compiler complains.** (The first command here is the `printf` of the terminal. It only writes a small file with a mistake in it.) The message names a file and a line of your source code:
 
 ```console continue
 $ printf 'int main(void)\n{\n    return 5\n}\n' > broken.c
@@ -209,7 +212,7 @@ broken.c:3:13: error: expected ‘;’ before ‘}’ token
 
 Something is wrong in this one file. Look there.
 
-**2. The linker complains.** The message contains `ld`, names `.o` files, and speaks about names:
+**2. The linker complains.** The message contains `ld`, names `.o` files, and speaks about the names of functions. (A number such as `.text+0x1b` is a place in the machine code. You need not look at it.)
 
 ```console continue
 $ gcc main.o -o squares
@@ -230,19 +233,19 @@ bash: line 45: 167996 Floating point exception   ./crash
 exit status 136
 ```
 
-Compiler and linker were satisfied. The mistake depends on values. Now the debugger and the sanitizers are what you need.
+Compiler and linker were satisfied. The mistake depends on values: without any arguments, `argc` is 1, so the program divides by 0. (The message says "floating point" for historical reasons, also for whole numbers. And 136 is the exit status that the terminal shows for this kind of crash.) Now the debugger and the sanitizers are what you need.
 
 | The message contains | It comes from | Look for |
 |---|---|---|
 | `file.c:12:5: error:` | compiler | a mistake in this line or in front of it |
-| `No such file or directory` with `#include` | preprocessor | a wrong path or a missing package |
+| `No such file or directory` with `#include` | preprocessor | a spelling mistake in the name of the file, or a library that is not installed |
 | `undefined reference to` | linker | a missing `.c` or `.o` file, a missing library, or a spelling mistake |
 | `multiple definition of` | linker | the same function in two files |
-| `error while loading shared libraries` | loader | a library that is not installed |
+| `error while loading shared libraries` | loader | a library that the program needs, and that is not installed |
 | `Segmentation fault` | the running program | a wrong address |
 
 ::: in-firmware One more step
-For a chip, there is no loader and no operating system. So the linker needs a plan there that says: the program goes to address 0x08000000 in the flash memory, and the variables to 0x20000000 in the RAM. This plan is called a *linker script*. And after linking comes a fifth step: the finished file is copied into the chip through a cable. All the steps before it are exactly the ones you now know. See [Linker scripts](16-09-linker-scripts.md).
+On a small chip, there is no loader and no operating system. So the linker needs a plan there that says: the program goes to address 0x08000000, where the memory lies that keeps its content without power, and the variables to 0x20000000. This plan is called a *linker script*. And after linking comes a fifth step: the finished file is copied into the chip through a cable. All the steps before it are exactly the ones you now know. See [Linker scripts](16-09-linker-scripts.md).
 :::
 
 ## Mistakes everyone makes [Core]
@@ -274,9 +277,11 @@ $ gcc -std=c17 root.c -o root -lm && ./root
 3.000000
 ```
 
-**What you see:** "undefined reference to `cbrt`", although `#include <math.h>` is there.
+**What you see:** "undefined reference to `cbrt`" (this function calculates the cube root), although `#include <math.h>` is there.
 
-**Why:** the header file contains only the *prototype*. It satisfies the compiler. The machine code is in a separate library with the name `libm`, which one has to name: `-lm`. (`-l` and the name without `lib`. With a fixed number, `cbrt(27.0)`, GCC would calculate the result itself and need no library. That is why `argc` is in there.)
+**Why:** the header file contains only the *prototype*. It satisfies the compiler. The machine code is in a library. The normal C library, with `printf`, is always searched. But the mathematical functions are in a separate one with the name `libm`, and this one you have to name: `-lm`, so `-l` and the name without `lib`.
+
+(Why is `argc` in the program? With a fixed number, `cbrt(27.0)`, GCC would calculate the result itself and need no library.)
 
 **Fixed:** `gcc root.c -o root -lm`
 
@@ -285,9 +290,9 @@ $ gcc -std=c17 root.c -o root -lm && ./root
 
 Some shorter ones:
 
-- **`gcc main.h`.** Header files are not named in the command. They come in with `#include`.
-- **Forgetting to translate again.** You change `square.c`, but link the old `square.o`. Then your correction seems to have no effect. The tool `make` takes this worry away from you.
-- **`-lm` at the beginning of the command.** The order matters: libraries come *after* the files that need them.
+- **`gcc main.c main.h`.** Header files are not named in the command. They come in with `#include`. If you name one, GCC makes a strange file with the ending `.gch` out of it, which can cause confusion later.
+- **Forgetting to translate again.** You change `square.c`, but link the old `square.o`. Then your correction seems to have no effect. The tool `make`, in [Part 11](11-05-make-basics.md), notices which files have changed, and does it for you.
+- **`-lm` at the beginning of the command.** The linker goes through the command from left to right. When it comes to a library, it looks only for the names that are missing *at this moment*. So libraries come *after* the files that need them.
 - **`-o main.c`.** `-o` names the *result*. This overwrites your source text.
 
 ::: wondering
@@ -303,11 +308,11 @@ If something is strange, stop the chain where you suspect the problem. With macr
 :::
 
 ::: bug-story The perfect hiding place
-In 1983, Ken Thompson received the Turing Award, the most important prize in computer science, together with Dennis Ritchie, for Unix. In his speech, he told of a program that he was not proud of... or perhaps he was, a little.
+In 1983, Ken Thompson received the Turing Award, the most important prize in computer science, together with Dennis Ritchie, for Unix. In his speech, he wanted to show how far trust in a program can go. For that, he told of an experiment.
 
-He had changed the C compiler. If it recognised that it was just translating the program for logging in to Unix, it secretly built in a second password. Everybody could read the source text of the login program: it was clean. But anybody who read the source text of the *compiler* would have noticed the trick.
+He had changed the C compiler. If it recognised that it was just translating the program for logging in to Unix, it secretly built in a second password. Everybody could read the source text of the login program: it was clean. But anybody who read the source text of the *compiler* would have noticed this first trick.
 
-So came the second step. The compiler also recognised when it was translating *itself*, and built both tricks into the new compiler. After that, he deleted them from the source text. From now on, everything was clean, everywhere. And yet, every new compiler contained the trap, because it had been translated by the old one.
+So came the second trick. The C compiler is itself a C program, and each new version is translated by the old one. The changed compiler also recognised when it was translating *a compiler*, and then it built both tricks into the new one. After that, he deleted them from the source text. From now on, everything was clean, everywhere. And yet, every new compiler contained the trap, because it had been translated by the old one.
 
 His conclusion: you can trust a program only as much as the people who made it, and its tools as well. In 2023, he gave the original code to the programmer Russ Cox, who published it with explanations. It is surprisingly short.
 :::
@@ -357,8 +362,8 @@ The backslash at the end of the line glues the next line to the comment. And pha
 ## The exact rules [Expert]
 
 - A translation unit is a source file together with everything that was included, minus what was left out with `#if`.
-- The standard knows neither object files nor a linker as a program. It only says that references to external objects and functions are resolved in phase 8.
-- If something is used that is defined nowhere, or a public function or variable is defined twice, then the behaviour is undefined according to the standard. Nearly all linkers report it. But if two files contradict each other in the *type* of a function, normally nobody reports it.
+- The standard knows neither object files nor a linker as a program. It only says that in phase 8, the names that one file uses are connected with their definitions in others.
+- If something is used that is defined nowhere, or if two files define a function or variable with the same name (without `static`), then the behaviour is undefined according to the standard. Nearly all linkers report it. But if two files contradict each other in the *type* of a function, normally nobody reports it.
 - `gcc` decides by the file extension: `.c` is C before the preprocessor, `.i` after it, `.s` assembly, and `.S` assembly that still goes through the preprocessor.
 - `#include` with quotation marks searches first in the folder of the including file, and with angle brackets only in the folders of the system and those that one names with the option `-I`.
 
@@ -368,7 +373,7 @@ Save your answers in `my-work/09-03/`, and check them from there with
 `python3 ../../tools/try.py 09-03 1`.
 
 ::: exercise 1 Predict, then change
-What does this program print? Do the work of the preprocessor on paper: write down the line with `printf` as the compiler sees it.
+What does this program print? Do the work of the preprocessor on paper: write down the two lines with `area` and with `printf` as the compiler sees them. (Texts in quotes that stand next to each other are joined into one.)
 
 ```c file=ex1-start.c
 #include <stdio.h>
@@ -763,7 +768,7 @@ The special case `/*/` shows why such programs need careful tests: the star of t
 :::
 
 ::: challenge 5 A tiny preprocessor
-Write a program that handles two commands: `#define NAME text` and `#undef NAME`. In all other lines, it replaces each name that is defined with its text. A name consists of letters, digits and underscores, and does not begin with a digit. Only whole names count: `MAX` is not replaced in `MAXIMUM`. The text goes to the end of the line.
+Write a program that handles two commands: `#define NAME text`, and `#undef NAME`, which makes the name unknown again. These two kinds of lines are not printed. In all other lines, it replaces each name that is defined with its text. A name consists of letters, digits and underscores, and does not begin with a digit. Only whole names count: `MAX` is not replaced in `MAXIMUM`. The text goes to the end of the line.
 
 ```
 #define MAX 10
