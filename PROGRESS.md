@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Review 08-10 and 08-99** (drafted, both pass the check), then write 09-01.
+**Review 09-01** (drafted, passes the check), then write 09-02.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat (v5, 09-99) starts from the solution of 08-99. No warm-up; include true stories.
 
@@ -83,6 +83,10 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 09-05, the xz backdoor, 29 March 2024: openwall.com/lists/oss-security/2024/03/29/4, en.wikipedia.org/wiki/XZ_Utils_backdoor
+- 09-03, Reflections on Trusting Trust, 1983-84: research.swtch.com/nih, win.tue.nl/~aeb/linux/hh/thompson/trust.html
+- 09-02, GCC bug 8537, memset of a password removed, 2002: gcc.gnu.org/bugzilla/show_bug.cgi?id=8537, cwe.mitre.org/data/definitions/14.html
+- 09-01, Backus and FORTRAN, 1954-57: softwarepreservation.org/projects/FORTRAN/paper/p165-backus.pdf, ibm.com/history/fortran
 - 08-99, Brooks on flow charts and tables, The Mythical Man-Month, 1975: en.wikiquote.org/wiki/Fred_Brooks, web.eecs.umich.edu/~weimerw/2018-481/readings/mythical-man-month.pdf
 - 08-10, Bonwick's slab allocator, 1994 (read in the paper): www.rcs.uwaterloo.ca/papers/slab.pdf, sections 2, 3 and 6.3
 - 08-09, the kernel replaces zero-length and one-element arrays, 2020-23: github.com/KSPP/linux/issues/79, android-kvm.googlesource.com/linux/+/5224f79096170bf7b92cc8fe42a12f44b91e5f62
@@ -584,9 +588,9 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 08-07-bit-fields | Bit fields | reviewed
 - 08-08-hiding-the-details | Hiding the details | reviewed
 - 08-09-flexible-members-and-container-of | Flexible members and container of | reviewed
-- 08-10-memory-pools | Memory pools | todo
+- 08-10-memory-pools | Memory pools | reviewed
   - Note: Structs come before memory pools.
-- 08-99 Part 8 wrap-up - todo
+- 08-99 Part 8 wrap-up - reviewed
   - Project: thermostat v4: structs and enums
 
 ### Part 9: Larger programs and how they are built

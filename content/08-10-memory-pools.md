@@ -298,24 +298,26 @@ Two new conditions appear here, because the pool does not know the type:
 - **Size:** a block must be large enough for a pointer. For blocks of 4 bytes, it does not work on a PC.
 - **Alignment:** the memory must begin at a suitable address, and the block size must be a multiple of the alignment. `sizeof` of a structure always fulfils this, as you know from [Struct layout](08-06-struct-layout.md).
 
-The memory comes from outside: a `static` array as here, or a large piece from `malloc`. So the pool itself does not need to know where it comes from. (About the small print with the `unsigned char` array, see [Hiding the details](08-08-hiding-the-details.md). With memory from `malloc`, it is right without any doubt.)
+The memory comes from outside: a `static` array as here, or a large piece from `malloc`. So the pool itself does not need to know where it comes from.
+
+Is this right according to the standard? With memory from `malloc`: yes, without any doubt. With an array of `unsigned char`, it is the same grey area as in [Hiding the details](08-08-hiding-the-details.md): it is common, and compilers translate it as expected, but the standard does not promise it.
 
 ## Pool, malloc, or array? [Core]
 
-| | `malloc` | Pool | Fixed array |
+| | `malloc` | Pool | Fixed array, all places always in use |
 |---|---|---|---|
 | sizes | any | only one | only one |
-| duration | varies | always the same, a few steps | none |
+| time for fetching | varies | always the same, a few steps | nothing to fetch |
 | fragmentation | possible | none | none |
 | extra bytes per block | 8 to 16 | 0 | 0 |
 | maximum | open | fixed | fixed |
-| can a sanitizer find mistakes? | yes | not by itself | partly |
+| can a sanitizer find mistakes? | yes | not by itself | yes, an index that is too large |
 
 A pool is suitable if **many things of the same type come and go in any order**: messages, connections, nodes of a tree, bullets in a game. If they do not come and go, an array is enough. If you do not know how many or how large, `malloc` is the right thing.
 
 And then there is a relative of it, the *arena* from [How a heap works](07-06-how-a-heap-works.md): any sizes, but giving back only everything at once.
 
-Is a pool faster? Here is a measurement. Ten million times fetching and giving back, in a mix of 1000 pieces:
+Is a pool faster? Here is a measurement. Ten million times fetching and giving back, in a mix of 1000 pieces. (To keep the program short, the pool has no `pool_init`. The first loop with `pool_put` does the same thing.)
 
 ```c file=race.c varying-output timeout=60
 #include <stdio.h>
@@ -393,11 +395,11 @@ int main(void)
 ```
 
 ```output for=race.c
-malloc: 0.076 s
-pool:   0.072 s
+malloc: 0.068 s
+pool:   0.048 s
 ```
 
-(Translated without optimisation. `i * 7` stays below the limit of `int` here.) On my computer, the pool is ahead, but `malloc` is by no means slow. Divide by ten million: both need only a few nanoseconds per step. (With `-O2`, the lead of the pool grows to about seven times, because the compiler can see through its few lines completely.)
+(Translated without optimisation. `i * 7` stays below the limit of `int` here.) On my computer, the pool is ahead, but `malloc` is by no means slow. Divide by ten million: both need only a few nanoseconds per step. (With `-O2`, the option with which the compiler makes programs faster, the lead of the pool grows to about seven times, because the compiler can see through its few lines completely.)
 
 The reason why `malloc` keeps up so well is a compliment for pools. The `malloc` of Linux keeps short lists of blocks of equal size that have just been given back, and serves you from them. So here, a pool competes against something like a pool! Only when such a list is empty does the longer search from [How a heap works](07-06-how-a-heap-works.md) begin.
 
@@ -545,7 +547,7 @@ Some shorter ones:
 :::
 
 ::: bug-story Dead beef and bad coffee
-In 1994, Jeff Bonwick of the company Sun described a new memory allocator for the core of the operating system Solaris. He had noticed something: the kernel constantly fetches the same kinds of things, and often, setting them up costs more time than fetching the memory. So he gave each kind a store of its own, with blocks of equal size that stay half prepared after they have been given back. In one frequent case, the time fell from 33 to 5.7 millionths of a second.
+In 1994, Jeff Bonwick of the company Sun described a new memory allocator for the core of the operating system Solaris. He had noticed something: the kernel constantly fetches the same kinds of things, and often, filling them with their first values costs more time than fetching the memory. So he gave each kind a store of its own, with blocks of equal size. And parts that are always the same at the beginning are not deleted when a block is given back, and so need not be filled in again. In one frequent case, the time fell from 33 to 5.7 millionths of a second.
 
 He called the pieces of memory "slabs". The name stuck, he writes, because it was more distinctive than "object" or "cache". The idea spread to many other systems, and Linux, too, has a slab allocator today.
 
@@ -641,9 +643,9 @@ a fresh block contains a5
 all checks passed
 ```
 
-Three checks: does the block belong to this pool, is it already free, and has somebody written into it while it was free? The pattern has a second advantage: if you see the value `a5a5a5a5` in the debugger, you know at once that somebody is using memory that has been given back.
+Three checks: does the block belong to this pool, is it already free, and has somebody written into it while it was free? (The first eight bytes are not checked, because the pool itself keeps its `next` there.) The pattern has a second advantage: if you see the value `a5a5a5a5` in the debugger, you know at once that somebody is using memory that has been given back.
 
-AddressSanitizer can also be taught to recognise pools: with `ASAN_POISON_MEMORY_REGION` from `sanitizer/asan_interface.h`, you mark a free block as forbidden. After that, every access to it is reported, just as with `free`.
+AddressSanitizer can also be taught to recognise pools: with `ASAN_POISON_MEMORY_REGION` from `sanitizer/asan_interface.h`, you mark a free block as forbidden. After that, every access to it is reported, just as with `free`. `ASAN_UNPOISON_MEMORY_REGION` allows it again. The pool itself needs this too, before it reads the `next`.
 
 ## Handles with a number [Deeper]
 
@@ -728,7 +730,7 @@ Game engines work like this, because there, a rocket often still refers to a tar
 
 - Converting a pointer to a union into a pointer to one of its members, and back, is explicitly allowed in the standard.
 - Writing to `s->next` makes `next` the valid member of the union. The bytes of the message that lie under it are overwritten, and the rest has unspecified values.
-- With memory from `malloc`, each write access determines the type of the block anew (effective type). So a block may be a `struct free_block` at first and a `struct event` later. With a declared `unsigned char` array, this is not covered by the wording, but it is common and is supported by the usual compilers. If you want to be strict, use a union as in the second program.
+- With memory from `malloc`, each write access determines the type of the block anew (effective type). So a block may be a `struct free_block` at first and a `struct event` later. With a declared `unsigned char` array, this is not covered by the wording, but it is common and is supported by the usual compilers. If you want to be strict, use a union as in `pool.c`, or memory from `malloc`.
 - Comparing two pointers with `<` in order to find out whether a block belongs to a pool is undefined if they do not point into the same array. `==` is always allowed. That is why `belongs_to_pool` compares for equality.
 - `alignas(max_align_t)` is enough for all normal types. For types with a stricter alignment, name it explicitly.
 
@@ -905,7 +907,7 @@ Try to write it without looking at `pool.c`. Draw the list on paper: `first`, an
 :::
 
 ::: hint
-`pool_init` can simply set `first` to `NULL`, and then call `pool_put` for each place.
+`pool_init` can simply set `first` to `NULL`, and then call `pool_put` for each place. (Then `pool_put` must stand above it in the file.)
 :::
 
 ::: solution
@@ -1468,7 +1470,7 @@ why: A pool is good at one thing, and `malloc` is reasonable at everything.
 ::: summary
 - A pool contains a fixed number of equal blocks. Fetching and giving back always take equally long, and nothing gets fragmented.
 - The free blocks form a linked list, whose `next` lies in the free blocks themselves.
-- With a union of `next` and content, this is clean and without a cast that needs explaining.
+- With a union of `next` and content, this is clean: the address of the content is also that of the place.
 - A block must have room for a pointer and be aligned.
 - Pools do not check anything: giving back twice and using something after giving it back remain silent. Build in checks for testing.
 - Decide beforehand what happens if the pool is empty.

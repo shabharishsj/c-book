@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How a compiler works - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="09-01" data-slug="09-01-how-a-compiler-works">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 9: Larger programs and how they are built <i>/</i> <b>How a compiler works</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 09-01</p>
+<h1>How a compiler works</h1>
+<p>This function calculates a price in euros: four for each piece, and six for the delivery.</p>
+
+<figure class="code"><figcaption><span class="file">price.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> <span class="t-fn">price</span>(<span class="t-key">int</span> count)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">int</span> total = count * <span class="t-num">4</span> + <span class="t-num">2</span> * <span class="t-num">3</span>;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> total;
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+<p>And this is what the processor gets in the end:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O1 -S -masm=intel -fno-asynchronous-unwind-tables -o - price.c | grep -A3 &#x27;^price:&#x27;</kbd>
+price:
+	endbr64
+	lea	eax, 6[0+rdi*4]
+	ret</samp></pre></figure>
+<p>(The long option only switches off some additional lines for the debugger. <code class="whole">endbr64</code> is a protection against certain attacks and does no calculation.) Where is the multiplication by 4? Where is the variable <code class="whole">total</code>? Where are the 2 and the 3? One single instruction, <code class="whole">lea</code>, does everything, and a 6 stands there that you have never written.</p>
+<p>Somebody has <em>understood</em> your function, and then said it in a completely different way. In this chapter, you follow this one line through the whole compiler, and look at every stage.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what a compiler does, and how an interpreter differs from it</li>
+<li>Follow a line of C from the text to the machine instruction</li>
+<li>Recognise from a message which stage of the compiler has produced it</li>
+<li>Know which mistakes no compiler can find</li>
+</ul>
+</section>
+
+<h2 id="why-do-we-need-one">Why do we need one?</h2>
+<p>The processor understands only machine code, as you have seen in <a href="01-04-how-computers-run-programs.html">How computers run programs</a>: numbers that stand for tiny steps. For it, there are no variables, no types, no <code class="whole">for</code> and no functions with names. We, on the other hand, think in &quot;price&quot; and &quot;for each player&quot;.</p>
+<p>There are two ways to bridge this gap:</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th>Compiler</th>
+  <th>Interpreter</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>works like</td>
+  <td>translating a whole book, once</td>
+  <td>an interpreter beside a speaker, sentence by sentence</td>
+</tr>
+<tr>
+  <td>when</td>
+  <td>before the start</td>
+  <td>while the program runs</td>
+</tr>
+<tr>
+  <td>result</td>
+  <td>a program that runs by itself</td>
+  <td>no program. The interpreter must always be there.</td>
+</tr>
+<tr>
+  <td>speed</td>
+  <td>high</td>
+  <td>lower: every sentence is translated again each time</td>
+</tr>
+<tr>
+  <td>mistakes in line 90</td>
+  <td>reported before the start</td>
+  <td>often only when line 90 is reached</td>
+</tr>
+<tr>
+  <td>typical</td>
+  <td>C, C++, Rust</td>
+  <td>shell scripts, Python</td>
+</tr>
+</tbody>
+</table>
+<p>The border is not sharp. Python first translates into an intermediate code of its own, and then runs this. And the JavaScript in your browser is translated into machine code while it is running, as soon as a part is needed often. C is normally compiled. That is why the finished program needs neither GCC nor your source code any more.</p>
+
+<h2 id="the-stages">The stages</h2>
+
+<figure class="diagram flow" role="img" aria-label="The text of the program is cut into tokens. From them, the parser builds a tree. Then the types are checked. After that, it is turned into intermediate code, improved, and written out as assembly."><div aria-hidden="true"><div class="flow-row"><span class="node">text --&gt; tokens --&gt; tree --&gt; types checked --&gt; intermediate code --&gt; improved --&gt; assembly</span></div></div></figure>
+<p>(In front of it, the preprocessor does its work with <code class="whole">#include</code> and <code class="whole">#define</code>. And behind it come assembler and linker. All that is in <span class="soon" title="This chapter is not written yet">How the build works</span>.)</p>
+
+<h3 id="1-cutting-into-words-tokens"><ol>
+<li>Cutting into words: tokens</li>
+</ol></h3>
+<p>For the computer, your program is at first only one long row of characters. So the first stage, the <strong>lexer</strong>, cuts it into the smallest meaningful pieces, the <strong>tokens</strong>:</p>
+<p><code class="whole">int</code> <code class="whole">total</code> <code class="whole">=</code> <code class="whole">count</code> <code class="whole">*</code> <code class="whole">4</code> <code class="whole">+</code> <code class="whole">2</code> <code class="whole">*</code> <code class="whole">3</code> <code class="whole">;</code></p>
+<p>Eleven tokens. Each has a kind: keyword, name, number, operator, punctuation. Spaces and comments disappear here. That is why you can arrange your code as you like: <code class="whole">count*4</code> and <code class="whole">count  *  4</code> are the same three tokens.</p>
+<p>The lexer has one simple rule: <strong>take as many characters as possible.</strong> So <code class="whole">a+++b</code> becomes <code class="whole">a</code> <code class="whole">++</code> <code class="whole">+</code> <code class="whole">b</code>, and never <code class="whole">a</code> <code class="whole">+</code> <code class="whole">++</code> <code class="whole">b</code>.</p>
+
+<h3 id="2-finding-the-structure-the-tree"><ol start="2">
+<li>Finding the structure: the tree</li>
+</ol></h3>
+<p>Now comes the <strong>parser</strong>. It knows the grammar of C, and builds a tree from the row of tokens. Such a tree is called a <em>syntax tree</em>:</p>
+
+<figure class="diagram flow" role="img" aria-label="The syntax tree of count times 4 plus 2 times 3. At the top is the plus. On its left is a multiplication with count and 4, on its right a multiplication with 2 and 3."><div aria-hidden="true"><div class="flow-row"><span class="node">declare total --&gt; plus</span></div><div class="flow-row"><span class="node">plus --&gt; times (first)</span></div><div class="flow-row"><span class="node">plus --&gt; times (second)</span></div><div class="flow-row"><span class="node">times (first) --&gt; count</span></div><div class="flow-row"><span class="node">times (first) --&gt; 4</span></div><div class="flow-row"><span class="node">times (second) --&gt; 2</span></div><div class="flow-row"><span class="node">times (second) --&gt; 3</span></div></div></figure>
+<p>This is the moment in which &quot;multiplication before addition&quot; becomes reality. Nobody applies this rule later any more: it is built into the <em>form</em> of the tree. What is deeper down is calculated first. Round brackets do not appear in the tree either. They have done their job when it is built.</p>
+
+<h3 id="3-does-it-make-sense-types"><ol start="3">
+<li>Does it make sense? Types</li>
+</ol></h3>
+<p>A sentence can be correct grammatically and still be nonsense: &quot;The number is eating a cloud.&quot; So the next stage goes through the tree and asks: is each name declared? Do the types fit together? Where is a conversion necessary? Here, <code class="whole">const</code> is checked, and here, the compiler finds out that <code class="whole">count * 4</code> is a calculation with <code class="whole">int</code>.</p>
+<p>GCC can print what it knows after that:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -c -fdump-tree-original=/dev/stdout price.c</kbd>
+
+;; Function price (null)
+;; enabled by -tree-original
+
+
+{
+  int total = count * 4 + 6;
+
+    int total = count * 4 + 6;
+  return total;
+}</samp></pre></figure>
+<p>Look: <code class="whole">2 * 3</code> has already become <code class="whole">6</code>. Something that never changes can be calculated once by the compiler, and then nobody has to do it any more. This is called <strong>constant folding</strong>.</p>
+
+<h3 id="4-intermediate-code"><ol start="4">
+<li>Intermediate code</li>
+</ol></h3>
+<p>A tree is good for understanding, but not for optimising. So GCC writes it as a list of tiny steps, each with at most one operation. It calls this form GIMPLE:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -c -fdump-tree-gimple=/dev/stdout price.c</kbd>
+int price (int count)
+{
+  int D.2233;
+  int total;
+
+  _1 = count * 4;
+  total = _1 + 6;
+  D.2233 = total;
+  return D.2233;
+}</samp></pre></figure>
+<p>(Names such as <code class="whole">_1</code> and <code class="whole">D.2229</code> are auxiliary variables that GCC has invented. Their numbers do not matter.) It still looks a bit like C, but there is no complicated expression left.</p>
+<p>Why this detour, and not straight to machine code? Because of the numbers. GCC understands C, C++, Fortran, Ada and more, and writes code for dozens of processors. With a common language in the middle, everybody has to do only <em>their</em> half: C → middle, and middle → ARM. And everything that is improved in the middle is good for all of them.</p>
+
+<h3 id="5-improving"><ol start="5">
+<li>Improving</li>
+</ol></h3>
+<p>Now the optimiser goes to work, in more than two hundred steps, and each of them does one small thing: remove what nobody needs, pull calculations out of loops, insert small functions directly. What it may do and what not is the topic of <span class="soon" title="This chapter is not written yet">the next chapter</span>. Without the option <code class="whole">-O</code>, hardly any of this happens.</p>
+
+<h3 id="6-writing-assembly"><ol start="6">
+<li>Writing assembly</li>
+</ol></h3>
+<p>At last, the general steps become instructions of <em>your</em> processor. The compiler decides which value lies in which register, and which instruction is the best one. Here is once more our function, this time <em>without</em> optimisation:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O0 -S -masm=intel -fno-asynchronous-unwind-tables -o - price.c | grep -A11 &#x27;^price:&#x27;</kbd>
+price:
+	endbr64
+	push	rbp
+	mov	rbp, rsp
+	mov	DWORD PTR -20[rbp], edi
+	mov	eax, DWORD PTR -20[rbp]
+	sal	eax, 2
+	add	eax, 6
+	mov	DWORD PTR -4[rbp], eax
+	mov	eax, DWORD PTR -4[rbp]
+	pop	rbp
+	ret</samp></pre></figure>
+<p>You need not be able to read this. But compare it with the GIMPLE above: <code class="whole">sal eax, 2</code> shifts by two bits to the left, so times 4. <code class="whole">add eax, 6</code> is the <code class="whole">+ 6</code>. And the many <code class="whole">mov</code> fetch values from the stack and put them back, exactly as you wrote it, with a real variable <code class="whole">total</code> at the place <code class="whole">rbp-4</code>.</p>
+<p>With <code class="whole">-O1</code>, all this became <code class="whole">lea eax, 6[0+rdi*4]</code>. This instruction was actually made for calculating addresses, such as <code class="whole">&amp;a[i]</code>: a number times 4, plus a distance. The compiler has noticed that your price has the same form.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A translator of instructions for assembly</span></p><p>Imagine somebody who translates the instructions for a cupboard. They read letters and recognise words. From the words, they build sentences. They check whether the sentence makes sense (&quot;Screw the door into the glue&quot; cannot be right). Then they <em>forget the wording</em>, keep only the meaning, and write it down in the other language as a native speaker would say it. And if step 3 and step 7 can be done at once, they combine them.</p>
+<p><strong>Where this breaks down:</strong> a human translator asks back if the author has obviously made a mistake: &quot;Do you really mean 200 screws?&quot; A compiler translates it faithfully.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>In which stage does &quot;multiplication before addition&quot; take effect?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>When cutting into tokens</span><span class="fb" hidden>There, it is only decided what is one word.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>When the program runs</span><span class="fb" hidden>By then, only a row of instructions is left.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>When building the tree</span><span class="fb" hidden>Yes. The multiplication gets a place deeper in the tree.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Precedence is grammar. After the parser, there is only the form of the tree.</p></details></fieldset>
+
+<h2 id="where-the-messages-come-from">Where the messages come from</h2>
+<p>Each stage can find only what it understands. Whoever knows this reads messages differently. Three small programs with one mistake each:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">lexer-error.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">int</span> x = <span class="t-num">3</span> @ <span class="t-num">4</span>;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> x;
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>lexer-error.c: In function ‘main’:
+lexer-error.c:3:15: error: stray ‘@’ in program
+    3 |     int x = 3 @ 4;
+      |               ^
+[...]</samp></pre></figure></div></div></div>
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">parser-error.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">int</span> x = (<span class="t-num">3</span> + <span class="t-num">4</span>;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> x;
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>parser-error.c: In function ‘main’:
+parser-error.c:3:19: error: expected ‘)’ before ‘;’ token
+    3 |     int x = (3 + 4;
+      |             ~     ^
+      |                   )
+[...]</samp></pre></figure></div></div></div>
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">type-error.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">int</span> x = <span class="t-str">&quot;three&quot;</span> * <span class="t-num">2</span>;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> x;
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>type-error.c: In function ‘main’:
+type-error.c:3:21: error: invalid operands to binary * (have ‘char *’ and ‘int’)
+    3 |     int x = &quot;three&quot; * 2;
+      |             ~~~~~~~ ^
+      |             |
+      |             char *</samp></pre></figure></div></div></div>
+<table>
+<thead>
+<tr>
+  <th>Stage</th>
+  <th>It reports</th>
+  <th>Typical words in the message</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>lexer</td>
+  <td>a character or a word that does not exist</td>
+  <td>&quot;missing terminating&quot;, &quot;invalid suffix&quot;, &quot;stray&quot;</td>
+</tr>
+<tr>
+  <td>parser</td>
+  <td>a sentence that is not C</td>
+  <td>&quot;expected ... before ...&quot;</td>
+</tr>
+<tr>
+  <td>types</td>
+  <td>a sentence without meaning</td>
+  <td>&quot;undeclared&quot;, &quot;incompatible&quot;, &quot;invalid operands&quot;</td>
+</tr>
+<tr>
+  <td>improving</td>
+  <td>something strange on the way through the program</td>
+  <td>&quot;may be used uninitialized&quot;, &quot;used after free&quot;</td>
+</tr>
+</tbody>
+</table>
+<p>There are two practical rules in this:</p>
+<p><strong>The parser reports the place where it stopped understanding, and not the place of the mistake.</strong> If a semicolon is missing, it notices this only at the next token. So look in front of the place.</p>
+<p><strong>Always repair the <em>first</em> error, and then translate again.</strong> After a mistake, the parser tries to find its way back into the text, and sometimes guesses wrong. Many of the following messages are only consequences.</p>
+<p>And why are there <em>warnings</em>? An <strong>error</strong> means: &quot;this is not C, I cannot translate it.&quot; A <strong>warning</strong> means: &quot;this is C, I <em>can</em> translate it, but I do not believe that you mean it.&quot; <code class="whole">if (x = 5)</code> is allowed. It is just nearly always a mistake.</p>
+<p>Some warnings come from the last row of the table. For them, GCC has to follow the way of the values through the program, and it does this thoroughly only with optimisation. So it is worthwhile to translate your program with <code class="whole">-O2</code> once in a while, only to see new warnings.</p>
+
+<h2 id="what-no-compiler-can-find">What no compiler can find</h2>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">average.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> ada = <span class="t-num">7</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> bob = <span class="t-num">8</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> average = ada + bob / <span class="t-num">2</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;average: %d\n&quot;</span>, average);
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic average.c -o average</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic average.c -o average">Copy</button></div><div class="cmd"><code>./average</code><button type="button" class="copy" data-copy="./average">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>average: 11</samp></pre></figure></div></div></div>
+<p>No error, no warning. For the compiler, <code class="whole">ada + bob / 2</code> is a perfectly good sentence. That it is not an average, it cannot know: you have never told it what <code class="whole">average</code> <em>means</em>. For it, this is only a name.</p>
+<p>A compiler cannot find:</p>
+<ul>
+<li><strong>Mistakes in thinking.</strong> It checks whether what you have written is allowed, and not whether it is what you wanted.</li>
+<li><strong>Mistakes that depend on values.</strong> <code class="whole">a[i]</code> is right for <code class="whole">i = 3</code> and wrong for <code class="whole">i = 30</code>. If <code class="whole">i</code> comes from the keyboard, nobody can know this beforehand.</li>
+<li><strong>Everything in general, even in principle.</strong> Alan Turing proved in 1936 that there can be no method that says for <em>every</em> program whether it will ever come to an end. So a compiler must either overlook some mistakes, or sometimes warn although everything is right. GCC does a bit of both.</li>
+</ul>
+<p>Therefore, you need the other tools as well: <code class="whole">assert</code>, tests, sanitizers, Valgrind. They look at the <em>running</em> program. The compiler is the first net, and not the last one.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Two compilers in one</span></p><p>The compiler for a microcontroller is mostly the same GCC. It runs on your PC, but its last stage writes instructions for a <em>different</em> processor, for example an ARM Cortex-M. This is called a <em>cross compiler</em>. All the stages in front of it are identical. That is why the messages, the warnings and the optimisation are the same as the ones you already know. You will install one in <span class="soon" title="This chapter is not written yet">Part 16</span>.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Repairing the line that is named</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">wrong-line.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> apples = <span class="t-num">3</span>
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> pears = <span class="t-num">4</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, apples + pears);
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">}
+</span></code></pre></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>wrong-line.c: In function ‘main’:
+wrong-line.c:6:5: error: expected ‘,’ or ‘;’ before ‘int’
+    6 |     int pears = 4;
+      |     ^~~
+wrong-line.c:8:29: error: ‘pears’ undeclared (first use in this function)
+    8 |     printf(&quot;%d\n&quot;, apples + pears);
+      |                             ^~~~~
+wrong-line.c:8:29: note: each undeclared identifier is reported only once for each function it appears in</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> two errors. But the mistake is only one missing character at the end of line 5.</p>
+<p><strong>Why:</strong> after <code class="whole">3</code>, the parser finds the word <code class="whole">int</code>. Only there does it notice that something is missing. And because it has dropped the rest of the line while looking for its way back, it does not know <code class="whole">pears</code>.</p>
+<p><strong>Fixed:</strong> a semicolon behind the 3. Both errors are gone.</p>
+<p><strong>How to avoid it:</strong> begin at the top, and look <em>in front of</em> the place. Then translate again, before you think about the second message.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">&quot;It compiles, so it is right&quot;</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">compiles.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">days_in</span>(<span class="t-key">int</span> year)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">if</span> (year % <span class="t-num">4</span> == <span class="t-num">0</span> || year % <span class="t-num">100</span> != <span class="t-num">0</span> || year % <span class="t-num">400</span> == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="6">        <span class="t-key">return</span> <span class="t-num">366</span>;
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-num">365</span>;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, <span class="t-fn">days_in</span>(<span class="t-num">2023</span>), <span class="t-fn">days_in</span>(<span class="t-num">2024</span>));
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic compiles.c -o compiles</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic compiles.c -o compiles">Copy</button></div><div class="cmd"><code>./compiles</code><button type="button" class="copy" data-copy="./compiles">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>366 366</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> no warning at all, but 2023 was not a leap year.</p>
+<p><strong>Why:</strong> <code class="whole">||</code> in place of <code class="whole">&amp;&amp;</code>. Both are good C.</p>
+<p><strong>Fixed:</strong> <code>(year % 4 == 0 &amp;&amp; year % 100 != 0) || year % 400 == 0</code></p>
+<p><strong>How to avoid it:</strong> a successful translation only says: &quot;this is C&quot;. For everything else, you need a test with values whose result you know.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>Ignoring warnings because the program runs.</strong> Each one is a place at which somebody who has read very much C raises an eyebrow. Have zero of them. Then you notice every new one.</li>
+<li><strong>Reading only the last message.</strong> With many errors, the first one is at the top. <code class="whole">gcc ... 2&gt;&amp;1 | head</code> shows only the beginning.</li>
+<li><strong><code class="whole">a+++b</code> and similar puzzles.</strong> The lexer decides, and it does not guess what you mean. Separate the parts with spaces: <code class="whole">a++ + b</code>.</li>
+<li><strong>Blaming the compiler.</strong> Bugs in compilers exist, but they are rare. As long as the sanitizers find something, it is your program.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Is GCC written in C itself?</strong> Yes, for a long time in C, and today in C++. So a compiler translates the next version of itself. How the first one came about is described in <a href="01-08-the-story-of-c.html">the story of C</a>.</p>
+<p><strong>Does every compiler have exactly these stages?</strong> All large ones have something similar. Clang calls its intermediate code LLVM IR. Small compilers leave out the middle.</p>
+<p><strong>How long does this all take?</strong> For a small file, some hundredths of a second. For large programs with thousands of files, minutes to hours. That is why one translates only what has changed. See <span class="soon" title="This chapter is not written yet">Part 11</span>.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Look at the assembly in the browser</span></p><p>On the website Compiler Explorer (godbolt.org), you write C on the left and see the assembly on the right, with matching colours for each line. It knows hundreds of compilers and processors. If you want to know whether two ways of writing something make any difference, the answer is there within five seconds. Mostly, it is: none.</p>
+</section>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">Six months</span></p><p>At the beginning of the 1950s, programs were written in machine code or something very near to it. In 1954, John Backus and a small team at IBM planned something that hardly anybody believed in: one would write down a <em>formula</em>, and a program would turn it into machine code that is as good as that of an experienced person. The language was called FORTRAN.</p>
+<p>They travelled round and told their customers about it. The listeners, Backus wrote later, were mostly sceptical. They had heard too many such promises. When would it be finished? In six months. And this, he admits with an exclamation mark, stayed the answer until it really was finished: in April 1957, more than two years later.</p>
+<p>But it was worth it. When the first translated pieces came out of the machine, the team sat over them at night and was astonished at its own creation. The compiler had rearranged calculations in a way that made the programs fast, and that they, as programmers, would not have thought of themselves.</p>
+<p>You have just experienced the same thing, with <code class="whole">lea</code>.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="the-lexer-the-parser-and-a-strange-c">The lexer, the parser and a strange C</h2><span class="tag">Deeper</span></summary><p>Normally, the stages are neatly separate. In C, there is a famous exception. What is this?</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">a * b;
+</span></code></pre></figure>
+<p>A multiplication whose result nobody uses? Or the declaration of a pointer <code class="whole">b</code> to the type <code class="whole">a</code>? It depends on whether <code class="whole">a</code> is a variable or was created with <code class="whole">typedef</code>. The grammar alone cannot decide this. So the parser has to look up in the list of known names while it is still building the tree. Among people who write compilers, this is known as the &quot;typedef problem&quot;. It is the reason why the names from <code class="whole">typedef</code> must be known <em>before</em> they are used.</p>
+<p>For similar reasons, C has the rule that everything must be declared before its use: the first compilers read the source text once from top to bottom, and had no memory left for a second round. The rule has remained to this day.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li>The standard does not describe any compiler. It only speaks of eight <em>translation phases</em>, and of what a program has to do. How an implementation does it is its business.</li>
+<li>It demands a <strong>diagnostic</strong> (a message) for every violation of a syntax rule or a constraint. Whether it is called an error or a warning is up to the implementation. After it, it may even translate the program. GCC does this with some old errors, unless you write <code class="whole">-pedantic-errors</code>.</li>
+<li>For undefined behaviour, <em>no</em> message is demanded.</li>
+<li>&quot;Take as many characters as possible&quot; is known as <em>maximal munch</em>. That is why <code class="whole">x = y/*p;</code> begins a comment and does not divide by <code class="whole">*p</code>.</li>
+<li>Constant expressions <em>must</em> be evaluated by the compiler where the standard demands them: array sizes, <code class="whole">case</code>, <code class="whole">_Static_assert</code>, start values of static variables. Everywhere else, it may.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/09-01/</code>, and check them from there with
+<code>python3 ../../tools/try.py 09-01 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>What does this program print? Cut the two calculations into tokens on paper first.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> a = <span class="t-num">5</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> b = <span class="t-num">2</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> c = a+++b;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> d = <span class="t-num">10</span> - <span class="t-num">4</span> - <span class="t-num">3</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d %d\n&quot;</span>, a, b, c, d);
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>6 2 7 3</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>. Change the line with <code class="whole">c</code> by inserting only spaces, so that <code class="whole">b</code> becomes 3 and <code class="whole">a</code> stays 5.</p>
+
+<details class="hint"><summary>Hint</summary><p>The lexer takes as many characters as possible: <code class="whole">++</code> first, then <code class="whole">+</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>What should <code class="whole">++</code> belong to? It must not touch the <code class="whole">a</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> a = <span class="t-num">5</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> b = <span class="t-num">2</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> c = a + ++b;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> d = <span class="t-num">10</span> - <span class="t-num">4</span> - <span class="t-num">3</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d %d\n&quot;</span>, a, b, c, d);
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5 3 8 3</samp></pre></figure></div></div></div>
+<p>And <code class="whole">10 - 4 - 3</code> is 3 and not 9, because the parser builds the tree from the left: <code class="whole">(10 - 4) - 3</code>.</p>
+</details><p>Save your program as <code>my-work/09-01/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-01 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-01 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-01#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the lexer</span></h3><p>This program cuts an expression into tokens. Complete <code class="whole">next_token</code>: it skips spaces, and copies the next token to <code class="whole">token</code>. A token is a number (several digits), a name (letters and digits, beginning with a letter), or a single other character. It returns the place behind the token, or <code class="whole">NULL</code> at the end of the text. Save it as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { LONGEST = <span class="t-num">32</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">next_token</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">char</span> token[LONGEST])
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">const</span> <span class="t-key">char</span> *text = <span class="t-str">&quot;total=count * 4+ (x2 -13);&quot;</span>;
+</span><span class="ln" data-n="16">    <span class="t-key">char</span> token[LONGEST] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">while</span> ((text = <span class="t-fn">next_token</span>(text, token)) != NULL) {
+</span><span class="ln" data-n="19">        <span class="t-fn">printf</span>(<span class="t-str">&quot;[%s] &quot;</span>, token);
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>The output should be:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">[total] [=] [count] [*] [4] [+] [(] [x2] [-] [13] [)] [;]
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>First the spaces: <code>while (isspace((unsigned char)*text)) text++;</code>. Then look at the first character and decide between three cases.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Names and numbers can be read by the same loop: as long as <code class="whole">isalnum</code> says yes, and there is room. For this exercise, <code class="whole">2x</code> may be one token.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { LONGEST = <span class="t-num">32</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">next_token</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">char</span> token[LONGEST])
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    size_t length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">while</span> (<span class="t-fn">isspace</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*text)) {
+</span><span class="ln" data-n="12">        text++;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (*text == <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="15">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (<span class="t-fn">isalnum</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*text)) {
+</span><span class="ln" data-n="18">        <span class="t-key">while</span> (<span class="t-fn">isalnum</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*text) &amp;&amp; length &lt; LONGEST - <span class="t-num">1</span>) {
+</span><span class="ln" data-n="19">            token[length] = *text;
+</span><span class="ln" data-n="20">            length++;
+</span><span class="ln" data-n="21">            text++;
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="24">        token[length] = *text;
+</span><span class="ln" data-n="25">        length++;
+</span><span class="ln" data-n="26">        text++;
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    token[length] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> text;
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-key">const</span> <span class="t-key">char</span> *text = <span class="t-str">&quot;total=count * 4+ (x2 -13);&quot;</span>;
+</span><span class="ln" data-n="35">    <span class="t-key">char</span> token[LONGEST] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-key">while</span> ((text = <span class="t-fn">next_token</span>(text, token)) != NULL) {
+</span><span class="ln" data-n="38">        <span class="t-fn">printf</span>(<span class="t-str">&quot;[%s] &quot;</span>, token);
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="42">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>[total] [=] [count] [*] [4] [+] [(] [x2] [-] [13] [)] [;]</samp></pre></figure></div></div></div>
+<p>A name that is too long would be cut into two tokens here. A real lexer remembers only where the token begins and how long it is.</p>
+</details><p>Save your program as <code>my-work/09-01/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-01 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-01 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-01#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair it, the first error first</span></h3><p>The program should print <code class="whole">area 12, border 14</code>. Translate it, repair only the <em>first</em> error, and translate it again. Write down after each step how many messages are left. There are four mistakes, and the compiler does not find the last one. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> box {
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> width;
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> height;
+</span><span class="ln" data-n="6">}
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">area</span>(<span class="t-key">const</span> <span class="t-key">struct</span> box *b)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> b-&gt;width * b-&gt;height;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">border</span>(<span class="t-key">const</span> <span class="t-key">struct</span> box *b)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">2</span> * b-&gt;width + b-&gt;height;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">struct</span> box b = {.width = <span class="t-num">4</span>, .height = <span class="t-num">3</span>);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;area %d, border %d\n&quot;</span>, <span class="t-fn">area</span>(&amp;b), <span class="t-fn">border</span>(b));
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>The message about the first mistake can be puzzling. What is missing in front of the place that it names?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For the last one, calculate the border of a box of 4 by 3 on paper. How does the parser understand <code class="whole">2 * b-&gt;width + b-&gt;height</code>?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> box {
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> width;
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> height;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">area</span>(<span class="t-key">const</span> <span class="t-key">struct</span> box *b)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> b-&gt;width * b-&gt;height;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">border</span>(<span class="t-key">const</span> <span class="t-key">struct</span> box *b)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">2</span> * (b-&gt;width + b-&gt;height);
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">struct</span> box b = {.width = <span class="t-num">4</span>, .height = <span class="t-num">3</span>};
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;area %d, border %d\n&quot;</span>, <span class="t-fn">area</span>(&amp;b), <span class="t-fn">border</span>(&amp;b));
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>area 12, border 14</samp></pre></figure></div></div></div>
+<p>One from the parser (the semicolon behind the structure), a second one from the parser (<code class="whole">)</code> in place of <code class="whole">}</code>), one from the type check (<code class="whole">b</code> in place of <code class="whole">&amp;b</code>), and one that only you can find.</p>
+</details><p>Save your program as <code>my-work/09-01/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-01 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-01 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-01#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a program <code class="whole">ex4.c</code> that calculates expressions made of whole numbers, <code class="whole">+</code>, <code class="whole">-</code>, <code class="whole">*</code> and round brackets, one per line, until the end of the input:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">2+3*4
+</span><span class="ln" data-n="2">14
+</span><span class="ln" data-n="3">(2+3)*4
+</span><span class="ln" data-n="4">20
+</span><span class="ln" data-n="5">10 - 4 - 3
+</span><span class="ln" data-n="6">3
+</span><span class="ln" data-n="7">2*(3
+</span><span class="ln" data-n="8">error
+</span></code></pre></figure>
+<p>(Every second line is typed.) A line has at most 200 characters. You may assume that the numbers are small.</p>
+<p>Write three functions that call each other, one for each level of the grammar:</p>
+<ul>
+<li><code class="whole">sum</code>: one or more <code class="whole">product</code>, with <code class="whole">+</code> or <code class="whole">-</code> between them</li>
+<li><code class="whole">product</code>: one or more <code class="whole">factor</code>, with <code class="whole">*</code> between them</li>
+<li><code class="whole">factor</code>: a number, or <code class="whole">(</code> <code class="whole">sum</code> <code class="whole">)</code></li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p>All three need to know where in the text they are, and whether an error has occurred. A structure helps: <code>struct reader { const char *at; bool ok; };</code>. Each function gets its address and returns the value.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">sum</code>: <code class="whole">long value = product(r);</code>, then, as long as a <code class="whole">+</code> or <code class="whole">-</code> follows, go on, call <code class="whole">product</code> and calculate. <code class="whole">factor</code> with a bracket: go on, <code class="whole">value = sum(r);</code>, and then a <code class="whole">)</code> must come. At the end, the whole line must have been used up.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> reader {
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">char</span> *at;
+</span><span class="ln" data-n="8">    <span class="t-key">bool</span> ok;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">sum</span>(<span class="t-key">struct</span> reader *r);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* Skips spaces and shows the next character. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">char</span> <span class="t-fn">peek</span>(<span class="t-key">struct</span> reader *r)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">while</span> (<span class="t-fn">isspace</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*r-&gt;at)) {
+</span><span class="ln" data-n="17">        r-&gt;at++;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> *r-&gt;at;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">factor</span>(<span class="t-key">struct</span> reader *r)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">char</span> c = <span class="t-fn">peek</span>(r);
+</span><span class="ln" data-n="25">    <span class="t-key">long</span> value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-key">if</span> (c == <span class="t-str">&#x27;(&#x27;</span>) {
+</span><span class="ln" data-n="28">        r-&gt;at++;
+</span><span class="ln" data-n="29">        value = <span class="t-fn">sum</span>(r);
+</span><span class="ln" data-n="30">        <span class="t-key">if</span> (<span class="t-fn">peek</span>(r) == <span class="t-str">&#x27;)&#x27;</span>) {
+</span><span class="ln" data-n="31">            r-&gt;at++;
+</span><span class="ln" data-n="32">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="33">            r-&gt;ok = <span class="t-key">false</span>;
+</span><span class="ln" data-n="34">        }
+</span><span class="ln" data-n="35">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">isdigit</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)c)) {
+</span><span class="ln" data-n="36">        <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">        value = <span class="t-fn">strtol</span>(r-&gt;at, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="39">        r-&gt;at = end;
+</span><span class="ln" data-n="40">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="41">        r-&gt;ok = <span class="t-key">false</span>;
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> value;
+</span><span class="ln" data-n="44">}
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">product</span>(<span class="t-key">struct</span> reader *r)
+</span><span class="ln" data-n="47">{
+</span><span class="ln" data-n="48">    <span class="t-key">long</span> value = <span class="t-fn">factor</span>(r);
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">    <span class="t-key">while</span> (r-&gt;ok &amp;&amp; <span class="t-fn">peek</span>(r) == <span class="t-str">&#x27;*&#x27;</span>) {
+</span><span class="ln" data-n="51">        r-&gt;at++;
+</span><span class="ln" data-n="52">        value *= <span class="t-fn">factor</span>(r);
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54">    <span class="t-key">return</span> value;
+</span><span class="ln" data-n="55">}
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">sum</span>(<span class="t-key">struct</span> reader *r)
+</span><span class="ln" data-n="58">{
+</span><span class="ln" data-n="59">    <span class="t-key">long</span> value = <span class="t-fn">product</span>(r);
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61">    <span class="t-key">while</span> (r-&gt;ok &amp;&amp; (<span class="t-fn">peek</span>(r) == <span class="t-str">&#x27;+&#x27;</span> || <span class="t-fn">peek</span>(r) == <span class="t-str">&#x27;-&#x27;</span>)) {
+</span><span class="ln" data-n="62">        <span class="t-key">char</span> operator = *r-&gt;at;
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64">        r-&gt;at++;
+</span><span class="ln" data-n="65">        <span class="t-key">if</span> (operator == <span class="t-str">&#x27;+&#x27;</span>) {
+</span><span class="ln" data-n="66">            value += <span class="t-fn">product</span>(r);
+</span><span class="ln" data-n="67">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="68">            value -= <span class="t-fn">product</span>(r);
+</span><span class="ln" data-n="69">        }
+</span><span class="ln" data-n="70">    }
+</span><span class="ln" data-n="71">    <span class="t-key">return</span> value;
+</span><span class="ln" data-n="72">}
+</span><span class="ln" data-n="73"> 
+</span><span class="ln" data-n="74"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="75">{
+</span><span class="ln" data-n="76">    <span class="t-key">char</span> line[<span class="t-num">202</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="77"> 
+</span><span class="ln" data-n="78">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="79">        <span class="t-key">struct</span> reader r = {.at = line, .ok = <span class="t-key">true</span>};
+</span><span class="ln" data-n="80">        <span class="t-key">long</span> value = <span class="t-fn">sum</span>(&amp;r);
+</span><span class="ln" data-n="81"> 
+</span><span class="ln" data-n="82">        <span class="t-key">if</span> (r.ok &amp;&amp; <span class="t-fn">peek</span>(&amp;r) == <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="83">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld\n&quot;</span>, value);
+</span><span class="ln" data-n="84">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="85">            <span class="t-fn">printf</span>(<span class="t-str">&quot;error\n&quot;</span>);
+</span><span class="ln" data-n="86">        }
+</span><span class="ln" data-n="87">    }
+</span><span class="ln" data-n="88">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="89">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2+3*4
+14
+(2+3)*4
+20
+10 - 4 - 3
+3
+2*(3
+error</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>7
+7
+1 2
+error
+
+error
+((1))
+1</samp></pre></figure></div></div></div>
+<p>This is a real parser, of the kind called <em>recursive descent</em>. The parser of GCC for C works on the same principle, only with a few hundred functions in place of three. The tree does not appear as data here: it is the tree of the function calls.</p>
+</details><p>Save your program as <code>my-work/09-01/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-01 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-01 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-01#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A tiny compiler</span></h3><p>Take your parser from exercise 4, and let it <em>translate</em> in place of calculating. The target is a very simple processor with a stack, which knows these instructions:</p>
+<table>
+<thead>
+<tr>
+  <th>Instruction</th>
+  <th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">push 5</code></td>
+  <td>puts a number onto the stack</td>
+</tr>
+<tr>
+  <td><code class="whole">add</code>, <code class="whole">sub</code>, <code class="whole">mul</code></td>
+  <td>takes the two topmost numbers, and puts the result back</td>
+</tr>
+</tbody>
+</table>
+<p>For the input <code class="whole">2+3*4</code>, the program prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">push 2
+</span><span class="ln" data-n="2">push 3
+</span><span class="ln" data-n="3">push 4
+</span><span class="ln" data-n="4">mul
+</span><span class="ln" data-n="5">add
+</span></code></pre></figure>
+<p>After that, build in constant folding: if you call the program with the argument <code class="whole">-O</code>, it calculates in the compiler, and prints only <code class="whole">push 14</code>.</p>
+<p>For a wrong input, it prints <em>only</em> <code class="whole">error</code>, and returns 1. So you must not print anything before you have read the whole line.</p>
+
+<details class="hint"><summary>Hint</summary><p>Collect the instructions in an array of structures: <code>struct instruction { enum operation operation; long value; };</code>. With 200 characters, there can be at most 200 instructions.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>In <code class="whole">product</code>, after the second <code class="whole">factor</code>: add <code class="whole">mul</code> to the list. For folding: if the last <em>two</em> instructions in the list are both <code class="whole">push</code>, replace them with one <code class="whole">push</code> of the result. This is a small function <code class="whole">emit</code>, through which everything goes.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { MAX = <span class="t-num">202</span> };
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> operation { PUSH, ADD, SUB, MUL };
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">struct</span> instruction {
+</span><span class="ln" data-n="11">    <span class="t-key">enum</span> operation operation;
+</span><span class="ln" data-n="12">    <span class="t-key">long</span> value;                 <span class="t-com">/* only for PUSH */</span>
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">struct</span> compiler {
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> <span class="t-key">char</span> *at;
+</span><span class="ln" data-n="17">    <span class="t-key">bool</span> ok;
+</span><span class="ln" data-n="18">    <span class="t-key">bool</span> folding;
+</span><span class="ln" data-n="19">    <span class="t-key">struct</span> instruction code[MAX];
+</span><span class="ln" data-n="20">    size_t count;
+</span><span class="ln" data-n="21">};
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">sum</span>(<span class="t-key">struct</span> compiler *c);
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">calculate</span>(<span class="t-key">enum</span> operation operation, <span class="t-key">long</span> a, <span class="t-key">long</span> b)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">switch</span> (operation) {
+</span><span class="ln" data-n="28">    <span class="t-key">case</span> ADD:
+</span><span class="ln" data-n="29">        <span class="t-key">return</span> a + b;
+</span><span class="ln" data-n="30">    <span class="t-key">case</span> SUB:
+</span><span class="ln" data-n="31">        <span class="t-key">return</span> a - b;
+</span><span class="ln" data-n="32">    <span class="t-key">case</span> MUL:
+</span><span class="ln" data-n="33">        <span class="t-key">return</span> a * b;
+</span><span class="ln" data-n="34">    <span class="t-key">case</span> PUSH:
+</span><span class="ln" data-n="35">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">emit</span>(<span class="t-key">struct</span> compiler *c, <span class="t-key">enum</span> operation operation, <span class="t-key">long</span> value)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    <span class="t-key">if</span> (c-&gt;folding &amp;&amp; operation != PUSH &amp;&amp; c-&gt;count &gt;= <span class="t-num">2</span>) {
+</span><span class="ln" data-n="43">        <span class="t-key">struct</span> instruction *a = &amp;c-&gt;code[c-&gt;count - <span class="t-num">2</span>];
+</span><span class="ln" data-n="44">        <span class="t-key">const</span> <span class="t-key">struct</span> instruction *b = &amp;c-&gt;code[c-&gt;count - <span class="t-num">1</span>];
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">        <span class="t-key">if</span> (a-&gt;operation == PUSH &amp;&amp; b-&gt;operation == PUSH) {
+</span><span class="ln" data-n="47">            a-&gt;value = <span class="t-fn">calculate</span>(operation, a-&gt;value, b-&gt;value);
+</span><span class="ln" data-n="48">            c-&gt;count--;
+</span><span class="ln" data-n="49">            <span class="t-key">return</span>;
+</span><span class="ln" data-n="50">        }
+</span><span class="ln" data-n="51">    }
+</span><span class="ln" data-n="52">    <span class="t-key">if</span> (c-&gt;count &lt; MAX) {
+</span><span class="ln" data-n="53">        c-&gt;code[c-&gt;count] = (<span class="t-key">struct</span> instruction){operation, value};
+</span><span class="ln" data-n="54">        c-&gt;count++;
+</span><span class="ln" data-n="55">    }
+</span><span class="ln" data-n="56">}
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58"><span class="t-key">static</span> <span class="t-key">char</span> <span class="t-fn">peek</span>(<span class="t-key">struct</span> compiler *c)
+</span><span class="ln" data-n="59">{
+</span><span class="ln" data-n="60">    <span class="t-key">while</span> (<span class="t-fn">isspace</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*c-&gt;at)) {
+</span><span class="ln" data-n="61">        c-&gt;at++;
+</span><span class="ln" data-n="62">    }
+</span><span class="ln" data-n="63">    <span class="t-key">return</span> *c-&gt;at;
+</span><span class="ln" data-n="64">}
+</span><span class="ln" data-n="65"> 
+</span><span class="ln" data-n="66"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">factor</span>(<span class="t-key">struct</span> compiler *c)
+</span><span class="ln" data-n="67">{
+</span><span class="ln" data-n="68">    <span class="t-key">char</span> next = <span class="t-fn">peek</span>(c);
+</span><span class="ln" data-n="69"> 
+</span><span class="ln" data-n="70">    <span class="t-key">if</span> (next == <span class="t-str">&#x27;(&#x27;</span>) {
+</span><span class="ln" data-n="71">        c-&gt;at++;
+</span><span class="ln" data-n="72">        <span class="t-fn">sum</span>(c);
+</span><span class="ln" data-n="73">        <span class="t-key">if</span> (<span class="t-fn">peek</span>(c) == <span class="t-str">&#x27;)&#x27;</span>) {
+</span><span class="ln" data-n="74">            c-&gt;at++;
+</span><span class="ln" data-n="75">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="76">            c-&gt;ok = <span class="t-key">false</span>;
+</span><span class="ln" data-n="77">        }
+</span><span class="ln" data-n="78">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">isdigit</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)next)) {
+</span><span class="ln" data-n="79">        <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="80"> 
+</span><span class="ln" data-n="81">        <span class="t-fn">emit</span>(c, PUSH, <span class="t-fn">strtol</span>(c-&gt;at, &amp;end, <span class="t-num">10</span>));
+</span><span class="ln" data-n="82">        c-&gt;at = end;
+</span><span class="ln" data-n="83">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="84">        c-&gt;ok = <span class="t-key">false</span>;
+</span><span class="ln" data-n="85">    }
+</span><span class="ln" data-n="86">}
+</span><span class="ln" data-n="87"> 
+</span><span class="ln" data-n="88"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">product</span>(<span class="t-key">struct</span> compiler *c)
+</span><span class="ln" data-n="89">{
+</span><span class="ln" data-n="90">    <span class="t-fn">factor</span>(c);
+</span><span class="ln" data-n="91">    <span class="t-key">while</span> (c-&gt;ok &amp;&amp; <span class="t-fn">peek</span>(c) == <span class="t-str">&#x27;*&#x27;</span>) {
+</span><span class="ln" data-n="92">        c-&gt;at++;
+</span><span class="ln" data-n="93">        <span class="t-fn">factor</span>(c);
+</span><span class="ln" data-n="94">        <span class="t-fn">emit</span>(c, MUL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="95">    }
+</span><span class="ln" data-n="96">}
+</span><span class="ln" data-n="97"> 
+</span><span class="ln" data-n="98"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">sum</span>(<span class="t-key">struct</span> compiler *c)
+</span><span class="ln" data-n="99">{
+</span><span class="ln" data-n="100">    <span class="t-fn">product</span>(c);
+</span><span class="ln" data-n="101">    <span class="t-key">while</span> (c-&gt;ok &amp;&amp; (<span class="t-fn">peek</span>(c) == <span class="t-str">&#x27;+&#x27;</span> || <span class="t-fn">peek</span>(c) == <span class="t-str">&#x27;-&#x27;</span>)) {
+</span><span class="ln" data-n="102">        <span class="t-key">enum</span> operation operation = *c-&gt;at == <span class="t-str">&#x27;+&#x27;</span> ? ADD : SUB;
+</span><span class="ln" data-n="103"> 
+</span><span class="ln" data-n="104">        c-&gt;at++;
+</span><span class="ln" data-n="105">        <span class="t-fn">product</span>(c);
+</span><span class="ln" data-n="106">        <span class="t-fn">emit</span>(c, operation, <span class="t-num">0</span>);
+</span><span class="ln" data-n="107">    }
+</span><span class="ln" data-n="108">}
+</span><span class="ln" data-n="109"> 
+</span><span class="ln" data-n="110"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="111">{
+</span><span class="ln" data-n="112">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> names[] = {
+</span><span class="ln" data-n="113">        [PUSH] = <span class="t-str">&quot;push&quot;</span>, [ADD] = <span class="t-str">&quot;add&quot;</span>, [SUB] = <span class="t-str">&quot;sub&quot;</span>, [MUL] = <span class="t-str">&quot;mul&quot;</span>
+</span><span class="ln" data-n="114">    };
+</span><span class="ln" data-n="115">    <span class="t-key">char</span> line[MAX] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="116">    <span class="t-key">struct</span> compiler c = {.at = line, .ok = <span class="t-key">true</span>};
+</span><span class="ln" data-n="117"> 
+</span><span class="ln" data-n="118">    c.folding = argc == <span class="t-num">2</span> &amp;&amp; <span class="t-fn">strcmp</span>(argv[<span class="t-num">1</span>], <span class="t-str">&quot;-O&quot;</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="119">    <span class="t-key">if</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) == NULL) {
+</span><span class="ln" data-n="120">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="121">    }
+</span><span class="ln" data-n="122">    <span class="t-fn">sum</span>(&amp;c);
+</span><span class="ln" data-n="123">    <span class="t-key">if</span> (!c.ok || <span class="t-fn">peek</span>(&amp;c) != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="124">        <span class="t-fn">printf</span>(<span class="t-str">&quot;error\n&quot;</span>);
+</span><span class="ln" data-n="125">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="126">    }
+</span><span class="ln" data-n="127">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; c.count; i++) {
+</span><span class="ln" data-n="128">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s&quot;</span>, names[c.code[i].operation]);
+</span><span class="ln" data-n="129">        <span class="t-key">if</span> (c.code[i].operation == PUSH) {
+</span><span class="ln" data-n="130">            <span class="t-fn">printf</span>(<span class="t-str">&quot; %ld&quot;</span>, c.code[i].value);
+</span><span class="ln" data-n="131">        }
+</span><span class="ln" data-n="132">        <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="133">    }
+</span><span class="ln" data-n="134">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="135">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2+3*4
+push 2
+push 3
+push 4
+mul
+add</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 -O)</span></figcaption><pre tabindex="0"><samp>2+3*4
+push 14</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>(1-2)*3
+push 1
+push 2
+sub
+push 3
+mul</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>2*(3
+error</samp></pre></figure></div></div></div>
+<p>A lexer, a parser, code and an optimisation: in about a hundred lines, you have written a complete compiler for a tiny language. You know the machine for its output, too: it is the calculator with a stack from <a href="08-05-unions.html">Unions</a>.</p>
+</details><p>Save your program as <code>my-work/09-01/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 09-01 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 09-01 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="09-01#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the difference between a compiler and an interpreter?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>A compiler translates everything before the start, and an interpreter works while the program is running</span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>A compiler is written in C, and an interpreter is not</span><span class="fb" hidden>Many interpreters are written in C.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>An interpreter finds more mistakes</span><span class="fb" hidden>Often, it finds them only when it reaches the line.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Translating a book, or interpreting a speech.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>&quot;expected ';' before 'int'&quot;: which stage has reported this?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The lexer</span><span class="fb" hidden>All the words were fine.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The parser</span><span class="fb" hidden>Yes. It knows which token may come next.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The type check</span><span class="fb" hidden>It has not even been reached.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>&quot;expected ... before ...&quot; is the language of the grammar.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is a warning?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>An error that is not so bad</span><span class="fb" hidden>With a warning, the program is translated. But the mistake behind it can be as bad as you like.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>A note that the program is allowed, but looks suspicious</span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>A message for experts</span><span class="fb" hidden>It is meant for everybody.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The compiler can translate it, but does not believe that you want it.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which of these mistakes can a compiler never find for certain?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>A missing bracket</span><span class="fb" hidden>The parser finds it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>A name that is not declared</span><span class="fb" hidden>The type check finds it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>An index that comes from the keyboard and is too large</span><span class="fb" hidden>Yes. Its value is known only while the program is running.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>What depends on the input can be checked only at run time.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A compiler translates the whole program before it starts. An interpreter works along while it runs.</li>
+<li>The stages: tokens, tree, types, intermediate code, improving, assembly.</li>
+<li>The lexer takes as many characters as possible. The parser decides about precedence with the form of the tree.</li>
+<li>Error: this is not C. Warning: this is C, but it looks wrong.</li>
+<li>Repair the first error first, and look in front of the place that is named.</li>
+<li>A program that compiles is allowed C. Whether it does the right thing, only you and your tests can say.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To see this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>assembly</td>
+  <td><code>gcc -S -masm=intel -o - file.c</code></td>
+</tr>
+<tr>
+  <td>after the type check</td>
+  <td><code>gcc -c -fdump-tree-original=/dev/stdout file.c</code></td>
+</tr>
+<tr>
+  <td>intermediate code</td>
+  <td><code>gcc -c -fdump-tree-gimple=/dev/stdout file.c</code></td>
+</tr>
+<tr>
+  <td>only the first messages</td>
+  <td><code class="whole">gcc ... 2&gt;&amp;1 | head</code></td>
+</tr>
+<tr>
+  <td>more warnings</td>
+  <td>also translate with <code class="whole">-O2</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>In this chapter, the optimiser has made one instruction out of your function. The variable was gone, and nobody asked you. How far may it go? May it leave out a whole loop? May it swap two lines? And why do some programs suddenly break with <code class="whole">-O2</code>, although they ran for years? In the next chapter, you get to know the contract behind it.</p>
+
+<label class="tick read"><input type="checkbox" data-read="09-01-how-a-compiler-works"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="08-99-wrap-up.html"><small>Previous</small>Part 8 wrap-up</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

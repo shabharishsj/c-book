@@ -323,10 +323,10 @@ Before finishing a chapter, check its text against its lines here and update the
 08-08 | reviewed | structs that point to their own type
 08-09 | reviewed | flexible array members
 08-09 | reviewed | container_of
-08-10 | todo | memory pools
-08-10 | todo | free lists
-08-10 | todo | pool vs malloc
-08-99 | todo | part project and mixed revision quiz
+08-10 | reviewed | memory pools
+08-10 | reviewed | free lists
+08-10 | reviewed | pool vs malloc
+08-99 | reviewed | part project and mixed revision quiz
 
 ## Part 9: Larger programs and how they are built
 09-01 | todo | why a compiler is needed
