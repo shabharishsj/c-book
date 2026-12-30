@@ -93,7 +93,7 @@ array, binary search), 10-08 (the router story), 10-10 (the `%n` attack), 10-05 
 - [x] 03-03-reading-input-with-scanf (1)
 - [x] 03-04-choosing-with-switch (1)
 - [x] 03-05-repeating-with-while (1)
-- [ ] 03-06-counting-with-for (1)
+- [x] 03-06-counting-with-for (1)
 - [ ] 03-07-nested-loops-break-continue (1)
 - [ ] 03-08-loops-you-can-trust (1)
 - [ ] 03-99-wrap-up (1)

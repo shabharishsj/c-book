@@ -1,15 +1,15 @@
 # Counting with for
 
-In 45 BC, Julius Caesar gave the Romans a new calendar. It had a simple rule: one extra day in every fourth year. Such a year is called a leap year. But soon the calendar ran wrong. The priests who looked after it put in the extra day in every *third* year.
+In 45 BC, Julius Caesar gave the Romans a new calendar. It had a simple rule: one extra day in every fourth year. Such a year is called a leap year. But soon the calendar no longer fitted the seasons. The priests who looked after it put in the extra day in every *third* year.
 
-According to an ancient writer, the reason was the way in which the Romans counted. When they counted from one thing to the next, they counted both ends: the first one *and* the last one. So "in the fourth year" meant this to them:
+According to an ancient writer, the reason was the way in which the Romans counted. When they counted from one thing to the next, they counted both ends: the first one *and* the last one. So "every fourth year" meant this to them:
 
 | Year | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|
 | What Caesar meant | leap year | | | | leap year |
 | How the priests counted | "one": leap year | "two" | "three" | "four": leap year | |
 
-From one leap year to the next, there were only three steps, not four. After 36 years, the priests had put in 12 extra days, and only 9 would have been right. So the next emperor, Augustus, had to leave out the extra day for several years, until the calendar was right again.
+With the leap year at "four", they began to count again: "one". So from one leap year to the next, there were only three steps, not four. After 36 years, the priests had put in 12 extra days, and only 9 would have been right. So the next emperor, Augustus, had to leave out the extra day for several years, until the calendar was right again.
 
 Counting is harder than it looks. In this chapter, you get a loop that is made for counting, and a method for getting the ends right, so that you do better than the priests.
 
@@ -110,7 +110,17 @@ Both run exactly `n` times. The first one counts like people, from 1 to n. The s
 
 **Do not mix the two.** `i = 0` with `<=` runs once too often, and `i = 1` with `<` once too few.
 
-For other start values with steps of 1, there is a formula: with `<=`, the number of iterations is *last - first + 1*. From 10 to 20, there are 11 numbers, not 10. That is the fence again: ten gaps, eleven posts. For steps of 5, count the gaps first: from 0 to 20, there are 20 / 5 = 4 gaps, and so 5 iterations.
+For all other loops, it is the fence again. Each value of the counter is a post, and each step is a gap. First find the first and the last value that the body really sees. Then count the gaps between them, and add 1:
+
+| Loop | First and last value | Gaps | Iterations |
+|---|---|---|---|
+| `for (int i = 10; i <= 20; i++)` | 10 and 20 | 10 | 11 |
+| `for (int i = 10; i < 20; i++)` | 10 and 19 | 9 | 10 |
+| `for (int i = 10; i <= 30; i += 5)` | 10 and 30 | 20 / 5 = 4 | 5 |
+| `for (int i = 0; i <= 22; i += 5)` | 0 and 20, because 25 is too large | 20 / 5 = 4 | 5 |
+| `for (int i = 5; i > 0; i--)` | 5 and 1 | 4 | 5 |
+
+If the step multiplies, as in `i *= 2`, there is no such formula. Write down the values and count them.
 
 ::: mental-model Seats in a row
 Think of the values of `i` as numbered seats. `i <= 5` means "up to and including seat 5". `i < 5` means "everything in front of seat 5".
@@ -307,11 +317,11 @@ semicolon.c:5:35: note: ...this statement, but the latter is misleadingly indent
       |                                   ^
 ```
 
-**Why:** the `;` is the body of the loop. The loop runs three times and does nothing. Then the block runs, once.
+**Why:** a `;` on its own is a statement that does nothing. Here, it is the body of the loop. So the loop runs three times and does nothing. The block after it no longer belongs to the loop. It is an ordinary group of statements, and it runs once.
 
 **Fixed:** `for (int i = 1; i <= 3; i++) {`
 
-**How to avoid it:** inside the round brackets, there are two semicolons. After them, there is none.
+**How to avoid it:** there are two semicolons inside the round brackets, and none after the closing one.
 :::
 
 ::: mistake Changing the counter in the body as well
@@ -339,7 +349,7 @@ int main(void)
 
 **Fixed:** leave out the `i++` in the body. If you want steps of two, write `i += 2` at the top.
 
-**How to avoid it:** in a `for` loop, only the first line changes the counter. Then a reader can trust that line.
+**How to avoid it:** in a `for` loop, only the head changes the counter. Then a reader who has read the head knows all its values.
 :::
 
 Some shorter ones:
@@ -347,12 +357,12 @@ Some shorter ones:
 - **Commas in place of semicolons**, `for (int i = 1, i <= 5, i++)`. GCC reports an error.
 - **`i + 1` as the step.** It calculates and stores nothing, so the loop never ends. You need `i++` or `i += 1`. GCC warns you.
 - **Using `i` after the loop.** If it was declared in the `for` line, it no longer exists there. GCC says `undeclared`.
-- **A `double` as the counter**, such as `for (double x = 0.0; x <= 1.0; x += 0.1)`. The small errors add up, and it is hard to say whether the last value is reached. Count with an `int`, and calculate `x = i / 10.0`.
+- **A `double` as the counter**, such as `for (double x = 0.0; x <= 1.0; x += 0.1)`. The small errors add up, and it is hard to say whether the last value is reached. Count with an `int`: `for (int i = 0; i <= 10; i++) { double x = i / 10.0; ... }`.
 
 ::: wondering
-**Why do programmers begin at 0?** It has to do with memory. The first element of a row is 0 steps away from the beginning. After Part 5, it will feel natural.
+**Why do programmers begin at 0?** It has to do with memory. If many values lie in a row in memory, the first one is 0 steps away from the beginning, and the second one is 1 step away. After Part 5, it will feel natural.
 
-**Can the loop end in the middle?** Yes, with `break`. It is in [the next chapter](03-07-nested-loops-break-continue.md).
+**Can the loop end in the middle?** Yes, with `break`, the same word as in a `switch`. It is in [the next chapter](03-07-nested-loops-break-continue.md).
 
 **May the limit be calculated?** Yes. In `i < a + b`, the sum is worked out again before each iteration. If nothing in it changes, compilers usually notice that and do it only once.
 :::
@@ -368,7 +378,7 @@ Nobody knows how much of the story is true, because it has been told in many ver
 :::
 
 ::: in-firmware Waiting by counting
-On a chip, you will see loops that only count and do nothing else, to wait for a short time. It is a poor way. The compiler may notice that the loop has no effect and remove it, and then there is no waiting at all. And with a faster clock, the time is wrong. For exact times, a chip has *timers*, which you will use in
+On a chip, you will see loops that only count and do nothing else, to wait for a short time. It is a poor way. The compiler may notice that the loop has no effect and remove it, and then there is no waiting at all. And if the same program runs on a faster chip, the time is too short. For exact times, a chip has *timers*, which you will use in
 [Part 17](17-03-timers.md).
 :::
 
@@ -379,7 +389,7 @@ All three parts are optional, but the two semicolons must stay. Without a condit
 - `for (;;)` is an endless loop, just like `while (true)`. You will see it often in firmware. Some people read it aloud as "for ever".
 - `for (; n > 0; n--)` uses a variable that already has a value.
 
-You can also use two counters. The start then declares both, with a comma between them, as you know it from [declaring several variables](02-01-variables-and-int.md). And the step may consist of two parts, `low++` and `high--`, also with a comma. The two semicolons stay in their places. This loop walks from both ends towards the middle:
+You can also use two counters. The start then declares both, with a comma between them, as you know it from [declaring several variables](02-01-variables-and-int.md). And the step may consist of two parts, `low++` and `high--`, also with a comma. The two semicolons stay in their places. The first loop in this program walks from both ends towards the middle. The second one leaves out the start, because `n` has its value already. It divides `n` by 10 until only one digit is left, and each division takes away one digit. So it counts the digits:
 
 ```c file=both-ends.c
 #include <stdio.h>
@@ -406,10 +416,11 @@ int main(void)
 4 digits
 ```
 
-Sometimes the head of the loop does all the work, and the body is empty. That is the one good use of the null statement. Put it on a line of its own, so that everybody sees that it is no accident:
+Sometimes the head of the loop does all the work, and the body is empty. That is the one good use of a `;` on its own, the null statement. Here, `n` is doubled until it is at least 1000, and after the loop, it is 1024. Put the `;` on a line of its own, so that everybody sees that it is no accident:
 
 ```c
-for (n = 1; n < limit; n *= 2)
+int n;
+for (n = 1; n < 1000; n *= 2)
     ;
 ```
 
@@ -419,7 +430,7 @@ for (n = 1; n < limit; n *= 2)
 
 In C, you may declare another variable with the same name in the body: `for (int i = 0; i < 3; i++) { int i = 7; ... }`. Inside the body, `i` then means the new variable, and the counter cannot be reached. In C++, it is an error. It is a bad idea in both languages.
 
-If the counter is an `int` and the limit is the largest possible `int`, `i <= limit` is always true, and `i++` overflows. If you really need that last value, test for it at the end of the body and leave the loop with `break`, which is the topic of the next chapter.
+If the counter is an `int` and the limit is the largest possible `int`, `i <= limit` is always true, and `i++` overflows. If you really need that last value, write `if (i == limit) { break; }` at the end of the body. Used like this, `break` leaves the loop, and it is the topic of the next chapter.
 
 ## Exercises [Core]
 
@@ -503,7 +514,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the times table
-The program reads a number and should print its times table from 1 to 10. Save it as `ex2.c`, and add the loop. The numbers stand in columns of 2, 2 and 3 places.
+The program reads a number and should print its times table from 1 to 10. Save it as `ex2.c`, and add the loop. In each line, the first two numbers take up 2 places each, and the result 3 places, as you see below.
 
 ```c file=ex2-starter.c starter input="7\n"
 #include <stdio.h>
@@ -642,7 +653,7 @@ You know the number of iterations before the loop begins. Which loop fits?
 :::
 
 ::: hint
-In the body: print the question with the number, read a `double` with a check, and add it to a total. After the loop, divide. What are the types in the division?
+In the body: print the question with the number, read a `double` with `%lf` and a check, and add it to a total. After the loop, divide. What are the types in the division?
 :::
 
 ::: solution
