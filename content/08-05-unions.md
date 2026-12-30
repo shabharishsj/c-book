@@ -74,9 +74,9 @@ Hell
 
 All three addresses are equal. If you write to one member, you change the bytes of the others as well. The number 1819043144 and the letters `Hell` are the same four bytes, read in two different ways. (On a computer that stores numbers the other way round, one would see `lleH`.)
 
-So at any time, only **one** member holds something sensible: the one written last. The others are not deleted. They are simply the same bytes seen through the wrong glasses.
+So at any time, only **one** member holds the value that you have stored: the one written last. The others are not deleted. They are simply the same bytes seen through different glasses. Reading them is allowed in C, but mostly, it gives you nonsense. It makes sense only if you *want* to look at the bytes. This comes at the end of the chapter. Until then, treat all other members as not valid.
 
-A union is described and used like a structure: with a tag, a dot, an arrow and designated initialisers. Without a name, `{5}` sets the *first* member.
+A union is described and used like a structure: with a tag, a dot, an arrow and designated initialisers. If you give a start value without the name of a member, as in `union value v = {5};`, it goes to the *first* one.
 
 What is it good for? If you have a thousand values, and each one is either a number *or* a text, then a structure with both wastes half of the memory. And there is a second advantage that is more important than the memory: the type says clearly that there is only *one* of them.
 
@@ -127,11 +127,13 @@ int main(void)
 12.00
 ```
 
-Read it from the inside out. A circle needs a radius. A rectangle needs a width and a height. The union `as` holds *either* the one *or* the other. And `kind` says which.
+There are three levels. On the outside is `struct shape`, with the members `kind` and `as`. `as` is a union with the members `circle` and `rect`. And each of these is a small structure without a tag, because its type is needed only here. So `s->as.rect.width` means: of the shape the union, of it the rectangle, of this the width. In the start values, `.as.circle = {...}` goes the same way.
+
+A circle needs a radius. A rectangle needs a width and a height. The union `as` holds *either* the one *or* the other. And `kind` says which.
 
 The rules for it are short, and there is no exception:
 
-1. **Set both together.** Whoever writes a member of the union sets `kind` in the same breath.
+1. **Set both together.** The safest way is to assign the whole structure at once: `s = (struct shape){.kind = ..., .as.rect = ...};`.
 2. **Look at `kind` before reading.** Always, and best with a `switch` without `default`.
 3. **Hide both behind functions** where possible, for example `struct shape make_circle(double radius)`. Then nobody can forget the first rule.
 
@@ -221,16 +223,18 @@ With this type, you have what many other languages have built in: a variable tha
 
 ## Structure, union, or something else? [Core]
 
-```flow alt="Does a thing always have all the values? Then a structure. If not: are the possibilities known and few? Then a tagged union. If other people should be able to add possibilities, function pointers are better."
+```flow alt="Does a thing always have all the values? Then a structure. If not: are the possibilities known and few? Then a tagged union. If other people should be able to add possibilities, a structure with function pointers is better."
 does it always have all of the values? -yes-> a structure
 does it always have all of the values? -no-> are all possibilities known? -yes-> a tagged union
 are all possibilities known? -no-> function pointers in a structure
 ```
 
+(The last case: if others are to add kinds of their own without changing your `switch`, each thing brings its own function `area` with it, as a [function pointer](06-08-function-pointers.md) in the structure. That is how libraries do it.)
+
 Do not take a union only to save a few bytes. If a program has five settings, a structure with one unused member is the simpler solution. A union pays off if there are *many* of them (messages in a queue, elements of a document), or if it describes the matter more exactly.
 
 ::: in-firmware Messages between parts of the program
-In firmware, events go through a queue: "button 3 was pressed", "the temperature is 21.5 degrees", "a packet with 12 bytes has arrived". All entries of the queue must have the same size, but each kind has different data. This is the perfect place for a tagged union: `struct event` with `type` and a `union`. On a chip with 20 KB of RAM, it makes a difference whether an entry takes 8 bytes or 40.
+In firmware, events go through a queue: "button 3 was pressed", "the temperature is 21.5 degrees", "a packet with 12 bytes has arrived". All entries of the queue must have the same size, but each kind has different data. This is the perfect place for a tagged union: `struct event` with `type` and a `union`. On a chip with 20 KB of RAM, it makes a difference whether an entry contains the data of *all* kinds or only those of one.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -331,7 +335,17 @@ Hello
 
 **Why:** the number was written over the pointer. The last copy of the address is gone, and the text can never be freed.
 
-**Fixed:** before assigning, free what the old value owns. Best in a function `value_clear`, which looks at the label.
+**Fixed:** before assigning, free what the old value owns. Best in a function of its own, which you call before every new assignment and at the end:
+
+```c part
+void value_clear(struct value *v)
+{
+    if (v->is_text) {
+        free(v->text);
+    }
+    *v = (struct value){.is_text = 0, .number = 0};
+}
+```
 
 **How to avoid it:** a union that sometimes owns something and sometimes does not needs a `clear` function from the first day on.
 :::
@@ -412,8 +426,8 @@ A *cast of the pointer*, on the other hand, `*(uint32_t *)&f`, violates [the str
 ## The exact rules [Expert]
 
 - The address of a union is also the address of each of its members. There can be unused bytes at the end so that the size matches the alignment. A union has the strictest alignment of all its members.
-- Reading a member that was not written last reinterprets the bytes (a footnote in C17 says so explicitly). If the new type is larger than the old one, the additional bytes are unspecified. And if the pattern is not a valid value of the new type (a trap representation), the behaviour is undefined. With whole numbers of fixed width, this cannot happen on normal computers.
-- **Common initial sequence:** if a union contains several structures that begin with the same members, then these common members may be read through each of them. In this way, `kind` can be put into each of the structures. But this holds only where the declaration of the union is visible.
+- Reading a member that was not written last reinterprets the bytes (a footnote in C17 says so explicitly). If the new type is larger than the old one, the additional bytes are unspecified. And some types do not use all bit patterns: a `bool` with the byte 7 in it is neither true nor false. Such a pattern is called a trap representation, and reading it is undefined. With whole numbers of fixed width, this cannot happen on normal computers.
+- **Common initial sequence:** if a union contains several structures that begin with the same members, then you may write such a common member in one structure and read it in another one. For example, if both `struct circle { int kind; double radius; }` and `struct rect { int kind; double width, height; }` are in the union `u`, then `u.rect.kind` is right even if the circle was stored. The compiler has to respect this only where it can see the declaration of the union.
 - If you assign to a member, the bytes that do not belong to it get unspecified values.
 - Without a designated initialiser, only the first member can be given a start value. In C17, `= {0}` sets the first member to 0. It is not guaranteed that a larger member is completely 0 then. C23 has introduced `= {}` for this.
 - Structures can also be anonymous. The names of the inner members must not collide with the outer ones.
@@ -708,7 +722,7 @@ The missing `break`, the forgotten label, and the error case that the `default` 
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that reads words until the end of the input (at most 15 letters each). Each word becomes a `struct value` that is either a `long` or a text: if the whole word is a number, a number. Store up to 10 values in an array. Then print one line per value, and at the end the sum of all numbers.
+Write a program `ex4.c` that reads words until the end of the input (at most 15 letters each). Each word becomes a `struct value` that is either a `long` or a text: if the whole word is a number, a number. Store them in an array, and stop reading after 10 values. Then print one line per value, and at the end the sum of all numbers.
 
 ```
 12 apples 30 -2 x7

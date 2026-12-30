@@ -356,6 +356,7 @@ Some shorter ones:
 
 - **`x & FLAG == 0`.** `==` binds more tightly than `&`. Write `(x & FLAG) == 0`. GCC warns with `-Wall`.
 - **`x |= ~FLAG`** in order to clear. This sets all *others*. Clearing is `&= ~`.
+- **A warning with `-Wconversion` when clearing.** Enum constants are of type `int`, so `~STYLE_BOLD` is a negative number. The result is right all the same. If the warning disturbs you, write `~(unsigned int)STYLE_BOLD`.
 - **`&&` in place of `&`.** `flags && FLAG` is true as soon as *any* flag is set.
 - **Moving constants around in the middle.** If the number has been stored in a file, then `LIGHT_GREEN` in the old file suddenly means something else. For stored values, write down the numbers explicitly.
 

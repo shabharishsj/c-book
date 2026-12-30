@@ -310,9 +310,9 @@ Before finishing a chapter, check its text against its lines here and update the
 08-04 | reviewed | enum
 08-04 | reviewed | enum flags
 08-04 | reviewed | enums with switch
-08-05 | todo | union
-08-05 | todo | tagged unions
-08-05 | todo | anonymous members
+08-05 | reviewed | union
+08-05 | reviewed | tagged unions
+08-05 | reviewed | anonymous members
 08-06 | todo | padding
 08-06 | todo | offsetof
 08-06 | todo | ordering members
