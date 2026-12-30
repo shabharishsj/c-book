@@ -184,8 +184,8 @@ overflow.c:8:5: warning: ‘__builtin_memcpy’ writing 12 bytes into a region o
 overflow.c:6:10: note: destination object ‘name’ of size 8
     6 |     char name[8] = &quot;&quot;;
       |          ^~~~</samp></pre></figure></div></div></div>
-<p>GCC sees it here, because it knows both lengths. If the text came from a user, it would be silent.</p>
-<p>There is a function <code class="whole">strncpy(to, from, n)</code>. Its name sounds like &quot;strcpy, but safe&quot;. <strong>It is not.</strong> Look at what it does with a text that is too long:</p>
+<p>GCC sees it here, because it knows both lengths. (It speaks of <code class="whole">memcpy</code>, a function of the next chapter, because it has replaced <code class="whole">strcpy</code> by it. For a text of known length, that is faster.) If the text came from a user, it would be silent.</p>
+<p>There is a function <code class="whole">strncpy(to, from, n)</code>. It writes exactly <code class="whole">n</code> characters into <code class="whole">to</code>: first those of <code class="whole">from</code>, and if they are fewer than <code class="whole">n</code>, zeros up to the end. So if the text is shorter than <code class="whole">n</code>, everything is fine. Its name sounds like &quot;strcpy, but safe&quot;. <strong>It is not.</strong> Look at what it does with a text that is too long:</p>
 
 <div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">strncpy.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
 </span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
@@ -202,8 +202,8 @@ overflow.c:6:10: note: destination object ‘name’ of size 8
 strncpy.c:8:5: warning: ‘strncpy’ output truncated copying 8 bytes from a string of length 11 [-Wstringop-truncation]
     8 |     strncpy(name, &quot;Christopher&quot;, sizeof name);
       |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~</samp></pre></figure></div></div></div>
-<p>The last byte is not 0 but 112, the letter <code class="whole">p</code>. <strong>There is no end mark.</strong> <code class="whole">name</code> is not a string any more, and the next <code class="whole">printf(&quot;%s&quot;, name)</code> would run beyond the end. With a text that is too <em>short</em>, on the other hand, it fills the whole rest with zeros, which costs time for large arrays.</p>
-<p><code class="whole">strncpy</code> was made for something else: for fields of a fixed width in files. For copying strings, use your <code class="whole">copy_text</code>, or <code class="whole">snprintf</code> from <span class="soon" title="This chapter is not written yet">the next but one chapter</span>, which always sets an end mark.</p>
+<p>The last byte is not 0 but 112, the letter <code class="whole">p</code>. <strong>There is no end mark.</strong> <code class="whole">name</code> is not a string any more, and the next <code class="whole">printf(&quot;%s&quot;, name)</code> would run beyond the end. And with a short text in a large array, filling up with zeros costs time.</p>
+<p><code class="whole">strncpy</code> was made for something else: for fields of a fixed width in files. For copying strings, use your <code class="whole">copy_text</code>, or later <code class="whole">snprintf</code>, which always sets an end mark. It comes in <span class="soon" title="This chapter is not written yet">the next but one chapter</span>.</p>
 
 <figure class="diagram flow" role="img" aria-label="A text should be copied. Do I know its length and have I checked that it fits? If yes, strcpy is fine. If not, use copy_text or snprintf, which know the size."><div aria-hidden="true"><div class="flow-row"><span class="node">copy a text</span><span class="arrow"><b>→</b></span><span class="node ask">have I checked that it fits?</span><span class="arrow"><i>yes</i><b>→</b></span><span class="node">strcpy</span></div><div class="flow-row"><span class="node ask">have I checked that it fits?</span><span class="arrow"><i>no</i><b>→</b></span><span class="node">copy_text or snprintf, with the size</span></div></div></figure>
 
@@ -219,14 +219,15 @@ strncpy.c:8:5: warning: ‘strncpy’ output truncated copying 8 bytes from a st
 </span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">char</span> *parts[] = {<span class="t-str">&quot;red&quot;</span>, <span class="t-str">&quot;green&quot;</span>, <span class="t-str">&quot;blue&quot;</span>};
 </span><span class="ln" data-n="8"> 
 </span><span class="ln" data-n="9">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
-</span><span class="ln" data-n="10">        <span class="t-key">if</span> (<span class="t-fn">strlen</span>(line) + <span class="t-fn">strlen</span>(parts[i]) + <span class="t-num">2</span> &lt; <span class="t-key">sizeof</span> line) {
-</span><span class="ln" data-n="11">            <span class="t-fn">strcat</span>(line, parts[i]);
-</span><span class="ln" data-n="12">            <span class="t-fn">strcat</span>(line, <span class="t-str">&quot;;&quot;</span>);
-</span><span class="ln" data-n="13">        }
-</span><span class="ln" data-n="14">    }
-</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, line);
-</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
-</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="10">        <span class="t-com">/* + 2: one for the ; and one for the end mark */</span>
+</span><span class="ln" data-n="11">        <span class="t-key">if</span> (<span class="t-fn">strlen</span>(line) + <span class="t-fn">strlen</span>(parts[i]) + <span class="t-num">2</span> &lt;= <span class="t-key">sizeof</span> line) {
+</span><span class="ln" data-n="12">            <span class="t-fn">strcat</span>(line, parts[i]);
+</span><span class="ln" data-n="13">            <span class="t-fn">strcat</span>(line, <span class="t-str">&quot;;&quot;</span>);
+</span><span class="ln" data-n="14">        }
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, line);
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
 </span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic append.c -o append</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic append.c -o append">Copy</button></div><div class="cmd"><code>./append</code><button type="button" class="copy" data-copy="./append">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>red;green;blue;</samp></pre></figure></div></div></div>
 <p>Now think of the story at the beginning. <em>In order to find the end, <code class="whole">strcat</code> must go through the whole text, each time.</em> With three words, nobody notices. If you build a text out of 100,000 parts, it goes through 1 part, then 2, then 3, and so on, up to 100,000. That is five billion steps in place of 100,000.</p>
 <p>The remedy: remember yourself where the end is.</p>
@@ -319,10 +320,10 @@ strncpy.c:8:5: warning: ‘strncpy’ output truncated copying 8 bytes from a st
 </span><span class="ln" data-n="22">}
 </span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ctype.c -o ctype</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ctype.c -o ctype">Copy</button></div><div class="cmd"><code>./ctype</code><button type="button" class="copy" data-copy="./ctype">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>ROOM 42, 3RD FLOOR!
 3 digits, 11 letters</samp></pre></figure></div></div></div>
-<p>Why the detour through <code class="whole">unsigned char</code>? These functions expect a number from 0 to 255, or <code class="whole">EOF</code>. A <code class="whole">char</code> can be negative, for example for a part of an <code class="whole">é</code>. Then the behaviour is undefined: many libraries look into a table with this number, and with -61, they look in front of it. So make it a habit: <strong>before each function from <code class="whole">ctype.h</code>, convert to <code class="whole">unsigned char</code>.</strong></p>
+<p>Why the detour through <code class="whole">unsigned char</code>? These functions expect a number from 0 to 255, or <code class="whole">EOF</code>. A <code class="whole">char</code> can be negative. The first byte of an <code class="whole">é</code>, for example, is stored as -61. Then the behaviour is undefined: many libraries use the number as an index into a table, and with -61, they look in front of its beginning. So make it a habit: <strong>before each function from <code class="whole">ctype.h</code>, convert to <code class="whole">unsigned char</code>.</strong></p>
 <p>The answer is 0 for &quot;no&quot; and <em>any other number</em> for &quot;yes&quot;. So never write <code class="whole">== 1</code> or <code class="whole">== true</code>.</p>
 
-<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Without the library</span></p><p>On a very small chip, one looks twice at what one uses. <code class="whole">strlen</code> and <code class="whole">strcmp</code> need only a few bytes. <code class="whole">isalpha</code> may bring along a table of 256 bytes. And commands that come in over a wire are sometimes not strings at all: they contain zeros, and end with a length or with a special byte. Then <code class="whole">strlen</code> gives a wrong answer, and one needs the functions of <span class="soon" title="This chapter is not written yet">the next chapter</span>.</p>
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Without the library</span></p><p>On a very small chip, one looks twice at what one uses. <code class="whole">strlen</code> and <code class="whole">strcmp</code> need only a few bytes. <code class="whole">isalpha</code> may bring along a table of 256 bytes. And commands that come in over a wire are sometimes not strings at all: they contain zeros, and end with a length or with a special byte. Then <code class="whole">strlen</code> gives a wrong answer, and one needs the functions of <a href="06-11-memory-functions.html">the next chapter</a>.</p>
 </section>
 
 <h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
@@ -377,7 +378,7 @@ strncpy.c:8:5: warning: ‘strncpy’ output truncated copying 8 bytes from a st
 
 <section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why are there functions in the library that are so dangerous?</strong> They come from the 1970s. Programs were small, input came from colleagues, and memory was expensive. Afterwards, too many programs used them to take them away.</p>
 <p><strong>Are they faster than mine?</strong> Very much so. <code class="whole">strlen</code> and <code class="whole">strcmp</code> look at 16 or 32 characters at once in modern libraries. So use them, once you know what they do.</p>
-<p><strong>Does <code class="whole">strcmp</code> sort words correctly?</strong> Only for English, and only if all letters have the same size. In German, <code class="whole">ä</code> belongs next to <code class="whole">a</code>, and in Swedish at the end. For that, there is <code class="whole">strcoll</code>, which follows the settings of the country. (<span class="soon" title="This chapter is not written yet">Part 10</span>)</p>
+<p><strong>Does <code class="whole">strcmp</code> sort words correctly?</strong> Only for English, and only if you do not mix capital and small letters. In German, <code class="whole">ä</code> belongs next to <code class="whole">a</code>, and in Swedish at the end. For that, there is <code class="whole">strcoll</code>, which follows the settings of the country. (<span class="soon" title="This chapter is not written yet">Part 10</span>)</p>
 </section>
 
 <section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Read the manual page</span></p><p>In the terminal, <code class="whole">man strchr</code> shows you the official description. Look for three things: what is the <em>return value</em>, also in case of failure? What does it say under <em>BUGS</em> or <em>CAVEATS</em>? And which <code class="whole">#include</code> do you need? For the functions of this chapter, these pages are short and really worth reading. (With <code class="whole">q</code>, you leave them.)</p>
@@ -433,9 +434,9 @@ strncpy.c:8:5: warning: ‘strncpy’ output truncated copying 8 bytes from a st
 <li><code class="whole">strcmp</code> compares as <code class="whole">unsigned char</code>. Only the sign of the result is fixed.</li>
 <li><code class="whole">strchr(s, '\0')</code> is allowed, and hands back the address of the end mark.</li>
 <li><code class="whole">strstr(s, &quot;&quot;)</code> hands back <code class="whole">s</code>.</li>
-<li>In C17, <code class="whole">strchr</code>, <code class="whole">strrchr</code>, <code class="whole">strstr</code> and <code class="whole">strpbrk</code> get a <code class="whole">const char *</code> and hand back a <code class="whole">char *</code>. In C23, they are generic: the result has a <code class="whole">const</code> if the argument has one.</li>
+<li>In C17, <code class="whole">strchr</code>, <code class="whole">strrchr</code>, <code class="whole">strstr</code> and <code class="whole">strpbrk</code> get a <code class="whole">const char *</code> and hand back a <code class="whole">char *</code>. In C23, the result has a <code class="whole">const</code> if the argument has one.</li>
 <li><code class="whole">strlcpy</code> and <code class="whole">strlcat</code>, which know the size of the target and always set an end mark, are in glibc since 2.38 and in POSIX since 2024. They are not part of standard C.</li>
-<li>The functions in <code class="whole">ctype.h</code> depend on the <em>locale</em>. In the normal setting <code class="whole">&quot;C&quot;</code>, only the ASCII letters are letters. <code class="whole">isdigit</code> is true for <code class="whole">0</code> to <code class="whole">9</code> everywhere.</li>
+<li>The functions in <code class="whole">ctype.h</code> depend on the <em>locale</em>, the settings for language and country. If a program does not change anything, only the ASCII letters are letters. <code class="whole">isdigit</code> is true for <code class="whole">0</code> to <code class="whole">9</code> everywhere.</li>
 <li>Compilers know these functions. <code class="whole">strlen(&quot;Rome&quot;)</code> is already calculated when compiling. That is why your own function must not be called <code class="whole">strlen</code>: all names that begin with <code class="whole">str</code> and a small letter are reserved.</li>
 </ul>
 </details>
@@ -614,7 +615,7 @@ good</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><p
 bad</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a1
 bad</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/06-10/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 06-10 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 06-10 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="06-10#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
 
-<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a program <code class="whole">ex4.c</code> that takes an e-mail address apart. It reads one word and prints the part in front of the <code class="whole">@</code> and the part behind it. An address is valid here if it contains exactly one <code class="whole">@</code>, if there is something in front of it, and if there is a point somewhere behind it, but not directly behind the <code class="whole">@</code>.</p>
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a program <code class="whole">ex4.c</code> that takes an e-mail address apart. It reads one word and prints the part in front of the <code class="whole">@</code> and the part behind it. An address is valid here if it contains exactly one <code class="whole">@</code>, if there is something in front of it, and if there is a point behind it. The first point must not stand directly behind the <code class="whole">@</code>.</p>
 
 <figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">Mail: ada@example.org
 </span><span class="ln" data-n="2">user: ada
@@ -681,7 +682,7 @@ Not valid.</samp></pre></figure></div></div></div>
 <details class="hint"><summary>Hint</summary><p>Repeat: look with <code class="whole">strstr</code> for the next occurrence. Copy everything before it, then the new text, and go on behind the old one. If there is none left, copy the rest.</p>
 </details>
 
-<details class="hint"><summary>Hint</summary><p>Remember with <code class="whole">used</code> how much has already been written, and check before <em>each</em> copying whether <code class="whole">used + length &lt; size</code>. For copying a certain number of characters, write a small helper <code>append(to, size, &amp;used, text, length)</code>.</p>
+<details class="hint"><summary>Hint</summary><p>Remember with <code class="whole">used</code> how much has already been written, and check before <em>each</em> copying whether <code class="whole">used + length &lt; size</code>. For copying a certain number of characters, write a small helper <code>append(to, size, &amp;used, text, length)</code> with a loop of its own that copies <code class="whole">length</code> characters and then sets an end mark.</p>
 </details>
 
 <details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
@@ -815,7 +816,7 @@ Not valid.</samp></pre></figure></div></div></div>
 <p>All of these functions stop at the first 0. But pictures, sounds and measurements are full of zeros. For them, there is a second family in the same header, whose names begin with <code class="whole">mem</code>. It is simpler, and one of its members is a trap that has kept even experienced people busy for months.</p>
 
 <label class="tick read"><input type="checkbox" data-read="06-10-string-functions"> I have finished reading this chapter</label>
-<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="06-09-void-pointers.html"><small>Previous</small>Void pointers</a></nav>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="06-09-void-pointers.html"><small>Previous</small>Void pointers</a><a class="next" href="06-11-memory-functions.html"><small>Next</small>Memory functions</a></nav>
 </main>
 <aside id="rail" aria-label="Your progress and this page">
 <section class="progress-card"></section>

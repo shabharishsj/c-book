@@ -153,9 +153,9 @@ overflow.c:6:10: note: destination object ‘name’ of size 8
       |          ^~~~
 ```
 
-GCC sees it here, because it knows both lengths. If the text came from a user, it would be silent.
+GCC sees it here, because it knows both lengths. (It speaks of `memcpy`, a function of the next chapter, because it has replaced `strcpy` by it. For a text of known length, that is faster.) If the text came from a user, it would be silent.
 
-There is a function `strncpy(to, from, n)`. Its name sounds like "strcpy, but safe". **It is not.** Look at what it does with a text that is too long:
+There is a function `strncpy(to, from, n)`. It writes exactly `n` characters into `to`: first those of `from`, and if they are fewer than `n`, zeros up to the end. So if the text is shorter than `n`, everything is fine. Its name sounds like "strcpy, but safe". **It is not.** Look at what it does with a text that is too long:
 
 ```c file=strncpy.c broken
 #include <stdio.h>
@@ -182,9 +182,9 @@ strncpy.c:8:5: warning: ‘strncpy’ output truncated copying 8 bytes from a st
       |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
-The last byte is not 0 but 112, the letter `p`. **There is no end mark.** `name` is not a string any more, and the next `printf("%s", name)` would run beyond the end. With a text that is too *short*, on the other hand, it fills the whole rest with zeros, which costs time for large arrays.
+The last byte is not 0 but 112, the letter `p`. **There is no end mark.** `name` is not a string any more, and the next `printf("%s", name)` would run beyond the end. And with a short text in a large array, filling up with zeros costs time.
 
-`strncpy` was made for something else: for fields of a fixed width in files. For copying strings, use your `copy_text`, or `snprintf` from [the next but one chapter](06-12-building-and-splitting-strings.md), which always sets an end mark.
+`strncpy` was made for something else: for fields of a fixed width in files. For copying strings, use your `copy_text`, or later `snprintf`, which always sets an end mark. It comes in [the next but one chapter](06-12-building-and-splitting-strings.md).
 
 ```flow alt="A text should be copied. Do I know its length and have I checked that it fits? If yes, strcpy is fine. If not, use copy_text or snprintf, which know the size."
 copy a text -> have I checked that it fits? -yes-> strcpy
@@ -205,7 +205,8 @@ int main(void)
     const char *parts[] = {"red", "green", "blue"};
 
     for (size_t i = 0; i < 3; i++) {
-        if (strlen(line) + strlen(parts[i]) + 2 < sizeof line) {
+        /* + 2: one for the ; and one for the end mark */
+        if (strlen(line) + strlen(parts[i]) + 2 <= sizeof line) {
             strcat(line, parts[i]);
             strcat(line, ";");
         }
@@ -296,7 +297,7 @@ ROOM 42, 3RD FLOOR!
 3 digits, 11 letters
 ```
 
-Why the detour through `unsigned char`? These functions expect a number from 0 to 255, or `EOF`. A `char` can be negative, for example for a part of an `é`. Then the behaviour is undefined: many libraries look into a table with this number, and with -61, they look in front of it. So make it a habit: **before each function from `ctype.h`, convert to `unsigned char`.**
+Why the detour through `unsigned char`? These functions expect a number from 0 to 255, or `EOF`. A `char` can be negative. The first byte of an `é`, for example, is stored as -61. Then the behaviour is undefined: many libraries use the number as an index into a table, and with -61, they look in front of its beginning. So make it a habit: **before each function from `ctype.h`, convert to `unsigned char`.**
 
 The answer is 0 for "no" and *any other number* for "yes". So never write `== 1` or `== true`.
 
@@ -379,7 +380,7 @@ Some shorter ones:
 
 **Are they faster than mine?** Very much so. `strlen` and `strcmp` look at 16 or 32 characters at once in modern libraries. So use them, once you know what they do.
 
-**Does `strcmp` sort words correctly?** Only for English, and only if all letters have the same size. In German, `ä` belongs next to `a`, and in Swedish at the end. For that, there is `strcoll`, which follows the settings of the country. ([Part 10](10-09-locale-and-wide-text.md))
+**Does `strcmp` sort words correctly?** Only for English, and only if you do not mix capital and small letters. In German, `ä` belongs next to `a`, and in Swedish at the end. For that, there is `strcoll`, which follows the settings of the country. ([Part 10](10-09-locale-and-wide-text.md))
 :::
 
 ::: tip Read the manual page
@@ -427,9 +428,9 @@ Watch out with `strncat`: `n` is the number of characters that may be *added*, a
 - `strcmp` compares as `unsigned char`. Only the sign of the result is fixed.
 - `strchr(s, '\0')` is allowed, and hands back the address of the end mark.
 - `strstr(s, "")` hands back `s`.
-- In C17, `strchr`, `strrchr`, `strstr` and `strpbrk` get a `const char *` and hand back a `char *`. In C23, they are generic: the result has a `const` if the argument has one.
+- In C17, `strchr`, `strrchr`, `strstr` and `strpbrk` get a `const char *` and hand back a `char *`. In C23, the result has a `const` if the argument has one.
 - `strlcpy` and `strlcat`, which know the size of the target and always set an end mark, are in glibc since 2.38 and in POSIX since 2024. They are not part of standard C.
-- The functions in `ctype.h` depend on the *locale*. In the normal setting `"C"`, only the ASCII letters are letters. `isdigit` is true for `0` to `9` everywhere.
+- The functions in `ctype.h` depend on the *locale*, the settings for language and country. If a program does not change anything, only the ASCII letters are letters. `isdigit` is true for `0` to `9` everywhere.
 - Compilers know these functions. `strlen("Rome")` is already calculated when compiling. That is why your own function must not be called `strlen`: all names that begin with `str` and a small letter are reserved.
 
 ## Exercises [Core]
@@ -660,7 +661,7 @@ bad
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that takes an e-mail address apart. It reads one word and prints the part in front of the `@` and the part behind it. An address is valid here if it contains exactly one `@`, if there is something in front of it, and if there is a point somewhere behind it, but not directly behind the `@`.
+Write a program `ex4.c` that takes an e-mail address apart. It reads one word and prints the part in front of the `@` and the part behind it. An address is valid here if it contains exactly one `@`, if there is something in front of it, and if there is a point behind it. The first point must not stand directly behind the `@`.
 
 ```
 Mail: ada@example.org
@@ -758,7 +759,7 @@ Repeat: look with `strstr` for the next occurrence. Copy everything before it, t
 :::
 
 ::: hint
-Remember with `used` how much has already been written, and check before *each* copying whether `used + length < size`. For copying a certain number of characters, write a small helper `append(to, size, &used, text, length)`.
+Remember with `used` how much has already been written, and check before *each* copying whether `used + length < size`. For copying a certain number of characters, write a small helper `append(to, size, &used, text, length)` with a loop of its own that copies `length` characters and then sets an end mark.
 :::
 
 ::: solution
