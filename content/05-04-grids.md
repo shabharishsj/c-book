@@ -10,7 +10,7 @@ In October 1970, a magazine presented a game that nobody plays. The mathematicia
 .....    .....    .....
 ```
 
-The thing in the picture is called a *glider*. No rule says anything about walking, and yet it moves over the board. Whole computer centres are said to have spent their nights with this game.
+These are three steps, side by side, as your program will print them: `#` is alive, and `.` is dead. The thing in the picture is called a *glider*. No rule says anything about walking, and yet it moves over the board. Whole computer centres are said to have spent their nights with this game.
 
 At the end of this chapter, you will write it yourself. For that, you need an array that has rows *and* columns.
 
@@ -156,6 +156,15 @@ the whole grid:     15 bytes
 ::: mental-model A page of text
 A grid is like a page in a book. You see lines, one below the other, but in truth, it is one single long ribbon of text, cut into pieces of equal length. To find "line 3, word 5", you must know how many words there are in a line. The number of lines does not matter.
 
+So for the grid from above, the ribbon looks like this:
+
+```layers alt="The six numbers in one row: 1, 2, 3 belong to row 0, and 4, 5, 6 to row 1. The place of row 1, column 2 is 1 times 3 plus 2, so 5."
+Value | 1 | 2 | 3 | 4 | 5 | 6
+Belongs to | row 0 | row 0 | row 0 | row 1 | row 1 | row 1
+Column | 0 | 1 | 2 | 0 | 1 | 2
+r x 3 + c | 0 | 1 | 2 | 3 | 4 | 5
+```
+
 **Where this breaks down:** if you read on after the last word of a line, you come to the first word of the next one. In a grid, `g[0][5]` also seems to lead to `g[1][0]`. But for C, this is an access outside of row 0, and so the behaviour is undefined.
 :::
 
@@ -216,7 +225,15 @@ You may wonder why there is no `const` in `print_grid`, although it only reads. 
 
 ## Neighbours and edges [Core]
 
-In games and pictures, you nearly always ask: what is next to it? The eight neighbours of the square `[r][c]` are at a distance of -1, 0 or 1 in both directions. That gives nine pairs, and one of them is the square itself.
+In games and pictures, you nearly always ask: what is next to it? The eight neighbours of the square `[r][c]` are at a distance of -1, 0 or 1 in both directions:
+
+```layers alt="The square r, c in the middle, and its eight neighbours. The row above has r minus 1, the row below r plus 1. The column on the left has c minus 1, the one on the right c plus 1."
+the row above | `[r-1][c-1]` | `[r-1][c]` | `[r-1][c+1]`
+the same row | `[r][c-1]` | the square itself | `[r][c+1]`
+the row below | `[r+1][c-1]` | `[r+1][c]` | `[r+1][c+1]`
+```
+
+That gives nine pairs, and one of them is the square itself.
 
 At the edge, some of the neighbours do not exist. `grid[-1][3]` would be undefined behaviour. The simplest solution is a small function that answers for *every* place, also for places that do not exist. In this example, the grid is a field in which bombs, *mines*, are hidden:
 
@@ -283,8 +300,8 @@ You know this picture: these are the numbers in the game *Minesweeper*.
 Two things are worth copying. The check of the borders stands in only one place. And `is_mine` uses the short circuit of [`&&`](03-02-combining-conditions.md): `mine[r][c]` is read only if all four conditions before it are true.
 
 ```flow alt="The function is asked for row r and column c. Is the row on the board? Is the column on the board? Only then is the grid read. Otherwise the answer is no."
-row and column -> both on the board? -yes-> read the grid
-both on the board? -no-> answer: nothing there
+A question about row `r` and column `c` -> Are both on the board? -yes-> Read `mine[r][c]` [good]
+Are both on the board? -no-> Answer "no mine", without reading the grid
 ```
 
 ::: in-firmware Keyboards and displays are grids
@@ -382,7 +399,8 @@ For testing, take 2 rows and 3 columns, and put in the numbers 1 to 6. It is sma
 :::
 
 ::: fun-fact Fifty dollars for a cannon
-Conway suspected that no pattern in his game can grow for ever, and he promised 50 dollars to the first person who could prove it or show the opposite, before the end of the year 1970. It took only weeks. In November, a group around Bill Gosper at MIT found a pattern that swings back and forth and shoots out a new glider every 30 steps, for ever: the *glider gun*.
+Is there a pattern in Conway's game that grows for ever, with more and more living squares? Conway did not believe it. He promised 50 dollars to the first person who could prove that he was right, or show him such a pattern, before the end of the year 1970. It took only weeks. In November, a group around Bill Gosper at MIT, a university in the USA, found one. It swings back and forth, and every 30 steps, it sends out a new
+glider, for ever. It is called the *glider gun*.
 
 Later it was shown that with streams of gliders, you can even build a computer inside the game. Three rules on a grid are enough for everything that a computer can work out.
 :::
