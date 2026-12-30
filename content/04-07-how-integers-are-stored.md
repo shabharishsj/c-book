@@ -1,9 +1,18 @@
 # How integers are stored
 
-In 2015, the American aviation authority sent an unusual instruction to all airlines that owned a Boeing 787: *switch the electrical power of the plane off and on again at least every 120 days.* Tests in the laboratory had shown that the control units of the four generators would shut down after 248 days without a break, all at the same moment, and in the worst case in the
-air.
+In 2015, the American authority for the safety of planes sent an unusual instruction to all airlines that owned a Boeing 787: *switch the electrical power of the plane off and on again at least every 120 days.*
 
-Why 248 days? The authority wrote only that a counter in the software overflows. But you can check a guess with a calculator. If a counter goes up a hundred times a second, and if it is a signed integer with 32 bits, then it is full after 2,147,483,647 hundredths of a second. That is 248 days and a half.
+The reason: a Boeing 787 has four large generators, which make the electricity for the whole plane. Each of them is controlled by a small computer. Tests in the laboratory had shown that these computers stop working if they have been switched on for 248 days without a break. All four would do so at the same moment, and in the worst case, that would be during a flight.
+
+Why 248 days? The authority wrote only that a counter in the software overflows. But you can check a guess with a calculator. Suppose that the counter goes up by 1 a hundred times a second, and that it is a signed integer with 32 bits:
+
+| | |
+|---|---|
+| Steps in one day | 100 x 60 x 60 x 24 = 8,640,000 |
+| Largest value | 2,147,483,647 |
+| Days until it is full | 2,147,483,647 / 8,640,000 = about 248.5 |
+
+It fits exactly.
 
 To understand what happens in that moment, you have to look at the bits. This chapter shows you how a pattern of zeros and ones becomes a negative number, and why the largest number is a direct neighbour of the smallest.
 
@@ -109,9 +118,14 @@ How do you find the pattern for -5? You could calculate: -128 + 123, and 123 is 
 
 This also works in the other direction. From `1111 1011`, turning round gives `0000 0100`, plus 1 is `0000 0101`, or 5.
 
-```flow alt="5 is 0000 0101. Turn round all bits: 1111 1010. Add 1: 1111 1011. That is minus 5."
-0000 0101 -> turn round all bits -> 1111 1010 -> add 1 -> 1111 1011
+```layers alt="Below each other, bit by bit: 5 is 0 0 0 0 0 1 0 1. All bits turned round: 1 1 1 1 1 0 1 0. Plus 1: 1 1 1 1 1 0 1 1, which is minus 128 plus 64 plus 32 plus 16 plus 8 plus 2 plus 1, so minus 5."
+The places are worth | -128 | 64 | 32 | 16 | 8 | 4 | 2 | 1
+5 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 1
+All bits turned round | 1 | 1 | 1 | 1 | 1 | 0 | 1 | 0
+Plus 1: this is -5 | 1 | 1 | 1 | 1 | 1 | 0 | 1 | 1
 ```
+
+Check the last row: -128 + 64 + 32 + 16 + 8 + 2 + 1 is -5.
 
 Why does it work? A number and its opposite must give 0 together. If you add a pattern and its turned-round version, all bits are 1, and that is -1. One more, and you have 0.
 
@@ -175,7 +189,7 @@ why: 65,536 patterns, one half with sign bit 1 and one half with 0, and the zero
 
 ## Overflow and wraparound [Core]
 
-What happens when a signed number goes beyond its limit? If you look only at the bits, the answer seems clear: from `0111 1111`, or 127, one step leads to `1000 0000`, or -128. For the generators of the plane, that means: the counter jumps from its largest positive value to a large negative one, and a program that is not prepared for that believes that something impossible has happened.
+What happens when a signed number goes beyond its limit? If you look only at the bits, the answer seems clear: from `0111 1111`, or 127, one step leads to `1000 0000`, or -128. For the plane, that would mean: the counter jumps from its largest positive value to a large negative one. A program that is not prepared for a negative time takes this for a serious fault, and switches the generator off to be safe.
 
 But **in C, you may not rely on that.** For a signed type, a result that is too large is undefined behaviour. You saw in [Part 2](02-08-when-c-makes-no-promise.md) that GCC can draw conclusions from this that do not fit with the circle at all.
 
@@ -340,8 +354,12 @@ If you want to understand something about bits, do it with `int8_t` and `uint8_t
 :::
 
 ::: fun-fact A game that ended in a mess
-In the arcade game Pac-Man from 1980, the number of the level is stored in 8 bits. After level 255, players who had come that far saw a screen whose right half was full of random letters and signs. The program that draws the fruit at the bottom of the screen calculates with the number of the level plus 1. With 255 in a counter that starts at 0, the result wraps around to 0. The loop that draws the fruit subtracts 1 first and asks for 0 afterwards, so it goes round once more and draws far too
-much.
+In the arcade game Pac-Man from 1980, you play one level after the other. The number of the level is stored in 8 bits, and it starts at 0. So the 256th level has the number 255. Players who came that far saw a screen whose right half was full of random letters and signs. Why?
+
+1. At the bottom of the screen, the program draws some pieces of fruit. To find out how many, it adds 1 to the number of the level.
+2. In the 256th level, that is 255 + 1. In 8 bits, the result wraps around to 0.
+3. The loop that draws the fruit works like a `do` loop: it draws one piece, subtracts 1, and stops when the counter is 0. But 0 - 1 wraps around to 255. So it goes on for 256 rounds.
+4. It draws 256 things in place of a few. Most of them are no fruit at all, and they cover half of the screen.
 
 It was never repaired. To reach this screen with the highest possible number of points became the goal of the best players.
 :::
