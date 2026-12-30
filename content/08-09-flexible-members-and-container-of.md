@@ -168,9 +168,15 @@ The functions of the list know only `struct link`. They do not care where it is 
 
 You know everything that you need for the solution. The hook lies at a fixed distance behind the beginning of the person, and `offsetof` knows it. So simply go back by this distance:
 
+```layers alt="A person at address 1000. The name lies at 1000, the age at 1008, the hook link at 1016. The hook lies 16 bytes behind the beginning. So 1016 minus 16 is 1000, the address of the person."
+Member | `name` | `age` | `link`
+Address | 1000 | 1008 | 1016
+Behind the beginning | 0 | 8 | 16
+You have | | | the address of the hook, 1016
+You want | the address of the person: 1016 - 16 = 1000 | |
 ```
-address of the person = address of the hook − offsetof(struct person, link)
-```
+
+So: address of the person = address of the hook − `offsetof(struct person, link)`.
 
 This is what it looks like in C. The calculation must be done in *bytes*, so with a `char *`:
 
@@ -298,8 +304,8 @@ Did you notice that there is no `malloc`? The list needs no memory of its own, b
 The price: the compiler cannot check whether a hook really belongs to a person. If you say `struct room` while a person is hanging there, you get rubbish.
 
 ```flow alt="Where does the list element come from? If the type is yours, and it should be in one list or a few: a hook in the structure and container_of. If the type is foreign or should be in any number of lists: separate nodes with a pointer."
-is the type yours, and in only a few lists? -yes-> a hook in the structure, container_of
-is the type yours, and in only a few lists? -no-> separate nodes with a pointer to the thing
+Is the type your own, and will a thing hang in only a few lists? -yes-> Put a hook into the structure, and use `container_of`
+Is the type your own, and will a thing hang in only a few lists? -no-> Use separate list elements, each with a pointer to the thing
 ```
 
 ::: in-firmware Without a heap, but with lists
