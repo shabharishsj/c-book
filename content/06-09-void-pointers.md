@@ -43,7 +43,7 @@ right left
 7 8 9
 ```
 
-It works for numbers, for addresses and for complete rows. (`grid[0]` needs no `&`, because a row is an array and turns into its address by itself.) The function does not know what it is exchanging. It only knows *where* it lies and *how many bytes* there are. The type for "somewhere, no matter what lies there" is called `void *`.
+It works for numbers, for addresses (`t1` and `t2` are pointers to texts) and for complete rows. (`grid[0]` needs no `&`, because a row is an array and turns into its address by itself.) The function does not know what it is exchanging. It only knows *where* it lies and *how many bytes* there are. The type for "somewhere, no matter what lies there" is called `void *`.
 
 ::: goals
 - Say what a `void *` is, and what it cannot do
@@ -56,7 +56,7 @@ It works for numbers, for addresses and for complete rows. (`grid[0]` needs no `
 
 A normal pointer knows two things: *where* something lies, and *what* it is. A `void *` knows only the first one. (`void` in front of a function means "nothing". Here it means "unknown".)
 
-Because of that, it can take any address of data. In both directions, no cast is needed:
+Because of that, it can take the address of any variable. No cast is needed for this, and none is needed to turn it back into an `int *` or a `double *`:
 
 ```c file=any.c
 #include <stdio.h>
@@ -115,24 +115,24 @@ So a `void *` is good for *carrying an address around*. To do something with it,
 
 | Allowed | Not allowed |
 |---|---|
-| store any address of data | `*p` |
+| store the address of any variable or array | `*p` |
 | `==`, `!=`, compare with `NULL` | `p + 1`, `p[3]` |
 | turn it into another pointer type | `sizeof *p` |
-| hand it over and hand it back | |
+| hand it over to a function, or hand it back with `return` | |
 
-And now the most important sentence: **the type is lost, and the compiler does not warn you about it.** If you store the address of a `double` and turn it into an `int *`, there is no warning. *You* have to know the right type.
+And now the most important sentence: **the type is lost, and the compiler does not warn you about it.** Suppose that you store the address of a `double` in a `void *`, and later you store this `void *` in an `int *`. There is no warning. *You* have to know the right type.
 
 ::: mental-model The cloakroom
 At the cloakroom in the theatre, you hand in a bag and get a number. The person behind the counter does not know what is in it, and does not have to. They only have to know which hook it hangs on. When you come back, you get the bag, and *you* know that there is an umbrella inside, and not an ice cream.
 
-**Where this breaks down:** if you have forgotten what was in it, you simply look. Bytes in memory do not say what they mean. If you take a `double` for an `int`, you get a number, and it looks quite normal.
+**Where this breaks down:** if you forget what was in a real bag, you open it and look. With memory, that does not help, because bytes do not say what they mean. If you read a `double` as if it were an `int`, you get a number, and it looks quite normal.
 :::
 
 ## Working with bytes [Core]
 
 How does `swap_any` do it? It turns the `void *` into an `unsigned char *`, because an `unsigned char` is exactly one byte. Then it goes through all bytes, one after the other. What they mean does not matter for moving them.
 
-C allows this explicitly: you may look at *every* object as a row of `unsigned char`. For no other type does this hold. So the pattern for functions that work with any data is always the same:
+C allows this explicitly: you may look at *every* variable as a row of `unsigned char`. (It is allowed with `char` as well, but there, a byte can be negative.) With other types such as `int`, it is not allowed. So the pattern for functions that work with any data is always the same:
 
 1. The parameters are `void *`, or `const void *` if the function only reads.
 2. The size in bytes comes along, as a `size_t`.
@@ -177,7 +177,7 @@ As we write it | 00 | 00 | 03 | e8
 In memory, first byte on the left | e8 | 03 | 00 | 00
 ```
 
-On this processor, the byte with the *lowest* value comes first. This is called little endian, and [Part 13](13-03-bytes-behind-the-values.md) comes back to it.
+On a normal PC, the part of the number with the *lowest* value, here `e8`, comes first. This is called little endian, and [Part 13](13-03-bytes-behind-the-values.md) comes back to it.
 
 The library has fast functions of this kind for copying, filling and comparing bytes. They come in [Memory functions](06-11-memory-functions.md).
 
@@ -239,7 +239,7 @@ Limit: 10
 2 above
 ```
 
-`main` and `is_above` have agreed on what lies behind the address: an `int`. `count_if` does not have to know anything about it. For another test, it could be a `double`, a text, or a whole structure with ten values.
+`main` and `is_above` have agreed on what lies behind the address: an `int`. `count_if` does not have to know anything about it. For another test, it could be a `double`, a text, or a whole array.
 
 This parameter is usually called `context`, `user_data` or `arg`. You will find it in nearly every library that works with callbacks. If a callback needs no luggage, one hands over `NULL`.
 
@@ -248,12 +248,12 @@ This parameter is usually called `context`, `user_data` or `arg`. You will find 
 ```
 
 ::: in-firmware One driver for several sensors
-A device has two temperature sensors of the same kind. When a measurement is finished, the code for the sensors calls your function `on_ready`. But which of the two sensors was it? So when starting them, one hands over an address: `sensor_start(1, on_ready, &kitchen);` and `sensor_start(2, on_ready, &cellar);`. `kitchen` and `cellar` are two variables for the results. With each call, your function gets exactly this address back. So one function serves both, and each value lands in the right place.
+A device has two temperature sensors of the same kind. When a measurement is finished, the code for the sensors calls your function `on_ready`. But which of the two sensors was it? So when starting them, one hands over an address: `sensor_start(1, on_ready, &kitchen);` and `sensor_start(2, on_ready, &cellar);`. The first argument is the number of the sensor, the second one the callback, and the third one its context. `kitchen` and `cellar` are two variables for the results. Your function is `void on_ready(int degrees, void *context)`. It gets the measured value and exactly this address back, and stores the value there. So one function serves both sensors, and each value lands in the right place.
 :::
 
 ## Casting pointers [Core]
 
-You can also turn an `int *` directly into a `double *`. For this, C demands a cast, and with good reason:
+You can also turn a `float *` directly into an `int *`. For this, C demands a cast: `int *n = (int *)&f;`. With the detour through a `void *`, you do not even need the cast. But both ways are equally dangerous:
 
 ```c file=wrong-type.c broken
 #include <stdio.h>
@@ -275,7 +275,7 @@ int main(void)
 
 The bytes of a `float` with the value 1.0 were read as if they were an `int`. The result has nothing to do with 1. And strictly speaking, the behaviour is even undefined: the compiler may assume that an `int *` never leads to a `float`. This is called the *strict aliasing rule*, and [Part 13](13-04-strict-aliasing.md) explains it.
 
-There is a second danger: an `int` must lie at an address that is divisible by 4 on many machines. If you turn the address of any byte in the middle of an array of `char` into an `int *`, this may be violated. On a PC, it mostly works. On some small chips, the program stops with an error.
+There is a second danger: on many machines, an `int` must lie at an address that is divisible by 4. If you turn the address of any byte in the middle of an array of `char` into an `int *`, the address may not be divisible by 4. On a PC, it mostly works. On some small chips, the program stops with an error.
 
 So what is safe?
 
@@ -283,7 +283,7 @@ So what is safe?
 |---|---|
 | any data pointer to `void *`, and back to the *same* type | yes |
 | any data pointer to `unsigned char *` (or `char *`) | yes |
-| `char *` to `int *` | only if an `int` really lies there |
+| `char *` to `int *` | only if the address is really that of an `int`, and was turned into a `char *` before |
 | `int *` to `double *`, `float *` and so on | no |
 
 ::: mistake The wrong way back
@@ -313,9 +313,9 @@ int main(void)
 1
 ```
 
-**What you see:** 1 is said to be above 10. And there is no warning.
+**What you see:** two times 1, so two times "yes". That 12 is above 10 is right. But the second line says that the value 1 is above 10, too. And there is no warning.
 
-**Why:** the caller has handed over the address of a `double`, and the function takes it for an `int`. The first four bytes of the `double` 10.0 happen to be zeros, so the function reads the limit 0. (Even that is not certain, because the behaviour is undefined.) The `void *` in between has swallowed the information, so the compiler cannot help.
+**Why:** the caller has handed over the address of a `double`, and the function reads it as an `int`. The first four bytes of the `double` 10.0 happen to be zeros, so the function reads the limit 0. (Even that is not certain, because the behaviour is undefined.) The `void *` in between has swallowed the information, so the compiler cannot help.
 
 **Fixed:** `int limit = 10;`
 
@@ -365,7 +365,7 @@ Some shorter ones:
 - **`void *` everywhere "because it is so flexible".** You give up all help of the compiler. If only `int`s can come, write `int *`.
 - **Handing over `p` in place of `&p`.** With `swap_any(t1, t2, ...)` and texts, the *letters* would be exchanged, and with literals, that is a crash. You want to exchange the pointers, so you need their addresses.
 - **A cast that is not needed.** `int *p = (int *)v;` with a `void *v` is allowed but superfluous in C. In C++, on the other hand, it is necessary.
-- **The context no longer exists.** If the callback is called *later*, a local variable as context may already be gone.
+- **The context no longer exists.** If the callback is called *later*, a local variable as context may already be gone. So it is with the sensors above: `sensor_start` returns at once, and the callback comes a moment later. If `kitchen` were a local variable of a function that has ended by then, the address would be dangling. Make it `static`.
 
 ::: wondering
 **Does `void *` have anything to do with `void f(void)`?** Only the word. In 1989, one needed a type for "pointer to anything" and did not want to introduce a new keyword. Before that, one used `char *` for it.
@@ -380,15 +380,16 @@ The first line of a function with a `void *` parameter should turn it into a poi
 :::
 
 ::: bug-story Half an address
-Around 2013, a company complained to Microsoft: on the 64-bit version of Windows 8, a function handed back damaged addresses, and their program crashed.
+A Windows program can store an address together with a window, and fetch it again later. For both, Windows has functions. Around 2013, a company complained to Microsoft: on the 64-bit version of Windows 8, they got damaged addresses back, and their program crashed.
 
-An engineer, Raymond Chen, looked at the source code. This is what he found:
+Raymond Chen, an engineer at Microsoft, looked at the company's source code. This is what he found:
 
 1. On older systems, an address had 32 bits, and one could store it in a whole number of 32 bits. On the new system, an address has 64 bits. If it is stored in 32 bits, half of it is cut off.
-2. The makers of Windows had known that this would happen. For this call, one needs a certain constant. In the new version, they had removed its old name on purpose. So old programs could *not be compiled*, and the programmers would have to stop and think.
+2. The makers of Windows had known that this would happen. When you store the address, you use a constant that says to which place it should go. For 64 bits, they gave this constant a new name and removed the old one, on purpose. So old programs could *not be compiled*, and the programmers would have to stop and think.
 3. The programmers of the company got the error message. They replaced the old name by the new one everywhere.
-4. But in the same line, there was also a cast that turned the address into a 32-bit number. They left it as it was. Now the compiler was silent, half of each address was cut off, and the program crashed.
- An error message is a question. If you only make it disappear, you have not answered it.
+4. But in the same line, where the address was stored, there was also a cast that turned it into a 32-bit number. They left it as it was. A cast says to the compiler: "I want this, do not warn me." So it was silent, and half of each address was cut off. Windows gave back exactly what it had got: half an address.
+
+An error message is a question. If you only make it disappear, you have not answered it.
 :::
 
 ## Addresses as numbers [Deeper]
@@ -418,7 +419,7 @@ the same place: 1
 
 Never use `int` or `long` for this. On a 64-bit PC, an `int` is too small, and on Windows, so is a `long`.
 
-On chips, it is needed constantly, in the opposite direction: the number comes from the manual, and it becomes an address, as in the line for the lamp in [the first chapter of this part](06-01-addresses-and-pointers.md). Calculating with it, for example `address + 4`, counts in *bytes*, because it is only a number. If you turn it back into a pointer and add 1, it counts in elements again.
+On chips, one constantly does the opposite: a number from the manual is turned into an address, as in the line for the lamp in [the first chapter of this part](06-01-addresses-and-pointers.md). Calculating with it, for example `address + 4`, counts in *bytes*, because it is only a number. If you turn it back into a pointer and add 1, it counts in elements again.
 
 ## Where an address comes from [Expert]
 
@@ -433,7 +434,7 @@ For a long time, the C standard had only hinted at this. There is now an additio
 More details:
 
 - Each pointer to data can be converted to `void *` and back without loss. The standard does not guarantee this for pointers to functions.
-- The conversion of a pointer to another *object* type is itself undefined if the address does not fit the type (as with the `int` and the number 4 above), even if nobody uses the star.
+- The conversion of a pointer to a pointer of another data type is itself undefined if the address does not fit the type (as with the `int` and the number 4 above), even if nobody uses the star.
 - `uintptr_t` is optional in the standard, but all common systems have it. What the number looks like is implementation-defined.
 - There are no variables of the type `void`, and no arrays of it, because it has no size.
 - As an extension, GCC treats `void` as if it had the size 1. That is why `p + 1` and `sizeof *p` only give a warning there (`-Wpointer-arith`, contained in `-Wpedantic`).
@@ -678,9 +679,9 @@ sum: 60
 :::
 
 ::: exercise 4 From an empty file
-Write a function `void reverse_any(void *data, size_t count, size_t size)` that turns an array of *any* type round. `count` is the number of elements, and `size` is the size of one of them in bytes. Use `swap_any` from the beginning of this chapter.
+Write a function `void reverse_any(void *data, size_t count, size_t size)` that turns an array of *any* type round, so that the last element comes first. `count` is the number of elements, and `size` is the size of one of them in bytes. Use `swap_any` from the beginning of this chapter.
 
-Test it with an array of 5 `int`s, one of 4 `double`s, and one of 3 texts (`const char *`), and print each one:
+Test it with the arrays `{1, 2, 3, 4, 5}`, `{1.5, 2.5, 3.5, 4.5}` and `{"one", "two", "three"}` (of the type `const char *`), and print each one:
 
 ```
 5 4 3 2 1
@@ -765,7 +766,7 @@ Now everything comes together. Write
 
 It sorts an array of any type. `compare` gets the *addresses* of two elements, and hands back a number below 0 if the first one comes first, 0 if they are equal, and above 0 otherwise.
 
-Write two comparison functions: one for `double`, and one for texts. Watch out with the texts: the elements are of the type `const char *`, and the function gets the address of such an element. How many stars does that make?
+Write two comparison functions: one for `double`, and one for texts. (For the texts, use the loop from `compare_texts` in [Strings by hand](05-06-strings-by-hand.md).) Watch out with the texts: the elements are of the type `const char *`, and the function gets the address of such an element. How many stars does that make?
 
 Sort `{2.5, -1.0, 9.75, 0.0}` and `{"pear", "fig", "apple"}`:
 
@@ -908,7 +909,7 @@ why: The type was made for exactly this purpose.
 
 | To do this | Write this |
 |---|---|
-| parameter for any data | `const void *data, size_t size` |
+| parameters for any data | `void *data, size_t size` (with `const` if you only read) |
 | look at bytes | `const unsigned char *p = data;` |
 | element number i | `p + i * size` |
 | context of a callback | `const int *limit = context;` |
