@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 13-02 (Undefined behaviour in depth)**. Draft with the example `known()` (the door that opens for everybody at -O2); story of h264ref and GCC 4.8.
+**Write 13-03 (Bytes behind the values)**. Draft exists; story: Excel 2007 and 77.1 x 850 (read).
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). Its content file is made by tools/tmp/p12/99/gen.py from tmpl.md and 11-99.
@@ -119,6 +119,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 13-02, h264ref and GCC 4.8, April 2012 (read): gcc.gnu.org/gcc-4.8/changes.html; bug 53073 only through the search result (inbox.sourceware.org/gcc-bugs, gcc.gnu.org/ml/gcc-bugs/2012-04/msg01845.html)
 - 13-01, Unix ported to the Interdata 7/32 and 8/32 by two independent groups, 1977 (read): usenix.org/conference/1998-usenix-annual-technical-conference/20th-anniversary-first-port-unix, en.wikipedia.org/wiki/Interdata_7/32_and_8/32
 - 12-99, the planted mistakes for Linux, University of Minnesota, August 2020 to April 2021 (read): lwn.net/Articles/854645, lwn.net/Articles/853717. The page of the university (403) could not be read.
 - 12-08, how Valgrind got its name (Heimdall), 2002 (read): valgrind.org/docs/manual/faq.html (question 1.2), en.wikipedia.org/wiki/Valgrind
@@ -447,6 +448,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | dynamic analysis | three guards in a museum: borders, house rules, a record of every touch | they do not see what is not on their list | 12-08 |
 | hunting mistakes | developers who read 190 old changes again | - | 12-99 |
 | portability | a recipe that travels: eggs, cups, order, minus five minutes | a compiler does not ask back | 13-01 |
+| the optimiser | a detective who believes every word of the witness | a compiler does not ask back | 13-02 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -587,6 +589,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 12-08 | dynamic analysis, the five answers of an ASan report, "N bytes after M-byte region", `SUMMARY`, `--track-origins=yes`, `0xBEBEBEBE`, `UBSAN_OPTIONS=print_stacktrace=1`, `ASAN_OPTIONS=detect_leaks=0`, MemorySanitizer (name), guard zone, [Deeper] shadow memory, red zone, [Expert] Helgrind, Massif, Callgrind (names) |
 | 12-99 | option `-l`, library `support`, `THERMOSTAT_ANALYZE`, `valgrind --track-fds=yes`, `ulimit -n`, planted mistakes, estimate of what is left |
 | 13-01 | implementation, locale-specific, extension, `-pedantic-errors`, `gcc -dM -E`, hosted and freestanding, `__STDC_HOSTED__`, C2Y (name), [Deeper] Annex F and J, `__STDC_IEC_559__`, [Expert] strictly conforming, conforming |
+| 13-02 | catalogue of undefined behaviour, check before the operation, `__builtin_add_overflow`, `INT_MIN / -1`, `-fno-aggressive-loop-optimizations`, [Deeper] `__builtin_unreachable`, value ranges, [Expert] constraint, Annex L |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -724,6 +727,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 12-08 | each tool has its own task; the place of the report is not the cause | the sanitizers say nothing, so the memory is in order | riddle |
 | 12-99 | large amounts, untested modes and untidy input are the gaps in tests | all tests pass, so it is right | true story |
 | 13-01 | ask who decides; write assumptions down with `_Static_assert` | it works here, so it is right | puzzle with two results |
+| 13-02 | undefined behaviour is information that the compiler uses everywhere | only reading one too many is harmless | code with a surprise |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -927,7 +931,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 
 ### Part 13: Advanced C
 - 13-01-portability | Portability | reviewed
-- 13-02-undefined-behaviour-in-depth | Undefined behaviour in depth | todo
+- 13-02-undefined-behaviour-in-depth | Undefined behaviour in depth | reviewed
 - 13-03-bytes-behind-the-values | Bytes behind the values | todo
 - 13-04-strict-aliasing | Strict aliasing | todo
 - 13-05-compatible-types-and-generic | Compatible types and _Generic | todo

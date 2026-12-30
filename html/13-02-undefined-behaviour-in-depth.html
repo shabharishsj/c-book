@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Undefined behaviour in depth - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="13-02" data-slug="13-02-undefined-behaviour-in-depth">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 13: Advanced C <i>/</i> <b>Undefined behaviour in depth</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 13-02</p>
+<h1>Undefined behaviour in depth</h1>
+<p>A door opens only for people whose number is in a table. The function <code class="whole">known</code> looks for it:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">door.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">int</span> table[<span class="t-num">4</span>] = {<span class="t-num">10</span>, <span class="t-num">20</span>, <span class="t-num">30</span>, <span class="t-num">40</span>};
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">known</span>(<span class="t-key">int</span> number)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt;= <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="8">        <span class="t-key">if</span> (table[i] == number) {
+</span><span class="ln" data-n="9">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="10">        }
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;30: %s\n&quot;</span>, <span class="t-fn">known</span>(<span class="t-num">30</span>) ? <span class="t-str">&quot;open&quot;</span> : <span class="t-str">&quot;closed&quot;</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;77: %s\n&quot;</span>, <span class="t-fn">known</span>(<span class="t-num">77</span>) ? <span class="t-str">&quot;open&quot;</span> : <span class="t-str">&quot;closed&quot;</span>);
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wpedantic door.c -o door</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wpedantic door.c -o door">Copy</button></div><div class="cmd"><code>./door</code><button type="button" class="copy" data-copy="./door">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>30: open
+77: closed</samp></pre></figure></div></div></div>
+<p>You have probably seen the mistake at once: <code class="whole">&lt;=</code> in place of <code class="whole">&lt;</code>. The loop reads one element too many. &quot;Well,&quot; one could say, &quot;then it reads some foreign number once, and this is hardly ever 77. Ugly, but harmless.&quot;</p>
+<p>Now the same program with the optimiser, as it would be delivered:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -Wall -Wextra -O2 door.c -o door</kbd>
+<kbd>$ ./door</kbd>
+30: open
+77: open</samp></pre></figure>
+<p>The door opens for everybody. There is no warning, no crash, and no random number that happened to fit. The compiler has <em>proved</em> that <code class="whole">known</code> always returns 1. In this chapter, you learn how it does that, and which cases you should know by heart.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Follow the reasoning of the optimiser, step by step</li>
+<li>Know the usual cases of undefined behaviour, and the correct form for each</li>
+<li>Check <em>before</em> an operation, and not afterwards</li>
+<li>Say why &quot;it only reads one element too many&quot; is no excuse</li>
+</ul>
+</section>
+
+<h2 id="what-the-compiler-knows">What the compiler knows</h2>
+<p>In <a href="02-08-when-c-makes-no-promise.html">When C makes no promise</a>, you have learned that nobody promises anything after undefined behaviour. And in <a href="09-02-what-the-optimiser-may-do.html">What the optimiser may do</a>, you have seen the consequence: the compiler assumes that it does not occur. Now let us think through the door in the same way:</p>
+
+<figure class="diagram flow" role="img" aria-label="The program is correct, says the contract. So table[4] is never read. So i never becomes 4 at the comparison. So the loop has always ended before, by return 1. So the function always returns 1."><div aria-hidden="true"><div class="chart"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>The contract says: this program does nothing undefined</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node "><span>So <code class="whole">table[4]</code> is never read</span></span></div><div class="down" style="grid-area:4/1/5/2"></div><div class="at" style="grid-area:5/1/6/2"><span class="node "><span>So the loop never gets as far as <code class="whole">i == 4</code></span></span></div><div class="down" style="grid-area:6/1/7/2"></div><div class="at" style="grid-area:7/1/8/2"><span class="node "><span>So it has always been left before that</span></span></div><div class="down" style="grid-area:8/1/9/2"></div><div class="at" style="grid-area:9/1/10/2"><span class="node "><span>There is only one way out before: <code class="whole">return 1</code></span></span></div><div class="down" style="grid-area:10/1/11/2"></div><div class="at" style="grid-area:11/1/12/2"><span class="node bad"><span>So the function always returns 1</span></span></div></div></div></figure>
+<p>Each single step is correct logic. Only the first sentence is wrong. It is a promise, and whoever writes a C program gives it.</p>
+<p>You can see the result in the machine code. Nothing is left of the loop:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O2 -S -masm=intel -fno-asynchronous-unwind-tables -o - door.c | grep -A3 &#x27;^known:&#x27;</kbd>
+known:
+	endbr64
+	mov	eax, 1
+	ret</samp></pre></figure>
+<p>&quot;Put 1 into <code class="whole">eax</code>, the register for the result, and return.&quot; (<code class="whole">endbr64</code> at the beginning only protects against certain attacks. Pass over it.) The table is not even looked at.</p>
+<p>So here is the sentence that you should remember: <strong>undefined behaviour is not something that happens at one place. It is information that the compiler uses everywhere.</strong> From <code class="whole">table[i]</code>, it learns that <code class="whole">i</code> is from 0 to 3. From <code class="whole">x / y</code>, it learns that <code class="whole">y</code> is not 0. From <code class="whole">*p</code>, it learns that <code class="whole">p</code> is not <code class="whole">NULL</code>. From <code class="whole">1 &lt;&lt; n</code>, that <code class="whole">n</code> is from 0 to 31. And it uses this knowledge before <em>and</em> after this line.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A detective who believes every word</span></p><p>The optimiser is a detective who never doubts the statement of a witness. You are the witness. You say: &quot;I read <code class="whole">table[i]</code>.&quot;</p>
+<p>&quot;Then <code class="whole">i</code> was at most 3,&quot; the detective notes. &quot;So this person cannot have been at the end of the loop. So they left it earlier. So the number was in the table. The case is closed.&quot;</p>
+<p>No step is wrong, and still, the result is: 77 is in the table. It was the statement that was false.</p>
+<p><strong>Where this breaks down:</strong> a detective would ask if something seems strange. The compiler sometimes gives a warning, but it does not have to. With <code class="whole">door.c</code>, it says nothing at all.</p>
+</section>
+
+<h3 id="why-nobody-repairs-that">Why nobody &quot;repairs&quot; that</h3>
+<p>Couldn't GCC notice it and give an error? It does not know that it is a mistake. For the compiler, this conclusion looks exactly like thousands of useful ones. Here is a useful one:</p>
+
+<figure class="code"><figcaption><span class="file">half.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> <span class="t-fn">half_of_double</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">return</span> x * <span class="t-num">2</span> / <span class="t-num">2</span>;
+</span><span class="ln" data-n="4">}
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">half_of_double_u</span>(<span class="t-key">unsigned</span> <span class="t-key">int</span> x)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> x * <span class="t-num">2</span> / <span class="t-num">2</span>;
+</span><span class="ln" data-n="9">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O2 -S -masm=intel -fno-asynchronous-unwind-tables -o - half.c | grep -E &#x27;^half|mov|and|ret&#x27;</kbd>
+half_of_double:
+	mov	eax, edi
+	ret
+half_of_double_u:
+	mov	eax, edi
+	and	eax, 2147483647
+	ret</samp></pre></figure>
+<p>For <code class="whole">int</code>, GCC returns <code class="whole">x</code> directly: without an overflow, doubling and halving cancel each other. For <code class="whole">unsigned int</code>, it must not do that. There, the number may wrap around to 0 after the largest value, and with a large <code class="whole">x</code>, the result really is another number. (<code class="whole">edi</code> contains <code class="whole">x</code> at the beginning. The <code class="whole">and</code> with 2147483647, which is <code class="whole">7fffffff</code> in hexadecimal, deletes the highest bit: it is lost when <code class="whole">x</code> is doubled.) So the version with <code class="whole">int</code> is <em>faster because</em> overflow is undefined. In loops over large arrays, such conclusions save much time.</p>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">The test that never ended</span></p><p>In April 2012, the developers of GCC were working on version 4.8. The compiler had just learned to conclude from the size of an array how often a loop can run at most. Then one of the usual test programs no longer came to an end.</p>
+<p>It was <code class="whole">h264ref</code>, a program that compresses video. It belongs to SPEC CPU 2006, a collection of programs with which makers of computers all over the world compare the speed of their machines. It was already six years old, and had been translated with all kinds of compilers. One loop in it went through an array of 16 elements. In a simplified form, it looked like this:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">for</span> (value = d[k = <span class="t-num">0</span>]; k &lt; <span class="t-num">16</span>; value = d[++k]) {
+</span><span class="ln" data-n="2">    sum += value;
+</span><span class="ln" data-n="3">}
+</span></code></pre></figure>
+<p>In the last round, <code class="whole">k</code> is 15. Then <code class="whole">++k</code> makes it 16, and <code class="whole">d[16]</code> is read, <em>before</em> the condition ends the loop. The value is not even used any more.</p>
+<p>GCC now concluded: <code class="whole">d[k]</code> is read, so <code class="whole">k</code> is always less than 16. So the condition <code class="whole">k &lt; 16</code> is always true, and need not be checked. The loop ran for ever.</p>
+<p>The mistake was in the program, and not in the compiler. All the same, the developers wanted to help the users who had such programs. Version 4.8 got a warning for some such cases, and an option that switches off this kind of conclusion: <code>-fno-aggressive-loop-optimizations</code>. In the release notes, <code class="whole">h264ref</code> is mentioned by name.</p>
+</section>
+<p>With this option, our door closes again:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O2 -fno-aggressive-loop-optimizations door.c -o door</kbd>
+<kbd>$ ./door</kbd>
+30: open
+77: closed</samp></pre></figure>
+<p>Is this a solution? No. The program still reads beyond the array. It is only wrong in another way now.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A function begins with <code class="whole">int first = list[0];</code> and then comes <code>if (list == NULL) return -1;</code>. What may the compiler do with the <code class="whole">if</code>?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q1"> <span>Remove it</span><span class="fb" hidden>Yes. <code class="whole">list[0]</code> was read, so in the eyes of the compiler, <code class="whole">list</code> is not <code class="whole">NULL</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>Move it to the front, because it makes more sense there</span><span class="fb" hidden>It must not &quot;repair&quot; your program.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>Nothing, a check always remains</span><span class="fb" hidden>Only if its result is not already known.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The statement <code class="whole">list[0]</code> contains the information &quot;list is valid&quot;.</p></details></fieldset>
+
+<h2 id="the-catalogue">The catalogue</h2>
+<p>A list at the end of the standard (Annex J.2) names roughly two hundred cases of undefined behaviour. Most of them you will never meet. These are the ones that occur in real programs. Read the table slowly, once, and come back to it when something behaves strangely.</p>
+
+<h3 id="numbers">Numbers</h3>
+<table>
+<thead>
+<tr>
+  <th>Undefined</th>
+  <th>Correct instead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">x + 1</code>, <code class="whole">x * y</code> if the result does not fit into a signed type, and <code class="whole">-x</code> for <code class="whole">INT_MIN</code></td>
+  <td>check before, or calculate in a larger type, or <code class="whole">unsigned</code></td>
+</tr>
+<tr>
+  <td><code class="whole">x / 0</code> and <code class="whole">x % 0</code> with integers</td>
+  <td>check <code class="whole">y != 0</code></td>
+</tr>
+<tr>
+  <td><code class="whole">INT_MIN / -1</code> and <code class="whole">INT_MIN % -1</code></td>
+  <td>the quotient would be <code class="whole">INT_MAX + 1</code>. The remainder would be 0, but it is calculated by the same division. Check both.</td>
+</tr>
+<tr>
+  <td><code class="whole">1 &lt;&lt; n</code> with <code class="whole">n &lt; 0</code> or <code class="whole">n &gt;= 32</code></td>
+  <td>check <code class="whole">n</code></td>
+</tr>
+<tr>
+  <td><code class="whole">1 &lt;&lt; 31</code>: a 1 is moved into the sign</td>
+  <td><code class="whole">1U &lt;&lt; 31</code></td>
+</tr>
+<tr>
+  <td><code class="whole">(int)d</code> if the <code class="whole">double</code> is too large, or NaN</td>
+  <td>check the range before</td>
+</tr>
+</tbody>
+</table>
+
+<h3 id="memory">Memory</h3>
+<table>
+<thead>
+<tr>
+  <th>Undefined</th>
+  <th>Correct instead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>reading or writing beyond an array</td>
+  <td><code class="whole">i &lt; n</code>, and never <code class="whole">&lt;=</code></td>
+</tr>
+<tr>
+  <td>even <em>calculating</em> an address beyond the end (directly behind the last element is allowed, but no further)</td>
+  <td>calculate with indexes</td>
+</tr>
+<tr>
+  <td>a pointer to a local variable after the function has ended</td>
+  <td>hand back a value, or <code class="whole">malloc</code></td>
+</tr>
+<tr>
+  <td>using the old value of a pointer after <code class="whole">free</code>, even for comparing</td>
+  <td>give it a new value at once: <code class="whole">p = NULL;</code></td>
+</tr>
+<tr>
+  <td>changing a string literal</td>
+  <td><code class="whole">char text[] = &quot;...&quot;</code></td>
+</tr>
+<tr>
+  <td>using a local variable before it has a value</td>
+  <td>always initialise</td>
+</tr>
+<tr>
+  <td><code class="whole">memcpy</code> if the two areas overlap</td>
+  <td><code class="whole">memmove</code></td>
+</tr>
+<tr>
+  <td><code class="whole">*p</code> with a wrong alignment, or a wrong type</td>
+  <td><code class="whole">memcpy</code>, and see <span class="soon" title="This chapter is not written yet">Strict aliasing</span></td>
+</tr>
+</tbody>
+</table>
+
+<h3 id="functions-and-the-library">Functions and the library</h3>
+<table>
+<thead>
+<tr>
+  <th>Undefined</th>
+  <th>Correct instead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>using the result of a function that ended without <code class="whole">return</code></td>
+  <td><code class="whole">-Wall</code> reports it: take it seriously</td>
+</tr>
+<tr>
+  <td>calling a function through a pointer of the wrong type</td>
+  <td>no cast, but the right type</td>
+</tr>
+<tr>
+  <td><code class="whole">printf</code> with a type that does not fit the format</td>
+  <td><code class="whole">-Wall</code> reports it</td>
+</tr>
+<tr>
+  <td><code class="whole">isalpha(c)</code> with a negative <code class="whole">char</code></td>
+  <td><code>isalpha((unsigned char)c)</code></td>
+</tr>
+<tr>
+  <td><code class="whole">i = i++</code>, <code class="whole">a[i] = i++</code>: two changes, or a change and a use, without a fixed order</td>
+  <td>two statements</td>
+</tr>
+<tr>
+  <td>two threads change the same variable at the same time</td>
+  <td>see <span class="soon" title="This chapter is not written yet">Threads</span></td>
+</tr>
+</tbody>
+</table>
+<p>Two of these cases surprise even experienced people, so let us try them.</p>
+<p><strong>Dividing can overflow.</strong> There is exactly one case. -2147483648 divided by -1 is 2147483648, and the largest <code class="whole">int</code> is only 2147483647:</p>
+
+<figure class="code"><figcaption><span class="file">divide.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">if</span> (argc == <span class="t-num">3</span> &amp;&amp; <span class="t-fn">atoi</span>(argv[<span class="t-num">2</span>]) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="7">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">atoi</span>(argv[<span class="t-num">1</span>]) / <span class="t-fn">atoi</span>(argv[<span class="t-num">2</span>]));
+</span><span class="ln" data-n="8">    }
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 divide.c -o divide</kbd>
+<kbd>$ ./divide 7 -2</kbd>
+-3
+<kbd>$ ./divide -2147483648 -1; echo &quot;exit status $?&quot;</kbd>
+bash: line 5:   685 Floating point exception   ./divide -2147483648 -1
+exit status 136</samp></pre></figure>
+<p>The program does check for 0, and crashes all the same. (136 is 128 + 8, and signal 8 is SIGFPE. The name &quot;floating point exception&quot; is misleading: today, it nearly always means a division of <em>whole</em> numbers that went wrong.) If a server calculates with numbers from outside, somebody can bring it down with these two.</p>
+<p><strong>Shifting too far.</strong> On paper, <code class="whole">1 &lt;&lt; 32</code> should be 0: the 1 has fallen out on the left.</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">shift.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">volatile</span> <span class="t-key">int</span> n = <span class="t-num">32</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-num">1</span> &lt;&lt; n);
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wpedantic shift.c -o shift</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wpedantic shift.c -o shift">Copy</button></div><div class="cmd"><code>./shift</code><button type="button" class="copy" data-copy="./shift">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1</samp></pre></figure></div></div></div>
+<p>The processor in your PC looks only at the lowest five bits of the number of places, and 32 has only zeros there. So it shifts by 0. A Cortex-M looks at eight bits, and gives 0. That is why the standard promises nothing: it would make one of the two slower.</p>
+
+<h2 id="check-before-not-afterwards">Check before, not afterwards</h2>
+<p>The most frequent wrong repair is to carry out the operation first, and then look at whether it went well. After an overflow, it is too late: the compiler may remove the check, as you have seen in 09-02. So turn the question around. Do not ask &quot;is the sum too large?&quot;, but &quot;is there still <em>room</em> for it?&quot;</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">checked.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* All three return true if it fits. If not, they return false, and</span>
+</span><span class="ln" data-n="6"><span class="t-com">   leave *result as it is. */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">add</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> ((b &gt; <span class="t-num">0</span> &amp;&amp; a &gt; INT_MAX - b) || (b &lt; <span class="t-num">0</span> &amp;&amp; a &lt; INT_MIN - b)) {
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    *result = a + b;
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">divide</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (b == <span class="t-num">0</span> || (a == INT_MIN &amp;&amp; b == -<span class="t-num">1</span>)) {
+</span><span class="ln" data-n="20">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    *result = a / b;
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">multiply</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">long</span> <span class="t-key">long</span> wide = (<span class="t-key">long</span> <span class="t-key">long</span>)a * b;          <span class="t-com">/* always has room */</span>
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">_Static_assert</span>(<span class="t-key">sizeof</span>(<span class="t-key">long</span> <span class="t-key">long</span>) &gt;= <span class="t-num">2</span> * <span class="t-key">sizeof</span>(<span class="t-key">int</span>), <span class="t-str">&quot;wide is not wide enough&quot;</span>);
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (wide &lt; INT_MIN || wide &gt; INT_MAX) {
+</span><span class="ln" data-n="32">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    *result = (<span class="t-key">int</span>)wide;
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="36">}
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    <span class="t-key">int</span> r = <span class="t-num">0</span>;
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">add</span>(INT_MAX, <span class="t-num">1</span>, &amp;r));
+</span><span class="ln" data-n="43">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">add</span>(INT_MAX, -<span class="t-num">1</span>, &amp;r));
+</span><span class="ln" data-n="44">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">divide</span>(INT_MIN, -<span class="t-num">1</span>, &amp;r));
+</span><span class="ln" data-n="45">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">multiply</span>(<span class="t-num">100000</span>, <span class="t-num">100000</span>, &amp;r));
+</span><span class="ln" data-n="46">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="47">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion checked.c -o checked</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion checked.c -o checked">Copy</button></div><div class="cmd"><code>./checked</code><button type="button" class="copy" data-copy="./checked">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0
+1
+0
+0</samp></pre></figure></div></div></div>
+<p><code class="whole">add</code> checks with a subtraction that cannot overflow itself: if <code class="whole">b</code> is positive, <code class="whole">INT_MAX - b</code> always fits. <code class="whole">multiply</code> avoids the question by calculating in a type that is large enough.</p>
+<p>GCC and Clang have ready-made functions for this. Take care: they answer the <em>opposite</em> question. <code class="whole">true</code> means that there was an overflow. Then, <code class="whole">sum</code> contains only the lowest 32 bits of the right result:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">builtin.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (<span class="t-fn">__builtin_add_overflow</span>(INT_MAX, <span class="t-num">1</span>, &amp;sum)) {
+</span><span class="ln" data-n="9">        <span class="t-fn">printf</span>(<span class="t-str">&quot;does not fit\n&quot;</span>);
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic builtin.c -o builtin</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic builtin.c -o builtin">Copy</button></div><div class="cmd"><code>./builtin</code><button type="button" class="copy" data-copy="./builtin">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>does not fit</samp></pre></figure></div></div></div>
+<p>This is an extension. In C23, the same thing belongs to the standard, also with <code class="whole">true</code> for an overflow: <code class="whole">ckd_add</code>, <code class="whole">ckd_sub</code> and <code class="whole">ckd_mul</code> in the header <code class="whole">&lt;stdckdint.h&gt;</code>. More about them comes in <span class="soon" title="This chapter is not written yet">C23 library</span>.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">When you find yourself writing &quot;that cannot happen&quot;</span></p><p>Then write it as code: <code>assert(n &gt;= 0 &amp;&amp; n &lt; 32);</code>. It tells the reader, and in tests, it tells you at once when it does happen after all. Undefined behaviour is nearly always an assumption that nobody wrote down.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Checks that vanish from safety code</span></p><p>Firmware often contains checks &quot;for safety's sake&quot;, for things that should never happen: a counter that is too large, a pointer that has been damaged by a disturbance. The optimiser can prove that a <em>correct</em> program never gets there, and removes exactly these checks.</p>
+<p>If the value can be changed by the outside world, by hardware or by a disturbance, then the compiler has to know it: the variable must be <code class="whole">volatile</code>. For safety functions, people also read the machine code afterwards, to see whether the check is still in there. You learn this in <span class="soon" title="This chapter is not written yet">Reading assembly</span>.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Looking for the mistake with -O0</span></p><figure class="code"><figcaption><span class="file">level.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">is_last</span>(<span class="t-key">int</span> number)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> next = number + <span class="t-num">1</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> next &lt; number;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">volatile</span> <span class="t-key">int</span> number = INT_MAX;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">is_last</span>(number));
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O0 level.c -o level &amp;&amp; ./level</kbd>
+1
+<kbd>$ gcc -std=c17 -O2 level.c -o level &amp;&amp; ./level</kbd>
+0
+<kbd>$ gcc -std=c17 -g -fsanitize=undefined level.c -o level &amp;&amp; ./level</kbd>
+level.c:6:9: runtime error: signed integer overflow: 2147483647 + 1 cannot be represented in type &#x27;int&#x27;
+1</samp></pre></figure>
+<p><strong>What you see:</strong> two different answers. Somebody says: &quot;<code class="whole">-O2</code> has a bug, so we deliver with <code class="whole">-O0</code>.&quot;</p>
+<p><strong>Why:</strong> the program is wrong in both cases. With <code class="whole">-O0</code>, it only happens to do what somebody expected. And you cannot rely on that either: if you write it in one line, <code>return number + 1 &lt; number;</code>, GCC returns 0 even with <code class="whole">-O0</code>.</p>
+<p><strong>Fixed:</strong> <code>return number == INT_MAX;</code></p>
+<p><strong>How to avoid it:</strong> if a program behaves differently with <code class="whole">-O2</code>, use the sanitizers before you suspect the compiler.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">&quot;I only read, I do not write&quot;</span></p><p>People often believe that reading one element too many is harmless, because nothing is destroyed.</p>
+<p><strong>What you see:</strong> <code class="whole">door.c</code>, and the video program that never ended. Both only read.</p>
+<p><strong>Why:</strong> the danger is not the foreign value. It is the wrong conclusion of the compiler about everything around it.</p>
+<p><strong>How to avoid it:</strong> there is no small undefined behaviour. Each report of a sanitizer gets repaired, also &quot;only a read&quot;.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>&quot;The sanitizer reports nothing, so there is none.&quot;</strong> It sees only what happens in this run, and only a part of the cases.</li>
+<li><strong><code class="whole">if (p + n &lt; p)</code> as a check whether <code class="whole">n</code> more bytes behind the pointer <code class="whole">p</code> are too many.</strong> The calculation <code class="whole">p + n</code> is already undefined. Compare numbers. If a buffer has <code class="whole">size</code> bytes, and <code class="whole">used</code> of them are full, then <code class="whole">n &gt; size - used</code> says that there is not enough room.</li>
+<li><strong><code class="whole">-fwrapv</code> as a repair.</strong> It makes the overflow of <code class="whole">int</code> defined, but only with this option, and only with this compiler. That is a decision for a whole project, and not a repair for one line.</li>
+<li><strong>A cast to silence it.</strong> <code class="whole">(unsigned)(a + b)</code> comes too late: the addition has already been done with <code class="whole">int</code>. Write <code>(unsigned)a + (unsigned)b</code>.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why does the standard not simply define everything?</strong> Then each access to an array would have to be checked, and each addition, and C would lose the reason why people use it. Languages such as Java and Rust have chosen differently at many places, and pay with checks while running, or with stricter rules for the programmer.</p>
+<p><strong>May the compiler really do <em>anything</em>? Delete my files?</strong> The standard does not forbid it. In reality, a compiler has no code for such things. What it does is what you have seen: it thinks consistently, starting from something false. But if an attacker uses the mistake, &quot;delete my files&quot; may well be the result.</p>
+<p><strong>Can undefined behaviour have an effect on lines <em>above</em>?</strong> Yes, on their calculations. If the compiler knows from line 20 that <code class="whole">y</code> is not 0, then it also knows it in line 10, provided that the program always gets from 10 to 20.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="telling-the-compiler-something-on-purpose">Telling the compiler something on purpose</h2><span class="tag">Deeper</span></summary><p>One can also use this kind of reasoning deliberately. <code class="whole">__builtin_unreachable()</code> (in C23: <code class="whole">unreachable()</code> from <code class="whole">&lt;stddef.h&gt;</code>) means: &quot;the program never gets here&quot;. If it does, that is undefined behaviour:</p>
+
+<figure class="code"><figcaption><span class="file">unreachable.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> <span class="t-fn">days</span>(<span class="t-key">int</span> quarter)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">switch</span> (quarter) {
+</span><span class="ln" data-n="4">    <span class="t-key">case</span> <span class="t-num">1</span>:
+</span><span class="ln" data-n="5">        <span class="t-key">return</span> <span class="t-num">90</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">case</span> <span class="t-num">2</span>:
+</span><span class="ln" data-n="7">        <span class="t-key">return</span> <span class="t-num">91</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">case</span> <span class="t-num">3</span>:
+</span><span class="ln" data-n="9">    <span class="t-key">case</span> <span class="t-num">4</span>:
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> <span class="t-num">92</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">default</span>:
+</span><span class="ln" data-n="12">        <span class="t-fn">__builtin_unreachable</span>();
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">}
+</span></code></pre></figure>
+<p>The compiler now leaves out everything for other values. That can make the code a bit smaller and faster. But it is dangerous: if somebody calls <code class="whole">days(5)</code>, the program does something senseless, without a word. For most programs, <code class="whole">assert(false)</code> at this place is the better choice.</p>
+<p>How can a compiler reason with such facts at all? It keeps a <em>range</em> for each value: <code class="whole">i</code> is from 0 to 3, <code class="whole">n</code> is from 0 to 31. Each condition and each operation makes some range smaller. If a comparison is always true for the whole range, it is replaced by 1. In the challenge at the end, you build this yourself.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-words">The exact words</h2><span class="tag">Expert</span></summary><ul>
+<li>The definition stands in section 3 of the standard: behaviour, upon use of a nonportable or erroneous program construct or of erroneous data, for which it imposes no requirements. A note names possible results, from ignoring it to ending the program with a message.</li>
+<li>Some rules are <em>constraints</em>: the compiler must report a violation. If the standard says &quot;shall&quot; anywhere else, and a program violates it, the behaviour is undefined, and nobody has to report anything. The same holds if the standard says nothing about something.</li>
+<li>Annex L knows a milder form, <em>bounded</em> undefined behaviour, which does not write outside of its own memory. Hardly any compiler promises it.</li>
+<li>Reading an uninitialised local variable is undefined if its address is never taken. If its address was taken somewhere, the wording is more complicated, because its value is then &quot;indeterminate&quot;. For your programs, there is no difference: do not read it.</li>
+<li>C23 has turned some cases into defined ones. For example, negative numbers are always two's complement, and an empty initialiser <code class="whole">{}</code> is allowed. But the overflow of signed types is still undefined.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/13-02/</code>, and check them from there with
+<code>python3 ../../tools/try.py 13-02 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>Everything in this program is <em>defined</em>. What does it print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">unsigned</span> <span class="t-key">int</span> zero = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">unsigned</span> <span class="t-key">char</span> small = <span class="t-num">250</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    small += <span class="t-num">10</span>;
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, small);
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, zero - <span class="t-num">1</span> == UINT_MAX);
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, -<span class="t-num">7</span> / <span class="t-num">2</span>);
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, <span class="t-num">1U</span> &lt;&lt; <span class="t-num">31</span>);
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>4
+1
+-3
+2147483648</samp></pre></figure></details></section></div></div></div>
+<p>Now write <code class="whole">ex1.c</code> with a function <code>static int middle(int a, int b)</code> that returns the middle between two numbers of which <code class="whole">a</code> is not larger than <code class="whole">b</code>, and neither is negative. If it lies between two numbers, take the smaller one. <code class="whole">(a + b) / 2</code> overflows with large numbers. Yours must not. For <code class="whole">middle(2, 8)</code>, <code class="whole">middle(7, 8)</code> and <code>middle(INT_MAX - 2, INT_MAX)</code>, print one number per line: 5, 7 and 2147483646.</p>
+
+<details class="hint"><summary>Hint</summary><p>Begin at <code class="whole">a</code>. How far is it from there to <code class="whole">b</code>, and how much of it do you need?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">middle</span>(<span class="t-key">int</span> a, <span class="t-key">int</span> b)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> a + (b - a) / <span class="t-num">2</span>;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">middle</span>(<span class="t-num">2</span>, <span class="t-num">8</span>));
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">middle</span>(<span class="t-num">7</span>, <span class="t-num">8</span>));
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">middle</span>(INT_MAX - <span class="t-num">2</span>, INT_MAX));
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5
+7
+2147483646</samp></pre></figure></div></div></div>
+<p>This is the famous mistake in the binary search: for years, <code class="whole">(low + high) / 2</code> stood in many textbooks and libraries, and it only failed with more than a thousand million elements.</p>
+</details><p>Save your program as <code>my-work/13-02/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-02 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-02 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-02#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the safe shift</span></h3><p>Shifting to the left has more traps than any other operation. Complete <code class="whole">shift_left</code>. It returns <code class="whole">false</code> if <code class="whole">places</code> is negative or larger than 31, if <code class="whole">value</code> is negative, or if a 1 would be lost or land in the sign. Otherwise, it stores the result, and returns <code class="whole">true</code>. Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">shift_left</span>(<span class="t-key">int</span> value, <span class="t-key">int</span> places, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">int</span> value, <span class="t-key">int</span> places)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> result = <span class="t-num">0</span>;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (<span class="t-fn">shift_left</span>(value, places, &amp;result)) {
+</span><span class="ln" data-n="16">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &lt;&lt; %d = %d\n&quot;</span>, value, places, result);
+</span><span class="ln" data-n="17">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="18">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &lt;&lt; %d is not possible\n&quot;</span>, value, places);
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-fn">show</span>(<span class="t-num">1</span>, <span class="t-num">4</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">show</span>(<span class="t-num">1</span>, <span class="t-num">30</span>);
+</span><span class="ln" data-n="26">    <span class="t-fn">show</span>(<span class="t-num">1</span>, <span class="t-num">31</span>);
+</span><span class="ln" data-n="27">    <span class="t-fn">show</span>(<span class="t-num">3</span>, <span class="t-num">30</span>);
+</span><span class="ln" data-n="28">    <span class="t-fn">show</span>(<span class="t-num">5</span>, <span class="t-num">32</span>);
+</span><span class="ln" data-n="29">    <span class="t-fn">show</span>(<span class="t-num">5</span>, -<span class="t-num">1</span>);
+</span><span class="ln" data-n="30">    <span class="t-fn">show</span>(-<span class="t-num">1</span>, <span class="t-num">2</span>);
+</span><span class="ln" data-n="31">    <span class="t-fn">show</span>(<span class="t-num">0</span>, <span class="t-num">31</span>);
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>The first two are possible, and so is the last one. All others are not.</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">value &lt;&lt; places</code> is the same as <code class="whole">value</code> times a power of two. When does it still fit under <code class="whole">INT_MAX</code>?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Turn it around: <code class="whole">INT_MAX &gt;&gt; places</code> is the largest value that may be shifted by so many places.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">shift_left</span>(<span class="t-key">int</span> value, <span class="t-key">int</span> places, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">if</span> (places &lt; <span class="t-num">0</span> || places &gt; <span class="t-num">31</span> || value &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="8">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (value &gt; INT_MAX &gt;&gt; places) {
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    *result = value &lt;&lt; places;
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">int</span> value, <span class="t-key">int</span> places)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">int</span> result = <span class="t-num">0</span>;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (<span class="t-fn">shift_left</span>(value, places, &amp;result)) {
+</span><span class="ln" data-n="22">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &lt;&lt; %d = %d\n&quot;</span>, value, places, result);
+</span><span class="ln" data-n="23">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="24">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &lt;&lt; %d is not possible\n&quot;</span>, value, places);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-fn">show</span>(<span class="t-num">1</span>, <span class="t-num">4</span>);
+</span><span class="ln" data-n="31">    <span class="t-fn">show</span>(<span class="t-num">1</span>, <span class="t-num">30</span>);
+</span><span class="ln" data-n="32">    <span class="t-fn">show</span>(<span class="t-num">1</span>, <span class="t-num">31</span>);
+</span><span class="ln" data-n="33">    <span class="t-fn">show</span>(<span class="t-num">3</span>, <span class="t-num">30</span>);
+</span><span class="ln" data-n="34">    <span class="t-fn">show</span>(<span class="t-num">5</span>, <span class="t-num">32</span>);
+</span><span class="ln" data-n="35">    <span class="t-fn">show</span>(<span class="t-num">5</span>, -<span class="t-num">1</span>);
+</span><span class="ln" data-n="36">    <span class="t-fn">show</span>(-<span class="t-num">1</span>, <span class="t-num">2</span>);
+</span><span class="ln" data-n="37">    <span class="t-fn">show</span>(<span class="t-num">0</span>, <span class="t-num">31</span>);
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 &lt;&lt; 4 = 16
+1 &lt;&lt; 30 = 1073741824
+1 &lt;&lt; 31 is not possible
+3 &lt;&lt; 30 is not possible
+5 &lt;&lt; 32 is not possible
+5 &lt;&lt; -1 is not possible
+-1 &lt;&lt; 2 is not possible
+0 &lt;&lt; 31 = 0</samp></pre></figure></div></div></div>
+<p>The order of the two <code class="whole">if</code>s matters: <code class="whole">INT_MAX &gt;&gt; places</code> is itself undefined if <code class="whole">places</code> is 32. So each check must be allowed at the moment when it is carried out.</p>
+</details><p>Save your program as <code>my-work/13-02/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-02 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-02 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-02#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Five promises broken</span></h3><p>This program manages the points of a game. It contains five cases of undefined behaviour. With <code class="whole">-O0</code>, it looks almost right. (In <code class="whole">add_points</code>, <code class="whole">more</code> is never negative.) Find them with the catalogue and the tools, and save the repaired program as <code class="whole">ex3.c</code>. It should print the lines below.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { PLAYERS = <span class="t-num">4</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">best</span>(<span class="t-key">const</span> <span class="t-key">int</span> points[])
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> top;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt;= PLAYERS; i++) {
+</span><span class="ln" data-n="12">        <span class="t-key">if</span> (points[i] &gt; top) {
+</span><span class="ln" data-n="13">            top = points[i];
+</span><span class="ln" data-n="14">        }
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> top;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-com">/* Adds, but never more than INT_MAX. */</span>
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">add_points</span>(<span class="t-key">int</span> old, <span class="t-key">int</span> more)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (old + more &lt; old) {
+</span><span class="ln" data-n="23">        <span class="t-key">return</span> INT_MAX;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> old + more;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-key">int</span> points[PLAYERS] = {<span class="t-num">120</span>, <span class="t-num">75</span>, <span class="t-num">300</span>, <span class="t-num">90</span>};
+</span><span class="ln" data-n="31">    <span class="t-key">char</span> ranking[] = <span class="t-str">&quot;ADA BEN CLEO&quot;</span>;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;best: %d\n&quot;</span>, <span class="t-fn">best</span>(points));
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;full: %d\n&quot;</span>, <span class="t-fn">add_points</span>(INT_MAX - <span class="t-num">10</span>, <span class="t-num">50</span>));
+</span><span class="ln" data-n="35">    <span class="t-fn">printf</span>(<span class="t-str">&quot;flag: %u\n&quot;</span>, (<span class="t-key">unsigned</span> <span class="t-key">int</span>)(<span class="t-num">1</span> &lt;&lt; <span class="t-num">31</span>));
+</span><span class="ln" data-n="36">    <span class="t-fn">memcpy</span>(ranking, ranking + <span class="t-num">4</span>, <span class="t-fn">strlen</span>(ranking + <span class="t-num">4</span>) + <span class="t-num">1</span>);  <span class="t-com">/* Ada leaves */</span>
+</span><span class="ln" data-n="37">    <span class="t-fn">printf</span>(<span class="t-str">&quot;ranking: %s\n&quot;</span>, ranking);
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">best: 300
+</span><span class="ln" data-n="2">full: 2147483647
+</span><span class="ln" data-n="3">flag: 2147483648
+</span><span class="ln" data-n="4">ranking: BEN CLEO
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>Two are in <code class="whole">best</code>, one is in <code class="whole">add_points</code>, and two are in <code class="whole">main</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>In <code class="whole">(unsigned int)(1 &lt;&lt; 31)</code>, the shift is done before the cast. And how do the two areas of the <code class="whole">memcpy</code> lie?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { PLAYERS = <span class="t-num">4</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">best</span>(<span class="t-key">const</span> <span class="t-key">int</span> points[])
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> top = points[<span class="t-num">0</span>];
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; PLAYERS; i++) {
+</span><span class="ln" data-n="12">        <span class="t-key">if</span> (points[i] &gt; top) {
+</span><span class="ln" data-n="13">            top = points[i];
+</span><span class="ln" data-n="14">        }
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> top;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-com">/* Adds, but never more than INT_MAX. more must not be negative. */</span>
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">add_points</span>(<span class="t-key">int</span> old, <span class="t-key">int</span> more)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (old &gt; INT_MAX - more) {
+</span><span class="ln" data-n="23">        <span class="t-key">return</span> INT_MAX;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> old + more;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-key">int</span> points[PLAYERS] = {<span class="t-num">120</span>, <span class="t-num">75</span>, <span class="t-num">300</span>, <span class="t-num">90</span>};
+</span><span class="ln" data-n="31">    <span class="t-key">char</span> ranking[] = <span class="t-str">&quot;ADA BEN CLEO&quot;</span>;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;best: %d\n&quot;</span>, <span class="t-fn">best</span>(points));
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;full: %d\n&quot;</span>, <span class="t-fn">add_points</span>(INT_MAX - <span class="t-num">10</span>, <span class="t-num">50</span>));
+</span><span class="ln" data-n="35">    <span class="t-fn">printf</span>(<span class="t-str">&quot;flag: %u\n&quot;</span>, <span class="t-num">1U</span> &lt;&lt; <span class="t-num">31</span>);
+</span><span class="ln" data-n="36">    <span class="t-fn">memmove</span>(ranking, ranking + <span class="t-num">4</span>, <span class="t-fn">strlen</span>(ranking + <span class="t-num">4</span>) + <span class="t-num">1</span>); <span class="t-com">/* Ada leaves */</span>
+</span><span class="ln" data-n="37">    <span class="t-fn">printf</span>(<span class="t-str">&quot;ranking: %s\n&quot;</span>, ranking);
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>best: 300
+full: 2147483647
+flag: 2147483648
+ranking: BEN CLEO</samp></pre></figure></div></div></div>
+<p>The five: <code class="whole">top</code> without a first value, <code class="whole">&lt;=</code> in the loop, a check after the overflow, a shift into the sign, and <code class="whole">memcpy</code> with areas that overlap. UBSan finds the shift and the overflow, ASan finds the loop and the <code class="whole">memcpy</code>, and Valgrind or <code class="whole">-Wall</code> finds <code class="whole">top</code>.</p>
+</details><p>Save your program as <code>my-work/13-02/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-02 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-02 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-02#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a function <code>static enum outcome read_int(const char *text, int *result)</code> that turns a text into an <code class="whole">int</code>, without <code class="whole">strtol</code>, <code class="whole">atoi</code> or <code class="whole">sscanf</code>, and without a larger type than <code class="whole">int</code>. <code class="whole">enum outcome</code> is a type of your own, with one name for each of the four outcomes: good, not a number, too large, too small. At no moment may there be an overflow.</p>
+<p>The program <code class="whole">ex4.c</code> reads words (at most 30 characters) from the standard input until the end, and prints one line for each: the number, or <code class="whole">not a number</code>, <code class="whole">too large</code> or <code class="whole">too small</code>.</p>
+<table>
+<thead>
+<tr>
+  <th>Word</th>
+  <th>Line</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">42</code>, <code class="whole">-7</code>, <code class="whole">+5</code>, <code class="whole">007</code></td>
+  <td><code class="whole">42</code>, <code class="whole">-7</code>, <code class="whole">5</code>, <code class="whole">7</code></td>
+</tr>
+<tr>
+  <td><code class="whole">2147483647</code></td>
+  <td><code class="whole">2147483647</code></td>
+</tr>
+<tr>
+  <td><code class="whole">2147483648</code></td>
+  <td><code class="whole">too large</code></td>
+</tr>
+<tr>
+  <td><code class="whole">-2147483648</code></td>
+  <td><code class="whole">-2147483648</code></td>
+</tr>
+<tr>
+  <td><code class="whole">-99999999999</code></td>
+  <td><code class="whole">too small</code></td>
+</tr>
+<tr>
+  <td><code class="whole">12x</code>, <code class="whole">-</code>, <code class="whole">--5</code></td>
+  <td><code class="whole">not a number</code></td>
+</tr>
+</tbody>
+</table>
+<p>A word such as <code class="whole">99999999999x</code> is <code class="whole">not a number</code>, although it is too large as well.</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">-2147483648</code> has no positive counterpart. So collect the number on the <em>negative</em> side: 0, -2, -21, -214 ...</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The next step is <code class="whole">number * 10 - digit</code>. It fits if <code>number &gt;= (INT_MIN + digit) / 10</code>. Dividing cuts off towards 0, and that is just right here.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> outcome { GOOD, NOT_A_NUMBER, TOO_LARGE, TOO_SMALL };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">enum</span> outcome <span class="t-fn">read_int</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">bool</span> negative = *text == <span class="t-str">&#x27;-&#x27;</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">bool</span> fits = <span class="t-key">true</span>;
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> number = <span class="t-num">0</span>;                     <span class="t-com">/* always 0 or negative */</span>
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (*text == <span class="t-str">&#x27;-&#x27;</span> || *text == <span class="t-str">&#x27;+&#x27;</span>) {
+</span><span class="ln" data-n="15">        text++;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (*text == <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> NOT_A_NUMBER;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (!<span class="t-fn">isdigit</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*text)) {
+</span><span class="ln" data-n="22">            <span class="t-key">return</span> NOT_A_NUMBER;
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">        <span class="t-key">int</span> digit = *text - <span class="t-str">&#x27;0&#x27;</span>;
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">        <span class="t-key">if</span> (number &lt; (INT_MIN + digit) / <span class="t-num">10</span>) {
+</span><span class="ln" data-n="28">            fits = <span class="t-key">false</span>;               <span class="t-com">/* go on: there could be a letter */</span>
+</span><span class="ln" data-n="29">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="30">            number = number * <span class="t-num">10</span> - digit;
+</span><span class="ln" data-n="31">        }
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-key">if</span> (!fits || (!negative &amp;&amp; number == INT_MIN)) {
+</span><span class="ln" data-n="34">        <span class="t-key">return</span> negative ? TOO_SMALL : TOO_LARGE;
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    *result = negative ? number : -number;
+</span><span class="ln" data-n="37">    <span class="t-key">return</span> GOOD;
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    <span class="t-key">char</span> word[<span class="t-num">31</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">    <span class="t-key">while</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%30s&quot;</span>, word) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="45">        <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47">        <span class="t-key">switch</span> (<span class="t-fn">read_int</span>(word, &amp;number)) {
+</span><span class="ln" data-n="48">        <span class="t-key">case</span> GOOD:
+</span><span class="ln" data-n="49">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, number);
+</span><span class="ln" data-n="50">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="51">        <span class="t-key">case</span> NOT_A_NUMBER:
+</span><span class="ln" data-n="52">            <span class="t-fn">printf</span>(<span class="t-str">&quot;not a number\n&quot;</span>);
+</span><span class="ln" data-n="53">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="54">        <span class="t-key">case</span> TOO_LARGE:
+</span><span class="ln" data-n="55">            <span class="t-fn">printf</span>(<span class="t-str">&quot;too large\n&quot;</span>);
+</span><span class="ln" data-n="56">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="57">        <span class="t-key">case</span> TOO_SMALL:
+</span><span class="ln" data-n="58">            <span class="t-fn">printf</span>(<span class="t-str">&quot;too small\n&quot;</span>);
+</span><span class="ln" data-n="59">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="60">        }
+</span><span class="ln" data-n="61">    }
+</span><span class="ln" data-n="62">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="63">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>42 -7 +5 007
+42
+-7
+5
+7
+2147483647 2147483648
+2147483647
+too large
+-2147483648 -2147483649
+-2147483648
+too small
+-99999999999 12x - --5 99999999999x
+too small
+not a number
+not a number
+not a number
+not a number</samp></pre></figure></div></div></div>
+<p><code class="whole">-number</code> would be the next trap: for <code class="whole">INT_MIN</code>, it overflows. That is why this case is caught before.</p>
+</details><p>Save your program as <code>my-work/13-02/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-02 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-02 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-02#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Build the detective</span></h3><p>Write <code class="whole">ex5.c</code>, a small model of the optimiser. It knows the variables <code class="whole">a</code> to <code class="whole">z</code>. At the beginning, each one can have any value of an <code class="whole">int</code>. Each line of the input is one of these:</p>
+<table>
+<thead>
+<tr>
+  <th>Line</th>
+  <th>What the detective learns or answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">index i 4</code></td>
+  <td><code class="whole">i</code> was used as an index of an array with 4 elements: 0 to 3</td>
+</tr>
+<tr>
+  <td><code class="whole">shift n</code></td>
+  <td><code class="whole">n</code> was a number of places for an <code class="whole">int</code>: 0 to 31</td>
+</tr>
+<tr>
+  <td><code class="whole">less x 10</code></td>
+  <td>the program is at a place where <code class="whole">x &lt; 10</code> is true</td>
+</tr>
+<tr>
+  <td><code class="whole">atleast x 5</code></td>
+  <td>... where <code class="whole">x &gt;= 5</code> is true</td>
+</tr>
+<tr>
+  <td><code class="whole">ask x 10</code></td>
+  <td>is <code class="whole">x &lt; 10</code>? Print <code class="whole">always</code>, <code class="whole">never</code> or <code class="whole">open</code></td>
+</tr>
+</tbody>
+</table>
+<p>If something becomes impossible, because no value is left for a variable, print <code class="whole">never reached</code>, and end the program: this place in the program cannot be reached. For</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">ask i 4
+</span><span class="ln" data-n="2">index i 4
+</span><span class="ln" data-n="3">ask i 4
+</span><span class="ln" data-n="4">ask i 2
+</span><span class="ln" data-n="5">atleast i 3
+</span><span class="ln" data-n="6">ask i 3
+</span><span class="ln" data-n="7">less i 3
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">open
+</span><span class="ln" data-n="2">always
+</span><span class="ln" data-n="3">open
+</span><span class="ln" data-n="4">never
+</span><span class="ln" data-n="5">never reached
+</span></code></pre></figure>
+<p>Print each answer as one line. The input is always well formed, and all numbers fit into an <code class="whole">int</code>. The array of <code class="whole">index</code> has at least one element.</p>
+
+<details class="hint"><summary>Hint</summary><p>Two numbers are enough for each variable: the smallest and the largest possible value.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">x &lt; limit</code> is always true if the <em>largest</em> value is less than <code class="whole">limit</code>, and never if the <em>smallest</em> one is not.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">less x N</code> makes the largest value at most <code class="whole">N - 1</code>. What happens for <code class="whole">N == INT_MIN</code>? A <code class="whole">long long</code> for the borders avoids the question.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { LETTERS = <span class="t-num">26</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> range {
+</span><span class="ln" data-n="8">    <span class="t-key">long</span> <span class="t-key">long</span> low;
+</span><span class="ln" data-n="9">    <span class="t-key">long</span> <span class="t-key">long</span> high;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* Only values from low to high are still possible. */</span>
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">narrow</span>(<span class="t-key">struct</span> range *r, <span class="t-key">long</span> <span class="t-key">long</span> low, <span class="t-key">long</span> <span class="t-key">long</span> high)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    r-&gt;low = low &gt; r-&gt;low ? low : r-&gt;low;
+</span><span class="ln" data-n="16">    r-&gt;high = high &lt; r-&gt;high ? high : r-&gt;high;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">is_less</span>(<span class="t-key">const</span> <span class="t-key">struct</span> range *r, <span class="t-key">long</span> <span class="t-key">long</span> limit)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (r-&gt;high &lt; limit) {
+</span><span class="ln" data-n="22">        <span class="t-key">return</span> <span class="t-str">&quot;always&quot;</span>;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (r-&gt;low &gt;= limit) {
+</span><span class="ln" data-n="25">        <span class="t-key">return</span> <span class="t-str">&quot;never&quot;</span>;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-str">&quot;open&quot;</span>;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">struct</span> range ranges[LETTERS];
+</span><span class="ln" data-n="33">    <span class="t-key">char</span> what[<span class="t-num">10</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="34">    <span class="t-key">char</span> name = <span class="t-str">&#x27;a&#x27;</span>;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; LETTERS; i++) {
+</span><span class="ln" data-n="37">        ranges[i] = (<span class="t-key">struct</span> range){INT_MIN, INT_MAX};
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-key">while</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%9s %c&quot;</span>, what, &amp;name) == <span class="t-num">2</span> &amp;&amp; name &gt;= <span class="t-str">&#x27;a&#x27;</span> &amp;&amp; name &lt;= <span class="t-str">&#x27;z&#x27;</span>) {
+</span><span class="ln" data-n="40">        <span class="t-key">struct</span> range *r = &amp;ranges[name - <span class="t-str">&#x27;a&#x27;</span>];
+</span><span class="ln" data-n="41">        <span class="t-key">long</span> <span class="t-key">long</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;shift&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="44">            <span class="t-fn">narrow</span>(r, <span class="t-num">0</span>, <span class="t-num">31</span>);
+</span><span class="ln" data-n="45">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%lld&quot;</span>, &amp;number) != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="46">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="47">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;index&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="48">            <span class="t-fn">narrow</span>(r, <span class="t-num">0</span>, number - <span class="t-num">1</span>);
+</span><span class="ln" data-n="49">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;less&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="50">            <span class="t-fn">narrow</span>(r, INT_MIN, number - <span class="t-num">1</span>);
+</span><span class="ln" data-n="51">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;atleast&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="52">            <span class="t-fn">narrow</span>(r, number, INT_MAX);
+</span><span class="ln" data-n="53">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;ask&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="54">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">is_less</span>(r, number));
+</span><span class="ln" data-n="55">        }
+</span><span class="ln" data-n="56">        <span class="t-key">if</span> (r-&gt;low &gt; r-&gt;high) {
+</span><span class="ln" data-n="57">            <span class="t-fn">printf</span>(<span class="t-str">&quot;never reached\n&quot;</span>);
+</span><span class="ln" data-n="58">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="59">        }
+</span><span class="ln" data-n="60">    }
+</span><span class="ln" data-n="61">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="62">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>ask i 4
+open
+index i 4
+ask i 4
+always
+ask i 2
+open
+atleast i 3
+ask i 3
+never
+less i 3
+never reached</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>shift n
+ask n 32
+always
+ask n 0
+never
+ask m 0
+open</samp></pre></figure></div></div></div>
+<p>Try the door with it: <code class="whole">index i 4</code>, and then <code class="whole">ask i 5</code>. The answer is <code class="whole">always</code>: the condition <code class="whole">i &lt;= 4</code> of the loop is always true, so the loop never ends by itself. This is how <code class="whole">return 0</code> disappeared. The real optimiser of GCC contains a part that does just this, <em>value range propagation</em>.</p>
+</details><p>Save your program as <code>my-work/13-02/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-02 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-02 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-02#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does <code class="whole">known(77)</code> return 1 with <code class="whole">-O2</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>There happens to be a 77 behind the table</span><span class="fb" hidden>Then it would also return 1 with <code class="whole">-O0</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>GCC concludes that the loop is always left before <code class="whole">i</code> becomes 4</span><span class="fb" hidden>Yes. The only way out before that is <code class="whole">return 1</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The optimiser has a mistake</span><span class="fb" hidden>It has drawn the right conclusion from a wrong program.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">table[i]</code> tells the compiler that <code class="whole">i</code> is at most 3.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which line is <em>defined</em>, whatever <code class="whole">x</code> contains?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">int y = x + 1;</code> with <code class="whole">int x</code></span><span class="fb" hidden>Not for <code class="whole">INT_MAX</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span><code class="whole">unsigned int y = x + 1;</code> with <code class="whole">unsigned int x</code></span><span class="fb" hidden>Yes. After the largest value comes 0.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">int y = 100 / x;</code> with <code class="whole">int x</code></span><span class="fb" hidden>Not for 0.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Unsigned types go round, signed ones must not overflow.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>How do you check whether <code class="whole">a + b</code> fits into an <code class="whole">int</code>, if both are positive?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">if (a + b &gt; INT_MAX)</code></span><span class="fb" hidden>No <code class="whole">int</code> is ever larger than <code class="whole">INT_MAX</code>. This is always false.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">if (a + b &lt; a)</code></span><span class="fb" hidden>It comes too late, and the compiler may remove it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span><code class="whole">if (a &gt; INT_MAX - b)</code></span><span class="fb" hidden>Yes. This subtraction cannot overflow.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Check whether there is room before you calculate.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">p</code> points to an array of 10 elements. Which expression is already undefined, even without any access?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">p + 10</code></span><span class="fb" hidden>The address one behind the end is allowed. Only reading there is not.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span><code class="whole">p + 11</code></span><span class="fb" hidden>Yes. Even calculating this address is undefined.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">p + 9</code></span><span class="fb" hidden>This is the last element.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Pointers may go up to one behind the end, and no further.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program shows the right result with <code class="whole">-O0</code>, and a wrong one with <code class="whole">-O2</code>. What do you do first?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span>Deliver it with <code class="whole">-O0</code></span><span class="fb" hidden>Then the mistake is delivered with it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span>Report a bug in GCC</span><span class="fb" hidden>This is very rarely the reason.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span>Build it with <code>-fsanitize=address,undefined</code> and run it, and then the normal program with Valgrind</span><span class="fb" hidden>Yes. A difference between the levels nearly always means undefined behaviour.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The optimiser is only the one who makes the mistake visible.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>The compiler draws conclusions from the assumption that nothing undefined happens. They have an effect on the whole function.</li>
+<li>So reading one element too many can turn a check into &quot;always true&quot;.</li>
+<li>Learn the usual cases: overflow, division, shifts, borders, lifetime, first values, overlapping areas.</li>
+<li>Check before the operation, with an expression that is itself always defined.</li>
+<li>If <code class="whole">-O0</code> and <code class="whole">-O2</code> give different results, search for undefined behaviour with the sanitizers.</li>
+<li>There is no harmless undefined behaviour, only some that has not been noticed yet.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Question</th>
+  <th>Defined check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>does <code class="whole">a + b</code> fit? (<code class="whole">b &gt;= 0</code>)</td>
+  <td><code class="whole">a &lt;= INT_MAX - b</code></td>
+</tr>
+<tr>
+  <td>does <code class="whole">a * b</code> fit?</td>
+  <td>calculate in <code class="whole">long long</code>, or <code class="whole">__builtin_mul_overflow</code></td>
+</tr>
+<tr>
+  <td>may I divide?</td>
+  <td><code>b != 0 &amp;&amp; !(a == INT_MIN &amp;&amp; b == -1)</code></td>
+</tr>
+<tr>
+  <td>may I shift?</td>
+  <td><code class="whole">n &gt;= 0 &amp;&amp; n &lt; 32</code>, and an unsigned type</td>
+</tr>
+<tr>
+  <td>is there room for <code class="whole">n</code> more bytes, if <code class="whole">used</code> of <code class="whole">size</code> are full?</td>
+  <td><code class="whole">n &lt;= size - used</code></td>
+</tr>
+<tr>
+  <td>the middle, for <code class="whole">0 &lt;= a &lt;= b</code> (exercise 1)</td>
+  <td><code class="whole">a + (b - a) / 2</code></td>
+</tr>
+<tr>
+  <td>areas may overlap</td>
+  <td><code class="whole">memmove</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Everything in memory is made of bytes. But what do the bytes of a <code class="whole">double</code> or of a structure look like, and may one look at them at all? This is allowed, if you do it correctly. In the next chapter, you look behind the values.</p>
+
+<label class="tick read"><input type="checkbox" data-read="13-02-undefined-behaviour-in-depth"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="13-01-portability.html"><small>Previous</small>Portability</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

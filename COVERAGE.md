@@ -557,9 +557,9 @@ Before finishing a chapter, check its text against its lines here and update the
 13-01 | reviewed | compiler extensions
 13-01 | reviewed | hosted vs freestanding
 13-01 | reviewed | box: Annex F and J
-13-02 | todo | undefined behaviour in full detail
-13-02 | todo | how the optimiser uses it
-13-02 | todo | a catalogue of common cases
+13-02 | reviewed | undefined behaviour in full detail
+13-02 | reviewed | how the optimiser uses it
+13-02 | reviewed | a catalogue of common cases
 13-03 | todo | object representation
 13-03 | todo | trap representations
 13-03 | todo | type punning with memcpy and unions
