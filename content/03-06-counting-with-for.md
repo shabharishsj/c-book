@@ -1,8 +1,15 @@
 # Counting with for
 
-When Julius Caesar reformed the Roman calendar in 45 BC, the rule for leap years was simple: one extra day in every fourth year. Soon after, the calendar began to run wrong. The priests who looked after it had inserted the extra day in every *third* year.
+In 45 BC, Julius Caesar gave the Romans a new calendar. It had a simple rule: one extra day in every fourth year. Such a year is called a leap year. But soon the calendar ran wrong. The priests who looked after it put in the extra day in every *third* year.
 
-According to an ancient writer, the reason was the way the Romans counted. They counted the first *and* the last one. So they began with the leap year itself: "one". The three years after it were "two", "three" and "four". And in year "four", only three years later, they put in the next extra day. After about 36 years, there were 12 leap days where 9 belonged, and Emperor Augustus had to leave out several of them.
+According to an ancient writer, the reason was the way in which the Romans counted. When they counted from one thing to the next, they counted both ends: the first one *and* the last one. So "in the fourth year" meant this to them:
+
+| Year | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| What Caesar meant | leap year | | | | leap year |
+| How the priests counted | "one": leap year | "two" | "three" | "four": leap year | |
+
+From one leap year to the next, there were only three steps, not four. After 36 years, the priests had put in 12 extra days, and only 9 would have been right. So the next emperor, Augustus, had to leave out the extra day for several years, until the calendar was right again.
 
 Counting is harder than it looks. In this chapter, you get a loop that is made for counting, and a method for getting the ends right, so that you do better than the priests.
 
@@ -53,9 +60,7 @@ int main(void)
 1 2 3 4 5
 ```
 
-You know the three parts of a loop: start, condition and step. A `for` loop has all three in one line, separated by semicolons:
-
-The part between the round brackets is called the *head* of the loop.
+You know the three parts of a loop: start, condition and step. A `for` loop has all three in one line, between round brackets and separated by semicolons. This is called the *head* of the loop:
 
 | Part | In the example | When it happens |
 |---|---|---|
@@ -66,8 +71,8 @@ The part between the round brackets is called the *head* of the loop.
 The order is important, and it is not the order on the page. The step stands at the top, but it runs at the *end* of each iteration:
 
 ```flow alt="Start, then the condition. If it is true, the body runs, then the step, and then the condition again. If it is false, the loop ends."
-int i = 1 -> i <= 5? -yes-> body -> i++ -> back to the question
-i <= 5? -no-> the loop ends
+Start: `int i = 1` -> Condition: is `i <= 5`? -yes-> The body: print `i` -> Step: `i++` -> Condition: is `i <= 5`?
+Condition: is `i <= 5`? -no-> The loop ends
 ```
 
 Here you can watch `i` in each iteration:

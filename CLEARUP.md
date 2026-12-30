@@ -80,7 +80,7 @@ array, binary search), 10-08 (the router story), 10-10 (the `%n` attack), 10-05 
 - [x] 02-03-printing-with-printf (1)
 - [x] 02-04-arithmetic (1)
 - [x] 02-05-numbers-with-a-decimal-point (1)
-- [ ] 02-06-characters (1)
+- [x] 02-06-characters (1)
 - [ ] 02-07-true-false-and-comparing (1)
 - [ ] 02-08-when-c-makes-no-promise (1)
 - [ ] 02-99-wrap-up (1)

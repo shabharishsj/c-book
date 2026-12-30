@@ -38,12 +38,13 @@ B
 
 A character stands between *single* quotes. `'B'` is called a **character constant**. With `%c`, `printf` shows the character.
 
-But look at the second line of output. The same variable, printed with `%d`, is 66. The value has not changed between the two lines. The variable holds the number 66 all the time, and the letter in the format string decides whether you see it as a number or as a character. The third line shows
+But look at the second line of output. The same variable, printed with `%d`, is 66. The value has not changed between the two lines. The variable holds the number 66 all the time, and the specifier, `%c` or `%d`, decides whether you see it as a character or as a number. (Both accept a `char`, and both accept an `int`.) The third line shows
 the same number in hex.
 
 You have met these numbers before. In [the chapter on hex](01-06-binary-and-hex.md), the file with `Hi!` consisted of the bytes `48`, `69`, `21` and `0a`. A `char` is exactly one byte.
 
-Which number stands for which character? For that, there is an agreement from the 1960s, called **ASCII**. It gives a number from 0 to 127 to every letter, digit and sign that an American typewriter needed. This is a part of it:
+Which number stands for which character? For that, there is an agreement from the 1960s, called **ASCII**. It gives a number from 0 to 127 to every letter, digit and sign that an American typewriter needed. The numbers from 0 to 31 stand for *special characters* that have no picture, such as the new line. This is a part
+of the table:
 
 | Characters | Decimal | Hex |
 |---|---|---|
@@ -59,7 +60,7 @@ You do not need to learn these numbers. In your code, write `'A'` and not 65, so
 ::: mental-model A drawer of numbered stamps
 Imagine a drawer with 128 rubber stamps, numbered from 0 to 127. Stamp 65 prints an A, and stamp 33 prints a !. The computer never stores the picture. It stores the number of the stamp. Only when something is printed does somebody take out the stamp and press it on the paper.
 
-**Where this breaks down:** there are far more than 128 characters in the world. For é, ß, 你 or an emoji, one byte is not enough. [Part 6](06-14-unicode-and-utf-8.md) shows how that works. Until then, use only plain English letters, digits and signs for characters.
+**Where this breaks down:** there are far more than 128 characters in the world. For é, ß, 你 or an emoji, ASCII has no number. They are stored as two or more bytes each. [Part 6](06-14-unicode-and-utf-8.md) shows how that works. Until then, use only plain English letters, digits and signs for characters.
 :::
 
 ```quiz
@@ -103,8 +104,8 @@ Line by line:
 
 - One step after A comes B.
 - From A to C, it is two steps. That is the answer to the question at the beginning.
-- A small letter always stands 32 places after its capital letter. So `letter + 32` turns a capital into a small letter, and `letter - 32` goes back. (Later you will use ready-made functions for this. They also know what to do with a `?`.)
-- The first line only *calculated* `letter + 1`. The variable is still A. The last statements change it: `letter++` makes it B, and `letter += 2` makes it D.
+- In ASCII, a small letter stands 32 places after its capital letter. So `letter + 32` turns a capital into a small letter, and `letter - 32` goes back. This is only right for letters: `'?' + 32` gives some other sign, a `_`. (Later you will use ready-made functions that check this first.)
+- The first `printf` only *calculated* `letter + 1`. The variable is still A. The last statements change it: `letter++` makes it B, and `letter += 2` makes it D.
 
 ### The digit and the number
 
@@ -153,7 +154,7 @@ This works for one digit, from 0 to 9. Longer numbers such as "42" consist of se
 
 ## Characters you cannot type [Core]
 
-Some characters have no key or no picture. For these, C uses the backslash, as you know from texts. The same escape sequences work in single quotes, and each of them is *one* character:
+Some characters have no picture, such as the new line. Others have a special job in C, such as the quotes. For both kinds, C uses the backslash, as you know from texts. The same escape sequences work in single quotes. In the code you type two signs, but the result is *one* character:
 
 | Escape sequence | Number | Meaning |
 |---|---|---|
@@ -166,7 +167,7 @@ Some characters have no key or no picture. For these, C uses the backslash, as y
 
 The rule for quotes is easy: only the kind of quote that stands at both ends needs a backslash inside. Between single quotes, that is the single one: `'\''`, but `'"'`. Between double quotes, it is the double one: `"\""`, but `"it's"`.
 
-A tab, `\t`, jumps to the next column. In a terminal, there is one every eight characters:
+A tab, `\t`, jumps to the next *tab stop*. In a terminal, there is a tab stop after every eight characters: at the places 8, 16, 24 and so on. So the text after a tab begins at one of these places:
 
 ```c file=tabs.c
 #include <stdio.h>
@@ -190,24 +191,32 @@ Charles	79
 'quoted'
 ```
 
-Tabs are quick, but as soon as a name has eight letters or more, the columns are crooked. The width in `%-10s` is more reliable.
+Tabs are quick. But a name with eight letters or more reaches beyond the first tab stop, so its number jumps to the second one, and the columns are crooked. A width, as in `%-10s`, is more reliable.
 
-The last one in the table, `'\0'`, looks useless. You do not have to write it at the end of a text, because the compiler puts it there. It will become very important in [the chapter on strings](05-05-strings.md). Do not confuse it with `'0'`, the digit, whose number is 48.
+The last one in the table, `'\0'`, looks useless. But the compiler puts it at the end of every text in double quotes, as a mark: "the text ends here". So `'A'` and `"A"` are not the same:
+
+| | What it is | What is stored |
+|---|---|---|
+| `65` | the number 65 | 65 |
+| `'A'` | a character | 65, so the same number |
+| `"A"` | a text with one letter | two characters: 65, and then 0 as the end mark |
+
+It will become very important in [the chapter on strings](05-05-strings.md). Do not confuse `'\0'` with `'0'`, the digit, whose number is 48.
 
 ::: fun-fact Why the last number is 127
-The last character in ASCII is number 127, and its name is DEL, "delete". Why is it not next to the other special characters, at the beginning?
+The last character in ASCII is number 127. Its name is DEL, for "delete", and it is a special character without a picture. The other special characters have the numbers 0 to 31. Why is this one so far away from them?
 
 In the early days, texts were stored on long strips of paper. For each character, a machine punched a row of holes into the paper. There were seven places in a row: a hole meant 1, and no hole
 meant 0. An `A`, for example, is 65, or `1000001`: two holes.
 
 What if you made a typing mistake? You could not close a hole again. But you could go back and punch all the holes that were still missing in this row. Then it had seven holes, `1111111`, and that is
-127. So people agreed: a row with seven holes means "there was a mistake here, ignore this row". Whatever the wrong character was, you could always turn it into this one.
+127. So people agreed: a row with seven holes means "there was a mistake here", and the machines that read the paper skip it. Whatever the wrong character was, you could always turn it into this one.
 :::
 
 ::: in-firmware Sending a 5
 Chips often send their results over a wire to a PC, one byte at a time. (How that works comes much later. Here, only the bytes matter.) Suppose that the result is 5. If you send the byte 5, the terminal on the PC gets the character number 5, and that one has no picture. You see nothing, or a strange sign. You have to send `'5'`, so `5 + '0'`, the byte 53.
 
-If a device "sends nothing", look at the bytes in hex. Often they are all there, only without the `+ '0'`.
+If a device seems to send nothing, do not believe it at once. Many programs for such wires can also show the bytes in hex. Often they are all there, only without the `+ '0'`.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -270,14 +279,15 @@ Some shorter ones:
 
 - **Several characters in single quotes**, such as `'AB'`. GCC warns: `multi-character character constant`. C allows it, but each compiler may decide what the value is, so it is useless. You probably wanted double quotes.
 - **`'/n'` in place of `'\n'`.** That is the same mistake: two characters in single quotes.
-- **`%s` for a `char`.** `printf` then looks for a text at a place in memory where there is none, and Linux will probably stop the program. GCC warns you.
+- **`%s` for a `char`.** For `%s`, `printf` needs to know where in memory a text begins. It takes the number of your character for this place, for example place 66. There is no text there, and Linux will probably stop the program. GCC warns you.
 - **An empty character**, `''`. There is no such thing, and GCC reports an error. A space is `' '`.
 - **An umlaut or an accent in single quotes**, such as `'é'`. On Linux, it takes two bytes, so GCC says "multi-character" here as well.
 
 ::: wondering
 **If a `char` is a number, can I use it for small numbers in general?** You can, but there are better types for that, and [Part 4](04-06-integer-types-and-limits.md) introduces them. For counting, use `int`.
 
-**Does every computer use ASCII?** Nearly all. A few large computers from IBM use another table. C itself promises only that the digits `'0'` to `'9'` stand in order, so `- '0'` works everywhere. For letters, it is not promised.
+**Does every computer use ASCII?** Nearly all. A few large computers from IBM use another table, in which the letters do not all stand next to each other. C itself promises only that the digits `'0'` to `'9'` stand in order, so `- '0'` works everywhere. Calculations with letters, such as `letter + 1`, work on every computer that uses ASCII, and so on
+nearly all.
 
 **Why does `letter + 1` print a letter, but `'C' - 'A'` a number?** Because of the format string: `%c` in one case and `%d` in the other. Both results are numbers.
 :::
@@ -293,15 +303,15 @@ This is the rest of the list. Most of them come from the time of mechanical prin
 | Escape sequence | Number | Meaning |
 |---|---|---|
 | `\a` | 7 | alert: a beep, if the terminal allows it |
-| `\b` | 8 | one place back |
-| `\v` | 11 | vertical tab |
-| `\f` | 12 | a new page |
+| `\b` | 8 | one place back, so that the next character replaces the last one |
+| `\v` | 11 | vertical tab: move the paper down to the next marked line |
+| `\f` | 12 | a new page on a printer |
 | `\r` | 13 | back to the beginning of the same line |
 | `\?` | 63 | a question mark; helps against trigraphs |
 
 `\r` is worth knowing for two reasons. Programs use it to overwrite a line, for example to show a percentage that counts up. And files from Windows end each line with `\r\n`, but files from Linux only with `\n`. If two texts look the same but a program says that they differ, an invisible `\r` is often the reason.
 
-You can also give the number of any character directly: in hex after `\x`, or with up to three digits in octal, the number system with only eight digits. In octal, 65 is written `101`.
+You can also give the number of any character directly. In hex, write `\x` and the hex digits. In octal, the number system with the place values 1, 8 and 64, write a backslash and up to three digits. 65 is 1 x 64 + 0 x 8 + 1, so `\101`:
 
 ```c file=numbers.c
 #include <stdio.h>
@@ -319,13 +329,14 @@ A A A
 C is short
 ```
 
-There is a trap in the hex form. It takes as many hex digits as it can get. In `"\x43afe"`, C does not see `C` and "afe", but one number, `43afe`. The octal form ends after three digits at the latest.
+There is a trap in the hex form. It takes as many hex digits as it can get. Suppose that you want to print "Cafe" and write `"\x43afe"`. But `a`, `f` and `e` are hex digits, too. So C does not see `C` and "afe", but one number, `43afe`, which is much too large for a character. GCC warns you. The octal form ends after three digits at the latest.
 
 ## The type of 'A' [Expert]
 
-You may be surprised that in C, `'A'` does not have the type `char`. It is an `int`. In a calculation, a `char` is turned into an `int` first, anyway. In C++, `'A'` is a `char`, and this is one of the small differences between the two languages.
+You may be surprised that in C, `'A'` does not have the type `char`. It is an `int` with the value 65. In `char grade = 'A';`, this `int` is stored in a `char`, and it fits. In a calculation such as `grade + 1`, the `char` is turned into an `int` first, so the result is an `int`, too. That is why `%c` and `%d` accept both. In C++, `'A'` is a
+`char`, and this is one of the small differences between the two languages.
 
-A `char` has at least 8 bits. Whether it can hold negative numbers is implementation-defined, so each compiler decides and says so in its documentation. With GCC on a PC, it goes from -128 to 127. With GCC for Arm processors, it goes from 0 to 255. For ASCII, this makes no difference,
+The standard says that a `char` has at least 8 bits. On all usual computers, it has exactly 8. Whether it can hold negative numbers is implementation-defined, so each compiler decides and says so in its documentation. With GCC on a PC, it goes from -128 to 127. With GCC for Arm processors, it goes from 0 to 255. For ASCII, this makes no difference,
 because all its numbers are below 128. For other bytes it does, and it has caused many bugs in programs that moved from one processor to another.
 
 ## Exercises [Core]
