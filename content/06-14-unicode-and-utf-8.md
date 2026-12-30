@@ -153,6 +153,15 @@ int main(void)
 
 If a text has to fit into a field of 5 bytes, it must not be cut in the middle of a character. If you keep `max` bytes, `text[max]` is the first one that is thrown away. If this one is a continuation, its character has been cut in two. So go back until `text[max]` is the *beginning* of a character:
 
+```layers alt="The bytes of Café au lait: C, a, f, c3, a9, space. The é consists of the bytes at places 3 and 4. If at most 4 bytes are allowed, text[4] is a9, a continuation. So the function goes back to place 3."
+Place | 0 | 1 | 2 | 3 | 4 | 5
+Byte | 43 | 61 | 66 | c3 | a9 | 20
+Belongs to | C | a | f | é | é | space
+Begins a character? | yes | yes | yes | yes | no | yes
+```
+
+Suppose that at most 4 bytes are allowed. `text[4]` does not begin a character. So the function goes back one place. `text[3]` begins one, so 3 bytes are kept: "Caf".
+
 ```c file=cut.c
 #include <stdbool.h>
 #include <stdio.h>
@@ -330,7 +339,14 @@ Within a few days, they had changed their entire operating system to it. Then th
 ::: bug-story The message that switched off phones
 In May 2015, a strange text message went round. Whoever got it on an iPhone saw the phone crash and start again. It contained a few English words and some Arabic and other characters. There was no virus in it, only text.
 
-The trouble arose when the phone wanted to show the message in a small window at the edge of the screen. There, it was too long and had to be shortened. As far as one knows, the phone cut it at a place where the characters belong together, and the program that draws the text could not cope with the result. Apple itself never explained the details.
+As far as one knows, this happened:
+
+1. The phone wanted to show the message in a small window at the edge of the screen.
+2. There, it was too long. So the phone shortened it.
+3. It cut the text at a place where several characters belong together. In Arabic, for example, letters change their form when they stand next to each other.
+4. The program that draws the text could not cope with what was left, and it crashed. It was a part of the system that the whole phone needs, so the phone started again.
+
+Apple itself never explained the details.
 
 Shortening a text sounds like the easiest thing in the world.
 :::
