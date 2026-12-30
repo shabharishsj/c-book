@@ -654,8 +654,8 @@ Before finishing a chapter, check its text against its lines here and update the
 14-06 | reviewed | ring buffer
 14-06 | reviewed | full vs empty
 14-06 | reviewed | one producer and one consumer
-14-07 | todo | hash table and collisions
-14-07 | todo | load factor and resizing
+14-07 | reviewed | hash table and collisions
+14-07 | reviewed | load factor and resizing
 14-08 | todo | tree
 14-08 | todo | binary search tree
 14-08 | todo | traversal

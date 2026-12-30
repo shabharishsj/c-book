@@ -1,0 +1,1179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hash table - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="14-07" data-slug="14-07-hash-table">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 14: Data structures <i>/</i> <b>Hash table</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 14-07</p>
+<h1>Hash table</h1>
+<p>A cloakroom in a theatre has 1000 hooks. Three hundred guests hand in their coats, and everybody gets a number. After the performance, nobody has to look through 300 coats: the number says where the coat hangs.</p>
+<p>Now imagine that the guests have lost their numbers. They only know their names. Could one <em>calculate</em> the hook from the name? For example like this: add up the letters (a = 1, b = 2, ...), and take the last three digits of the sum. &quot;Ada&quot; would be 1 + 4 + 1 = 6, so hook 6. When handing in, one calculates 6, and when fetching, one calculates 6 again. Nobody has to search, and nobody needs a number.</p>
+<p>This is the whole idea of the <strong>hash table</strong>. It finds one entry among a million in about the same time as among ten. It is the most important way of storing data after the array, and many languages, such as Python and JavaScript, have it built in. In C, you build it yourself. There is only one catch: &quot;Amy&quot; and &quot;May&quot; consist of the same letters. Both have the sum 39, and meet at the same hook.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Calculate a place from a text</li>
+<li>Deal with two keys that get the same place</li>
+<li>Let the table grow at the right time</li>
+<li>Know what a hash table cannot do</li>
+</ul>
+</section>
+
+<h2 id="from-the-text-to-the-place">From the text to the place</h2>
+<p>What one looks for is called the <strong>key</strong>, for example a word or a customer number. What belongs to it is the <strong>value</strong>. A <strong>hash function</strong> turns the key into a large number. This number is called the <strong>hash</strong>, because &quot;to hash&quot; means to chop something up and mix it. And the remainder of this number, divided by the number of places, is the place:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">places.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* The FNV-1a hash of a text. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> uint32_t <span class="t-fn">hash_text</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    uint32_t hash = <span class="t-num">2166136261U</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="10">        hash ^= (<span class="t-key">unsigned</span> <span class="t-key">char</span>)*text;
+</span><span class="ln" data-n="11">        hash *= <span class="t-num">16777619U</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> hash;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> words[] = {<span class="t-str">&quot;apple&quot;</span>, <span class="t-str">&quot;pear&quot;</span>, <span class="t-str">&quot;plum&quot;</span>, <span class="t-str">&quot;peach&quot;</span>, <span class="t-str">&quot;apples&quot;</span>};
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="21">        uint32_t hash = <span class="t-fn">hash_text</span>(words[i]);
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%-7s %10u  place %u of 8\n&quot;</span>, words[i], (<span class="t-key">unsigned</span> <span class="t-key">int</span>)hash,
+</span><span class="ln" data-n="24">               (<span class="t-key">unsigned</span> <span class="t-key">int</span>)(hash % <span class="t-num">8</span>));
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion places.c -o places</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion places.c -o places">Copy</button></div><div class="cmd"><code>./places</code><button type="button" class="copy" data-copy="./places">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>apple    280767167  place 7 of 8
+pear    3491742317  place 5 of 8
+plum    3064836203  place 3 of 8
+peach   2698319462  place 6 of 8
+apples   607608612  place 4 of 8</samp></pre></figure></div></div></div>
+<p>This function has the name FNV-1a, after its inventors Fowler, Noll and Vo. For each character, it mixes the bits in with XOR, and then multiplies by a prime number. (The two long numbers were found by the inventors by trying out which ones mix best. You simply copy them.) The multiplication wraps around, which is defined for unsigned numbers.</p>
+<p>A good hash function has three properties:</p>
+<ol>
+<li><strong>The same key always gives the same number.</strong> Otherwise, one would never find anything again.</li>
+<li><strong>It is fast.</strong></li>
+<li><strong>It mixes well.</strong> Similar keys get completely different numbers. Look at <code class="whole">apple</code> and <code class="whole">apples</code>.</li>
+</ol>
+<p>The sum of the letters from the beginning fails with the third one. All words with the same letters would get the same number. And a letter counts 26 at most. So with names of five letters, no sum is above 130, and most of the 1000 hooks would never be used.</p>
+
+<h2 id="when-two-want-the-same-place">When two want the same place</h2>
+<p>There are more possible words than places. So it <em>must</em> happen that two different keys get the same place. This is called a <strong>collision</strong>. It happens much sooner than one thinks: with 365 places, 23 keys are enough for a chance of one half that two of them meet. (This is known as the birthday problem: among 23 people, it is more likely than not that two have the same birthday.)</p>
+<p>The simplest solution: each place holds not one entry, but a <em>linked list</em> of entries. This is called <strong>chaining</strong>:</p>
+
+<figure class="diagram layers" role="img" aria-label="Four places. Place 0 is empty. Place 1 contains pear, then plum. Place 2 contains apple. Place 3 is empty."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b>place 0</b><span><ul>
+<li></li>
+</ul></span><span></span></div><div class="layer"><b>place 1</b><span>pear</span><span>plum</span></div><div class="layer"><b>place 2</b><span>apple</span><span></span></div><div class="layer"><b>place 3</b><span><ul>
+<li></li>
+</ul></span><span></span></div></div></div></figure>
+<p>To find <code class="whole">plum</code>, one calculates place 1, and then walks through the short list there, comparing each key. So the comparison remains necessary. The hash only says <em>where</em> one has to look, and not whether the key is there.</p>
+
+<figure class="code"><figcaption><span class="file">table.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> TABLE_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> TABLE_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* Text keys with int values. Begin with: struct table t = {0}; */</span>
+</span><span class="ln" data-n="9"><span class="t-key">struct</span> entry {
+</span><span class="ln" data-n="10">    <span class="t-key">char</span> *key;
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="12">    uint32_t hash;
+</span><span class="ln" data-n="13">    <span class="t-key">struct</span> entry *next;
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">struct</span> table {
+</span><span class="ln" data-n="17">    <span class="t-key">struct</span> entry **places;      <span class="t-com">/* each one is the head of a list */</span>
+</span><span class="ln" data-n="18">    size_t place_count;         <span class="t-com">/* 0 or a power of two */</span>
+</span><span class="ln" data-n="19">    size_t count;               <span class="t-com">/* number of entries */</span>
+</span><span class="ln" data-n="20">};
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-com">/* Creates the entry or changes its value. false if there is no memory. */</span>
+</span><span class="ln" data-n="23"><span class="t-key">bool</span> <span class="t-fn">table_set</span>(<span class="t-key">struct</span> table *t, <span class="t-key">const</span> <span class="t-key">char</span> *key, <span class="t-key">int</span> value);
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-com">/* The address of the value, or NULL. Valid until the entry is removed. */</span>
+</span><span class="ln" data-n="26"><span class="t-key">int</span> *<span class="t-fn">table_get</span>(<span class="t-key">const</span> <span class="t-key">struct</span> table *t, <span class="t-key">const</span> <span class="t-key">char</span> *key);
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-com">/* false if the key was not there */</span>
+</span><span class="ln" data-n="29"><span class="t-key">bool</span> <span class="t-fn">table_remove</span>(<span class="t-key">struct</span> table *t, <span class="t-key">const</span> <span class="t-key">char</span> *key);
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">void</span> <span class="t-fn">table_free</span>(<span class="t-key">struct</span> table *t);
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">table.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;table.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { FIRST_PLACES = <span class="t-num">8</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> uint32_t <span class="t-fn">hash_text</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    uint32_t hash = <span class="t-num">2166136261U</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="13">        hash ^= (<span class="t-key">unsigned</span> <span class="t-key">char</span>)*text;
+</span><span class="ln" data-n="14">        hash *= <span class="t-num">16777619U</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> hash;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-com">/* The arrow to the entry with this key, or the arrow at the end of its list. */</span>
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">struct</span> entry **<span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">struct</span> table *t, <span class="t-key">const</span> <span class="t-key">char</span> *key, uint32_t hash)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">struct</span> entry **arrow = &amp;t-&gt;places[hash % t-&gt;place_count];
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">while</span> (*arrow != NULL
+</span><span class="ln" data-n="25">           &amp;&amp; ((*arrow)-&gt;hash != hash || <span class="t-fn">strcmp</span>((*arrow)-&gt;key, key) != <span class="t-num">0</span>)) {
+</span><span class="ln" data-n="26">        arrow = &amp;(*arrow)-&gt;next;
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> arrow;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-com">/* Hangs all entries into an array of another size. */</span>
+</span><span class="ln" data-n="32"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">resize</span>(<span class="t-key">struct</span> table *t, size_t place_count)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-key">struct</span> entry **places = <span class="t-fn">calloc</span>(place_count, <span class="t-key">sizeof</span> *places);
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-key">if</span> (places == NULL) {
+</span><span class="ln" data-n="37">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; t-&gt;place_count; i++) {
+</span><span class="ln" data-n="40">        <span class="t-key">struct</span> entry *e = t-&gt;places[i];
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">        <span class="t-key">while</span> (e != NULL) {
+</span><span class="ln" data-n="43">            <span class="t-key">struct</span> entry *next = e-&gt;next;
+</span><span class="ln" data-n="44">            <span class="t-key">struct</span> entry **head = &amp;places[e-&gt;hash % place_count];
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">            e-&gt;next = *head;
+</span><span class="ln" data-n="47">            *head = e;
+</span><span class="ln" data-n="48">            e = next;
+</span><span class="ln" data-n="49">        }
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-fn">free</span>(t-&gt;places);
+</span><span class="ln" data-n="52">    t-&gt;places = places;
+</span><span class="ln" data-n="53">    t-&gt;place_count = place_count;
+</span><span class="ln" data-n="54">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="55">}
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57"><span class="t-key">bool</span> <span class="t-fn">table_set</span>(<span class="t-key">struct</span> table *t, <span class="t-key">const</span> <span class="t-key">char</span> *key, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="58">{
+</span><span class="ln" data-n="59">    <span class="t-key">if</span> (t-&gt;count &gt;= t-&gt;place_count
+</span><span class="ln" data-n="60">        &amp;&amp; !<span class="t-fn">resize</span>(t, t-&gt;place_count == <span class="t-num">0</span> ? FIRST_PLACES : t-&gt;place_count * <span class="t-num">2</span>)) {
+</span><span class="ln" data-n="61">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="62">    }
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64">    uint32_t hash = <span class="t-fn">hash_text</span>(key);
+</span><span class="ln" data-n="65">    <span class="t-key">struct</span> entry **arrow = <span class="t-fn">find</span>(t, key, hash);
+</span><span class="ln" data-n="66"> 
+</span><span class="ln" data-n="67">    <span class="t-key">if</span> (*arrow != NULL) {
+</span><span class="ln" data-n="68">        (*arrow)-&gt;value = value;
+</span><span class="ln" data-n="69">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="70">    }
+</span><span class="ln" data-n="71"> 
+</span><span class="ln" data-n="72">    <span class="t-key">struct</span> entry *e = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *e);
+</span><span class="ln" data-n="73">    <span class="t-key">char</span> *copy = <span class="t-fn">malloc</span>(<span class="t-fn">strlen</span>(key) + <span class="t-num">1</span>);
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75">    <span class="t-key">if</span> (e == NULL || copy == NULL) {
+</span><span class="ln" data-n="76">        <span class="t-fn">free</span>(e);
+</span><span class="ln" data-n="77">        <span class="t-fn">free</span>(copy);
+</span><span class="ln" data-n="78">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="79">    }
+</span><span class="ln" data-n="80">    <span class="t-fn">strcpy</span>(copy, key);
+</span><span class="ln" data-n="81">    *e = (<span class="t-key">struct</span> entry){.key = copy, .value = value, .hash = hash};
+</span><span class="ln" data-n="82">    *arrow = e;
+</span><span class="ln" data-n="83">    t-&gt;count++;
+</span><span class="ln" data-n="84">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="85">}
+</span><span class="ln" data-n="86"> 
+</span><span class="ln" data-n="87"><span class="t-key">int</span> *<span class="t-fn">table_get</span>(<span class="t-key">const</span> <span class="t-key">struct</span> table *t, <span class="t-key">const</span> <span class="t-key">char</span> *key)
+</span><span class="ln" data-n="88">{
+</span><span class="ln" data-n="89">    <span class="t-key">if</span> (t-&gt;place_count == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="90">        <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="91">    }
+</span><span class="ln" data-n="92"> 
+</span><span class="ln" data-n="93">    <span class="t-key">struct</span> entry *e = *<span class="t-fn">find</span>(t, key, <span class="t-fn">hash_text</span>(key));
+</span><span class="ln" data-n="94"> 
+</span><span class="ln" data-n="95">    <span class="t-key">return</span> e != NULL ? &amp;e-&gt;value : NULL;
+</span><span class="ln" data-n="96">}
+</span><span class="ln" data-n="97"> 
+</span><span class="ln" data-n="98"><span class="t-key">bool</span> <span class="t-fn">table_remove</span>(<span class="t-key">struct</span> table *t, <span class="t-key">const</span> <span class="t-key">char</span> *key)
+</span><span class="ln" data-n="99">{
+</span><span class="ln" data-n="100">    <span class="t-key">if</span> (t-&gt;place_count == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="101">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="102">    }
+</span><span class="ln" data-n="103"> 
+</span><span class="ln" data-n="104">    <span class="t-key">struct</span> entry **arrow = <span class="t-fn">find</span>(t, key, <span class="t-fn">hash_text</span>(key));
+</span><span class="ln" data-n="105">    <span class="t-key">struct</span> entry *gone = *arrow;
+</span><span class="ln" data-n="106"> 
+</span><span class="ln" data-n="107">    <span class="t-key">if</span> (gone == NULL) {
+</span><span class="ln" data-n="108">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="109">    }
+</span><span class="ln" data-n="110">    *arrow = gone-&gt;next;
+</span><span class="ln" data-n="111">    <span class="t-fn">free</span>(gone-&gt;key);
+</span><span class="ln" data-n="112">    <span class="t-fn">free</span>(gone);
+</span><span class="ln" data-n="113">    t-&gt;count--;
+</span><span class="ln" data-n="114">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="115">}
+</span><span class="ln" data-n="116"> 
+</span><span class="ln" data-n="117"><span class="t-key">void</span> <span class="t-fn">table_free</span>(<span class="t-key">struct</span> table *t)
+</span><span class="ln" data-n="118">{
+</span><span class="ln" data-n="119">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; t-&gt;place_count; i++) {
+</span><span class="ln" data-n="120">        <span class="t-key">struct</span> entry *e = t-&gt;places[i];
+</span><span class="ln" data-n="121"> 
+</span><span class="ln" data-n="122">        <span class="t-key">while</span> (e != NULL) {
+</span><span class="ln" data-n="123">            <span class="t-key">struct</span> entry *next = e-&gt;next;
+</span><span class="ln" data-n="124"> 
+</span><span class="ln" data-n="125">            <span class="t-fn">free</span>(e-&gt;key);
+</span><span class="ln" data-n="126">            <span class="t-fn">free</span>(e);
+</span><span class="ln" data-n="127">            e = next;
+</span><span class="ln" data-n="128">        }
+</span><span class="ln" data-n="129">    }
+</span><span class="ln" data-n="130">    <span class="t-fn">free</span>(t-&gt;places);
+</span><span class="ln" data-n="131">    *t = (<span class="t-key">struct</span> table){<span class="t-num">0</span>};
+</span><span class="ln" data-n="132">}
+</span></code></pre></figure>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">use.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;table.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">struct</span> table ages = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (!<span class="t-fn">table_set</span>(&amp;ages, <span class="t-str">&quot;Ada&quot;</span>, <span class="t-num">36</span>) || !<span class="t-fn">table_set</span>(&amp;ages, <span class="t-str">&quot;Ben&quot;</span>, <span class="t-num">41</span>)
+</span><span class="ln" data-n="9">        || !<span class="t-fn">table_set</span>(&amp;ages, <span class="t-str">&quot;Cleo&quot;</span>, <span class="t-num">29</span>) || !<span class="t-fn">table_set</span>(&amp;ages, <span class="t-str">&quot;Ben&quot;</span>, <span class="t-num">42</span>)) {
+</span><span class="ln" data-n="10">        <span class="t-fn">table_free</span>(&amp;ages);
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">const</span> <span class="t-key">int</span> *ben = <span class="t-fn">table_get</span>(&amp;ages, <span class="t-str">&quot;Ben&quot;</span>);
+</span><span class="ln" data-n="15">    <span class="t-key">const</span> <span class="t-key">int</span> *dan = <span class="t-fn">table_get</span>(&amp;ages, <span class="t-str">&quot;Dan&quot;</span>);
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Ben: %d\n&quot;</span>, ben != NULL ? *ben : -<span class="t-num">1</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Dan: %s\n&quot;</span>, dan != NULL ? <span class="t-str">&quot;known&quot;</span> : <span class="t-str">&quot;unknown&quot;</span>);
+</span><span class="ln" data-n="19">    <span class="t-key">bool</span> first_time = <span class="t-fn">table_remove</span>(&amp;ages, <span class="t-str">&quot;Ada&quot;</span>);
+</span><span class="ln" data-n="20">    <span class="t-key">bool</span> second_time = <span class="t-fn">table_remove</span>(&amp;ages, <span class="t-str">&quot;Ada&quot;</span>);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;removed: %d %d\n&quot;</span>, first_time, second_time);
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zu entries\n&quot;</span>, ages.count);
+</span><span class="ln" data-n="24">    <span class="t-fn">table_free</span>(&amp;ages);
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion use.c table.c -o use</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion use.c table.c -o use">Copy</button></div><div class="cmd"><code>./use</code><button type="button" class="copy" data-copy="./use">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Ben: 42
+Dan: unknown
+removed: 1 0
+2 entries</samp></pre></figure></div></div></div>
+<p>You know nearly everything in it. <code class="whole">find</code> walks with a pointer to the arrow, as in <a href="14-03-linked-list.html">Linked list</a>. So inserting, changing and removing can all use the same function.</p>
+<p>Three decisions are worth a look:</p>
+<ul>
+<li><strong>The hash is stored in the entry.</strong> So <code class="whole">strcmp</code> is only called if the whole 32 bits are equal. And when the table grows, no text has to be read again.</li>
+<li><strong>The table makes its own copy of the key.</strong> The text of the caller might be in a buffer that is overwritten by the next line.</li>
+<li><strong><code class="whole">table_get</code> returns an address.</strong> <code class="whole">NULL</code> means &quot;not there&quot;. With an <code class="whole">int</code> as the result, one would need a special value for that, and every <code class="whole">int</code> could be a real value.</li>
+</ul>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The cloakroom with calculated hooks</span></p><p>The hash function calculates the hook from the name. If two coats belong to the same hook, both hang there, one over the other. Whoever fetches a coat goes straight to the right hook, and looks at the labels of the two or three coats that hang there.</p>
+<p>If there are many more coats than hooks, each hook becomes a pile, and one searches again. Then the theatre needs more hooks. And all coats have to be hung up anew, because the calculation now has another result.</p>
+<p><strong>Where this breaks down:</strong> in a cloakroom, one can also stroll along the hooks and find a red coat. In a hash table, a search for anything other than the key is as slow as in an unsorted list.</p>
+</section>
+
+<h2 id="the-load-factor">The load factor</h2>
+<p>How long are the lists? This depends on the <strong>load factor</strong>: the number of entries divided by the number of places. With 1000 entries in 1000 places, it is 1. Then, each list has one entry on average. Some have two or three, and many places are empty.</p>
+<p>This program puts 10,000 keys into tables of different sizes, and counts how many entries one has to look at on average in order to find a key:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">load.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { KEYS = <span class="t-num">10000</span>, MOST_PLACES = <span class="t-num">65536</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> uint32_t <span class="t-fn">hash_text</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    uint32_t hash = <span class="t-num">2166136261U</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="12">        hash ^= (<span class="t-key">unsigned</span> <span class="t-key">char</span>)*text;
+</span><span class="ln" data-n="13">        hash *= <span class="t-num">16777619U</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> hash;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">static</span> <span class="t-key">int</span> length[MOST_PLACES];
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (uint32_t places = <span class="t-num">64</span>; places &lt;= MOST_PLACES; places *= <span class="t-num">4</span>) {
+</span><span class="ln" data-n="23">        <span class="t-key">long</span> steps = <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">        <span class="t-key">int</span> longest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">        <span class="t-fn">memset</span>(length, <span class="t-num">0</span>, <span class="t-key">sizeof</span> length);
+</span><span class="ln" data-n="27">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; KEYS; i++) {
+</span><span class="ln" data-n="28">            <span class="t-key">char</span> key[<span class="t-num">20</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">            <span class="t-fn">snprintf</span>(key, <span class="t-key">sizeof</span> key, <span class="t-str">&quot;customer%d&quot;</span>, i);
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">            uint32_t place = <span class="t-fn">hash_text</span>(key) % places;
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">            length[place]++;
+</span><span class="ln" data-n="35">            <span class="t-com">/* it is hung in at the end of its list, so to find it later,</span>
+</span><span class="ln" data-n="36"><span class="t-com">               one has to look at all entries up to it */</span>
+</span><span class="ln" data-n="37">            steps += length[place];
+</span><span class="ln" data-n="38">            <span class="t-key">if</span> (length[place] &gt; longest) {
+</span><span class="ln" data-n="39">                longest = length[place];
+</span><span class="ln" data-n="40">            }
+</span><span class="ln" data-n="41">        }
+</span><span class="ln" data-n="42">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%5u places, load %6.2f: %5.1f steps, longest list %d\n&quot;</span>,
+</span><span class="ln" data-n="43">               (<span class="t-key">unsigned</span> <span class="t-key">int</span>)places, (<span class="t-key">double</span>)KEYS / places, (<span class="t-key">double</span>)steps / KEYS, longest);
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="46">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion load.c -o load</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion load.c -o load">Copy</button></div><div class="cmd"><code>./load</code><button type="button" class="copy" data-copy="./load">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>   64 places, load 156.25:  78.7 steps, longest list 166
+  256 places, load  39.06:  21.3 steps, longest list 59
+ 1024 places, load   9.77:   6.0 steps, longest list 19
+ 4096 places, load   2.44:   2.2 steps, longest list 9
+16384 places, load   0.61:   1.3 steps, longest list 4
+65536 places, load   0.15:   1.1 steps, longest list 2</samp></pre></figure></div></div></div>
+<p>With 64 places, one looks at about 80 entries for each search. With 16,384 places, it is a little more than one. Even more places bring hardly anything, but cost memory.</p>
+<p>So the rule: <strong>if the load factor reaches a limit, double the number of places.</strong> Our table does that at 1, at the beginning of <code class="whole">table_set</code>. Each entry then has to be hung in again, because <code class="whole">hash % 16</code> is something else than <code class="whole">hash % 8</code>. That is what <code class="whole">resize</code> does. This is expensive, O(n), but as with the dynamic array, it happens more and more rarely. So inserting is amortised O(1).</p>
+<table>
+<thead>
+<tr>
+  <th>Operation</th>
+  <th>On average</th>
+  <th>Worst case</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>find, insert, remove</td>
+  <td>O(1)</td>
+  <td>O(n), if all keys land in the same place</td>
+</tr>
+<tr>
+  <td>walk through all entries</td>
+  <td>O(n + places)</td>
+  <td>the same</td>
+</tr>
+<tr>
+  <td>find the smallest key, or all in sorted order</td>
+  <td>O(n) or more</td>
+  <td>the same: the table knows no order</td>
+</tr>
+</tbody>
+</table>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A table with 8 places grows to 16. <code class="whole">hash</code> of a key is 27. Where was the entry, and where is it now?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>3, and it stays at 3</span><span class="fb" hidden>27 % 16 is not 3.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>first 3, then 11</span><span class="fb" hidden>Yes. 27 % 8 is 3, and 27 % 16 is 11.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>27, both times</span><span class="fb" hidden>There are not so many places.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The place depends on the number of places. So after growing, every entry must be hung in anew.</p></details></fieldset>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">A small request that keeps a server busy</span></p><p>At the end of December 2011, Alexander Klink and Julian Wälde gave a talk at a congress of hackers in Berlin. It was about web servers. If you fill in a form on a website, the browser sends pairs, <code class="whole">name=Ada&amp;city=Paris</code>. The server puts these pairs into a hash table, before the actual program sees them. This was so in PHP, Java, Python, Ruby and many others.</p>
+<p>The hash functions of these languages were known, and they were not secret. So one can calculate in advance many thousands of names that <em>all have the same hash</em>. An attacker sends a form with these names. All of them land in the same place, so in a single long list. Before each insertion, the server has to walk through this list, to see whether the name is already there. For the hundredth name, these are 100 steps, for the thousandth 1000. As with comparing each with each, this is O(n²) altogether. One single request that is not even large could keep a processor busy for a long time.</p>
+<p>The makers repaired it in the following weeks. Many languages now begin the calculation with a random number, a <strong>seed</strong>, in place of a fixed one such as our 2166136261. It is a different one each time the program starts. So the same names get other hashes each time, and nobody outside can calculate in advance which ones will collide.</p>
+<p>The interesting point: every textbook says &quot;O(1) on average&quot;. But an attacker does not send average data.</p>
+</section>
+
+<h2 id="what-a-hash-table-cannot-do">What a hash table cannot do</h2>
+<p>It has no order. If you walk through all entries, they come out in a mixed-up order, and after growing, in yet another one. Nobody may rely on it. If you need them sorted, collect them in an array and call <code class="whole">qsort</code>. If you need this all the time, or questions such as &quot;all names from K to M&quot;, take a tree. This is the next chapter.</p>
+
+<figure class="diagram flow" role="img" aria-label="Fewer than about 20 entries? If yes, take an array and look at each one. If no: are you looking for exact keys? If yes, a hash table. If no: is it about an order or a range? If yes, a sorted array or a tree. If no, one has to look at every entry."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node ask"><span>Fewer than about 20 entries?</span></span></div><div class="at" style="grid-area:1/3/2/4"><span class="node good"><span>An array, and look at each one</span></span></div><div class="right" style="grid-area:1/2/2/3"><b>yes</b></div><div class="down" style="grid-area:2/1/3/2"><b>no</b></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Are you looking for exact keys?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node good"><span>Hash table</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>yes</b></div><div class="down" style="grid-area:4/1/5/2"><b>no</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Is it about an order or a range?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node good"><span>Sorted array, or a tree</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>yes</b></div><div class="down" style="grid-area:6/1/7/2"><b>no</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node still"><span>Look at every entry</span></span></div></div></div></figure>
+<p>With few entries, a hash table is not worth it. To look at 10 entries in an array is as fast as calculating a hash.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Tables that never change</span></p><p>A device knows a fixed set of commands: <code class="whole">status</code>, <code class="whole">reset</code>, <code class="whole">set</code>. With ten commands, a loop with <code class="whole">strcmp</code> is good enough. With hundreds, there is something better than a table that grows at run time: a table that was calculated <em>before</em> compiling. Since all keys are known, one can look for a hash function that has no collision at all. This is called a <strong>perfect hash</strong>. The program <code class="whole">gperf</code> finds such a function and writes the C source text for it. The result is <code class="whole">const</code>, stays in flash, and each search needs exactly one comparison.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Comparing addresses in place of texts</span></p><figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">if</span> (e-&gt;key == key) {            <span class="t-com">/* BROKEN - do not copy */</span>
+</span></code></pre></figure>
+<p><strong>What you see:</strong> suppose that a table stores only the address of the key. In a test with literals, <code class="whole">set(&quot;Ada&quot;)</code> and <code class="whole">get(&quot;Ada&quot;)</code>, it works. With words from the input, nothing is ever found.</p>
+<p><strong>Why:</strong> <code class="whole">==</code> compares addresses. The compiler stored the two equal literals only once, so in the test, the addresses happened to be equal.</p>
+<p><strong>How to avoid it:</strong> <code class="whole">strcmp(e-&gt;key, key) == 0</code>. And one test in which the key comes from an array and not from a literal.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Storing the address of a buffer as the key</span></p><figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">while</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%30s&quot;</span>, word) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="2">    <span class="t-fn">table_set</span>(&amp;t, word, <span class="t-num">1</span>);     <span class="t-com">/* BROKEN if the table stores only the address */</span>
+</span><span class="ln" data-n="3">}
+</span></code></pre></figure>
+<p><strong>What you see:</strong> at the end, all entries have the same key: the last word.</p>
+<p><strong>Why:</strong> all entries point to the same array <code class="whole">word</code>.</p>
+<p><strong>How to avoid it:</strong> the table makes a copy. Or the documentation says clearly that the text must live as long as the entry.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code class="whole">int</code> as the type of the hash.</strong> An overflow is undefined, and <code class="whole">%</code> can give a negative place. Always unsigned.</li>
+<li><strong><code class="whole">char</code> without a cast.</strong> <code class="whole">hash ^= *text</code> gives other numbers for &quot;é&quot; on a PC than on an Arm chip, because the sign of <code class="whole">char</code> differs. That is why there is <code class="whole">(unsigned char)</code>.</li>
+<li><strong>Changing a key that is in the table.</strong> Then the entry is in the wrong place, and is never found again. Remove it, and insert it anew.</li>
+<li><strong>Using the hash for passwords.</strong> FNV was not made for that. For security, there are other functions, such as SHA-256, and for passwords special ones.</li>
+<li><strong>Hashing a structure as raw bytes.</strong> The padding bytes between the members contain random values. So two equal structures can get different hashes. Hash each member separately.</li>
+</ul>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Look at the longest list</span></p><p>Write a function for tests that returns the length of the longest list. With a good hash function and a load of 1, it is small, usually below 10. If it is 500, your hash function does not mix. This takes five lines, and finds a mistake that otherwise only shows as &quot;somehow slow&quot;.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why a power of two for the number of places?</strong> Then <code class="whole">%</code> is a fast mask, and doubling is easy. The price: only the lowest bits count, so the hash function must mix well there. Others take prime numbers, and are then less dependent on the function.</p>
+<p><strong>Which hash function should I take?</strong> For small programs and trusted data, FNV-1a is good enough and has five lines. For data from strangers, take one with a secret seed, for example SipHash.</p>
+<p><strong>How do I use a number as a key?</strong> Not simply <code class="whole">number % places</code>: customer numbers such as 1000, 2000, 3000 would all collide. Mix it first, for example by hashing its bytes.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="without-lists-open-addressing">Without lists: open addressing</h2><span class="tag">Deeper</span></summary><p>There is a second way of dealing with collisions. All entries lie directly in the array. If the place is taken, one goes on to the next one, until there is a free one. This is called <strong>open addressing</strong> with <em>linear probing</em>. It needs no <code class="whole">malloc</code> for each entry, and is good for the cache, because neighbouring places are fetched together.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">probing.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { PLACES = <span class="t-num">8</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* A bad hash function on purpose, so that there are collisions. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> size_t <span class="t-fn">hash_text</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> (<span class="t-key">unsigned</span> <span class="t-key">char</span>)text[<span class="t-num">0</span>];
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *places[PLACES];
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">insert</span>(<span class="t-key">const</span> <span class="t-key">char</span> *key)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; PLACES; i++) {
+</span><span class="ln" data-n="18">        size_t place = (<span class="t-fn">hash_text</span>(key) + i) % PLACES;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">        <span class="t-key">if</span> (places[place] == NULL) {
+</span><span class="ln" data-n="21">            places[place] = key;
+</span><span class="ln" data-n="22">            <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(places[place], key) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="25">            <span class="t-key">return</span> <span class="t-key">true</span>;                <span class="t-com">/* already there */</span>
+</span><span class="ln" data-n="26">        }
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-key">false</span>;                       <span class="t-com">/* full */</span>
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> words[] = {<span class="t-str">&quot;ant&quot;</span>, <span class="t-str">&quot;bee&quot;</span>, <span class="t-str">&quot;ape&quot;</span>, <span class="t-str">&quot;auk&quot;</span>};
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="36">        <span class="t-fn">insert</span>(words[i]);
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; PLACES; i++) {
+</span><span class="ln" data-n="39">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d: %s\n&quot;</span>, i, places[i] != NULL ? places[i] : <span class="t-str">&quot;-&quot;</span>);
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="42">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion probing.c -o probing</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion probing.c -o probing">Copy</button></div><div class="cmd"><code>./probing</code><button type="button" class="copy" data-copy="./probing">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0: -
+1: ant
+2: bee
+3: ape
+4: auk
+5: -
+6: -
+7: -</samp></pre></figure></div></div></div>
+<p><code class="whole">a</code> has the code 97, and 97 % 8 is 1. <code class="whole">ape</code> also wants to go to place 1, but <code class="whole">ant</code> is there. Place 2 belongs to <code class="whole">bee</code>. So it lands in place 3, and <code class="whole">auk</code> in place 4. When searching, one follows the same way, and stops at the first <em>empty</em> place.</p>
+<p>Two things are different from the lists:</p>
+<ul>
+<li><strong>The load factor must stay well below 1</strong>, usually below 0.7. Otherwise, there are long rows of occupied places, and the searches become slow. If the table is completely full, a search for a missing key would never find an empty place.</li>
+<li><strong>One must not simply empty a place.</strong> If <code class="whole">bee</code> were removed, place 2 would be empty, and a search for <code class="whole">ape</code> would stop there. So one puts a special mark there, &quot;here was something&quot; (a <em>tombstone</em>): searches go on past it, and new entries may use it.</li>
+</ul>
+<p>Many modern tables, among them those of Python and Rust, use open addressing with some refinements.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-numbers">The exact numbers</h2><span class="tag">Expert</span></summary><ul>
+<li>How long are the lists with a function that mixes well? With the load factor 1, 37 percent of the places are empty, 37 percent have one entry, 18 percent two, and only 2 percent more than three. (Statistics calls this a <em>Poisson distribution</em>.)</li>
+<li>With linear probing, a successful search needs about (1 + 1/(1 - load)) / 2 steps. For a load of 0.5, this is 1.5, and for 0.9 already 5.5.</li>
+<li>Growing all at once makes a long pause. Redis, a well-known database, therefore keeps the old and the new table for a while, and moves a few entries from the old one to the new one with each access.</li>
+<li>POSIX has <code class="whole">hsearch</code>, a hash table with a fixed size, and only one for each program. It is hardly ever used.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/14-07/</code>, and check them from there with
+<code>python3 ../../tools/try.py 14-07 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then mix better</span></h3><p>This program uses the sum of the letters as the hash. What does it print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">hash_text</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">unsigned</span> <span class="t-key">int</span> hash = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="8">        hash += (<span class="t-key">unsigned</span> <span class="t-key">int</span>)(*text - <span class="t-str">&#x27;a&#x27;</span>) + <span class="t-num">1</span>;
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> hash;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u &quot;</span>, <span class="t-fn">hash_text</span>(<span class="t-str">&quot;abc&quot;</span>) % <span class="t-num">8</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u &quot;</span>, <span class="t-fn">hash_text</span>(<span class="t-str">&quot;cab&quot;</span>) % <span class="t-num">8</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, <span class="t-fn">hash_text</span>(<span class="t-str">&quot;bad&quot;</span>) % <span class="t-num">8</span>);
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>6 6 7</samp></pre></figure></details></section></div></div></div>
+<p>Change one line so that the order of the letters matters: before each addition, multiply the hash by 31. Then it prints <code class="whole">2 4 5</code>. Save it as <code class="whole">ex1.c</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>a = 1, b = 2, c = 3, d = 4.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">hash_text</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">unsigned</span> <span class="t-key">int</span> hash = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="8">        hash = hash * <span class="t-num">31</span> + (<span class="t-key">unsigned</span> <span class="t-key">int</span>)(*text - <span class="t-str">&#x27;a&#x27;</span>) + <span class="t-num">1</span>;
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> hash;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u &quot;</span>, <span class="t-fn">hash_text</span>(<span class="t-str">&quot;abc&quot;</span>) % <span class="t-num">8</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u &quot;</span>, <span class="t-fn">hash_text</span>(<span class="t-str">&quot;cab&quot;</span>) % <span class="t-num">8</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, <span class="t-fn">hash_text</span>(<span class="t-str">&quot;bad&quot;</span>) % <span class="t-num">8</span>);
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2 4 5</samp></pre></figure></div></div></div>
+<p><code class="whole">abc</code> is now (1 · 31 + 2) · 31 + 3 = 1026, and 1026 % 8 is 2. The language Java calculates the hash of its texts in this way, with the codes of the characters.</p>
+</details><p>Save your program as <code>my-work/14-07/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-07 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-07 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-07#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the search</span></h3><p>A small table with fixed places and chaining is given. Complete <code class="whole">find</code>: it returns the entry with the key, or <code class="whole">NULL</code>. It also counts in <code class="whole">*steps</code> how many entries it has looked at. Save it as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { PLACES = <span class="t-num">4</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> entry {
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">char</span> *key;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="9">    <span class="t-key">struct</span> entry *next;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">struct</span> entry *places[PLACES];
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> size_t <span class="t-fn">place_of</span>(<span class="t-key">const</span> <span class="t-key">char</span> *key)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-fn">strlen</span>(key) % PLACES;            <span class="t-com">/* bad, but easy to follow */</span>
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">insert</span>(<span class="t-key">struct</span> entry *e)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    size_t place = <span class="t-fn">place_of</span>(e-&gt;key);
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    e-&gt;next = places[place];
+</span><span class="ln" data-n="24">    places[place] = e;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> entry *<span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">char</span> *key, <span class="t-key">int</span> *steps)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="30">    (<span class="t-key">void</span>)key;
+</span><span class="ln" data-n="31">    (<span class="t-key">void</span>)steps;
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">static</span> <span class="t-key">struct</span> entry entries[] = {
+</span><span class="ln" data-n="38">        {<span class="t-str">&quot;iron&quot;</span>, <span class="t-num">26</span>, NULL}, {<span class="t-str">&quot;gold&quot;</span>, <span class="t-num">79</span>, NULL}, {<span class="t-str">&quot;zinc&quot;</span>, <span class="t-num">30</span>, NULL}, {<span class="t-str">&quot;tin&quot;</span>, <span class="t-num">50</span>, NULL},
+</span><span class="ln" data-n="39">    };
+</span><span class="ln" data-n="40">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> wanted[] = {<span class="t-str">&quot;iron&quot;</span>, <span class="t-str">&quot;zinc&quot;</span>, <span class="t-str">&quot;tin&quot;</span>, <span class="t-str">&quot;lead&quot;</span>, <span class="t-str">&quot;mercury&quot;</span>};
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="43">        <span class="t-fn">insert</span>(&amp;entries[i]);
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="46">        <span class="t-key">int</span> steps = <span class="t-num">0</span>;
+</span><span class="ln" data-n="47">        <span class="t-key">const</span> <span class="t-key">struct</span> entry *e = <span class="t-fn">find</span>(wanted[i], &amp;steps);
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %d after %d steps\n&quot;</span>, wanted[i], e != NULL ? e-&gt;value : <span class="t-num">0</span>, steps);
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="52">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>It should print</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">iron: 26 after 3 steps
+</span><span class="ln" data-n="2">zinc: 30 after 1 steps
+</span><span class="ln" data-n="3">tin: 50 after 1 steps
+</span><span class="ln" data-n="4">lead: 0 after 3 steps
+</span><span class="ln" data-n="5">mercury: 0 after 1 steps
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>First the place, then the usual loop through a list. Count each entry whose key you compare.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { PLACES = <span class="t-num">4</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> entry {
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">char</span> *key;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="9">    <span class="t-key">struct</span> entry *next;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">struct</span> entry *places[PLACES];
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> size_t <span class="t-fn">place_of</span>(<span class="t-key">const</span> <span class="t-key">char</span> *key)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-fn">strlen</span>(key) % PLACES;            <span class="t-com">/* bad, but easy to follow */</span>
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">insert</span>(<span class="t-key">struct</span> entry *e)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    size_t place = <span class="t-fn">place_of</span>(e-&gt;key);
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    e-&gt;next = places[place];
+</span><span class="ln" data-n="24">    places[place] = e;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> entry *<span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">char</span> *key, <span class="t-key">int</span> *steps)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> entry *e = places[<span class="t-fn">place_of</span>(key)]; e != NULL; e = e-&gt;next) {
+</span><span class="ln" data-n="30">        (*steps)++;
+</span><span class="ln" data-n="31">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(e-&gt;key, key) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="32">            <span class="t-key">return</span> e;
+</span><span class="ln" data-n="33">        }
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="36">}
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    <span class="t-key">static</span> <span class="t-key">struct</span> entry entries[] = {
+</span><span class="ln" data-n="41">        {<span class="t-str">&quot;iron&quot;</span>, <span class="t-num">26</span>, NULL}, {<span class="t-str">&quot;gold&quot;</span>, <span class="t-num">79</span>, NULL}, {<span class="t-str">&quot;zinc&quot;</span>, <span class="t-num">30</span>, NULL}, {<span class="t-str">&quot;tin&quot;</span>, <span class="t-num">50</span>, NULL},
+</span><span class="ln" data-n="42">    };
+</span><span class="ln" data-n="43">    <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> wanted[] = {<span class="t-str">&quot;iron&quot;</span>, <span class="t-str">&quot;zinc&quot;</span>, <span class="t-str">&quot;tin&quot;</span>, <span class="t-str">&quot;lead&quot;</span>, <span class="t-str">&quot;mercury&quot;</span>};
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="46">        <span class="t-fn">insert</span>(&amp;entries[i]);
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="49">        <span class="t-key">int</span> steps = <span class="t-num">0</span>;
+</span><span class="ln" data-n="50">        <span class="t-key">const</span> <span class="t-key">struct</span> entry *e = <span class="t-fn">find</span>(wanted[i], &amp;steps);
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %d after %d steps\n&quot;</span>, wanted[i], e != NULL ? e-&gt;value : <span class="t-num">0</span>, steps);
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="55">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>iron: 26 after 3 steps
+zinc: 30 after 1 steps
+tin: 50 after 1 steps
+lead: 0 after 3 steps
+mercury: 0 after 1 steps</samp></pre></figure></div></div></div>
+<p>Three words have four letters, so they share place 0. <code class="whole">lead</code> belongs there as well, so all three have to be looked at until it is certain that it is missing. <code class="whole">mercury</code> has seven letters, like the 3 of <code class="whole">tin</code>: 7 % 4 is 3.</p>
+</details><p>Save your program as <code>my-work/14-07/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-07 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-07 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-07#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Lost after growing</span></h3><p>After the table has grown, some entries cannot be found any more. The program should print <code class="whole">missing: 0</code>. Repair <code class="whole">grow</code>. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> entry {
+</span><span class="ln" data-n="5">    <span class="t-key">unsigned</span> <span class="t-key">int</span> key;
+</span><span class="ln" data-n="6">    <span class="t-key">struct</span> entry *next;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">struct</span> entry **places;
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> place_count = <span class="t-num">4</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">insert</span>(<span class="t-key">struct</span> entry *e)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">struct</span> entry **head = &amp;places[e-&gt;key % place_count];
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    e-&gt;next = *head;
+</span><span class="ln" data-n="17">    *head = e;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">grow</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">struct</span> entry **bigger = <span class="t-fn">calloc</span>(place_count * <span class="t-num">2</span>, <span class="t-key">sizeof</span> *bigger);
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (bigger == NULL) {
+</span><span class="ln" data-n="25">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (<span class="t-key">unsigned</span> <span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; place_count; i++) {
+</span><span class="ln" data-n="28">        bigger[i] = places[i];
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-fn">free</span>(places);
+</span><span class="ln" data-n="31">    places = bigger;
+</span><span class="ln" data-n="32">    place_count *= <span class="t-num">2</span>;
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">is_there</span>(<span class="t-key">unsigned</span> <span class="t-key">int</span> key)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> entry *e = places[key % place_count]; e != NULL; e = e-&gt;next) {
+</span><span class="ln" data-n="39">        <span class="t-key">if</span> (e-&gt;key == key) {
+</span><span class="ln" data-n="40">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="41">        }
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="47">{
+</span><span class="ln" data-n="48">    <span class="t-key">static</span> <span class="t-key">struct</span> entry entries[<span class="t-num">16</span>];
+</span><span class="ln" data-n="49">    <span class="t-key">int</span> missing = <span class="t-num">0</span>;
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51">    places = <span class="t-fn">calloc</span>(place_count, <span class="t-key">sizeof</span> *places);
+</span><span class="ln" data-n="52">    <span class="t-key">if</span> (places == NULL) {
+</span><span class="ln" data-n="53">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-key">for</span> (<span class="t-key">unsigned</span> <span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">16</span>; i++) {
+</span><span class="ln" data-n="56">        entries[i].key = i * <span class="t-num">3</span>;
+</span><span class="ln" data-n="57">        <span class="t-fn">insert</span>(&amp;entries[i]);
+</span><span class="ln" data-n="58">    }
+</span><span class="ln" data-n="59">    <span class="t-key">if</span> (!<span class="t-fn">grow</span>()) {
+</span><span class="ln" data-n="60">        <span class="t-fn">free</span>(places);
+</span><span class="ln" data-n="61">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="62">    }
+</span><span class="ln" data-n="63">    <span class="t-key">for</span> (<span class="t-key">unsigned</span> <span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">16</span>; i++) {
+</span><span class="ln" data-n="64">        missing += !<span class="t-fn">is_there</span>(i * <span class="t-num">3</span>);
+</span><span class="ln" data-n="65">    }
+</span><span class="ln" data-n="66">    <span class="t-fn">printf</span>(<span class="t-str">&quot;missing: %d\n&quot;</span>, missing);
+</span><span class="ln" data-n="67">    <span class="t-fn">free</span>(places);
+</span><span class="ln" data-n="68">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="69">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Key 6 was in place 2, because 6 % 4 is 2. Where does <code class="whole">is_there</code> look for it now?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Every single entry has to be hung in again. If you set <code class="whole">places</code> and <code class="whole">place_count</code> first, <code class="whole">insert</code> can do this for you. But remember the old ones.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> entry {
+</span><span class="ln" data-n="5">    <span class="t-key">unsigned</span> <span class="t-key">int</span> key;
+</span><span class="ln" data-n="6">    <span class="t-key">struct</span> entry *next;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">struct</span> entry **places;
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> place_count = <span class="t-num">4</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">insert</span>(<span class="t-key">struct</span> entry *e)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">struct</span> entry **head = &amp;places[e-&gt;key % place_count];
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    e-&gt;next = *head;
+</span><span class="ln" data-n="17">    *head = e;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">grow</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">struct</span> entry **old = places;
+</span><span class="ln" data-n="23">    <span class="t-key">unsigned</span> <span class="t-key">int</span> old_count = place_count;
+</span><span class="ln" data-n="24">    <span class="t-key">struct</span> entry **bigger = <span class="t-fn">calloc</span>(place_count * <span class="t-num">2</span>, <span class="t-key">sizeof</span> *bigger);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (bigger == NULL) {
+</span><span class="ln" data-n="27">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    places = bigger;
+</span><span class="ln" data-n="30">    place_count *= <span class="t-num">2</span>;
+</span><span class="ln" data-n="31">    <span class="t-key">for</span> (<span class="t-key">unsigned</span> <span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; old_count; i++) {
+</span><span class="ln" data-n="32">        <span class="t-key">struct</span> entry *e = old[i];
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">        <span class="t-key">while</span> (e != NULL) {
+</span><span class="ln" data-n="35">            <span class="t-key">struct</span> entry *next = e-&gt;next;
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">            <span class="t-fn">insert</span>(e);
+</span><span class="ln" data-n="38">            e = next;
+</span><span class="ln" data-n="39">        }
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-fn">free</span>(old);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">is_there</span>(<span class="t-key">unsigned</span> <span class="t-key">int</span> key)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> entry *e = places[key % place_count]; e != NULL; e = e-&gt;next) {
+</span><span class="ln" data-n="48">        <span class="t-key">if</span> (e-&gt;key == key) {
+</span><span class="ln" data-n="49">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="50">        }
+</span><span class="ln" data-n="51">    }
+</span><span class="ln" data-n="52">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="53">}
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="56">{
+</span><span class="ln" data-n="57">    <span class="t-key">static</span> <span class="t-key">struct</span> entry entries[<span class="t-num">16</span>];
+</span><span class="ln" data-n="58">    <span class="t-key">int</span> missing = <span class="t-num">0</span>;
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60">    places = <span class="t-fn">calloc</span>(place_count, <span class="t-key">sizeof</span> *places);
+</span><span class="ln" data-n="61">    <span class="t-key">if</span> (places == NULL) {
+</span><span class="ln" data-n="62">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="63">    }
+</span><span class="ln" data-n="64">    <span class="t-key">for</span> (<span class="t-key">unsigned</span> <span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">16</span>; i++) {
+</span><span class="ln" data-n="65">        entries[i].key = i * <span class="t-num">3</span>;
+</span><span class="ln" data-n="66">        <span class="t-fn">insert</span>(&amp;entries[i]);
+</span><span class="ln" data-n="67">    }
+</span><span class="ln" data-n="68">    <span class="t-key">if</span> (!<span class="t-fn">grow</span>()) {
+</span><span class="ln" data-n="69">        <span class="t-fn">free</span>(places);
+</span><span class="ln" data-n="70">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="71">    }
+</span><span class="ln" data-n="72">    <span class="t-key">for</span> (<span class="t-key">unsigned</span> <span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">16</span>; i++) {
+</span><span class="ln" data-n="73">        missing += !<span class="t-fn">is_there</span>(i * <span class="t-num">3</span>);
+</span><span class="ln" data-n="74">    }
+</span><span class="ln" data-n="75">    <span class="t-fn">printf</span>(<span class="t-str">&quot;missing: %d\n&quot;</span>, missing);
+</span><span class="ln" data-n="76">    <span class="t-fn">free</span>(places);
+</span><span class="ln" data-n="77">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="78">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>missing: 0</samp></pre></figure></div></div></div>
+<p><code class="whole">next</code> must be remembered before <code class="whole">insert</code>, because <code class="whole">insert</code> changes <code class="whole">e-&gt;next</code>. About half of the entries stay at their old place, and the others move by exactly the old number of places.</p>
+</details><p>Save your program as <code>my-work/14-07/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-07 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-07 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-07#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write <code class="whole">ex4.c</code>, which counts words, now with a hash table. It reads words from the input (at most 30 characters each, separated by spaces or new lines), and at the end, it prints the words that occur more than once: the most frequent ones first, and with equal numbers in alphabetical order. For the input</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">the cat and the dog and the bird saw a cat
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">3 the
+</span><span class="ln" data-n="2">2 and
+</span><span class="ln" data-n="3">2 cat
+</span></code></pre></figure>
+<p>If there is no word like this, it prints <code class="whole">no word twice</code>. You may use <code class="whole">table.c</code> and <code class="whole">table.h</code> from <code class="whole">code/14-07-hash-table/</code>. Then put all files into the folder <code class="whole">ex4</code>. The members of the table are open, so you may walk through <code class="whole">t.places</code> and the lists yourself. Or write a small table of your own.</p>
+
+<details class="hint"><summary>Hint</summary><p>Counting needs only one search for each word: <code>int *n = table_get(&amp;t, word);</code>. If it is not <code class="whole">NULL</code>, <code class="whole">(*n)++</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For sorting, collect the addresses of the entries in an array, and hand it to <code class="whole">qsort</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;table.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">compare</span>(<span class="t-key">const</span> <span class="t-key">void</span> *a, <span class="t-key">const</span> <span class="t-key">void</span> *b)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">const</span> <span class="t-key">struct</span> entry *x = *(<span class="t-key">const</span> <span class="t-key">struct</span> entry *<span class="t-key">const</span> *)a;
+</span><span class="ln" data-n="9">    <span class="t-key">const</span> <span class="t-key">struct</span> entry *y = *(<span class="t-key">const</span> <span class="t-key">struct</span> entry *<span class="t-key">const</span> *)b;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (x-&gt;value != y-&gt;value) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> x-&gt;value &gt; y-&gt;value ? -<span class="t-num">1</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-fn">strcmp</span>(x-&gt;key, y-&gt;key);
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">count_words</span>(<span class="t-key">struct</span> table *t)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">char</span> word[<span class="t-num">31</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">while</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%30s&quot;</span>, word) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="22">        <span class="t-key">int</span> *times = <span class="t-fn">table_get</span>(t, word);
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">        <span class="t-key">if</span> (times != NULL) {
+</span><span class="ln" data-n="25">            (*times)++;
+</span><span class="ln" data-n="26">        } <span class="t-key">else</span> <span class="t-key">if</span> (!<span class="t-fn">table_set</span>(t, word, <span class="t-num">1</span>)) {
+</span><span class="ln" data-n="27">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">print_frequent</span>(<span class="t-key">const</span> <span class="t-key">struct</span> table *t)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">const</span> <span class="t-key">struct</span> entry **found = <span class="t-fn">malloc</span>((t-&gt;count + <span class="t-num">1</span>) * <span class="t-key">sizeof</span> *found);
+</span><span class="ln" data-n="36">    size_t n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-key">if</span> (found == NULL) {
+</span><span class="ln" data-n="39">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; t-&gt;place_count; i++) {
+</span><span class="ln" data-n="42">        <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> entry *e = t-&gt;places[i]; e != NULL; e = e-&gt;next) {
+</span><span class="ln" data-n="43">            <span class="t-key">if</span> (e-&gt;value &gt; <span class="t-num">1</span>) {
+</span><span class="ln" data-n="44">                found[n++] = e;
+</span><span class="ln" data-n="45">            }
+</span><span class="ln" data-n="46">        }
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48">    <span class="t-fn">qsort</span>(found, n, <span class="t-key">sizeof</span> found[<span class="t-num">0</span>], compare);
+</span><span class="ln" data-n="49">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; n; i++) {
+</span><span class="ln" data-n="50">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %s\n&quot;</span>, found[i]-&gt;value, found[i]-&gt;key);
+</span><span class="ln" data-n="51">    }
+</span><span class="ln" data-n="52">    <span class="t-key">if</span> (n == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="53">        <span class="t-fn">printf</span>(<span class="t-str">&quot;no word twice\n&quot;</span>);
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-fn">free</span>(found);
+</span><span class="ln" data-n="56">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="57">}
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="60">{
+</span><span class="ln" data-n="61">    <span class="t-key">struct</span> table t = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="62">    <span class="t-key">bool</span> ok = <span class="t-fn">count_words</span>(&amp;t) &amp;&amp; <span class="t-fn">print_frequent</span>(&amp;t);
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64">    <span class="t-fn">table_free</span>(&amp;t);
+</span><span class="ln" data-n="65">    <span class="t-key">return</span> ok ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="66">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c table.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c table.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>the cat and the dog and the bird saw a cat
+3 the
+2 and
+2 cat</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>one two three
+no word twice</samp></pre></figure></div></div></div>
+<p>In <a href="14-03-linked-list.html">Linked list</a>, each word had to walk through half of the list. Now it is one calculation and one or two comparisons, for ten words as for ten million.</p>
+</details><p>Save your program as <code>my-work/14-07/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-07 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-07 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-07#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A table without malloc</span></h3><p>For a small device, write a telephone book with a fixed size, with open addressing and linear probing. <code class="whole">ex5.c</code> has 16 places. A name has at most 10 characters, and a number is a text with at most 10 characters. For the place, use FNV-1a. The commands:</p>
+<table>
+<thead>
+<tr>
+  <th>Command</th>
+  <th>Prints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">set NAME NUMBER</code></td>
+  <td>nothing, or <code class="whole">full</code> if there is no free place for a new name</td>
+</tr>
+<tr>
+  <td><code class="whole">get NAME</code></td>
+  <td>the number, or <code class="whole">unknown</code></td>
+</tr>
+<tr>
+  <td><code class="whole">del NAME</code></td>
+  <td>nothing, or <code class="whole">unknown</code></td>
+</tr>
+</tbody>
+</table>
+<p>Removing leaves a tombstone. A new entry may use the place of a tombstone. But first search on up to an empty place: the name could already be there, behind the tombstone. For the input</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">set ada 123
+</span><span class="ln" data-n="2">set ben 456
+</span><span class="ln" data-n="3">get ada
+</span><span class="ln" data-n="4">del ada
+</span><span class="ln" data-n="5">get ada
+</span><span class="ln" data-n="6">set ada 789
+</span><span class="ln" data-n="7">get ada
+</span><span class="ln" data-n="8">get ben
+</span></code></pre></figure>
+<p>it prints <code class="whole">123</code>, <code class="whole">unknown</code>, <code class="whole">789</code>, <code class="whole">456</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Each place has a state: <code class="whole">EMPTY</code>, <code class="whole">USED</code> or <code class="whole">GONE</code>. A search goes on past <code class="whole">GONE</code>, and stops at <code class="whole">EMPTY</code>, or after 16 steps.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>One function can serve all three commands: it returns the place of the name, or -1. And it remembers the first place that would be free for a new entry.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { PLACES = <span class="t-num">16</span>, LENGTH = <span class="t-num">11</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> state { EMPTY, USED, GONE };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">struct</span> place {
+</span><span class="ln" data-n="10">    <span class="t-key">enum</span> state state;
+</span><span class="ln" data-n="11">    <span class="t-key">char</span> name[LENGTH];
+</span><span class="ln" data-n="12">    <span class="t-key">char</span> number[LENGTH];
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">struct</span> place book[PLACES];
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> uint32_t <span class="t-fn">hash_text</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    uint32_t hash = <span class="t-num">2166136261U</span>;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="22">        hash ^= (<span class="t-key">unsigned</span> <span class="t-key">char</span>)*text;
+</span><span class="ln" data-n="23">        hash *= <span class="t-num">16777619U</span>;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> hash;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-com">/* The place of the name, or -1. *room is the first place for a new entry, or -1. */</span>
+</span><span class="ln" data-n="29"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">int</span> *room)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    uint32_t hash = <span class="t-fn">hash_text</span>(name);
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    *room = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="34">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; PLACES; i++) {
+</span><span class="ln" data-n="35">        <span class="t-key">int</span> here = (<span class="t-key">int</span>)((hash + i) % PLACES);
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">        <span class="t-key">if</span> (book[here].state == USED) {
+</span><span class="ln" data-n="38">            <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(book[here].name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="39">                <span class="t-key">return</span> here;
+</span><span class="ln" data-n="40">            }
+</span><span class="ln" data-n="41">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="42">        }
+</span><span class="ln" data-n="43">        <span class="t-key">if</span> (*room &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="44">            *room = here;
+</span><span class="ln" data-n="45">        }
+</span><span class="ln" data-n="46">        <span class="t-key">if</span> (book[here].state == EMPTY) {
+</span><span class="ln" data-n="47">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="48">        }
+</span><span class="ln" data-n="49">    }
+</span><span class="ln" data-n="50">    <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="51">}
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="54">{
+</span><span class="ln" data-n="55">    <span class="t-key">char</span> command[<span class="t-num">4</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="56">    <span class="t-key">char</span> name[LENGTH] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="57">    <span class="t-key">char</span> number[LENGTH] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59">    <span class="t-key">while</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%3s %10s&quot;</span>, command, name) == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="60">        <span class="t-key">int</span> room = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="61">        <span class="t-key">int</span> here = <span class="t-fn">find</span>(name, &amp;room);
+</span><span class="ln" data-n="62"> 
+</span><span class="ln" data-n="63">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(command, <span class="t-str">&quot;set&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="64">            <span class="t-key">if</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%10s&quot;</span>, number) != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="65">                <span class="t-key">break</span>;
+</span><span class="ln" data-n="66">            }
+</span><span class="ln" data-n="67">            <span class="t-key">if</span> (here &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="68">                here = room;
+</span><span class="ln" data-n="69">            }
+</span><span class="ln" data-n="70">            <span class="t-key">if</span> (here &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="71">                <span class="t-fn">printf</span>(<span class="t-str">&quot;full\n&quot;</span>);
+</span><span class="ln" data-n="72">                <span class="t-key">continue</span>;
+</span><span class="ln" data-n="73">            }
+</span><span class="ln" data-n="74">            book[here].state = USED;
+</span><span class="ln" data-n="75">            <span class="t-fn">strcpy</span>(book[here].name, name);
+</span><span class="ln" data-n="76">            <span class="t-fn">strcpy</span>(book[here].number, number);
+</span><span class="ln" data-n="77">        } <span class="t-key">else</span> <span class="t-key">if</span> (here &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="78">            <span class="t-fn">printf</span>(<span class="t-str">&quot;unknown\n&quot;</span>);
+</span><span class="ln" data-n="79">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(command, <span class="t-str">&quot;get&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="80">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, book[here].number);
+</span><span class="ln" data-n="81">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(command, <span class="t-str">&quot;del&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="82">            book[here].state = GONE;
+</span><span class="ln" data-n="83">        }
+</span><span class="ln" data-n="84">    }
+</span><span class="ln" data-n="85">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="86">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>set ada 123
+set ben 456
+get ada
+123
+del ada
+get ada
+unknown
+set ada 789
+get ada
+789
+get ben
+456</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>set a 1
+set b 2
+set c 3
+set d 4
+set e 5
+set f 6
+set g 7
+set h 8
+set i 9
+set j 10
+set k 11
+set l 12
+set m 13
+set n 14
+set o 15
+set p 16
+set q 17
+full
+del c
+set q 17
+get q
+17
+get p
+16
+get c
+unknown</samp></pre></figure></div></div></div>
+<p>In the second test, the table is completely full. Then there is no empty place any more, and only the limit of 16 steps ends the search. Such a table still works, but each search for an unknown name looks at all places. That is why the load factor should stay below 0.7.</p>
+</details><p>Save your program as <code>my-work/14-07/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-07 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-07 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-07#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why must the key be compared, although the hash was already equal?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>because the hash function sometimes makes mistakes</span><span class="fb" hidden>The same key always gives the same number.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>because different keys can have the same hash</span><span class="fb" hidden>Yes. The hash only narrows down where to look.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>because the table could have grown in the meantime</span><span class="fb" hidden>Then the place is calculated anew anyway.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>There are more texts than 32-bit numbers.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the load factor?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>entries divided by places</span><span class="fb" hidden>Yes. It says how long the lists are on average.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>the length of the longest list</span><span class="fb" hidden>This depends on it, but it is something else.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>the time for one search</span><span class="fb" hidden>This has something to do with it, too, but the factor is a simple ratio.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>If it becomes too large, the table has to grow.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You want to print all customers sorted by name, every minute. What fits?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>a hash table, it is the fastest one</span><span class="fb" hidden>Its entries are in no useful order.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>something that keeps an order, such as a sorted array or a tree</span><span class="fb" hidden>Yes. Then one only has to walk through it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>a stack</span><span class="fb" hidden>This gives the opposite order of insertion.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A hash table answers exactly one question quickly: &quot;what belongs to this key?&quot;</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Finding is O(1) &quot;on average&quot;. When does it become O(n)?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>when the table is empty</span><span class="fb" hidden>Then it is over at once.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>after every growing</span><span class="fb" hidden>Then the lists are even shorter.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>when nearly all keys land in the same place</span><span class="fb" hidden>Yes. By a bad function, or because somebody has chosen the keys on purpose.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Then the table is one single linked list.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>In a table with open addressing, you simply empty the place of a removed entry. What can happen?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q7"> <span>Other entries are not found any more</span><span class="fb" hidden>Yes. A search stops at the empty place, although the wanted entry stands behind it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span>The memory is lost</span><span class="fb" hidden>It belongs to the array.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span>nothing</span><span class="fb" hidden>Only if nobody had to give way because of this entry.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>That is why one leaves a tombstone.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A hash function calculates a number from the key, and from this the place. So nobody has to search.</li>
+<li>Collisions are normal. With chaining, each place holds a list. With open addressing, one goes on to the next free place.</li>
+<li>If the load factor becomes too large, double the places, and hang in all entries anew.</li>
+<li>Finding, inserting and removing are O(1) on average, and O(n) in the worst case.</li>
+<li>A hash table has no order. For few entries, an array is enough.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>hash of a text (FNV-1a)</td>
+  <td><code>h = 2166136261U; for each: h ^= (unsigned char)c; h *= 16777619U;</code></td>
+</tr>
+<tr>
+  <td>the place</td>
+  <td><code class="whole">hash % place_count</code></td>
+</tr>
+<tr>
+  <td>compare</td>
+  <td>first the stored hash, then <code class="whole">strcmp</code></td>
+</tr>
+<tr>
+  <td>grow</td>
+  <td>if <code class="whole">count &gt;= place_count</code> (chaining), or above 0.7 (open addressing)</td>
+</tr>
+<tr>
+  <td>count something</td>
+  <td><code>n = table_get(...); if (n) (*n)++; else table_set(..., 1);</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>A hash table is fast because it mixes everything up. The next way of storing does the opposite: it keeps everything in order, and still needs only 20 steps for a million entries. For this, it branches out, like a tree.</p>
+
+<label class="tick read"><input type="checkbox" data-read="14-07-hash-table"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="14-06-ring-buffer.html"><small>Previous</small>Ring buffer</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
