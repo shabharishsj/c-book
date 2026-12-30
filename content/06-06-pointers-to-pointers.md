@@ -327,7 +327,7 @@ So this happened, step by step:
 2. `pkexec` did not check `argc`. It read `argv[1]`, which lies outside of the array. There, it found the first setting, which the attacker had chosen.
 3. It took this text for the name of the program that it should start. It searched the folders for a program with this name, and wrote the name *with its folder* back to `argv[1]`, for example `/usr/bin/ls` in place of `ls`. But this was the place of the first setting. So `pkexec` had put a new text into the list of its own settings.
 4. By choosing the names of folders and files cleverly, the attacker decided what this new text was. It was a setting that says: "in this folder, you find ready-made code that you may need." It is so dangerous that Linux removes it before it starts a program such as `pkexec`. But now it was there again.
-5. A moment later, `pkexec` wanted to print an error message, needed some of this ready-made code, and fetched it from the attacker's folder. So the attacker's code ran with the rights of the administrator.
+5. A moment later, `pkexec` needed some of this ready-made code, and fetched it from the attacker's folder. So the attacker's code ran with the rights of the administrator.
 
 (Today, Linux no longer allows an empty list.) So: never touch `argv[i]` without having compared `i` with `argc`.
 
