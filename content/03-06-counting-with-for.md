@@ -2,7 +2,7 @@
 
 When Julius Caesar reformed the Roman calendar in 45 BC, the rule for leap years was simple: one extra day in every fourth year. Soon after, the calendar began to run wrong. The priests who looked after it had inserted the extra day in every *third* year.
 
-According to an ancient writer, the reason was the way the Romans counted. They counted the first *and* the last one. From one leap year to the next, they said "one, two, three, four", and the fourth was already the next leap year. After about 36 years, there were 12 leap days where 9 belonged, and Emperor Augustus had to leave out several of them.
+According to an ancient writer, the reason was the way the Romans counted. They counted the first *and* the last one. So they began with the leap year itself: "one". The three years after it were "two", "three" and "four". And in year "four", only three years later, they put in the next extra day. After about 36 years, there were 12 leap days where 9 belonged, and Emperor Augustus had to leave out several of them.
 
 Counting is harder than it looks. In this chapter, you get a loop that is made for counting, and a method for getting the ends right, so that you do better than the priests.
 
@@ -55,6 +55,8 @@ int main(void)
 
 You know the three parts of a loop: start, condition and step. A `for` loop has all three in one line, separated by semicolons:
 
+The part between the round brackets is called the *head* of the loop.
+
 | Part | In the example | When it happens |
 |---|---|---|
 | **start** | `int i = 1` | once, before everything else |
@@ -103,7 +105,7 @@ Both run exactly `n` times. The first one counts like people, from 1 to n. The s
 
 **Do not mix the two.** `i = 0` with `<=` runs once too often, and `i = 1` with `<` once too few.
 
-For all other cases, there is a formula: with `<=`, the number of iterations is *last - first + 1*. From 10 to 20, there are 11 numbers, not 10. That is the fence again: ten gaps, eleven posts.
+For other start values with steps of 1, there is a formula: with `<=`, the number of iterations is *last - first + 1*. From 10 to 20, there are 11 numbers, not 10. That is the fence again: ten gaps, eleven posts. For steps of 5, count the gaps first: from 0 to 20, there are 20 / 5 = 4 gaps, and so 5 iterations.
 
 ::: mental-model Seats in a row
 Think of the values of `i` as numbered seats. `i <= 5` means "up to and including seat 5". `i < 5` means "everything in front of seat 5".
@@ -266,7 +268,7 @@ int main(void)
 
 **What you see:** eight stars for seven days.
 
-**Why:** the loop begins at 0 and goes up to *and including* 7. That is one start and one end too many.
+**Why:** the loop begins at 0 and goes up to *and including* 7. It takes the start of one form and the end of the other. From 0 to 7, there are eight values.
 
 **Fixed:** `i < days`, or begin at 1.
 
@@ -372,7 +374,7 @@ All three parts are optional, but the two semicolons must stay. Without a condit
 - `for (;;)` is an endless loop, just like `while (true)`. You will see it often in firmware. Some people read it aloud as "for ever".
 - `for (; n > 0; n--)` uses a variable that already has a value.
 
-Start and step can also consist of several expressions, separated by commas. This loop walks from both ends towards the middle:
+You can also use two counters. The start then declares both, with a comma between them, as you know it from [declaring several variables](02-01-variables-and-int.md). And the step may consist of two parts, `low++` and `high--`, also with a comma. The two semicolons stay in their places. This loop walks from both ends towards the middle:
 
 ```c file=both-ends.c
 #include <stdio.h>
@@ -410,9 +412,9 @@ for (n = 1; n < limit; n *= 2)
 
 `for (int i = 0; ...)` came with C99. In older code, you see the declaration in front of the loop: `int i; for (i = 0; ...)`. Then `i` still exists after the loop, and it holds the first value for which the condition was false.
 
-In C, the head of the loop and its body are two different scopes, one inside the other. So `for (int i = 0; i < 3; i++) { int i = 7; ... }` is allowed: the inner `i` hides the counter. In C++, it is an error. It is a bad idea in both languages.
+In C, you may declare another variable with the same name in the body: `for (int i = 0; i < 3; i++) { int i = 7; ... }`. Inside the body, `i` then means the new variable, and the counter cannot be reached. In C++, it is an error. It is a bad idea in both languages.
 
-If the counter is an `int` and the limit is the largest possible `int`, `i <= limit` is always true, and `i++` overflows. This is one of the rare cases in which the form with `<` is not only a matter of taste.
+If the counter is an `int` and the limit is the largest possible `int`, `i <= limit` is always true, and `i++` overflows. If you really need that last value, test for it at the end of the body and leave the loop with `break`, which is the topic of the next chapter.
 
 ## Exercises [Core]
 

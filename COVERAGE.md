@@ -93,9 +93,9 @@ Before finishing a chapter, check its text against its lines here and update the
 03-05 | reviewed | do-while
 03-05 | reviewed | endless loops
 03-05 | reviewed | input validation loop
-03-06 | todo | for
-03-06 | todo | off-by-one errors
-03-06 | todo | choosing a loop
+03-06 | reviewed | for
+03-06 | reviewed | off-by-one errors
+03-06 | reviewed | choosing a loop
 03-07 | todo | nested loops
 03-07 | todo | break
 03-07 | todo | continue
