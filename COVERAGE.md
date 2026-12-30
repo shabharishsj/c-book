@@ -495,8 +495,8 @@ Before finishing a chapter, check its text against its lines here and update the
 11-04 | reviewed | -fstack-usage
 11-04 | reviewed | flag cheat sheet
 11-04 | reviewed | ready-made flag sets for learning, debug, release and embedded
-11-05 | todo | Make basics: rules, targets, variables
-11-05 | todo | timestamps
+11-05 | reviewed | Make basics: rules, targets, variables
+11-05 | reviewed | timestamps
 11-06 | todo | pattern rules
 11-06 | todo | dependency flags (-MMD -MP)
 11-06 | todo | common Make errors
