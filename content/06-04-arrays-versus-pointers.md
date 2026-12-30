@@ -75,7 +75,15 @@ So the processor has to do different things for `a[3]` and `p[3]`:
 - `a[3]`: the place of `a` is known. Go three elements further, and read.
 - `p[3]`: *first read the address out of `p`*. Then go three elements further from there, and read.
 
-Now you can explain the crash at the beginning. `extern int *numbers;` says: "at the place `numbers`, there lies an address". In truth, the numbers lie there. An address has 8 bytes, so the program took the first two numbers, 10 and 20, together, thought that they were an address, and went there. The compiler could not notice it, because it sees only one file at a time.
+Now you can explain the crash at the beginning. `extern int *numbers;` says: "at the place `numbers`, there lies an address". In truth, the numbers lie there. An address has 8 bytes. So the program took the first two numbers together and treated them as an address:
+
+```layers alt="The memory at the place numbers: 10, 20 and 30, each with 4 bytes. With int numbers[], the 10 is the first element. With int *numbers, the 10 and the 20 together are taken for one address."
+In memory | 10 | 20 | 30
+`int numbers[]` | element 0 | element 1 | element 2
+`int *numbers` | half of an address | the other half | not used
+```
+
+Then it went to this place, where nothing of the program lies. The compiler could not notice it, because it sees only one file at a time.
 
 | | Array `int a[5]` | Pointer `int *p` |
 |---|---|---|
@@ -114,8 +122,8 @@ Everything else is decay:
 The array itself does not change. It does not "become" a pointer. Only in this one expression, its address is used.
 
 ```flow alt="The name of an array stands in an expression. Is it behind sizeof or behind an ampersand? Then the whole array is meant. If not, the address of the first element is used."
-the name of an array -> behind sizeof or &? -yes-> the whole array is meant
-behind sizeof or &? -no-> the address of the first element is used
+The compiler meets the name of an array, `a` -> Does it stand directly behind `sizeof` or `&`? -no-> The address of the first element is used, as in `a[3]`, `f(a)`, `p = a`
+Does it stand directly behind `sizeof` or `&`? -yes-> The whole array is meant
 ```
 
 ```quiz
@@ -343,7 +351,7 @@ If you are not sure whether something is an array or a pointer at a certain plac
 :::
 
 ::: bug-story Even in the heart of Linux
-In September 2015, a loop in the part of the Linux kernel for wireless networks was found to be wrong. It went through an array and used `sizeof` to know how far. But the array was a parameter, written with a size in the brackets. So `sizeof` gave the size of a pointer, and the loop did not do what its author had believed. The author had tested with an older GCC, which did not warn. A newer version did, and so it came out.
+In September 2015, somebody found a mistake in the part of the Linux kernel (the heart of the operating system) for wireless networks. A loop went through an array, and it used `sizeof` to know how far to go. The array was a parameter, and there was a size in its brackets. So the author believed that `sizeof` gives the size of the array. But a parameter is a pointer. So `sizeof` gave the size of an address, always the same number, and the loop went through the wrong number of elements. The author had tested with an older GCC, which did not warn. A newer version did, and so it came out.
 
 Linus Torvalds, who started Linux, answered with a very long and very angry message. His point: array parameters do not exist in C. Whoever writes one deceives the reader. The parameter should have been declared as what it is, a pointer.
 
