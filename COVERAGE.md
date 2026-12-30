@@ -99,9 +99,9 @@ Before finishing a chapter, check its text against its lines here and update the
 03-07 | reviewed | nested loops
 03-07 | reviewed | break
 03-07 | reviewed | continue
-03-08 | todo | loop invariants
-03-08 | todo | goto
-03-08 | todo | box: Duff's device
+03-08 | reviewed | loop invariants
+03-08 | reviewed | goto
+03-08 | reviewed | box: Duff's device
 03-99 | todo | part project and mixed revision quiz
 
 ## Part 4: Functions, then basics (second pass)

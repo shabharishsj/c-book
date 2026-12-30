@@ -83,6 +83,12 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 04-01, David Wheeler, EDSAC and subroutines: computerhistory.org/profile/david-john-wheeler, history.computer.org/pioneers/wheeler.html
+- 04-03 (planned), Toyota, more than 11,000 global variables, 2013: users.ece.cmu.edu/~koopman/toyota (experts for the
+  other side disagreed; say "an expert testified")
+- 04-06 (planned), Gangnam Style counter, December 2014 (partly a joke by YouTube): techcrunch.com/2014/12/03,
+  guinnessworldrecords.com/world-records/381953
+- 04-07 (planned), Boeing 787, 248 days, 2015: federalregister.gov/documents/2015/05/01/2015-10066
 - 03-07, largest known prime, October 2024: mersenne.org/primes/press/M136279841.html
 - 03-08, Bloch 2006: research.google/blog/extra-extra-read-all-about-it-nearly-all-binary-searches-and-mergesorts-are-broken;
   Rhind papyrus: britishmuseum.org EA10057; Dijkstra 1968 and its title by Wirth: cs.utexas.edu/~EWD (EWD215), en.wikipedia.org/wiki/Considered_harmful
@@ -289,7 +295,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 03-05-repeating-with-while | Repeating with while | reviewed
 - 03-06-counting-with-for | Counting with for | reviewed
 - 03-07-nested-loops-break-continue | Nested loops, break and continue | reviewed
-- 03-08-loops-you-can-trust | Loops you can trust | todo
+- 03-08-loops-you-can-trust | Loops you can trust | reviewed
 - 03-99 Part 3 wrap-up - todo
   - Project: thermostat v1: menu loop
 

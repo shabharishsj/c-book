@@ -61,7 +61,7 @@ Now calculate `a * b + result` for each row:
 | 1 | 192 | 120 | 192 + 120 = 312 |
 | 0 | 384 | 312 | 0 + 312 = **312** |
 
-The single values change, but this sum is always the same. Such a statement, *one that is true before the first iteration and after every iteration*, is called a **loop invariant**. "Invariant" means "not changing".
+The single values change, but this sum is always the same. Such a statement, *one that is true before the first iteration and after every iteration*, is called a **loop invariant**. "Invariant" means "not changing". (An iteration includes the step. So "after every iteration" is the moment at which the condition is tested again.)
 
 With it, the puzzle is solved. At the end, `a` is 0. So `0 * b + result` is still 312, and `result` must be the product. That does not depend on the numbers 13 and 24. It is true for all.
 
@@ -82,6 +82,10 @@ You do not need higher mathematics. Three questions are enough:
 3. **End:** when the condition is false, does it tell you what you want to know?
 
 For `egypt.c`, the second question is the interesting one. Halving `a` and doubling `b` leaves the product as it is, if `a` is even: 6 x 48 is the same as 3 x 96. If `a` is odd, the half is cut off, and one `b` gets lost. That is just the one that the `if` has added to `result` before. So nothing is ever missing.
+
+Try it with the first row: 13 x 24 is 312. After the iteration, `a` is 6 and `b` is 48, and 6 x 48 is only 288. The missing 24 is one old `b`, and it is now in `result`.
+
+How does one find such a sentence? Ask what the finished result consists of. In most loops, it is "the part that is done" and "the part that is still to do", and together they are always the whole. Here, `result` is done, and `a * b` is still to do.
 
 ## An invariant for everyday loops [Core]
 
@@ -127,11 +131,11 @@ These sentences come up again and again:
 | search | what I am looking for is not among the ones I have seen so far |
 
 ```quiz
-Q: A loop looks for the largest of ten numbers. Its invariant is "`largest` is the largest number so far". Somebody starts with `largest = 0`. What goes wrong?
+Q: A loop looks for the largest of ten numbers, which may be negative. Its invariant is "`largest` is the largest number so far". Somebody starts with `largest = 0`. What goes wrong?
 - [x] The invariant is not true at the start :: Yes. No number has been seen, and 0 may not be among them at all. Start with the first number.
 - [ ] Nothing. 0 is the smallest number :: There are negative numbers. For -5, -3 and -8, the result would be 0.
 - [ ] The loop never ends :: The start value of `largest` has nothing to do with that.
-why: You found this mistake by tracing in Part 1. The invariant shows it at the first question.
+why: For a sum, 0 is right, because the sum of no numbers is 0. But no numbers have no largest one. You found this mistake by tracing in Part 1, and the invariant shows it at the first question.
 ```
 
 ## Does it end? [Core]
@@ -212,7 +216,7 @@ After the loop, the program must find out *why* it ended. Did the sensor answer,
 
 ## Mistakes everyone makes [Core]
 
-::: mistake Only the last value is lost
+::: mistake Every second value is lost
 ```c file=last-lost.c broken input="4 9 7 0\n"
 #include <stdio.h>
 
@@ -306,7 +310,7 @@ Today, small processors without a circuit for multiplication do it in nearly the
 
 ## goto [Deeper]
 
-C has one more way to jump: `goto`. It jumps to a *label*, a name with a colon in front of a statement in the same function. You can build loops with it:
+C has one more way to jump: `goto`. It jumps to a *label* in the same function. A label is a name followed by a colon, such as `again:`, and it stands in front of a statement. You can build loops with it:
 
 ```c file=goto-loop.c
 #include <stdio.h>
@@ -487,7 +491,7 @@ After `k` iterations, `x + y` is `100 - k`. That is the new invariant.
 :::
 
 ::: exercise 2 Complete the power
-This program should work out `base` to the power of `exponent`, by multiplying again and again. 2 to the power of 10 is 1024. Save it as `ex2.c`, and add the loop. First complete the sentence in the comment.
+This program should work out `base` to the power of `exponent`, by multiplying again and again. 2 to the power of 10 is 1024. Save it as `ex2.c`, and add the loop. First decide with which value `i` begins, and complete the sentence in the comment so that it is true for this value. (Use small numbers: the result has to fit into an `int`.)
 
 ```c file=ex2-starter.c starter input="2 10\n"
 #include <stdio.h>
@@ -702,7 +706,7 @@ Wrong input.
 :::
 
 ::: challenge 5 The quick power
-Exercise 2 needs a thousand multiplications for an exponent of 1000. The idea of the Egyptians does it in about ten steps. It uses these two facts:
+Exercise 2 needs a million multiplications for an exponent of a million. The idea of the Egyptians does it in about twenty steps. (Such results are far too large for an `int`. But the method also works with other types, and with small numbers you can try it out.) It uses these two facts:
 
 - If the exponent is even, you can square the base and halve the exponent: 3 to the power of 10 is 9 to the power of 5.
 - If it is odd, take one factor out first: 3 to the power of 5 is 3 times 3 to the power of 4.
