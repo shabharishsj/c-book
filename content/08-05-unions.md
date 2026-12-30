@@ -1,6 +1,6 @@
 # Unions
 
-Both types have the same three members. Only one single word is different. What does the program print?
+Both types have the same three members. The only real difference is the first word, `struct` or `union`. What does the program print?
 
 ```c file=one-word.c
 #include <stdio.h>
@@ -78,13 +78,13 @@ Hell
 1819043146
 ```
 
-All three addresses are equal. If you write to one member, you change the bytes of the others as well. The number 1819043144 and the letters `Hell` are the same four bytes, read in two different ways. (On a computer that stores numbers the other way round, one would see `lleH`.)
+All three addresses are equal. If you write to one member, you change the bytes of the others as well. The number 1819043144 was chosen on purpose: in hex, it is `6c6c6548`, and on a PC, its bytes lie in memory as `48 65 6c 6c`. As characters, these are `H`, `e`, `l` and `l`. So the number and the letters are the same four bytes, read in two different ways. (`%.4s` prints at most 4 characters. On a computer that stores numbers the other way round, one would see `lleH`.) Then the program changes the first letter from `H` to `J`, two letters further in the alphabet. This is the lowest byte of the number, so the number grows by 2.
 
-So at any time, only **one** member holds the value that you have stored: the one written last. The others are not deleted. They are simply the same bytes seen through different glasses. Reading them is allowed in C, but mostly, it gives you nonsense. It makes sense only if you *want* to look at the bytes. This comes at the end of the chapter. Until then, treat all other members as not valid.
+So at any time, only **one** member holds the value that you have stored: the one written last. The others are not deleted. They are simply other ways to read the same bytes. C allows you to read them, but mostly, you get nonsense. It makes sense only if you *want* to look at the bytes, as here. More about that comes at the end of the chapter. For everything else, treat all other members as not valid.
 
 A union is described and used like a structure: with a tag, a dot, an arrow and designated initialisers. If you give a start value without the name of a member, as in `union value v = {5};`, it goes to the *first* one.
 
-What is it good for? If you have a thousand values, and each one is either a number *or* a text, then a structure with both wastes half of the memory. And there is a second advantage that is more important than the memory: the type says clearly that there is only *one* of them.
+What is it good for? If you have a thousand values, and each one is either a number *or* a text, then a structure with both members has room for a thousand things that are never used. And there is a second advantage that is more important than the memory: the type tells the reader clearly that each value is only *one* of the two, and never both.
 
 ## Always with a label [Core]
 
@@ -133,28 +133,28 @@ int main(void)
 12.00
 ```
 
-There are three levels. On the outside is `struct shape`, with the members `kind` and `as`. `as` is a union with the members `circle` and `rect`. And each of these is a small structure without a tag, because its type is needed only here. So `s->as.rect.width` means: of the shape the union, of it the rectangle, of this the width. In the start values, `.as.circle = {...}` goes the same way.
+There are three levels. On the outside is `struct shape`, with the members `kind` and `as`. `as` is a union with the members `circle` and `rect`. And each of these is a small structure without a tag, because its type is needed only here. So `s->as.rect.width` means: go to the shape, take its member `as`, in it the member `rect`, and in it the `width`. (The name `as` was chosen because one can read it aloud: "the shape, as a rectangle".) In the start values, `.as.circle = {...}` means in the same way: in the member `as`, the member `circle`.
 
 A circle needs a radius. A rectangle needs a width and a height. The union `as` holds *either* the one *or* the other. And `kind` says which.
 
-The rules for it are short, and there is no exception:
+For a tagged union, there are three rules, without any exception:
 
 1. **Set both together.** The safest way is to assign the whole structure at once: `s = (struct shape){.kind = ..., .as.rect = ...};`.
 2. **Look at `kind` before reading.** Always, and best with a `switch` without `default`.
-3. **Hide both behind functions** where possible, for example `struct shape make_circle(double radius)`. Then nobody can forget the first rule.
+3. **Let functions do it** where possible. For example, `struct shape make_circle(double radius)` contains only the line `return (struct shape){.kind = SHAPE_CIRCLE, .as.circle = {radius}};`. If everybody creates circles with this function, nobody can forget the label.
 
 If a third shape is added, `-Wall` reports every `switch` in which it is missing. You know this from [the last chapter](08-04-enums-and-flags.md).
 
 ::: mental-model A box with a label
 A union is a box in which there is room for *one* thing: a cup, or a ball, or a book. It is as large as the largest of these things. From the outside, one cannot see what is in it. That is why there is a label on it.
 
-Whoever puts something in writes the label. Whoever wants to take something out reads the label first. A box without a label sooner or later leads to somebody drinking from a book.
+Whoever puts something in writes the label. Whoever wants to take something out reads the label first. Without a label, sooner or later somebody expects a cup and pours coffee over a book.
 
 **Where this breaks down:** if the label is wrong, you notice it with a real box as soon as you open it. In C, you get "a cup" that consists of the bytes of the book, and it looks quite normal.
 :::
 
 ```memory-diagram title="Two variables of the type struct shape"
-# Both have the same size and the same layout
+# Both have 24 bytes. The union begins at 8, because a double needs an address divisible by 8
 [a circle]
 kind | 1000 | 0 (circle)
 as | 1008 | radius 2.0
@@ -221,11 +221,11 @@ int main(void)
 "forty-two"
 ```
 
-`v->number` in place of `v->as.number`. The disadvantage: one no longer sees at the point of use that `number` and `text` share their place. For small types, that is fine. For large ones, a name such as `as` is a useful warning.
+`v->number` in place of `v->as.number`. The disadvantage: when you read `v->number`, you no longer see that it shares its place with `text`. If a union has only two or three members, that is fine. With many members, a name such as `as` is a useful reminder.
 
 With `a = b;`, the whole union is copied, no matter which member is valid.
 
-With this type, you have what many other languages have built in: a variable that contains sometimes a number and sometimes a text. In exactly this way, the interpreter of the language Lua, which is written in C, stores the values of its users.
+With this type, you have what many other languages have built in: a variable that contains sometimes a number and sometimes a text. The programming language Lua is an example. The program that runs Lua programs is written in C, and it stores the values of all their variables in exactly this way.
 
 ## Structure, union, or something else? [Core]
 
@@ -235,12 +235,12 @@ Does the thing always have all of the values? -no, only one kind at a time-> Do 
 Do you know all the possible kinds now? -no, others will add some-> A structure with function pointers
 ```
 
-(The last case: if others are to add kinds of their own without changing your `switch`, each thing brings its own function `area` with it, as a [function pointer](06-08-function-pointers.md) in the structure. That is how libraries do it.)
+(The last case: suppose that you write a drawing program, and other programmers should be able to add new shapes without changing your code. Then your `switch` cannot know their kinds. In place of the label, each shape contains the address of its own function, `double (*area)(const struct shape *)`, and your program simply calls `s->area(s)`. You will write a structure with a member of this kind in [the wrap-up](08-99-wrap-up.md) of this part.)
 
-Do not take a union only to save a few bytes. If a program has five settings, a structure with one unused member is the simpler solution. A union pays off if there are *many* of them (messages in a queue, elements of a document), or if it describes the matter more exactly.
+Do not take a union only to save a few bytes. If a program has five settings, a structure with one unused member is the simpler solution. A union is worth it if you store *many* such values, for example thousands of messages. And it is worth it if it says more exactly what is possible: "either a number or a text".
 
 ::: in-firmware Messages between parts of the program
-In firmware, events go through a queue: "button 3 was pressed", "the temperature is 21.5 degrees", "a packet with 12 bytes has arrived". All entries of the queue must have the same size, but each kind has different data. This is the perfect place for a tagged union: `struct event` with `type` and a `union`. On a chip with 20 KB of RAM, it makes a difference whether an entry contains the data of *all* kinds or only those of one.
+In a program for a device, one part often reports events, and another part deals with them one after the other: "button 3 was pressed", "the temperature is 21.5 degrees", "a message with 12 bytes has arrived". Until then, they wait in an array. All elements of an array have the same type, but each kind of event has different data. This is the perfect place for a tagged union: `struct event` with `type` and a `union`. On a chip with 20 KB of memory, it makes a difference whether an element has room for the data of *all* kinds or only for one.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -337,7 +337,7 @@ Hello
 [...]
 ```
 
-**What you see:** nothing, until Valgrind reports a leak.
+**What you see:** nothing, until Valgrind reports a leak of 6 bytes. (The second request in "2 allocs" comes from `printf`, which has a buffer of its own.)
 
 **Why:** the number was written over the pointer. The last copy of the address is gone, and the text can never be freed.
 
@@ -353,6 +353,8 @@ void value_clear(struct value *v)
 }
 ```
 
+In `main`, call `value_clear(&v);` directly before the new value is assigned.
+
 **How to avoid it:** a union that sometimes owns something and sometimes does not needs a `clear` function from the first day on.
 :::
 
@@ -365,23 +367,23 @@ Some shorter ones:
 ::: wondering
 **Is a union a cast?** No. A cast *converts*: `(int)2.5` gives 2. A union only reads the same bytes in another way.
 
-**Why did one invent this at all?** In the 1970s, memory was extremely scarce. Today, the main reason is a different one: a tagged union describes exactly which combinations are possible.
+**Why did one invent this at all?** In the 1970s, memory was extremely scarce. Today, the main reason is a different one: a tagged union says exactly what a value can be: for example a number or a text, but never both and never none.
 
 **Is there a way to have the label checked automatically?** Not in C. Some newer languages, such as Rust and Swift, have built exactly this check into the language. There, one cannot get to the content without having looked at the label.
 :::
 
-::: tip The same first letters
-Give the enum constants and the union members the same names: `KIND_NUMBER` belongs to `number`, and `KIND_TEXT` to `text`. Then in every `case`, one sees at one glance whether label and member match.
+::: tip Label and member with the same word
+Use the same word in the enum constant and in the union member: `KIND_NUMBER` belongs to `number`, and `KIND_TEXT` to `text`. Then in every `case`, one sees at one glance whether label and member match.
 :::
 
 ::: bug-story What the ... ?
-In 1999, the game Quake III came out. When its source code was published a few years later, programmers found a function in it that calculates one divided by the square root of a number. Games need this millions of times per second for light and reflections. But there was neither a division nor a root in it.
+In 1999, the game Quake III came out. When its source code was published a few years later, programmers found a function in it that calculates one divided by the square root of a number. Games need this millions of times per second for light and reflections, and at that time, a division and a root were slow for a processor. But there was neither a division nor a root in the function.
 
-Instead, the function takes the bytes of a `float`, regards them as a whole number, shifts them one bit to the right, and subtracts the result from the strange constant `0x5f3759df`. Then it regards the bytes as a `float` again. Out comes an amazingly good approximation. One comment beside it is a curse, and it expresses what every reader thinks.
+Instead, the function takes the bytes of a `float`, regards them as a whole number, shifts them one bit to the right, and subtracts the result from the strange constant `0x5f3759df`. Then it regards the bytes as a `float` again. Out comes an amazingly good approximation. (Why? The bytes of a `float` contain its exponent. If one reads them as a whole number, this is roughly a logarithm of the value, and with logarithms, a root becomes a division by two.) The programmers seem to have been surprised as well. The comment beside this line asks, with a swear word in it, what is going on here.
 
-Who had come up with it? People asked John Carmack, the main developer. It was not him. The next one said that it was not him either. The trail led from one to another, back to the 1980s, and to Greg Walsh, who had worked at a small computer company at the time.
+Who had come up with it? People asked John Carmack, the main developer. He had not written it. He named somebody else, who had not invented it either, and so it went on. In the end, the search led back to the 1980s, to Greg Walsh, who had written it at a small computer company.
 
-The trick lives from reading the same bytes in two ways. Today, processors have an instruction of their own for this calculation, so nobody needs it any more.
+The trick depends on reading the same bytes in two ways. (Quake III did this with a cast of the pointer, and not with a union. That is undefined behaviour, as you will see in the next section.) Today, processors have an instruction of their own for this calculation, so nobody needs it any more.
 :::
 
 ## Looking at the bytes of a value [Deeper]
@@ -432,8 +434,9 @@ A *cast of the pointer*, on the other hand, `*(uint32_t *)&f`, violates [the str
 ## The exact rules [Expert]
 
 - The address of a union is also the address of each of its members. There can be unused bytes at the end so that the size matches the alignment. A union has the strictest alignment of all its members.
-- Reading a member that was not written last reinterprets the bytes (a footnote in C17 says so explicitly). If the new type is larger than the old one, the additional bytes are unspecified. And some types do not use all bit patterns: a `bool` with the byte 7 in it is neither true nor false. Such a pattern is called a trap representation, and reading it is undefined. With whole numbers of fixed width, this cannot happen on normal computers.
-- **Common initial sequence:** if a union contains several structures that begin with the same members, then you may write such a common member in one structure and read it in another one. For example, if both `struct circle { int kind; double radius; }` and `struct rect { int kind; double width, height; }` are in the union `u`, then `u.rect.kind` is right even if the circle was stored. The compiler has to respect this only where it can see the declaration of the union.
+- If you read a member that was not written last, you get the same bytes, read as the new type. (A footnote in C17 says so explicitly.) If the new type is larger than the old one, nobody can say what is in the additional bytes.
+- Some types have bytes that mean nothing. A `bool` contains 0 or 1. If the byte 7 is in it, it is neither true nor false. Such a content is called a *trap representation*, and reading it as a `bool` is undefined. With whole numbers such as `uint32_t`, this cannot happen, because every pattern of bits is a valid number.
+- **Common initial sequence:** if a union contains several structures that begin with the same members, then you may write such a common member in one structure and read it in another one. For example, if both `struct circle { int kind; double radius; }` and `struct rect { int kind; double width, height; }` are in the union `u`, then `u.rect.kind` is right even if the circle was stored. This holds only in places where the declaration of the union is visible. A function that knows only the two structures, and gets a pointer to each, may assume that they lie in different places.
 - If you assign to a member, the bytes that do not belong to it get unspecified values.
 - Without a designated initialiser, only the first member can be given a start value. In C17, `= {0}` sets the first member to 0. It is not guaranteed that a larger member is completely 0 then. C23 has introduced `= {}` for this.
 - Structures can also be anonymous. The names of the inner members must not collide with the outer ones.
@@ -728,7 +731,7 @@ The missing `break`, the forgotten label, and the error case that the `default` 
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that reads words until the end of the input (at most 15 letters each). Each word becomes a `struct value` that is either a `long` or a text: if the whole word is a number, a number. Store them in an array, and stop reading after 10 values. Then print one line per value, and at the end the sum of all numbers.
+Write a program `ex4.c` that reads words until the end of the input (at most 15 letters each). Each word becomes a `struct value` that is either a `long` or a text. If the whole word can be read as a number, store the number, and otherwise the text. (`scanf("%15s", word)` reads one word, and at the end of the input, it no longer hands back 1.) Store the values in an array, and stop reading after 10 values. Then print one line per value, and at the end the sum of all numbers.
 
 ```
 12 apples 30 -2 x7
@@ -822,9 +825,9 @@ sum 40
 :::
 
 ::: challenge 5 A tiny calculator with a stack
-Write a program that reads words such as `3 4 + 2 *`, and calculates with them: a number is put onto a stack, and an operator (`+`, `-`, `*`) takes the two topmost numbers and puts their result back.
+Write a program that reads words until the end of the input, such as `3 4 + 2 *`, and calculates with them. It remembers numbers in a *stack* of its own. (This is not the stack of the function calls, but an array with a counter, as in the exercise with the brackets in [The stack up close](07-05-the-stack-up-close.md). One always adds and removes at the end.) A number is put onto the stack. An operator (`+`, `-`, `*`) takes the last two numbers away, calculates, and puts the result there. So `3 4 +` leaves a 7, and `2 *` makes 14 out of it.
 
-Turn each word into a token first: `struct token` with a kind (`TOKEN_NUMBER`, `TOKEN_OPERATOR`, `TOKEN_BAD`) and a union of a `long` and a `char`. The function `struct token token_from(const char *word)` does only this. A second function calculates with the tokens.
+First find out what each word is. For this, turn it into a *token*, a small piece of the input with its meaning: `struct token` with a kind (`TOKEN_NUMBER`, `TOKEN_OPERATOR`, `TOKEN_BAD`) and a union of a `long` and a `char`. The function `struct token token_from(const char *word)` does only this. A second function, `bool step(struct stack *s, struct token t)`, does with the stack what the token says, and hands back `false` for an error.
 
 ```
 3 4 + 2 *
@@ -1012,4 +1015,4 @@ why: So each new kind is reported at all places at which it is still missing.
 | bytes of a `float` | `memcpy(&u, &f, sizeof u);` |
 :::
 
-In the very first program of this chapter, 4 + 8 + 8 bytes became 24. Four bytes were simply not used. Where do they come from, can one get rid of them, and why do two structures with the same members sometimes have different sizes? That is about the layout of structures, and it is the topic of the next chapter.
+In the very first program of this chapter, 4 + 8 + 8 bytes became 24. Four bytes were simply not used. You know that alignment is the reason. But where exactly do such gaps appear, can one get rid of them, and why do two structures with the same members sometimes have different sizes? That is about the layout of structures, and it is the topic of the next chapter.
