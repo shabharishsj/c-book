@@ -36,8 +36,8 @@ You do not have to know every detail by heart. It is enough to know that somethi
 
 ## Project: a card about you [Core]
 
-You will write a program that prints a small card, like a business card. First you build the card of an invented person, Ada Byte, because the
-script can check that one. Then you change it into your own.
+You will write a program that prints a small card with a name on it. First you build the card of Ada Byte, a person who does not exist,
+because the script can check that one. Then you change it into your own.
 
 This is the finished card. It is the plan, so look at it closely before you type anything:
 
@@ -63,18 +63,22 @@ Answer these questions on paper:
 - Which lines are the same?
 - Which characters need a backslash in C?
 
+The answers: the card has 11 lines, and each has 32 characters: `|`, then 30, then `|`. The first and the last line are the same, and so are the
+two lines without any text. The quotes and the backslashes of the cat's ears need a backslash.
+
 ::: tip Every line is equally long
-The right edge is straight only if every line has the same number of characters: 32. Count them on the screen, not in your code. `\"` is two
+The right edge is straight only if every line has 32 characters *in the output*. Do not count them in your code. `\"` and `\\` are two
 characters in the code, but only one on the card. So lines with escape sequences look too long in the editor, and that is correct.
 :::
 
 ### Step 2: build it in pieces
 
-1. Go to `my-work`, make the folder `01-99`, and create `ex1.c` in it.
+1. Open a new terminal in VS Code. It starts in the book folder. Type `mkdir my-work/01-99` and `cd my-work/01-99`. Then make the file
+   `ex1.c` in this folder.
 2. Write the parts that every program needs: `#include`, `main`, the braces and `return 0;`. Compile.
 3. Print the top edge and the bottom edge. Compile, run and look.
-4. Print one empty line of the card between them. Is the right edge straight?
-5. Copy that line and put the text in, one line at a time. Each letter that you add replaces one space.
+4. Print one line without text between them: `|`, 30 spaces and `|`. Is the right edge straight?
+5. Copy that line and put the text in, one line at a time. Each character that you add to the card replaces one space.
 6. Leave the cat for the end. It has the most backslashes.
 
 ::: project 1 Ada's card
@@ -140,6 +144,8 @@ $ ls *.c
 ex1.c  me.c
 ```
 
+The second command only checks the result: it lists all files whose names end in `.c`.
+
 Change `me.c`. Here are some ideas, from easy to hard:
 
 - your own name, and a sentence that you like, in quotes
@@ -147,7 +153,8 @@ Change `me.c`. Here are some ideas, from easy to hard:
 - a different animal, or a small house
 - a wider card, for a longer sentence. Which lines have to change? (All of them. That is a good reason to plan the width first.)
 
-There is no right answer, so the script cannot check this one. You can: compile it without a single message, and look at the right edge.
+There is no single right answer, so the script cannot check this one. Check it yourself: does it compile without a message, and is the right edge
+straight?
 
 ::: mental-model The drawing and the house again
 In [the chapter about problems](01-07-how-to-think-through-a-problem.md), the plan was the drawing and the code was the house. Here the
@@ -160,7 +167,8 @@ projects at the end of the later parts are larger, but the way of working is the
 ## One more repair [Core]
 
 ::: exercise 2 The broken doorbell
-This program should print `Ding` and `dong!` on two lines and then report a failure with the number 3, because nobody opened the door. It has
+This program plays a doorbell at which nobody opens the door. It should print `Ding` and `dong!` on two lines, and then report a failure
+with the number 3. It has
 six mistakes, and they come from all over Part 1. GCC finds only some of them. Save it as `ex2.c`
 in `my-work/01-99`, and check it with `python3 ../../tools/try.py 01-99 2`.
 
@@ -209,8 +217,8 @@ The six mistakes: `studio.h` in place of `stdio.h`; no `\n` after `Ding`; no `;`
 :::
 :::
 
-::: mistake Losing count of the mistakes
-Did you stop when GCC was silent? Many people do. But silence means only that the program follows the rules of C. In
+::: mistake Stopping when GCC is silent
+After the first repairs, GCC says nothing more. Many people stop there. But silence means only that the program follows the rules of C. In
 the doorbell, GCC reports three of the six mistakes and says nothing about the others.
 
 **How to avoid it:** have the expected output ready before you run the program, and compare every line and the exit status.
@@ -246,7 +254,7 @@ Q: Which of these numbers is the same as `0x1a`?
 - [ ] `00011100` :: That is `0x1c`. The right half should be `1010`.
 why: `0x1a` is 1 x 16 + 10, or `00011010`.
 
-Q: `./check && ./start` prints only the text of `check`. What do you know?
+Q: The programs `check` and `start` each print a line of text. You type `./check && ./start`, and only the text of `check` appears. What do you know?
 - [ ] `check` printed the wrong text :: The shell does not read the text. It looks only at the exit status.
 - [x] `check` returned a number other than 0 :: Yes. So the shell did not start `start`.
 - [ ] `start` printed nothing :: It did not even run.
@@ -264,7 +272,7 @@ Q: Where is your program while it runs?
 - [ ] In the terminal :: The terminal shows the output. It does not run the program.
 why: Starting a program loads it into memory. A process is the running program with its memory.
 
-Q: A path in a garden is 20 metres long, and there is a lamp every 5 metres, also at both ends. How many lamps are there?
+Q: A way through a garden is 20 metres long, and there is a lamp every 5 metres, also at both ends. How many lamps are there?
 - [ ] 4 :: That is the number of gaps. Draw it.
 - [x] 5 :: Yes. Four gaps, and one lamp more.
 - [ ] 6 :: Test the smallest case: 5 metres need two lamps, 10 metres need three.
@@ -283,15 +291,15 @@ Q: What does the backslash do in `printf("\"");`?
 why: A `"` normally ends the text. `\"` prints one instead.
 ```
 
-If you had eight or more right at the first try, go on. If not, that is no disaster. Look at the explanations, sleep, and try once more
-tomorrow. What you recall after a day stays much longer.
+If you had eight or more right at the first try, go on. If not, do not worry. Read the explanations, and try the quiz once more
+tomorrow. You remember things much better if you come back to them after a day.
 
 ## Summary [Core]
 
 ::: summary
 - You plan first, then you write and compile in small pieces.
 - You fix the first message first, and you compare the output with the plan.
-- You check the exit status when it matters.
+- You know that `return` reports success or failure, and `echo $?` shows it.
 - From Part 2 on, each chapter adds one new tool to this way of working.
 
 | Command | Use |
@@ -299,7 +307,7 @@ tomorrow. What you recall after a day stays much longer.
 | `gcc -std=c17 -Wall -Wextra -Wpedantic me.c -o me` | build |
 | `./me` | run |
 | `echo $?` | see the exit status |
-| `python3 ../../tools/try.py 01-99 1` | check exercise 1 of this chapter |
+| `python3 ../../tools/try.py 01-99 1` | check project 1 of this chapter |
 :::
 
 So far, your programs always say the same thing. In Part 2 they learn to store values, to calculate with them and to print the results.

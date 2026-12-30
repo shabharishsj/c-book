@@ -33,9 +33,13 @@ fast were written in **assembly language**, a form of machine code with short na
 control, but it has two disadvantages. Even small programs need many lines. And every kind of processor has its own assembly
 language, so a program for one machine is useless on the next.
 
-At Bell Labs, a research centre in the USA, Ken Thompson and Dennis Ritchie were building a new operating system, Unix. Thompson had
-made a small language called B, which came from an older one called BCPL. B was pleasant, but it did not fit well to their new computer, a
-PDP-11. So Ritchie changed it step by step. By 1972 it was a new language, and it got the next letter: C.
+At Bell Labs, a research centre in the USA, Ken Thompson and Dennis Ritchie were building a new operating system, Unix. They wrote its
+kernel in assembly language, but they wanted something more comfortable for their other programs. So Thompson made a small language called B, which
+came from an older one called BCPL.
+
+Then they got a new computer, a PDP-11, and B did not fit it well. B knew only one kind of value, a number of a fixed size. The new computer could also
+work with single bytes, which is practical for text. So Ritchie added different kinds of values to the language, and changed its compiler step by step.
+By 1972 so much was different that it was a new language. It got the next letter: C.
 
 ```flow alt="BCPL from the 1960s led to B around 1969, made by Ken Thompson, which led to C around 1972, made by Dennis Ritchie. In 1973, the kernel of Unix was written in C. In 1989, the first standard, C89, was finished. The versions C99, C11, C17 and C23 followed."
 BCPL (1960s) -> B, by Ken Thompson (about 1969) -> C, by Dennis Ritchie (about 1972) -> The kernel of Unix is written in C (1973) -> The first standard: C89 (1989) -> C99, C11, C17, C23
@@ -43,7 +47,7 @@ BCPL (1960s) -> B, by Ken Thompson (about 1969) -> C, by Dennis Ritchie (about 1
 
 You will meet the standards in the lower half of this picture later in this chapter.
 
-In 1973 they wrote the kernel of Unix again, this time in C. Many people believed that an operating system had to be written in
+In 1973 they wrote the kernel of Unix a second time, now in C. Many people believed that an operating system had to be written in
 assembly to be fast enough. This one was fast enough, and people could read it.
 
 It could also travel. When Unix had to move to a different kind of computer, most of the C code could stay. Only a small part had to be
@@ -51,8 +55,8 @@ written again. This is called **portability**, and you know its basis already: s
 processor.
 
 That is the idea behind C to this day. **C is close to the machine, but not tied to one machine.** You decide yourself how
-the bytes in memory are used, and little happens behind your back. In return, C trusts you. It does not check much, and it lets you make
-mistakes that other languages prevent.
+the bytes in memory are used, and C does little that you have not asked for. The price: C expects that you know what you are doing. While your
+program runs, C hardly checks whether what it does makes sense. So it lets you make mistakes that other languages prevent.
 
 ```quiz
 Q: What was the main advantage of writing Unix in C and not in assembly language?
@@ -81,12 +85,12 @@ C is *not* the first choice everywhere. For a website, a phone app or a quick an
 in less time. And for new programs that have to be especially safe, some teams now choose Rust, a younger language that prevents many of the
 memory mistakes that C allows.
 
-So why learn C? Because it shows you what happens underneath. After C, words such as memory, address and byte are no longer
+So why learn C? Because it shows you what happens inside the computer. After C, words such as memory, address and byte are no longer
 abstract. And if you want to write firmware, there is hardly a way around it.
 
 ## Who decides what C means? [Core]
 
-At first there was one compiler, and what it did was C. In 1978, Ritchie and Brian Kernighan described the language in a book. Then other
+At first, there was only Ritchie's own compiler. If you wanted to know whether something was correct C, you tried it with this compiler. In 1978, Ritchie and Brian Kernighan described the language in a book. Then other
 people wrote compilers, and each understood some details differently. The same program could give different results.
 
 So a committee wrote down exact rules. The result is the **C standard**: a document that says what a C program may look like, and what it has to do.
@@ -99,7 +103,8 @@ rules are the same for all, so you can play with anybody.
 
 Compilers are the chess sets. If you follow the rules, your program works with any of them.
 
-**Where this breaks down:** the rules of chess cover every move. The C standard leaves some things open on purpose, and there compilers may differ.
+**Where this breaks down:** the rules of chess cover every move. The C standard leaves some things open on purpose, because computers are
+different. For example, it does not say exactly how large an `int` is. In such cases, compilers may differ.
 You will see what that means at [the end of Part 2](02-08-when-c-makes-no-promise.md).
 :::
 
@@ -107,7 +112,7 @@ The committee still works, and from time to time it publishes a new version. The
 
 | Name | Year | What it brought, in short |
 |---|---|---|
-| C89 or C90 | 1989, 1990 | the first standard |
+| C89 or C90 | 1989, 1990 | the first standard (first in the USA, a year later for the whole world) |
 | C99 | 1999 | many additions, such as new kinds of numbers |
 | C11 | 2011 | support for programs that do several things at once |
 | **C17** | 2018 | corrections, but no new features |
@@ -138,7 +143,8 @@ main()
 }
 ```
 
-With the usual command, and `-std=c17` in it, GCC refuses:
+Compile it with the usual command, `gcc -std=c17 -Wall -Wextra -Wpedantic old.c -o old`. GCC refuses (from version 14 on; older versions
+only give a warning):
 
 ```output for=old.c tool=compiler
 old.c:3:1: error: return type defaults to ‘int’ [-Wimplicit-int]
@@ -184,18 +190,19 @@ PCs:
 
 What does the choice mean for you?
 
-- **Your C code is the same.** If it follows the standard, all three can compile it.
+- **Your C code is the same.** If it follows the standard, all three can compile it, apart from the few cases in the last point.
 - **The messages differ.** Each compiler has its own words, and sometimes one notices a mistake that the others miss.
 - **The additions differ.** Each compiler offers extra features that are not in the standard, called **extensions**. Code that uses
-  them may not compile elsewhere. `-Wpedantic` warns you about many of them.
+  them may not compile elsewhere. The option `-Wpedantic` in your command warns you about most of them.
 - **How complete they are differs.** GCC and Clang follow new versions of the standard quite closely. MSVC was made mainly for C++, a related
-  language, and it does not support some optional and newer parts of C.
+  language. Some newer parts of C are missing in it, and so are some parts that the standard itself calls optional, which means that a
+  compiler may leave them out.
 
 This book uses GCC, because it is free, runs on Linux and is the most common compiler for firmware. If you know one, you can learn another
 in an afternoon.
 
-Remember from [the chapter on setup](01-02-set-up-your-computer.md): on a Mac, the command `gcc` normally starts Clang. The name of a command does not
-prove who answers. `gcc --version` does.
+Be careful on a Mac. As [the chapter on setup](01-02-set-up-your-computer.md) said, the command `gcc` normally starts Clang there. If you want to know
+which compiler you really have, type `gcc --version` and read the first line.
 
 ::: tip Which source can you trust?
 When two web pages disagree about C, ask two questions. Which version of the standard do they mean? And do they describe the rule, or only what one
@@ -214,10 +221,11 @@ more than a million times larger, and we still type the short names.
 ## Mistakes everyone makes [Core]
 
 ::: mistake Learning from a page that is too old
-**What you see:** you copy a program from an old web page, and GCC reports `return type defaults to ‘int’`, or it does not know a function
-that the page uses.
+**What you see:** you copy a program from an old web page, and GCC reports `return type defaults to ‘int’`, or `implicit declaration of
+function`.
 
-**Why:** the page follows an older version of C. Some things from those days have been removed since.
+**Why:** the page follows an older version of C. In those days, you could leave out `int`, and you could also use `printf` without an `#include` line.
+Newer versions of C do not allow this.
 
 **Fixed:** write `int main(void)`, and add the missing `#include` lines:
 
@@ -239,7 +247,8 @@ Greetings from today.
 :::
 
 ::: mistake Mixing up C, C++ and C#
-**What you see:** you search the web for help, and the answer contains `cout << "Hello"` or `Console.WriteLine`. GCC does not understand it.
+**What you see:** you search the web for help, and the answer contains `cout << "Hello"`, which is C++, or `Console.WriteLine`, which is C#. GCC does
+not understand it.
 
 **Why:** these are three different languages. C++ grew out of C and has a great deal more in it. C# has little more in common with C than the letter and
 the braces.
@@ -267,7 +276,8 @@ program.
 
 ## One source, two results [Deeper]
 
-Can the version of the rules change what a program *does*? In rare cases, yes. Look at this harmless line:
+Can the version of the rules change what a program *does*? In rare cases, yes. This program looks harmless. It is compiled with the usual
+command, so with the rules of C17:
 
 ```c file=trigraph.c broken
 #include <stdio.h>
@@ -292,7 +302,8 @@ What|
 The question marks are gone. In the 1980s, some keyboards had no `|` or `{`. So the first standard gave each missing character a
 replacement of three characters that begins with `??`. They are called *trigraphs*, and `??!` means `|`. Hardly anybody needs them today, but the rule is still in C17.
 
-C23 removed it. With `-std=c23`, GCC says that it ignores the trigraph, and the same file prints what you typed:
+C23 removed it. With `-std=c23`, GCC says that it ignores the trigraph, and the same file prints what you typed. (This needs GCC 14 or newer. For
+GCC 13, the option is called `-std=c2x`.)
 
 ```console needs="gcc>=14"
 $ gcc -std=c23 -Wall -Wextra -Wpedantic trigraph.c -o trigraph
@@ -311,13 +322,18 @@ A compiler together with its library is called an *implementation*. If it does e
 extensions, as long as they do not change what a correct program does.
 
 The standard describes two kinds of environment for C programs. A **hosted** one has an operating system and the whole standard library. A PC is
-one. A **freestanding** one needs only a small part of the library, and the name and form of the first function are decided by the implementation. Many chips
-work like that. You will return to this in [Part 16](16-08-startup-code.md).
+one. A **freestanding** one needs only a small part of the library. There, a program does not even have to begin at `main`: the implementation decides
+what the first function is called. The small computers inside devices often work like that. You will return to this in [Part 16](16-08-startup-code.md).
 
-One detail concerns this book. A few of GCC's extensions would change the meaning of a correct program, such as the one with the trigraph. `-std=c17`
-switches those off. The harmless ones keep working, and GCC does not mention them. That is why `-Wpedantic` is needed as well: it
-warns when you use one. With `-std=gnu17`, all extensions are on. The chapters about Linux and firmware use that, and they
-say so.
+One detail concerns this book. GCC's extensions are of two kinds:
+
+- **Some change what a correct C program does.** For example, without any `-std` option, GCC ignores trigraphs, although C17 has them. Then the program
+  above prints `What??!`. The option `-std=c17` switches extensions of this kind off.
+- **The others only add something**, such as an extra function or a new way to write something. They keep working with `-std=c17`, and GCC says
+  nothing about it. That is why you also need `-Wpedantic`: it warns when you use one.
+
+There is also the option `-std=gnu17`. It means "C17 with all extensions of GCC", and *gnu* is the name of the project that makes GCC. The chapters
+about Linux and firmware use it, and they say so.
 
 ## Exercises [Core]
 
@@ -425,8 +441,8 @@ C23
 :::
 
 ::: exercise 3 Bring an old program up to date
-This program comes from another time. Save it as `ex3.c` and repair it, so that it compiles with `-std=c17` and all warnings, without a
-message. It should print `Old code, new rules.` and report success.
+This program comes from another time. Save it as `ex3.c` and repair it, so that it compiles without a message with the usual command,
+`gcc -std=c17 -Wall -Wextra -Wpedantic ex3.c -o ex3`. It should print `Old code, new rules.` and return 0.
 
 ```c file=ex3-starter.c starter
 main()
@@ -440,7 +456,7 @@ Compare it with any program of today. What stands above `main`, in front of `mai
 :::
 
 ::: hint
-When it compiles without a message, look at the end of the output line. Your prompt should not stand right next to it.
+When it compiles without a message, run it. Does the `$` of your terminal stand directly behind the text? Then a new line is missing.
 :::
 
 ::: solution
@@ -500,8 +516,8 @@ The "C standard" sets the rules.
 :::
 
 ::: challenge 5 Years in hex
-Print the year of C's birth and the year when C17 was published, in decimal and in hex. Replace the question marks. Calculate on paper, as in
-[the chapter on hex](01-06-binary-and-hex.md), and then check yourself with the shell.
+Write a program `ex5.c` that prints the year of C's birth and the year when C17 was published, in decimal and in hex. Replace the question marks.
+Calculate on paper, as in [the chapter on hex](01-06-binary-and-hex.md). To check one of them in the shell, type `printf '%x\n' 1972`.
 
 ```
 1972 = 0x???
