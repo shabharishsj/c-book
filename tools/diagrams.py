@@ -203,7 +203,9 @@ def layers(data, inline):
     rows = "".join(f'<div class="layer"><b>{inline(r[0])}</b>'
                    + "".join(f"<span>{inline(c)}</span>" for c in r[1:]) + "</div>" for r in data)
     columns = max(1, max(map(len, data), default=1) - 1)    # all but the last, which is wide
-    return f'<div class="grid" style="--cols:{columns}">{rows}</div>'
+    # Many short cells, such as bits or an array, stay below each other also on a phone.
+    short = columns > 3 and all(len(c.strip("`")) < 10 for r in data for c in r[1:])
+    return f'<div class="grid{" cells" if short else ""}" style="--cols:{columns}">{rows}</div>'
 
 
 def timeline(unit, end, lanes):

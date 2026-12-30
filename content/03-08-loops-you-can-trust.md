@@ -51,7 +51,7 @@ Trace the program and watch all three variables. They change all the time:
 9 | 1 was odd. `a` is 0, and the loop ends. | a = 0 ; b = 384 ; result = 312
 ```
 
-Now calculate `a * b + result` for each row:
+The product of `a` and `b` gets smaller in some rows, and `result` gets larger. Is there a connection? Calculate `a * b + result` for each row:
 
 | `a` | `b` | `result` | `a * b + result` |
 |---|---|---|---|
@@ -61,9 +61,9 @@ Now calculate `a * b + result` for each row:
 | 1 | 192 | 120 | 192 + 120 = 312 |
 | 0 | 384 | 312 | 0 + 312 = **312** |
 
-The single values change, but this sum is always the same. Such a statement, *one that is true before the first iteration and after every iteration*, is called a **loop invariant**. "Invariant" means "not changing". (An iteration includes the step. So "after every iteration" is the moment at which the condition is tested again.)
+The single values change, but one sentence is true in every row: **`a * b + result` is 312.** Such a sentence, *one that is true before the first iteration and after every iteration*, is called a **loop invariant**. "Invariant" means "not changing". ("After every iteration" is the moment at which the condition is tested again.)
 
-With it, the puzzle is solved. At the end, `a` is 0. So `0 * b + result` is still 312, and `result` must be the product. That does not depend on the numbers 13 and 24. It is true for all.
+With it, the puzzle is solved. At the end, `a` is 0. So `0 * b + result` is still 312, and `result` must be the product. That does not depend on the numbers 13 and 24. It is true for all numbers, as long as `a` does not begin below 0 and no value becomes too large for an `int`.
 
 ::: mental-model Moving water between buckets
 You pour water from one bucket into another, cup by cup. The amount in each bucket changes with every cup. But the water in both buckets *together* is always the same. When the first one is empty, you know what is in the second one, without measuring.
@@ -81,9 +81,10 @@ You do not need higher mathematics. Three questions are enough:
 2. **Keep:** if it is true at the beginning of an iteration, is it still true at the end?
 3. **End:** when the condition is false, does it tell you what you want to know?
 
-For `egypt.c`, the second question is the interesting one. Halving `a` and doubling `b` leaves the product as it is, if `a` is even: 6 x 48 is the same as 3 x 96. If `a` is odd, the half is cut off, and one `b` gets lost. That is just the one that the `if` has added to `result` before. So nothing is ever missing.
+For `egypt.c`, the second question is the interesting one. There are two cases:
 
-Try it with the first row: 13 x 24 is 312. After the iteration, `a` is 6 and `b` is 48, and 6 x 48 is only 288. The missing 24 is one old `b`, and it is now in `result`.
+- **`a` is even**, for example 6 x 48. Half of `a` and twice `b` give 3 x 96. Both are 288. The product stays the same, and `result` does not change.
+- **`a` is odd**, for example 13 x 24 = 312. Half of 13 is 6.5, but with whole numbers, it is 6. So 6 x 48 is only 288, and 24 are missing. That is exactly one old `b`. But before that, the `if` has added this `b` to `result`. So nothing is lost: 288 + 24 = 312.
 
 How does one find such a sentence? Ask what the finished result consists of. In most loops, it is "the part that is done" and "the part that is still to do", and together they are always the whole. Here, `result` is done, and `a * b` is still to do.
 
@@ -126,7 +127,7 @@ These sentences come up again and again:
 | Loop | Invariant |
 |---|---|
 | sum | `total` is the sum of everything I have seen so far |
-| count | `count` is the number of matches so far |
+| count | `count` says how many fitting values I have seen so far |
 | largest value | `largest` is the largest value I have seen so far |
 | search | what I am looking for is not among the ones I have seen so far |
 
@@ -144,7 +145,7 @@ A loop may do the right thing and still run for ever. So there is a fourth quest
 
 - In `egypt.c`, it is `a`. It is a whole number, it gets smaller each time because it is halved, and at 0 the loop ends.
 - In a loop that counts up to `n`, it is the distance `n - i`.
-- In [the algorithm of Euclid](03-05-repeating-with-while.md), it is the remainder. It is always smaller than the number you divide by.
+- In [the algorithm of Euclid](03-05-repeating-with-while.md), it is the second number. In each iteration, it is replaced by the remainder, and a remainder is always smaller than the number you divide by.
 
 If you find such a number, the loop ends. If you do not find one, look closely. The music player from the chapter on `while` hung because in one single case, nothing got smaller.
 
@@ -181,7 +182,7 @@ Start: 27
 111 steps
 ```
 
-If the number is even, halve it. If it is odd, multiply it by 3 and add 1. The value goes up and down like a hailstone in a cloud, and for every number that anybody has ever tried, it arrives at 1 in the end. But since the 1930s, no one has been able to prove that this is so for *all* numbers. It is called the Collatz problem. Seven lines of C, and mathematics has no answer.
+If the number is even, halve it. If it is odd, multiply it by 3 and add 1. The value goes up and down many times, and for every number that anybody has ever tried, it arrives at 1 in the end. But since the 1930s, no one has been able to prove that this is so for *all* numbers. It is called the Collatz problem. The loop has only a few lines, and mathematics has no answer.
 
 ## Zero, one, many [Core]
 
@@ -192,32 +193,32 @@ You cannot test everything, but you can choose well. For nearly every loop, thes
 | **zero** iterations | what if there is nothing to do? |
 | **one** iteration | do start and end fit together? |
 | **many** iterations | does the normal case work? |
-| the **limit** | the last value that still belongs to it, and the first one that does not |
+| the **limit** | the last value for which the loop still has to work, and the first one after it |
 
-For `egypt.c`: `a` equal to 0 gives 0, and that is right. `a` equal to 1 gives `b`. Then two or three normal cases, an even and an odd one. And the limit? `b` is doubled in each iteration, so for large numbers, it can overflow.
+For `egypt.c`: `a` equal to 0 gives 0, and that is right. `a` equal to 1 gives `b`. Then two or three normal cases, with an even and an odd `a`. And the limit? `b` is doubled in each iteration, also in the last one, where nobody needs it any more. So for large numbers, `b` can overflow, even if the result itself would still fit into an `int`.
 
 So this is the whole way to a loop that you can trust:
 
 ```flow alt="Say the invariant in one sentence. Is it true at the start, is it kept, and does it give the result at the end? No: repair the loop, and begin again. Yes: does something get smaller each time? No: repair the loop. Yes: test it with zero, one, many and the limit."
 Say the invariant in one sentence -> Start, keep and end: all right? -no-> Repair the loop -> Say the invariant in one sentence
-Start, keep and end: all right? -yes-> Does something get smaller each time? -no-> It may never end [bad]
+Start, keep and end: all right? -yes-> Does something get smaller each time? -no-> It may never end: repair it [bad]
 Does something get smaller each time? -yes-> Test it with zero, one, many and the limit [good]
 ```
 
 ::: bug-story Nine years in a library
 How do you find a name in a long sorted list? Look in the middle. If the name you want comes earlier, throw away the second half, otherwise the first half. Then look in the middle of what is left, and so on. This is called *binary search*, and it is a loop of about ten lines.
 
-Such a loop is part of the library of the language Java, so countless programs use it. In 2006, its author, Joshua Bloch, reported a mistake in it. It had been there for about nine years. The same mistake was in a well-known book about programming, and the author of that book had even *proved* with an invariant that the loop is correct.
+Java is another programming language. It has a standard library, too, and binary search is in it, so countless programs use it. Joshua Bloch had written it. In 2006, he reported a mistake in his own loop. It had been there for about nine years. The same mistake was in a well-known book about programming, and the author of that book had even *proved* with an invariant that the loop is correct.
 
-The mistake is in the calculation of the middle, `(low + high) / 2`. `low` and `high` are the places where the rest of the list begins and ends. If the list has more than a billion entries, both can be larger than a billion, and their sum does not fit into an `int`. You know this from [the exercise about the middle](02-08-when-c-makes-no-promise.md).
+The mistake is in the calculation of the middle, `(low + high) / 2`. The entries of the list are numbered. `low` and `high` are the numbers of the first and the last entry that are left. If the list has more than a billion entries, both can be larger than a billion, and their sum does not fit into an `int`. The "middle" becomes a negative number, and the program looks for an entry that does not exist, and crashes. You know this from [the exercise about the middle](02-08-when-c-makes-no-promise.md).
 
 How can a proof be wrong? The proof used the numbers of mathematics, which have no limit. An `int` has one. So check the invariant, *and* think about the limits of the types.
 :::
 
 ::: in-firmware Loops with a time limit
-"Wait until the sensor is ready" is a loop that may never end, because a sensor can be broken. Nothing in it gets smaller. So firmware adds something that does:
+"Wait until the sensor is ready" is a loop that may never end, because a sensor can be broken. Nothing in it gets smaller. So firmware adds something that does. Here, `tries` starts, for example, with 1000, and in each iteration, the program asks the sensor and stores the answer in the `bool` variable `ready`:
 
-`while (!ready && tries > 0) { tries--; ... }`
+`while (!ready && tries > 0) { ready = ask_sensor(); tries--; }`
 
 After the loop, the program must find out *why* it ended. Did the sensor answer, or did the tries run out? Such a limit is called a *timeout*. In safety rules for cars, every loop needs a limit that can be named in advance.
 :::
@@ -283,11 +284,11 @@ int main(void)
 *|
 ```
 
-**What you see:** one star for `n` equal to 0. With 1, 2 and 5, everything was right.
+**What you see:** one star, although `n` is 0. If you change the first line to `int n = 5;`, the program is right, and also for 1 and 2.
 
 **Why:** a `do` loop always runs once. Nobody tried zero.
 
-**Fixed:** `while (n > 0) { ... }`
+**Fixed:** a `while` loop in place of the `do` loop: `while (n > 0) { printf("*"); n--; }`
 
 **How to avoid it:** always test zero first. It is the quickest test, and it finds the most.
 :::
@@ -296,7 +297,7 @@ Some shorter ones:
 
 - **Explaining the loop by repeating the code.** "It adds `i` to `total`" is not an invariant. "`total` is the sum of the numbers before `i`" is one.
 - **Repairing by trial and error.** Changing `<` to `<=` until the test is right often breaks another case. First say what should be true.
-- **Changing the condition variable in many places.** The fewer places there are, the easier it is to see that the loop ends.
+- **Changing the variable of the condition in many places.** The fewer places there are, the easier it is to see that the loop ends.
 
 ::: wondering
 **Do professional programmers really think about invariants?** Not for each simple loop, and most do not use the word. But nearly all of them ask themselves "what do I know at this point?" For difficult loops, such as sorting and searching, the invariant is the best tool there is.
@@ -311,7 +312,7 @@ Before you write a loop, complete this sentence: "Each time I arrive at the top,
 :::
 
 ::: fun-fact More than 3,000 years old
-The method from the beginning of this chapter was used in ancient Egypt. It is found on the Rhind papyrus, which is about 3,500 years old and is kept in the British Museum in London. The Egyptian writers needed no times tables. They only had to double and to add.
+The method from the beginning of this chapter was used in ancient Egypt. It is found on the Rhind papyrus, which is about 3,500 years old and is kept in the British Museum in London. The Egyptian writers did not have to learn by heart what 7 x 8 is. They wrote down 1, 2, 4, 8 and so on, and beside it the doubled numbers. Then they added the right ones. It is the same method, only written in another way.
 
 Today, small processors without a circuit for multiplication do it in nearly the same way. Halving and doubling is easy for them: in binary, it only moves all the bits by one place.
 :::
@@ -343,7 +344,7 @@ again:
 1
 ```
 
-But you should not. A `while` tells the reader at once: here is a loop, this is its condition, and there it ends. With `goto`, all of this has to be found out. And if many jumps go up and down and across each other, nobody can say any more what is true at which place. Such programs are called *spaghetti code*.
+But you should not. A `while` tells the reader at once: here is a loop, this is its condition, and there it ends. With `goto`, all of this has to be found out. And if many jumps go up and down and across each other, nobody can say any more what is true at which place. Such programs are called *spaghetti code*, because everything is tangled up as on a plate of spaghetti.
 
 There are two cases in which experienced C programmers do use it, always *forwards*. One is to get out of several nested loops at once:
 
@@ -373,9 +374,9 @@ found:
 end
 ```
 
-The other one is cleaning up after an error, when several things have been opened one after the other. You will see it in [Part 20](20-01-error-handling.md), and very often in the source code of Linux.
+The other one is cleaning up after an error, when a program has opened several files, for example, and has to close them all. You will see it in [Part 20](20-01-error-handling.md), and very often in the source code of Linux.
 
-`goto` cannot leave a function, and it should not jump over a declaration. As a rule: if you are not sure whether you need it, you do not.
+`goto` cannot leave a function. And it should not jump over a line such as `int n = 5;`, because then `n` would exist, but without its value. As a rule: if you are not sure whether you need it, you do not.
 
 ::: fun-fact A headline that became famous
 In 1968, the Dutch computer scientist Edsger Dijkstra sent a short text to a journal. He explained why programs with many `goto`s are hard to understand. His own title was modest: "A Case Against the Goto Statement". The editor, Niklaus Wirth, gave it a stronger one: "Go To Statement Considered Harmful".
@@ -387,7 +388,7 @@ It started a long argument, and since then, hundreds of articles have been calle
 
 In [the chapter on `switch`](03-04-choosing-with-switch.md), you read that a `case` is only a label, and that it may stand inside of other statements. In 1983, Tom Duff, who worked at Lucasfilm, used this to make a loop faster.
 
-The idea behind it is *loop unrolling*: if you do the work eight times in the body, the condition has to be tested only an eighth as often. But what if the number of repetitions cannot be divided by 8? Duff let a `switch` jump into the *middle* of the body for the first round:
+The idea behind it is *loop unrolling*. Suppose that a small piece of work has to be done `count` times. If the body does it four times in a row, the condition has to be tested only a quarter as often. But what if `count` cannot be divided by 4? Then one round has to be shorter. Duff let a `switch` jump into the *middle* of the body for the first round. (His version did the work eight times in the body.)
 
 ```c file=duff.c
 #include <stdio.h>
@@ -427,7 +428,14 @@ int main(void)
 10
 ```
 
-This version repeats four times in each round, to keep it short. For 10, the `switch` jumps to `case 2`. So the first round does two pieces of work, and the next two rounds do four each.
+Follow it for 10:
+
+1. `rounds` is (10 + 3) / 4 = 3. (The + 3 makes sure that a round that is not full is counted, too.)
+2. `10 % 4` is 2, so the `switch` jumps to `case 2`, into the middle of the `do` loop. From there, two pieces of work are done.
+3. At `while (rounds > 0)`, the program jumps back to the `do`, as in every loop. The `case` labels are only labels now, and it walks past them. So the second and the third round do four pieces each.
+4. Together, that is 2 + 4 + 4 = 10.
+
+It works only if `count` is greater than 0. For 0, it would do four pieces of work. So the caller has to test for zero before.
 
 It looks impossible, but it is correct C. It is a good test of whether you have understood labels. Do not use it. Compilers unroll loops by themselves today, usually better than a person, and a strange construction like this one can even prevent them from doing it.
 
@@ -461,7 +469,7 @@ int main(void)
 100
 ```
 
-Save it as `ex1.c`. Change one line of the body so that `x + y` becomes smaller by 1 in each iteration. Predict the new result, too. It should be 93.
+Save it as `ex1.c`. Change one line of the body so that `x + y` becomes smaller by 1 in each iteration. Predict the new result before you run it, and check it with the solution.
 
 ::: hint
 What is the sum before the loop? How much does one iteration take away from `x`, and how much does it give to `y`?
@@ -499,7 +507,7 @@ After `k` iterations, `x + y` is `100 - k`. That is the new invariant.
 :::
 
 ::: exercise 2 Complete the power
-This program should work out `base` to the power of `exponent`, by multiplying again and again. 2 to the power of 10 is 1024. Save it as `ex2.c`, and add the loop. First decide with which value `i` begins, and complete the sentence in the comment so that it is true for this value. (Use small numbers: the result has to fit into an `int`.)
+This program should work out `base` to the power of `exponent`. That means: write down `base` as often as `exponent` says, and multiply all of them. 2 to the power of 10 is ten times the 2, multiplied: 1024. Save it as `ex2.c`, and add the loop. Your loop needs a counter `i`. First decide with which value `i` begins, and complete the sentence in the comment so that it is true for this value. (Use small numbers: the result has to fit into an `int`.)
 
 ```c file=ex2-starter.c starter input="2 10\n"
 #include <stdio.h>
@@ -660,7 +668,7 @@ Number: 2047
 Digit sum: 13
 ```
 
-For a wrong or a negative input, it prints `Wrong input.` and returns 1. Write the invariant as a comment above the loop. Test zero, one and many digits.
+For a wrong or a negative input, it prints `Wrong input.` and returns 1. Write the invariant as a comment above the loop. Test 0, a number with one digit, and one with many digits.
 
 ::: hint
 `number % 10` is the last digit, and `number / 10` removes it.
@@ -716,8 +724,8 @@ Wrong input.
 ::: challenge 5 The quick power
 Exercise 2 needs a million multiplications for an exponent of a million. The idea of the Egyptians does it in about twenty steps. (Such results are far too large for an `int`. But the method also works with other types, and with small numbers you can try it out.) It uses these two facts:
 
-- If the exponent is even, you can square the base and halve the exponent: 3 to the power of 10 is 9 to the power of 5.
-- If it is odd, take one factor out first: 3 to the power of 5 is 3 times 3 to the power of 4.
+- If the exponent is even, multiply the base by itself, and halve the exponent: 3 to the power of 10 is 9 to the power of 5.
+- If it is odd, multiply the result by the base once, and take 1 away from the exponent: 3 to the power of 5 is 3 times (3 to the power of 4).
 
 The invariant is: `result` times (`base` to the power of `exponent`) is always the same. Write the program. It reads the base and the exponent and prints the values of all three variables at the top of each iteration, and then the result:
 

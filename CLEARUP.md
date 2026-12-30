@@ -95,7 +95,7 @@ array, binary search), 10-08 (the router story), 10-10 (the `%n` attack), 10-05 
 - [x] 03-05-repeating-with-while (1)
 - [x] 03-06-counting-with-for (1)
 - [x] 03-07-nested-loops-break-continue (1)
-- [ ] 03-08-loops-you-can-trust (1)
+- [x] 03-08-loops-you-can-trust (1)
 - [ ] 03-99-wrap-up (1)
 - [ ] 04-01-writing-functions (1)
 - [ ] 04-02-prototypes-and-copies (1)
