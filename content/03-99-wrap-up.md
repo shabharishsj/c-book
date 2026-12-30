@@ -69,7 +69,7 @@ too warm? -no-> the room changes
 ```
 
 ::: tip Count in tenths
-0.1 cannot be stored exactly in a `double`, as you know from [Part 2](02-05-numbers-with-a-decimal-point.md), and after 600 minutes the errors would add up. So store all temperatures as whole numbers of *tenths* of a degree: 18.0 degrees are 180. Then every calculation is exact. This is what real firmware does, too.
+0.1 cannot be stored exactly in a `double`, as you know from [Part 2](02-05-numbers-with-a-decimal-point.md), and after 600 minutes the errors would add up. So store all temperatures as whole numbers of *tenths* of a degree: 18.0 degrees are 180. Then every calculation is exact. The software inside real devices does the same.
 
 To print 206 as `20.6`, you need `/ 10` and `% 10`.
 :::
@@ -84,7 +84,7 @@ The outer loop is like a conductor who waits for the next piece on the programme
 
 Do not write everything at once. After each step, compile, run and look.
 
-1. **The skeleton.** Print the title and the list of commands. Write the loop that prints `> `, reads one character and ends with `q`. Unknown commands print their message.
+1. **The skeleton.** Print the title and the list of commands. Write the loop that prints `> `, reads one character with `scanf(" %c", ...)` and ends with `q`. Unknown commands print their message.
 2. **Throw away the rest of the line** at the end of the loop body. Test it with the input `hello`: the message should appear once, not five times.
 3. **The status.** Add the variables, and the command `s`.
 4. **The target.** Read a `double`, check it, and turn it into tenths, with rounding.
@@ -92,7 +92,7 @@ Do not write everything at once. After each step, compile, run and look.
 
 ::: project 1 The thermostat
 Write the program so that it behaves exactly as described above. Save it as `my-work/03-99/ex1.c`, and check it with
-`python3 ../../tools/try.py 03-99 1`. The questions are `Target (5-30): ` and `Minutes (1-600): `. If the input ends without a `q`, the program ends in the same way as with `q`.
+`python3 ../../tools/try.py 03-99 1`. The questions are `Target (5-30): ` and `Minutes (1-600): `. If there is no more input, for example after Ctrl+D, `scanf` does not hand back 1. Then the program prints `Goodbye.` and ends, as with `q`.
 
 ::: hint
 Four variables live through the whole program: the room, the target, whether the heating is on, and whether the loop goes on. They must be declared before the loop.
@@ -464,7 +464,7 @@ why: To get the number 4, you need `'3' - '0' + 1`.
 
 | Building block | Where it is in the thermostat |
 |---|---|
-| endless loop with an exit | `while (running)` |
+| repeat until the user has had enough | `while (running)` |
 | choose an action | `switch (command)` |
 | two limits (hysteresis) | `room < target - 5`, `room > target + 5` |
 | throw away the rest of the line | the loop with `getchar` |

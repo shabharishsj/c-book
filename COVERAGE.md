@@ -102,7 +102,7 @@ Before finishing a chapter, check its text against its lines here and update the
 03-08 | reviewed | loop invariants
 03-08 | reviewed | goto
 03-08 | reviewed | box: Duff's device
-03-99 | todo | part project and mixed revision quiz
+03-99 | reviewed | part project and mixed revision quiz
 
 ## Part 4: Functions, then basics (second pass)
 04-01 | todo | functions: define and call

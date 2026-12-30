@@ -1,9 +1,8 @@
 # Progress
 
 ## Next step
-**Finish the reviews of 03-08 and 03-99** (drafted, checks pass), then a browser check of Part 3, then
-**write 04-01** (Writing functions). The thermostat project of 04-99 starts from the solution of 03-99.
-No warm-up; include true stories.
+**Write 04-02** (Prototypes and copies), after the newbie review of 04-01 (drafted, passes the check).
+The thermostat project of 04-99 starts from the solution of 03-99. No warm-up; include true stories.
 
 ## Approvals and feedback
 - 2026-12-30: "Keep performing your work until we hit the usage limit": several chapters in a row are
@@ -126,7 +125,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - Kit: only Edge was tried with pages opened from disk; Firefox, Safari and a screen reader
   were not. QEMU has not run a program yet (needed before Part 16).
 
-- Part 1 wrap-up browser check, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
+- Browser checks of Parts 1, 2 and 3, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
   mode and phone width were fine in the built-in browser.
 - 01-08: Clang and MSVC are described, not run (not installed).
 - 01-02: seven command blocks are NOT TESTED (WSL install, Multipass on a Mac, apt install, Docker,
@@ -246,15 +245,6 @@ Q: After `int n = 7; int *p = &n;`, what is `*p`?
 why: `&` gives you an address. `*` goes from an address to the variable stored there.
 ```
 
-For 04-02:
-```
-Q: A function has the parameter `int n` and runs `n = 0;`. What happens to the variable that the caller passed in?
-- [x] Nothing :: Right. The function changed its own copy.
-- [ ] It becomes 0 :: The function never had the caller's variable, only a copy of its value.
-- [ ] It depends on whether both are called `n` :: Names do not matter here. Two functions can use the same name for different variables.
-why: C passes arguments by value. A parameter is a new variable that starts with a copy.
-```
-
 ## Outline
 Status: todo, writing (last finished section), written, tested, reviewed.
 "Note" lines are teaching-order rules copied from SPEC.md.
@@ -296,7 +286,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 03-06-counting-with-for | Counting with for | reviewed
 - 03-07-nested-loops-break-continue | Nested loops, break and continue | reviewed
 - 03-08-loops-you-can-trust | Loops you can trust | reviewed
-- 03-99 Part 3 wrap-up - todo
+- 03-99 Part 3 wrap-up - reviewed
   - Project: thermostat v1: menu loop
 
 ### Part 4: Functions, then basics (second pass)
