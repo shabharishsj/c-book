@@ -1,10 +1,10 @@
 # Part 8 wrap-up
 
-In 1975, Fred Brooks, who had led the development of a huge operating system at IBM, wrote a book about what he had learned from it. In it is a remark that has been passed on ever since. If you show him only your flow charts and hide your tables, he writes, he will go on being puzzled. But if you show him your tables, he will mostly not need the flow charts any more. They will be obvious.
+In 1975, Fred Brooks, who had led the development of a huge operating system at IBM, wrote a book about what he had learned from it. In it is a remark that has been passed on ever since. There are two ways to explain a program to somebody: a *flow chart*, which shows the steps one after the other, or the *tables*, which show what data there are. If you show him only your flow charts and hide your tables, he writes, he will go on being puzzled. But if you show him your tables, he will mostly not need the flow charts any more. They will be obvious.
 
 Today, one would say: show me your structures. Whoever knows which data belong together, and which values are possible, can guess most of the functions.
 
-Your thermostat is the test for it. It has eight loose variables in `main`, and a `switch` that knows everything. In this wrap-up, it gets a few good types. After that, nearly all functions become shorter, and a new feature fits in at one place.
+Let us try this with your thermostat. It has eight loose variables in `main`, and one long `switch` with all the commands. In this wrap-up, it gets a few good types. After that, nearly all functions become shorter, and it is clear where a new feature belongs.
 
 ::: goals
 - Turn loose variables into types that mean something
@@ -39,7 +39,7 @@ Nearly nothing, and this is intended. There are two new commands: `help` lists a
 |---|---|
 | `auto` | keeps the target, as before |
 | `frost` | keeps only 8.0 degrees, so that no pipe freezes. The target is remembered. |
-| `off` | nothing |
+| `off` | nothing. If it is on at the moment, it switches off in the next minute. |
 
 The line of `status` gets the mode at the end. This is what it looks like:
 
@@ -78,33 +78,33 @@ Begin with these, before you write a single function. Take a sheet of paper, and
 
 - **`history` and `stored`** make no sense without each other. So there is a `struct history` with both.
 - **Everything that describes the device** goes into a `struct thermostat`: the room, the target, the mode, whether it is heating, the two counters `minutes_on` and `elapsed`, and the history as a structure in the structure.
-- **`running`** is not a matter of the thermostat, but of the menu.
+- **`running`** says whether the program goes on. That has nothing to do with the device. So it stays a normal variable in `main`.
 - **The modes** are an enum with three possibilities.
-- **What has happened in one minute** can be several things at the same time. So: flags. `EVENT_SWITCHED` means that the heating was switched on or off, and `EVENT_STORED` that a reading was put into the history.
+- **What has happened in one minute** can be several things at the same time. So: flags. `EVENT_SWITCHED` (`1u << 0`) means that the heating was switched on or off, and `EVENT_STORED` (`1u << 1`) that a reading was put into the history. (The output needs only the first one. The second one is useful for the tests.)
 
 ```layers alt="The menu knows the commands. The commands work with struct thermostat. It contains struct history. The decisions know only numbers."
 Menu | `struct command` | its name, its help text, its function
 Device | `struct thermostat` | room, target, mode, heating, minutes, and a `struct history`
-Memory | `struct history` | the readings, and how many were stored
+Readings | `struct history` | the last twelve, and how many were stored in total
 Decisions | `decide`, `next_room` | get only numbers, unchanged since version 2
 ```
 
 ### One minute as a function
 
-In version 3, the loop in `wait` did everything at once: decide, print, calculate, store. Separate it into two parts. The first one is the device, and does not print anything:
+In version 3, the loop in `wait` did everything at once: decide, print, calculate, store. Make two functions out of it. The first one is the device. It does all that happens in one minute, and does not print anything. (*Tick* is the sound of a clock. Functions that are called again and again after a fixed time are often called like this.)
 
 ```c part
 /* Lets one minute pass. Hands back what has happened, as EVENT_ flags. */
 unsigned int thermostat_tick(struct thermostat *t);
 ```
 
-The second one is the user interface. It calls the first one in a loop, looks at the flags, and prints:
+The second one, for the command `wait`, talks to the user. It calls the first one in a loop, looks at the flags, and prints. (The message shows the temperature *before* the change in this minute, so it must be remembered first.)
 
 ```flow alt="One minute. The command wait remembers the temperature and calls thermostat_tick. This decides, stores, and changes the room, and hands back flags. Is EVENT_SWITCHED set? If yes, wait prints the message. Then comes the next minute."
 `wait` remembers the temperature, and calls `thermostat_tick(t)` -> `thermostat_tick` decides, changes the room and stores a reading if necessary. It prints nothing, and hands back flags -> Is `EVENT_SWITCHED` set? -yes-> `wait` prints "heating on" or "heating off" -> The next minute
 Is `EVENT_SWITCHED` set? -no-> The next minute
 ```
- This is the same line that you have drawn since version 2: calculations on the one side, and input and output on the other.
+ This is the same separation as in version 2: calculations on the one side, and input and output on the other.
 
 What is the gain? You can test `thermostat_tick` with `assert` for a thousand minutes in a row, without a single `printf`. And in Part 17, a clock in the chip will call exactly this function once a minute.
 
@@ -129,27 +129,27 @@ A new command is then *one* line in the table and one function. `help` goes thro
 
 ### Step by step
 
-1. **Copy version 3** (yours, or the solution) to `my-work/08-99/ex1.c`. Record what it prints: write some commands into a file `input.txt`, one per line (`status`, `wait`, `100`, `history`, `quit`), translate version 3 with `gcc -std=c17 ex1.c -o old`, and store its output with `./old < input.txt > old.txt`.
-2. **`struct history`.** Change only the functions of the ring. The tests with `assert` from version 3 (`run_tests`) must pass again.
+1. **Copy version 3** to `my-work/08-99/ex1.c`: your own, or the solution of the project in [the wrap-up of Part 5](05-99-wrap-up.md). Record what it prints: write some commands into a file `input.txt`, one per line (`status`, `wait`, `100`, `history`, `quit`), compile version 3 with `gcc -std=c17 ex1.c -o old`, and store its output with `./old < input.txt > old.txt`. (The `>` writes everything that the program prints into a file.)
+2. **`struct history`.** Change only the functions that store and read the readings (in version 3, this array was called the ring). They get the address of the structure now. Adapt their calls in the tests with `assert` as well, but not the values that are expected. Then the tests must pass again.
 3. **`struct thermostat`.** Replace the variables in `main`. The compiler shows you each place that you have forgotten.
 4. **`thermostat_tick`** with its flags and tests.
-5. **Compare.** Translate the new version as `new`, run `./new < input.txt > new.txt`, and compare: `diff old.txt new.txt`. Up to here, nothing at all should be different.
-6. **The table of commands** and `help`.
-7. **Only now the new feature**, `mode`.
+5. **The table of commands**, with the old commands only.
+6. **Compare.** Compile the new version as `new`, run `./new < input.txt > new.txt`, and compare: `diff old.txt new.txt`. `diff` prints the lines that are different, and nothing if the two files are equal. Up to here, it must print nothing.
+7. **Only now the new features**: the new title with its second line, `help`, and `mode`.
 
 ::: tip First rebuild, then extend
 Never do both in the same step. While rebuilding, the behaviour must stay *exactly* the same, and that can be checked with `diff`. While extending, it is supposed to change. If you mix the two, you no longer know for any difference whether it is intended.
 :::
 
 ::: project 1 The tidy thermostat
-Write version 4. Save it as `my-work/08-99/ex1.c`, and check it with `python3 ../../tools/try.py 08-99 1`. The title is `THERMOSTAT 4`, and the second line `Type help for a list of commands.` In `help`, the commands stand in the order `status`, `target`, `mode`, `wait`, `history`, `help`, `quit`, each with `"%-8s %s\n"`. For an unknown mode, it prints `Not possible.` Commands and modes may be shortened.
+Write version 4. Save it as `my-work/08-99/ex1.c`, and check it there with `python3 ../../tools/try.py 08-99 1`. The title is `THERMOSTAT 4`, and the second line `Type help for a list of commands.` In `help`, the commands stand in the order `status`, `target`, `mode`, `wait`, `history`, `help`, `quit`, each with `"%-8s %s\n"`. For an unknown mode, it prints `Not possible.` As in version 3, commands may be shortened, and modes as well: `w` means `wait`. If a word fits several of them, the first one in the table counts. So `h` means `history`, and `he` means `help`.
 
 ::: hint
 `struct thermostat t = {.room = START_ROOM, .target = START_TARGET};` Design the modes so that 0 is `MODE_AUTO`.
 :::
 
 ::: hint
-Write a small function `bool wants_heat(const struct thermostat *t)` with a `switch` over the mode. For `auto`, it calls `decide` with the target, and for `frost` with `FROST_TARGET`. For `off`, the answer is always `false`. The names of the modes stand in a table `mode_names`, which the output needs as well.
+Write a small function `bool wants_heat(const struct thermostat *t)` with a `switch` over the mode. For `auto`, it calls `decide(t->room, t->target, t->heating)` from version 3. For `frost`, it hands over a new constant `FROST_TARGET` in place of the target. It is 80, because all temperatures are in tenths of a degree. For `off`, the answer is always `false`. The names of the modes stand in a table `mode_names`, which the output needs as well.
 :::
 
 ::: hint
@@ -157,7 +157,7 @@ The line "heating on at ..." shows the temperature *before* the change in this m
 :::
 
 ::: hint
-`help` needs the table, and the table needs the function for `help`. Put a prototype in front of the table, and the function behind it.
+`help` needs the table, and the table needs the function for `help`. Put a prototype in front of the table, and the function behind it. (`help` and `quit` get a parameter `t` like all the others, but do not need it. `(void)t;` tells the compiler that this is intended.)
 :::
 
 ::: solution
@@ -741,10 +741,10 @@ Goodbye.
 `main` has fallen from about seventy-five lines to thirty. But look at something else. In which functions would you have to change something if
 
 - the history should have 48 readings in place of 12? In none, only one number.
-- there should be a mode `party`? In the enum, in `wants_heat` (the compiler tells you), and in the table of names.
+- there should be a mode `party`? In the enum, in `wants_heat` (the compiler tells you), and in the table of names. (And in the two texts for the user that list the modes.)
 - the house gets a *second* room? `struct thermostat house[2];`. All functions already work with an address, so they do not care which room it is. With version 3, this would have meant seven new variables.
 
-This is what Brooks meant with the tables.
+This is what Brooks meant: whoever has seen `struct thermostat`, `enum mode` and the table `commands` knows nearly everything about this program.
 
 ### Make it yours
 
@@ -753,7 +753,7 @@ This is what Brooks meant with the tables.
 - **A holiday.** A mode with an end: `frost` for a number of minutes, and then back to `auto`. Where does the number belong?
 
 ::: in-firmware The same shape in the device
-Version 4 already has the shape of real firmware. `thermostat_tick` is called by a timer. The table of commands works in the same way for commands that arrive over a serial cable. The flags tell the main loop what there is to do. And because everything that belongs to one device is in its structure (only the constant tables are shared), the same code runs in a device with one heating circuit and in one with eight. What is still missing: the settings are gone when you end the program. That is a topic of [Part 9](09-19-saving-data-that-travels.md).
+Version 4 already has the shape of a real program for a device. There, a clock in the chip calls `thermostat_tick` once a minute. The table of commands works in the same way for commands that arrive over a cable. And because everything that belongs to one thermostat is in its structure, the same code can control one room or eight. What is still missing: the settings are gone when you end the program. That is a topic of [Part 9](09-19-saving-data-that-travels.md).
 :::
 
 ## One more repair [Core]
@@ -952,7 +952,7 @@ The six: memory for a pointer only, the missing `break`, `==` with a flag, no la
 :::
 
 ::: mistake Rebuilding without a safety net
-"I am only tidying up, nothing can go wrong." Then a comparison is turned round while copying, and nobody notices it for three weeks.
+"I am only tidying up, nothing can go wrong." Then somebody writes `>` in place of `<` while copying. There is no record of what the program did before, and so nobody notices the mistake for three weeks.
 
 **How to avoid it:** before every rebuilding, record what the program does. An input file and the output for it are enough. Afterwards, `diff old.txt new.txt`. If it prints nothing, you may go on. It takes one minute.
 :::

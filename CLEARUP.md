@@ -47,8 +47,8 @@ Open them in a browser. The colours and sizes are in the <style> of each file.
 - Never drop a topic. Verify any new fact in a true story with a web search.
 
 ## State of the work
-Parts 1 to 7 are finished. Already improved by the writer (new diagrams, stories step by step), but **not
-yet reviewed by the newbie**: all of Part 8 (see the ticks), and all of Part 9. For these, begin with
+Parts 1 to 8 are finished. Already improved by the writer (new diagrams, stories step by step), but **not
+yet reviewed by the newbie**: all of Part 9 (see the ticks). For these, begin with
 step 2 of "For each chapter". In 09-06 to 09-99, only the diagrams are new: read the stories and explanations once
 more as a writer when you fix a chapter. The missing diagrams of Part 10 are done. After Part 9: 11-01.
 Traps in diagrams: a question box must end with a question mark; a box or a row label must not begin with "1. ".
@@ -156,7 +156,7 @@ Part 10 has clear text already, and its missing diagrams are done. Go on with 11
 - [x] 08-08-hiding-the-details (3)
 - [x] 08-09-flexible-members-and-container-of (2)
 - [x] 08-10-memory-pools (2)
-- [ ] 08-99-wrap-up (1)
+- [x] 08-99-wrap-up (1)
 - [ ] 09-01-how-a-compiler-works (2)
 - [ ] 09-02-what-the-optimiser-may-do (1)
 - [ ] 09-03-how-the-build-works (1)
