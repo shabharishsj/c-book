@@ -23,7 +23,7 @@ READ of size 4 at 0x6e2fd48f0023 thread T0
 [...]
 ```
 
-The sanitizer says `stack-buffer-overflow`: something has read beyond the end of an array. (`printf` was reading 4 bytes, but only 3 belong to the array.) But `printf` got a perfectly normal array with three letters.
+The sanitizer says `stack-buffer-overflow`: something has read beyond the end of an array. (It wanted to read 4 bytes, but only 3 belong to the array.) And yet, `printf` got a perfectly normal array with three letters.
 
 ::: goals
 - Explain how a text is stored in memory, and why it needs one byte more
@@ -83,12 +83,12 @@ int main(void)
 Home, first letter H
 ```
 
-"Rome" has 4 letters and needs 5 bytes. `name` has room for 19 letters and the end mark. At the moment, only 5 of the 20 bytes are used, and the others are 0. With `%s`, you print the whole string, and with `%c` a single character.
+"Rome" has 4 letters and needs 5 bytes. `name` has room for 19 letters and the end mark. At the moment, only 5 of the 20 bytes are used. The others are 0, because C fills the rest of an array with zeros if the initialiser is too short. With `%s`, you print the whole string, and with `%c` a single character.
 
 A string is a normal array. You can read and change each character by its index. That is all there is to it. C has no type of its own for texts.
 
 ::: mental-model A goods train with a red lamp
-A string is like a goods train. Nobody writes on the engine how many wagons it has. In place of that, there is a red lamp on the last one. If you count the wagons as the train passes, you go on until you see the lamp.
+A string is like a goods train. Nobody writes on the engine how many wagons it has. But the last one has a red lamp. If you count the wagons as the train passes, you go on until you see the lamp.
 
 **Where this breaks down:** if the lamp is missing, a person notices that the train is over, because there are only rails left. In memory, there is always something behind the last wagon. So you go on counting, right through somebody else's train.
 :::
@@ -127,7 +127,7 @@ int main(void)
 0
 ```
 
-`text[i] != '\0'` takes the place of `i < count`. Remember this line. It is the basic form of nearly all functions for strings. It also works for the empty string, because the condition is false immediately.
+With a normal array, you would write `i < size`. For a string, you write `text[i] != '\0'`. Remember this line. It is the basic form of nearly all functions for strings. It also works for the empty string, because the condition is false immediately.
 
 Watch the first two letters of "banana":
 
@@ -137,7 +137,8 @@ Watch the first two letters of "banana":
 7 | On to the next letter. | i = 0 ; count = 0
 8 | The letter is `a`. That is the wanted one. | i = 1 ; count = 0
 9 | So it is counted. | i = 1 ; count = 0
-7 | And so on, letter by letter. When `i` is 6, `text[i]` is the end mark, and the loop ends. | i = 1 ; count = 1
+7 | And so on, letter by letter, through `n`, `a`, `n` and `a`. | i = 1 ; count = 1
+12 | `text[6]` is the end mark. So the loop has ended, and `i` is gone. | i = - ; count = 3
 ```
 
 And you see one more thing: a text in quotes can be handed directly to a function. Like every array, it arrives as the address of its first element.
@@ -171,7 +172,7 @@ Goodbye
 ```
 
 - `char box[] = "Hello";` creates an **array** and copies the text into it. It is yours, and you may change each letter.
-- `const char *sign = "Hello";` creates no array. `sign` contains only the *address* of a text that lies somewhere else in the program. The `const` belongs to the *characters*: they cannot be changed through `sign`. The variable `sign` itself can change. It can later contain the address of another text, as in the example. (More about it in [Part 6](06-01-addresses-and-pointers.md).)
+- `const char *sign = "Hello";` creates no array. The star is new. It says: "`sign` is a variable for an *address*". Such a variable is called a **pointer**. You will learn everything about it in [Part 6](06-01-addresses-and-pointers.md). For now, read the whole line as "`sign` is a name for a fixed text". The text itself lies somewhere else in the program. The `const` protects the *characters*: they cannot be changed through `sign`. The variable `sign` itself can change. It can later contain the address of another text, as in the example.
 
 The text in quotes itself is called a **string literal**. It belongs to the program, and it must not be changed. If you try it, the behaviour is undefined. On a PC, it normally lies in a part of the memory that is protected against writing, and so the program crashes:
 
@@ -193,7 +194,7 @@ int main(void)
 one moment
 ```
 
-GCC said nothing about it, because for historical reasons, this line is allowed in C. So always write `const` in front. Then `text[0] = 'J'` is an error when compiling, and not a crash at the customer's.
+GCC said nothing about it. For historical reasons, `char *text = "Hello";` without `const` is allowed in C. So always write `const` in front. Then `text[0] = 'J'` is an error when compiling, and not a crash at the customer's.
 
 | You want | Write |
 |---|---|
@@ -235,7 +236,7 @@ Hello, Christopher!
 *** stack smashing detected ***: terminated
 ```
 
-`scanf` with `%s` reads a word. (There is no `&` here, because `name` is an array, and so it is already an address.) It gets only the address, so it cannot know that there are only 5 places. It writes 11 letters and an end mark, 7 bytes too many:
+`scanf` with `%s` reads a word: it takes the letters up to the next space or new line. (From "Anna Maria", it takes only "Anna".) (There is no `&` here, because `name` is an array, and so it is already an address.) It gets only the address, so it cannot know that there are only 5 places. It writes 11 letters and an end mark, 7 bytes too many:
 
 ```layers alt="The twelve bytes that scanf writes: C, h, r, i, s, t, o, p, h, e, r and the end mark. The first five places, 0 to 4, belong to name. The places 5 to 11 do not."
 Index | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11
@@ -245,7 +246,9 @@ In `name`? | yes | yes | yes | yes | yes | no | no | no | no | no | no | no
 
 That is a **buffer overflow**.
 
-"stack smashing detected" comes from a protection that Ubuntu builds into programs. It places a secret number behind the arrays, and before the function ends, it checks whether the number is still there. But this happens only at the very end, and it does not notice everything. The sanitizer reports it at once, with the line.
+But why was the whole name printed correctly, although it does not fit? Because `printf` only looks for the end mark. The letters lie one after the other in the memory, also beyond the end of the array, and nobody has overwritten them yet. So everything *looks* right. That is what makes this mistake so dangerous.
+
+"stack smashing detected" comes from a protection that Ubuntu builds into programs. It places a secret number behind the arrays, and before the function ends, it checks whether the number is still there. But this happens only at the very end, and it does not notice everything. The sanitizer reports it at once, at the `scanf`, with the line.
 
 Why is this mistake the most famous one of all? Because what lies behind the array can be *important*. A function has to remember where it must return to. If this place is overwritten with bytes from the input, the author of the input decides where the program goes on. A mistake in counting then becomes a door for attackers.
 
@@ -259,12 +262,12 @@ scanf("%4s", name);    /* at most 4 letters, plus the end mark */
 The remaining letters are not lost. They wait for the next `scanf`. In [the next chapter](05-06-strings-by-hand.md), you will do this for real.
 
 ```flow alt="A text wants to go into a buffer. Is its length plus one at most the size of the buffer? If yes, copy. If no, cut it or refuse it."
-A text comes in, for example "Christopher" -> Its letters and the end mark: 11 + 1 = 12. Is the buffer large enough? -yes-> Store it [good]
-Its letters and the end mark: 11 + 1 = 12. Is the buffer large enough? -no-> Cut it off, or refuse it. Never store all of it [bad]
+A text comes in, for example "Christopher". With the end mark, it needs 11 + 1 = 12 bytes -> Has the buffer room for them? -yes-> Store it [good]
+Has the buffer room for them? -no-> Cut it off, or refuse it. Never store all of it [bad]
 ```
 
 ::: bug-story The worm of 1988
-On the evening of 2 November 1988, computers all over the USA became slower and slower. A student, Robert Morris, had released a small program that copied itself from one computer to the next. Such a program is called a *worm*. It was not supposed to do any damage, he said later. But it copied itself far too often. It is often said that a tenth of the internet of that time was
+On the evening of 2 November 1988, computers all over the USA became slower and slower. A student, Robert Morris, had released a small program that copied itself from one computer to the next. Such a program is called a *worm*. It was not supposed to do any damage, he said later. But it copied itself far too often. On many computers, more and more copies ran at the same time, until there was no time left for anything else. It is often said that a tenth of the internet of that time was
 hit, about 6000 computers. That number was only a rough guess, though.
 
 How did it get into a computer that belonged to somebody else? One of its ways was this:
@@ -272,14 +275,15 @@ How did it get into a computer that belonged to somebody else? One of its ways w
 1. On many computers, a small program ran that answered the question "who is using this computer at the moment?" It waited for a line of text from the network.
 2. It read this line into a buffer of 512 bytes, with the library function `gets`. This function *cannot be told* how large the buffer is.
 3. The worm sent a longer line. So the end of it was written behind the buffer.
-4. There lay the place to which the function had to return. The worm's line replaced it by another place: the one where the line itself lay. And the line contained machine code.
-5. So the computer went on with the instructions of the worm.
+4. Behind the buffer, the computer had noted where to go on when the function is finished. The end of the line overwrote this note with a new address: that of the buffer itself.
+5. And what was in the buffer? The beginning of the line. It was not a normal text, but machine code, instructions for the processor.
+6. So when the function was finished, the computer went on with the instructions of the worm. Now the worm could give orders to this computer, and it copied itself there.
 
-`gets` was removed from the language in 2011. Hardly any other function was ever thrown out of it. If you find it in an old book, close the book.
+`gets` was removed from the language in 2011. Hardly any other function was ever removed from C. If you find it in an old book, close the book.
 :::
 
 ::: in-firmware Texts are expensive
-On a chip with 32 KB of memory, every message costs space: `"Error: temperature sensor not found\n"` takes 37 bytes. With `const`, the texts stay in the large memory that holds the program. A forgotten `const` can mean that they are also copied into the much smaller working memory. So devices often send only a number such as `E07`, and the long text for it stands in the manual.
+A chip has a larger memory for the program, for example 32 KB, and a much smaller one for variables, for example 4 KB. Every message costs space: `"Error: temperature sensor not found\n"` takes 37 bytes. A text that never changes can stay in the large memory. But if you write `char message[] = "..."` without `const`, you say that you want to change it. Then it must be copied into the small one. So devices often send only a number such as `E07`, and the long text for it stands in the manual.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -354,8 +358,8 @@ Some shorter ones:
 
 - **`char name[4] = "Anna";`.** There is no room for the end mark. C allows it, but the array is then not a string. Newer versions of GCC warn. Let the compiler count, with `[]`.
 - **`name = "Berta";`.** An array cannot be assigned. You have to copy the letters, one by one.
-- **Overwriting the end mark.** After `s[3] = 'x'` in `"cat"`, the string has no end any more.
-- **`'0'` in place of `'\0'` in the loop.** Then it stops at the first zero *digit*, or not at all.
+- **Overwriting the end mark.** After `s[3] = 'x'` in `"cat"`, the string has no end any more. (The other way round, it is useful: `s[2] = '\0'` cuts `"cat"` off after two letters.)
+- **`'0'` in place of `'\0'` in the loop.** Then it stops at the first zero *digit*. If there is none, it runs beyond the end of the array.
 
 ::: wondering
 **Why a mark at the end, and not a length at the beginning?** Both existed. A length in one byte would have limited texts to 255 characters, and the makers of C thought that a mark was more practical. Today, many think that it was the more expensive choice: to find out the length, you have to go through the whole text each time.
@@ -391,7 +395,7 @@ Usage: heat [options]
   -h     this help
 ```
 
-There is only one `printf` with one text. No comma stands between the parts. That can also become a trap: if you forget a comma in a list of texts, two entries silently become one, and nobody complains.
+There is only one `printf` with one text. No comma stands between the parts. That can also become a trap. Suppose that you call `printf("%s %s\n", "red" "green");` and have forgotten a comma. Then the two texts become one, `"redgreen"`, and an argument is missing.
 
 ## All escape sequences [Deeper]
 
@@ -406,22 +410,22 @@ You know `\n`, `\t`, `\\`, `\"` and `\'`. These are all of them:
 | `\b` | one place back |
 | `\r` | back to the start of the line |
 | `\f` `\v` | new page, and vertical tab: for printers of former times |
-| `\101` | the character with this number, written in base 8 (octal), with up to 3 digits |
-| `\x41` | the character with this number, in hex |
+| `\101` | the character with this number, written in base 8 (octal), with up to 3 digits: 65, so `A` |
+| `\x41` | the character with this number, in hex: also `A` |
 
 With `\r`, you can write a line again and again, for example for a progress display. The output stays in the same place on the screen.
 
-A trap lies in the hex form: it takes *all* the hex digits that follow. In `"\x41BC"`, it is not `A` and then `BC`, but a single number that is much too large. Cut the text there, and the compiler joins it afterwards: `"\x41" "BC"`.
+A trap lies in the hex form: it takes *all* the hex digits that follow. In `"\x41BC"`, it is not `A` and then `BC`, but a single number that is much too large. Write two texts next to each other, `"\x41" "BC"`. The compiler joins them, and you get `ABC`.
 
 ## The exact rules [Expert]
 
 - A string literal has the type `char []`, not `const char []`. In C++, it is `const`. With `-Wwrite-strings`, GCC treats it as `const` in C, too, and warns about `char *text = "Hello";`.
 - Changing a literal is undefined behaviour. Two equal literals may lie in the same place, and `"Hello"` and `"llo"` may even share their last bytes. So whether `"a" == "a"` is true is unspecified.
-- String literals live for the whole program (static storage duration). You may hand back the address of one from a function, in contrast to a local array.
+- String literals live for the whole program (static storage duration). So a function with the return type `const char *` may hand back such a text: `return "yes";`. With a local array, that would be forbidden.
 - A compiler must accept literals of at least 4095 characters after joining. In practice, there is no limit worth mentioning.
-- `char s[3] = "cat";` is allowed in C, and leaves out the end mark. In C++, it is an error. GCC 15 warns with `-Wextra`, unless the array is marked as `nonstring`.
+- `char s[3] = "cat";` is allowed in C, and leaves out the end mark. In C++, it is an error. GCC 15 warns with `-Wextra`.
 - Joining happens after the escape sequences have been replaced. That is why `"\x41" "BC"` works.
-- With `\?`, one used to avoid *trigraphs*, combinations of three characters such as `??=`. C23 has removed them.
+- What is `\?` for? In old C, certain combinations of three characters were replaced by one, for keyboards on which some signs were missing: `??=` became `#`. With `\?`, one could prevent that in a text. C23 has removed these *trigraphs*.
 
 ## Exercises [Core]
 
@@ -610,7 +614,7 @@ Ada Lovelace
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that turns a text into capital letters, without the library. Write a function `void to_upper(char text[])`. It changes only the letters from `a` to `z`, and everything else stays. Then the program prints two texts: `"Hello, World 42!"`, and the empty string between brackets.
+Write a program `ex4.c` that turns a text into capital letters, without the ready-made functions of the library for characters. (`printf` is allowed, of course.) Write a function `void to_upper(char text[])`. It changes only the letters from `a` to `z`, and everything else stays. Then the program prints two texts: `"Hello, World 42!"`, and the empty string between brackets.
 
 ```
 HELLO, WORLD 42!
@@ -618,7 +622,7 @@ HELLO, WORLD 42!
 ```
 
 ::: hint
-How far apart are `'a'` and `'A'` in the ASCII table? Do not write the number. Let the compiler calculate it.
+Remember that a text in quotes must not be changed. So first store it in an array: `char text[] = "...";`. And how far apart are `'a'` and `'A'` in the ASCII table? Do not write the number. Let the compiler calculate it.
 :::
 
 ::: hint

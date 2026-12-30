@@ -83,10 +83,10 @@ Begin with these, before you write a single function. Take a sheet of paper, and
 - **What has happened in one minute** can be several things at the same time. So: flags. `EVENT_SWITCHED` means that the heating was switched on or off, and `EVENT_STORED` that a reading was put into the history.
 
 ```layers alt="The menu knows the commands. The commands work with struct thermostat. It contains struct history. The decisions know only numbers."
-Menu | struct command | name, help, function
-Device | struct thermostat | room, target, mode, heating, minutes, history
-Memory | struct history | readings, stored
-Decisions | decide, next_room | only numbers, unchanged since version 2
+Menu | `struct command` | its name, its help text, its function
+Device | `struct thermostat` | room, target, mode, heating, minutes, and a `struct history`
+Memory | `struct history` | the readings, and how many were stored
+Decisions | `decide`, `next_room` | get only numbers, unchanged since version 2
 ```
 
 ### One minute as a function
@@ -98,7 +98,13 @@ In version 3, the loop in `wait` did everything at once: decide, print, calculat
 unsigned int thermostat_tick(struct thermostat *t);
 ```
 
-The second one is the user interface. It calls the first one in a loop, looks at the flags, and prints. This is the same line that you have drawn since version 2: calculations on the one side, and input and output on the other.
+The second one is the user interface. It calls the first one in a loop, looks at the flags, and prints:
+
+```flow alt="One minute. The command wait remembers the temperature and calls thermostat_tick. This decides, stores, and changes the room, and hands back flags. Is EVENT_SWITCHED set? If yes, wait prints the message. Then comes the next minute."
+`wait` remembers the temperature, and calls `thermostat_tick(t)` -> `thermostat_tick` decides, changes the room and stores a reading if necessary. It prints nothing, and hands back flags -> Is `EVENT_SWITCHED` set? -yes-> `wait` prints "heating on" or "heating off" -> The next minute
+Is `EVENT_SWITCHED` set? -no-> The next minute
+```
+ This is the same line that you have drawn since version 2: calculations on the one side, and input and output on the other.
 
 What is the gain? You can test `thermostat_tick` with `assert` for a thousand minutes in a row, without a single `printf`. And in Part 17, a clock in the chip will call exactly this function once a minute.
 
