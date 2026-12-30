@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When reads come up short - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="15-02" data-slug="15-02-when-reads-come-up-short">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 15: System programming basics (Linux) <i>/</i> <b>When reads come up short</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 15-02</p>
+<h1>When reads come up short</h1>
+<p>Around 1990, the computer scientist Richard Gabriel wrote down a story that has been told ever since. Two people meet to talk about operating systems. One comes from the university MIT, the other one works on Unix. The visitor from MIT has a question.</p>
+<p>Imagine that a program calls <code class="whole">read</code> and waits for input. This can take long. While it is waiting, something urgent arrives for it: a signal. The program has to deal with the signal, in the middle of the <code class="whole">read</code>. And what happens to the <code class="whole">read</code> afterwards?</p>
+<p>At MIT, they had put a lot of work into this. There, the operating system broke off the waiting <code class="whole">read</code>, dealt with the signal, and then started the same <code class="whole">read</code> again from the beginning. The program noticed nothing. But this was very difficult to build. The visitor had not found anything like it in the source code of Unix, and wanted to know how it was solved there.</p>
+<p>It was solved in a simple way: the request ends with an error. The program has to look at the error code, and to try again.</p>
+<p>The visitor did not like this at all. Now <em>every</em> program had to contain such a loop! Yes, was the answer, but the operating system remains simple. And adding a loop is easy.</p>
+<p>Unix has spread everywhere, and Linux has inherited this answer. (Today, Linux can repeat some requests by itself if one asks for it. But one cannot rely on it everywhere.) So the loop is your job. This chapter shows how to write it, once and for all.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say why <code class="whole">read</code> and <code class="whole">write</code> may do less than you asked for</li>
+<li>Repeat a call that was interrupted by a signal</li>
+<li>Write <code class="whole">read_all</code> and <code class="whole">write_all</code>, and use them everywhere</li>
+<li>Test the rare cases on purpose</li>
+<li>Find the end of a message in a stream of bytes</li>
+</ul>
+</section>
+
+<h2 id="half-a-message">Half a message</h2>
+<p>This program reads from its standard input, and reports how many bytes come with each <code class="whole">read</code>:</p>
+
+<figure class="code"><figcaption><span class="file">pieces.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> buffer[<span class="t-num">100</span>];
+</span><span class="ln" data-n="7">    ssize_t got = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">while</span> ((got = <span class="t-fn">read</span>(STDIN_FILENO, buffer, <span class="t-key">sizeof</span> buffer)) &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="10">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%zd bytes\n&quot;</span>, got);
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;end\n&quot;</span>);
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic pieces.c -o pieces</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic pieces.c -o pieces">Copy</button></div></details></figure>
+<p>There is room for 100 bytes. Now somebody sends 11 bytes through a pipe, but with a short pause in the middle:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ (printf &quot;Hello&quot;; sleep 0.3; printf &quot; World&quot;) | ./pieces</kbd>
+5 bytes
+6 bytes
+end</samp></pre></figure>
+<p>Two reads for one text. <code class="whole">read</code> does not wait until the buffer is full. It waits until <em>something</em> is there, and hands that over. It was asked for <em>at most</em> 100 bytes.</p>
+<p>This is sensible. Otherwise, a program that waits for a key would have to wait until 100 keys have been pressed.</p>
+<p>With files on the disk, you normally get everything at once. This hides the mistake: a program that expects complete reads works for years with files. Then somebody connects it with a pipe or with the network.</p>
+<table>
+<thead>
+<tr>
+  <th>Source</th>
+  <th>How much one <code class="whole">read</code> brings</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>file on the disk</td>
+  <td>as much as you ask for, except at the end</td>
+</tr>
+<tr>
+  <td>terminal</td>
+  <td>at most one line, as soon as Enter is pressed</td>
+</tr>
+<tr>
+  <td>pipe, network</td>
+  <td>whatever has arrived so far</td>
+</tr>
+<tr>
+  <td>serial interface</td>
+  <td>often only a few bytes</td>
+</tr>
+</tbody>
+</table>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The letter box</span></p><p>You are waiting for ten letters. You go to the letter box, and there are three. The box does not wait for all ten, and it does not know that they belong together. So you take the three, and go again later. You count on your own until you have all ten.</p>
+<p>If you find a slip, &quot;no more post will ever come to this address&quot;, then this is the end (<code class="whole">read</code> returns 0). And if somebody calls you while you are standing at the box, you go back afterwards. (This is <code class="whole">EINTR</code>, which comes in a moment.)</p>
+<p><strong>Where this breaks down:</strong> a letter always arrives in one piece. Bytes have no such borders. Half a number may arrive now, and the other half later.</p>
+</section>
+
+<h2 id="write-can-stop-halfway-too">Write can stop halfway, too</h2>
+<p>With <code class="whole">write</code>, this is rarer, but it exists: when a pipe or a network connection is nearly full, when a signal arrives in the middle, or when the disk is full. One can show it with a limit for the size of files. <code class="whole">ulimit -f 1</code> allows only files of one block, which is 1024 bytes in <code class="whole">bash</code>:</p>
+
+<figure class="code"><figcaption><span class="file">partial.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;fcntl.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">static</span> <span class="t-key">char</span> data[<span class="t-num">1500</span>];
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> fd = <span class="t-fn">open</span>(<span class="t-str">&quot;out.dat&quot;</span>, O_WRONLY | O_CREAT | O_TRUNC, <span class="t-num">0644</span>);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (fd == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="11">        <span class="t-fn">perror</span>(<span class="t-str">&quot;out.dat&quot;</span>);
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;asked for %zu, written %zd\n&quot;</span>, <span class="t-key">sizeof</span> data, <span class="t-fn">write</span>(fd, data, <span class="t-key">sizeof</span> data));
+</span><span class="ln" data-n="15">    <span class="t-fn">close</span>(fd);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic partial.c -o partial</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic partial.c -o partial">Copy</button></div></details></figure>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ (ulimit -f 1; ./partial)</kbd>
+asked for 1500, written 1024</samp></pre></figure>
+<p>No error, and no -1. But 476 bytes are simply missing. Whoever only checks for -1 does not notice it.</p>
+<p>So for both functions, there are three kinds of results:</p>
+<table>
+<thead>
+<tr>
+  <th>Result</th>
+  <th><code class="whole">read</code></th>
+  <th><code class="whole">write</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>as much as asked for</td>
+  <td>fine</td>
+  <td>fine</td>
+</tr>
+<tr>
+  <td>less, but more than 0</td>
+  <td>normal. Go on if you need more</td>
+  <td>rare, but possible. Go on with the rest</td>
+</tr>
+<tr>
+  <td>0</td>
+  <td>the end</td>
+  <td>nothing written (practically never)</td>
+</tr>
+<tr>
+  <td>-1</td>
+  <td>look at <code class="whole">errno</code></td>
+  <td>look at <code class="whole">errno</code></td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="interrupted-eintr">Interrupted: EINTR</h2>
+<p>Now to the question from MIT. A signal arrives while <code class="whole">read</code> is waiting. The handler runs, and then <code class="whole">read</code> returns -1, with <code class="whole">errno</code> set to <code class="whole">EINTR</code>: interrupted.</p>
+
+<figure class="code"><figcaption><span class="file">interrupted.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">on_alarm</span>(<span class="t-key">int</span> number)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    (<span class="t-key">void</span>)number;                       <span class="t-com">/* nothing to do, only wake up */</span>
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">struct</span> sigaction action = {.sa_handler = on_alarm};
+</span><span class="ln" data-n="15">    <span class="t-key">char</span> buffer[<span class="t-num">100</span>];
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-fn">sigaction</span>(SIGALRM, &amp;action, NULL);  <span class="t-com">/* like signal(), see chapter 15-06 */</span>
+</span><span class="ln" data-n="18">    <span class="t-fn">alarm</span>(<span class="t-num">1</span>);                           <span class="t-com">/* asks for a signal in one second */</span>
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    ssize_t got = <span class="t-fn">read</span>(STDIN_FILENO, buffer, <span class="t-key">sizeof</span> buffer);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (got == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;read: %s, EINTR: %s\n&quot;</span>, <span class="t-fn">strerror</span>(errno), errno == EINTR ? <span class="t-str">&quot;yes&quot;</span> : <span class="t-str">&quot;no&quot;</span>);
+</span><span class="ln" data-n="24">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="25">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%zd bytes\n&quot;</span>, got);
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic interrupted.c -o interrupted</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic interrupted.c -o interrupted">Copy</button></div></details></figure>
+<p><code class="whole">alarm(1)</code> tells the kernel to send the signal <code class="whole">SIGALRM</code> to this program after one second. At the other end of the pipe, we put <code class="whole">sleep 2</code>. It only waits two seconds, and never sends anything. So <code class="whole">read</code> has to wait, and the signal arrives in the meantime:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ sleep 2 | ./interrupted</kbd>
+read: Interrupted system call, EINTR: yes</samp></pre></figure>
+<p>Nothing has gone wrong, and no byte has been lost. <code class="whole">EINTR</code> only means: &quot;You were called away. Ask again.&quot; So the answer is always the same: ask again.</p>
+<p>(You may have used <code class="whole">signal</code> in <a href="13-09-signals.html">Signals</a>, and never have seen this. On Linux, handlers that were set with <code class="whole">signal</code> have the option <code class="whole">SA_RESTART</code>: afterwards, the kernel repeats most requests by itself. With <code class="whole">sigaction</code>, you choose the options yourself, and the program above has not chosen this one. But libraries and tools may install handlers as well, and not every request can be repeated. So protect yourself.)</p>
+
+<h2 id="two-functions-for-the-rest-of-your-life">Two functions for the rest of your life</h2>
+<p>All this belongs into two small functions. Write them once, and use them in all your programs:</p>
+
+<figure class="code"><figcaption><span class="file">io.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> IO_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> IO_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/types.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* Reads until size bytes are there, or until the end. Returns how many it</span>
+</span><span class="ln" data-n="9"><span class="t-com">   were: fewer than size only at the end. -1 for an error, see errno. */</span>
+</span><span class="ln" data-n="10">ssize_t <span class="t-fn">read_all</span>(<span class="t-key">int</span> fd, <span class="t-key">void</span> *buffer, size_t size);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* Writes everything. false for an error, see errno. */</span>
+</span><span class="ln" data-n="13"><span class="t-key">bool</span> <span class="t-fn">write_all</span>(<span class="t-key">int</span> fd, <span class="t-key">const</span> <span class="t-key">void</span> *data, size_t size);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">io.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;io.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">ssize_t <span class="t-fn">read_all</span>(<span class="t-key">int</span> fd, <span class="t-key">void</span> *buffer, size_t size)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> *next = buffer;
+</span><span class="ln" data-n="8">    size_t done = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">while</span> (done &lt; size) {
+</span><span class="ln" data-n="11">        ssize_t got = <span class="t-fn">read</span>(fd, next + done, size - done);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">        <span class="t-key">if</span> (got == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="14">            <span class="t-key">break</span>;                      <span class="t-com">/* the end */</span>
+</span><span class="ln" data-n="15">        }
+</span><span class="ln" data-n="16">        <span class="t-key">if</span> (got == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="17">            <span class="t-key">if</span> (errno == EINTR) {
+</span><span class="ln" data-n="18">                <span class="t-key">continue</span>;               <span class="t-com">/* only called away: ask again */</span>
+</span><span class="ln" data-n="19">            }
+</span><span class="ln" data-n="20">            <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="21">        }
+</span><span class="ln" data-n="22">        done += (size_t)got;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> (ssize_t)done;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">bool</span> <span class="t-fn">write_all</span>(<span class="t-key">int</span> fd, <span class="t-key">const</span> <span class="t-key">void</span> *data, size_t size)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">const</span> <span class="t-key">char</span> *next = data;
+</span><span class="ln" data-n="30">    size_t done = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">while</span> (done &lt; size) {
+</span><span class="ln" data-n="33">        ssize_t written = <span class="t-fn">write</span>(fd, next + done, size - done);
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">        <span class="t-key">if</span> (written == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="36">            <span class="t-key">if</span> (errno == EINTR) {
+</span><span class="ln" data-n="37">                <span class="t-key">continue</span>;
+</span><span class="ln" data-n="38">            }
+</span><span class="ln" data-n="39">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="40">        }
+</span><span class="ln" data-n="41">        done += (size_t)written;
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="44">}
+</span></code></pre></figure>
+<p>The heart of both is the same: <code class="whole">done</code> counts what has already been achieved. Each call begins <code class="whole">done</code> bytes further on, and asks only for the rest, <code class="whole">size - done</code>.</p>
+
+<figure class="activity memory"><figcaption class="act-head">read_all with size 11</figcaption><div class="stage" data-stage="0"><p class="stage-cap">The first read has brought 5 bytes. The next one begins at 1005, and asks for 11 - 5 = 6</p><div class="mem"><table class="stack"><caption>buffer</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="2"><th scope="row">0 to 4</th><td class="addr">1000</td><td class="val">&quot;Hello&quot;</td></tr><tr data-id="3"><th scope="row">5 to 10</th><td class="addr">1005</td><td class="val">(still free)</td></tr></tbody></table><table class="stack"><caption>read_all</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="5" data-to="2"><th scope="row">next</th><td class="addr">2000</td><td class="val">1000 <span class="to">→ buffer.0 to 4</span></td></tr><tr data-id="6"><th scope="row">size</th><td class="addr">2008</td><td class="val">11</td></tr><tr data-id="7"><th scope="row">done</th><td class="addr">2016</td><td class="val">5</td></tr></tbody></table></div></div><div class="stage" data-stage="1"><p class="stage-cap">The second read has brought 6 bytes: done is equal to size, finished</p><div class="mem"><table class="stack"><caption>buffer</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="10"><th scope="row">0 to 4</th><td class="addr">1000</td><td class="val">&quot;Hello&quot;</td></tr><tr data-id="11"><th scope="row">5 to 10</th><td class="addr">1005</td><td class="val">&quot; World&quot;</td></tr></tbody></table><table class="stack"><caption>read_all</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="13" data-to="10"><th scope="row">next</th><td class="addr">2000</td><td class="val">1000 <span class="to">→ buffer.0 to 4</span></td></tr><tr data-id="14"><th scope="row">size</th><td class="addr">2008</td><td class="val">11</td></tr><tr data-id="15"><th scope="row">done</th><td class="addr">2016</td><td class="val">11</td></tr></tbody></table></div></div><p class="note">The addresses are made up, to keep them short.</p></figure>
+
+<figure class="diagram flow" role="img" aria-label="Decisions after a read. Is the result more than 0? If yes, count the bytes and go on. If no, is it 0? If yes, this is the end. If no, is errno EINTR? If yes, ask again. If no, report the error."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span><code class="whole">read</code> returns <code class="whole">got</code></span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Is it more than 0?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node still"><span>count it, and go on</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>yes</b></div><div class="down" style="grid-area:4/1/5/2"><b>no</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Is it 0?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node good"><span>this is the end</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>yes</b></div><div class="down" style="grid-area:6/1/7/2"><b>no</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node ask"><span>Is <code class="whole">errno</code> <code class="whole">EINTR</code>?</span></span></div><div class="at" style="grid-area:7/3/8/4"><span class="node bad"><span>report the error</span></span></div><div class="right" style="grid-area:7/2/8/3"><b>no</b></div><div class="down" style="grid-area:8/1/9/2"><b>yes</b></div><div class="at" style="grid-area:9/1/10/2"><span class="node still"><span>ask again</span></span></div></div></div></figure>
+<p>Now the pause in the middle no longer matters:</p>
+
+<figure class="code"><figcaption><span class="file">whole.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;io.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> buffer[<span class="t-num">11</span>];
+</span><span class="ln" data-n="8">    ssize_t got = <span class="t-fn">read_all</span>(STDIN_FILENO, buffer, <span class="t-key">sizeof</span> buffer);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (got == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="11">        <span class="t-fn">perror</span>(<span class="t-str">&quot;read&quot;</span>);
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zd bytes: %.*s\n&quot;</span>, got, (<span class="t-key">int</span>)got, buffer);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic whole.c io.c -o whole</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic whole.c io.c -o whole">Copy</button></div></details></figure>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ (printf &quot;Hello&quot;; sleep 0.3; printf &quot; World&quot;) | ./whole</kbd>
+11 bytes: Hello World
+<kbd>$ printf &quot;Hello&quot; | ./whole</kbd>
+5 bytes: Hello</samp></pre></figure>
+<p>In the second run, the end came too early. <code class="whole">read_all</code> says honestly: only 5. Whether this is an error is something only the caller knows.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Waiting for bytes that will never come</span></p><p><strong>What you see:</strong> a program asks a device something, and hangs. With <code>read_all(fd, buffer, 100)</code>, it waits for 100 bytes. But the answer had only 20.</p>
+<p><strong>Why:</strong> the connection is still open, so there is no end. <code class="whole">read_all</code> waits for the remaining 80 bytes, and the device waits for the next question. Both wait for ever.</p>
+<p><strong>How to avoid it:</strong> use <code class="whole">read_all</code> only if you <em>know</em> how many bytes will come. If not, take a single <code class="whole">read</code> (again with the loop for <code class="whole">EINTR</code>), and look at what has arrived. But how does one know how many bytes will come? That is the next topic.</p>
+</section>
+
+<h2 id="where-does-a-message-end">Where does a message end?</h2>
+<p>Pipes and network connections deliver a <strong>stream of bytes</strong>. They do not keep the borders between your <code class="whole">write</code> calls. If you write twice, three bytes and then four, the other side can receive 7 at once, or 1 and 6. So sender and receiver have to agree on how one sees the end of a message. There are three usual ways:</p>
+<table>
+<thead>
+<tr>
+  <th>Agreement</th>
+  <th>Example</th>
+  <th>Reading</th>
+  <th>Watch out</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>fixed length</td>
+  <td>each message has 16 bytes</td>
+  <td><code class="whole">read_all(fd, m, 16)</code></td>
+  <td>wasteful, not flexible</td>
+</tr>
+<tr>
+  <td>an end mark</td>
+  <td>each message ends with <code class="whole">\n</code></td>
+  <td>collect until the mark comes</td>
+  <td>the mark must not occur in the message</td>
+</tr>
+<tr>
+  <td>the length comes first</td>
+  <td>2 bytes with the length, then the content</td>
+  <td><code class="whole">read_all</code> for the length, then <code class="whole">read_all</code> for the content</td>
+  <td><strong>check the length</strong> before you use it</td>
+</tr>
+</tbody>
+</table>
+<p>The third one is the most common for binary data. Here is the receiving side, with a length of one byte:</p>
+
+<figure class="code"><figcaption><span class="file">frames.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;io.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">unsigned</span> <span class="t-key">char</span> length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> text[<span class="t-num">255</span>];
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">while</span> (<span class="t-fn">read_all</span>(STDIN_FILENO, &amp;length, <span class="t-num">1</span>) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="11">        <span class="t-key">if</span> (<span class="t-fn">read_all</span>(STDIN_FILENO, text, length) != length) {
+</span><span class="ln" data-n="12">            <span class="t-fn">printf</span>(<span class="t-str">&quot;cut off in the middle\n&quot;</span>);
+</span><span class="ln" data-n="13">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="14">        }
+</span><span class="ln" data-n="15">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d: %.*s\n&quot;</span>, length, (<span class="t-key">int</span>)length, text);
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic frames.c io.c -o frames</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic frames.c io.c -o frames">Copy</button></div></details></figure>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ (printf &quot;\005Hel&quot;; sleep 0.2; printf &quot;lo\003you&quot;) | ./frames</kbd>
+5: Hello
+3: you
+<kbd>$ printf &quot;\005Hel&quot; | ./frames</kbd>
+cut off in the middle</samp></pre></figure>
+<p>(In <code class="whole">printf</code> of the shell, <code class="whole">\005</code> is the byte with the value 5.) The pause tears the first message apart, and the second one arrives together with the rest of the first. Nevertheless, both come out properly.</p>
+<p>The length comes from outside, so it can be wrong or malicious. Here, nothing can happen: one byte is at most 255, and the array has exactly 255 places. With a length of 4 bytes, somebody could ask for 4 gigabytes. Then you need a limit, as in <a href="09-19-saving-data-that-travels.html">Saving data that travels</a>.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>One side calls <code class="whole">write</code> twice, with 10 bytes each. What does the other side get with <code class="whole">read(fd, buffer, 100)</code> from a pipe?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>always 10 bytes</span><span class="fb" hidden>Pipes do not keep the borders.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>always 20 bytes</span><span class="fb" hidden>Perhaps the second half has not been sent yet.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>at least 1 byte, often 10 or 20</span><span class="fb" hidden>Yes. Only the order is certain, and that nothing is missing.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A stream has an order, but no borders.</p></details></fieldset>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Bytes from the serial interface</span></p><p>With a serial interface, short reads are not the exception, but the rule. Each byte takes its time: about 87 microseconds at the usual speed of 115,200 bits per second. (With each byte, two more bits are sent, one for the start and one for the end. So there are 10.) The interrupt puts each byte into a ring buffer, and the main program finds sometimes 3 bytes, sometimes 40. So a receiver for messages is nearly always built as a small state machine: &quot;I am waiting for the length&quot;, &quot;I am collecting the content&quot;, &quot;I am waiting for the checksum&quot;. It takes byte by byte, and never waits. You will build one in the part about buses and protocols.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Which programs have this mistake?</span></p><p>Search your own code for <code class="whole">read(</code> and <code class="whole">write(</code> whose result is not used, or only compared with -1. Each such place is a mistake that has only not shown itself yet.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering <span class="box-title">Why does the C library not do this for me?</span></p><p>For short reads, it does. <code>fread(buffer, 1, 100, file)</code> goes on until all 100 bytes are there, or until the end. But it does <em>not</em> repeat after <code class="whole">EINTR</code> with the C library of Linux: it returns less, and <code class="whole">ferror</code> reports an error. (We have tried it with the tool from the next section.) And waiting for all 100 can also be a disadvantage. So for a conversation, in which question and answer take turns, it is not suitable.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="testing-the-rare-cases">Testing the rare cases</h2><span class="tag">Deeper</span></summary><p>How do you test a loop for something that only happens once a month? By making it happen on purpose. <code class="whole">strace</code> cannot only watch system calls, but also <em>falsify</em> them. <code class="whole">inject</code> lets a call fail, without asking the kernel:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ printf &quot;Hello World&quot; | strace -e trace=read -e inject=read:error=EINTR:when=2..4 ./whole 2&gt; /dev/null</kbd>
+11 bytes: Hello World
+<kbd>$ printf &quot;Hello World&quot; | strace -e trace=read -e inject=read:error=EINTR:when=2..4 ./pieces 2&gt; /dev/null</kbd>
+end</samp></pre></figure>
+<p><code class="whole">when=2..4</code> means: the second, third and fourth <code class="whole">read</code> fail. (The first one happens before <code class="whole">main</code>, when the C library is loaded.) <code class="whole">trace=read</code> must be there, because only calls that are watched can be falsified. The report of <code class="whole">strace</code> itself goes to stderr, and is thrown away here with <code class="whole">2&gt; /dev/null</code>. The program with <code class="whole">read_all</code> notices nothing. The other one believes that there is no input at all.</p>
+<p>In the same way, one can play a full disk with <code>-e trace=write -e inject=write:error=ENOSPC</code>. For the real thing, there is a special file: writing to <code class="whole">/dev/full</code> always fails with &quot;No space left on device&quot;.</p>
+<p>The second way needs no tool: replace <code class="whole">read</code> by a function of your own that behaves as badly as possible. In the exercises, it is called <code class="whole">slow_read</code>.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="close-eagain-and-larger-packages">close, EAGAIN and larger packages</h2><span class="tag">Expert</span></summary><ul>
+<li><strong><code class="whole">close</code> and <code class="whole">EINTR</code>:</strong> here, the rule is the other way round on Linux: <em>do not</em> repeat it. The number is already free, even if <code class="whole">close</code> reports <code class="whole">EINTR</code>. A second <code class="whole">close</code> could close a file that another thread has just opened. But look at the result of <code class="whole">close</code> when writing: some file systems, above all over a network, report only then that the data could not be stored.</li>
+<li><strong><code class="whole">EAGAIN</code>:</strong> with the flag <code class="whole">O_NONBLOCK</code>, <code class="whole">read</code> never waits. If nothing is there, it returns -1 with <code class="whole">EAGAIN</code>: &quot;right now, there is nothing&quot;. In this mode, <code class="whole">read_all</code> as above would report an error in the middle, and the bytes read so far would be lost to the caller. Such programs need another structure. It comes in <span class="soon" title="This chapter is not written yet">Waiting for many things</span>.</li>
+<li><strong>Pipes have a guarantee:</strong> a <code class="whole">write</code> of at most <code class="whole">PIPE_BUF</code> bytes (4096 on Linux, at least 512 everywhere) goes into a pipe in one piece. So several programs can write short lines into the same pipe without mixing them. But the reader still sees no borders.</li>
+<li><strong>Several pieces with one call:</strong> <code class="whole">writev</code> takes a list of memory areas, for example first the length and then the content. This saves copying or a second system call. It can stop in the middle, too, even in the middle of a piece.</li>
+<li><strong>Largest amount:</strong> on Linux, one <code class="whole">read</code> or <code class="whole">write</code> transfers at most 2,147,479,552 bytes, so nearly 2 GiB. Whoever writes 3 GiB with one call always gets a partial write, also on the disk.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Exercises 2 and 3 use this header. It contains two functions which behave like <code class="whole">read</code> and <code class="whole">write</code> on a bad day: at most 3 bytes at once, and every third call is interrupted.</p>
+
+<figure class="code"><figcaption><span class="file">slow.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> SLOW_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> SLOW_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { SLOW_MOST = <span class="t-num">3</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">int</span> <span class="t-fn">slow_is_interrupted</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">static</span> <span class="t-key">int</span> calls;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    calls++;
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (calls % <span class="t-num">3</span> == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="15">        errno = EINTR;
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">inline</span> ssize_t <span class="t-fn">slow_read</span>(<span class="t-key">int</span> fd, <span class="t-key">void</span> *buffer, size_t size)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (<span class="t-fn">slow_is_interrupted</span>()) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-fn">read</span>(fd, buffer, size &lt; SLOW_MOST ? size : SLOW_MOST);
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">static</span> <span class="t-key">inline</span> ssize_t <span class="t-fn">slow_write</span>(<span class="t-key">int</span> fd, <span class="t-key">const</span> <span class="t-key">void</span> *data, size_t size)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (<span class="t-fn">slow_is_interrupted</span>()) {
+</span><span class="ln" data-n="32">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-fn">write</span>(fd, data, size &lt; SLOW_MOST ? size : SLOW_MOST);
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">How many bytes each time?</span></h3><p>The buffer has 5 places. In a terminal, somebody types <code class="whole">Hello</code>, Enter, <code class="whole">you</code>, Enter, and then Ctrl+D, which means the end. Which numbers does the program print? Remember that Enter is a character, too, and that a terminal hands over at most one line at once.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> buffer[<span class="t-num">5</span>];
+</span><span class="ln" data-n="7">    ssize_t got = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">do</span> {
+</span><span class="ln" data-n="10">        got = <span class="t-fn">read</span>(STDIN_FILENO, buffer, <span class="t-key">sizeof</span> buffer);
+</span><span class="ln" data-n="11">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%zd\n&quot;</span>, got);
+</span><span class="ln" data-n="12">    } <span class="t-key">while</span> (got &gt; <span class="t-num">0</span>);
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>Then change the size to 100, and predict again. And what comes, with both sizes, if the same text arrives through a pipe: <code>printf &quot;Hello\nyou\n&quot; | ./ex1</code>?</p>
+
+<details class="hint"><summary>Hint</summary><p>The first line has 6 characters. What does not fit remains lying there for the next <code class="whole">read</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Hello
+5
+1
+you
+4
+0</samp></pre></figure>
+<p>5 characters of the first line, then its last one, the <code class="whole">\n</code>, then the 4 of the second line, and 0 for the end. With 100 places: 6, 4, 0.</p>
+<p>Through a pipe, there are no lines. With 5 places, it is <code class="whole">5 5 0</code>, because all 10 bytes are already there. With 100 places, it is 10, and then 0.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Write everything</span></h3><p>Complete <code class="whole">write_all</code>, so that it also gets by with <code class="whole">slow_write</code>. The program should print the whole sentence.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;slow.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">write_all</span>(<span class="t-key">int</span> fd, <span class="t-key">const</span> <span class="t-key">char</span> *data, size_t size)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-com">/* TODO: repeat until everything is written */</span>
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-fn">slow_write</span>(fd, data, size) &gt;= <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">const</span> <span class="t-key">char</span> *text = <span class="t-str">&quot;Every byte arrives.\n&quot;</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-fn">write_all</span>(STDOUT_FILENO, text, <span class="t-fn">strlen</span>(text)) ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>You need a counter for what has already been written. After -1, look at <code class="whole">errno</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;slow.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">write_all</span>(<span class="t-key">int</span> fd, <span class="t-key">const</span> <span class="t-key">char</span> *data, size_t size)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    size_t done = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">while</span> (done &lt; size) {
+</span><span class="ln" data-n="11">        ssize_t written = <span class="t-fn">slow_write</span>(fd, data + done, size - done);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">        <span class="t-key">if</span> (written &gt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="14">            done += (size_t)written;
+</span><span class="ln" data-n="15">        } <span class="t-key">else</span> <span class="t-key">if</span> (errno != EINTR) {
+</span><span class="ln" data-n="16">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">const</span> <span class="t-key">char</span> *text = <span class="t-str">&quot;Every byte arrives.\n&quot;</span>;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-fn">write_all</span>(STDOUT_FILENO, text, <span class="t-fn">strlen</span>(text)) ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Every byte arrives.</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/15-02/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-02 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-02 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-02#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The lost readings</span></h3><p>Each reading consists of exactly 4 characters, for example <code class="whole">0180</code>. The program reads them, and prints them with their sum. With files, it always worked. With <code class="whole">slow_read</code>, it finds none at all. Repair it. If the last reading is incomplete, it should print <code class="whole">cut off</code> in place of the sum, and return 1.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;slow.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> text[<span class="t-num">5</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">while</span> (<span class="t-fn">slow_read</span>(STDIN_FILENO, text, <span class="t-num">4</span>) == <span class="t-num">4</span>) {
+</span><span class="ln" data-n="11">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, text);
+</span><span class="ln" data-n="12">        sum += <span class="t-fn">atoi</span>(text);
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;sum %d\n&quot;</span>, sum);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<p>For the input <code class="whole">018002000195</code> and Enter, it prints the three readings and <code class="whole">sum 575</code>. A single <code class="whole">\n</code> at the end is allowed. (So one character left over that is a <code class="whole">\n</code> does not count as cut off.)</p>
+
+<details class="hint"><summary>Hint</summary><p>Write a function <code class="whole">read_all</code> that uses <code class="whole">slow_read</code>. What does it return if only two characters are left?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;slow.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Fewer than size only at the end. -1 for an error. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> ssize_t <span class="t-fn">read_all</span>(<span class="t-key">int</span> fd, <span class="t-key">char</span> *buffer, size_t size)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    size_t done = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">while</span> (done &lt; size) {
+</span><span class="ln" data-n="12">        ssize_t got = <span class="t-fn">slow_read</span>(fd, buffer + done, size - done);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">        <span class="t-key">if</span> (got == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="15">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="16">        }
+</span><span class="ln" data-n="17">        <span class="t-key">if</span> (got &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="18">            done += (size_t)got;
+</span><span class="ln" data-n="19">        } <span class="t-key">else</span> <span class="t-key">if</span> (errno != EINTR) {
+</span><span class="ln" data-n="20">            <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="21">        }
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> (ssize_t)done;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">char</span> text[<span class="t-num">5</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="29">    <span class="t-key">int</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">    ssize_t got = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">while</span> ((got = <span class="t-fn">read_all</span>(STDIN_FILENO, text, <span class="t-num">4</span>)) == <span class="t-num">4</span>) {
+</span><span class="ln" data-n="33">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, text);
+</span><span class="ln" data-n="34">        sum += <span class="t-fn">atoi</span>(text);
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-key">if</span> (got == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="37">        <span class="t-fn">perror</span>(<span class="t-str">&quot;read&quot;</span>);
+</span><span class="ln" data-n="38">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-key">if</span> (got &gt; <span class="t-num">1</span> || (got == <span class="t-num">1</span> &amp;&amp; text[<span class="t-num">0</span>] != <span class="t-str">&#x27;\n&#x27;</span>)) {
+</span><span class="ln" data-n="41">        <span class="t-fn">printf</span>(<span class="t-str">&quot;cut off\n&quot;</span>);
+</span><span class="ln" data-n="42">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-fn">printf</span>(<span class="t-str">&quot;sum %d\n&quot;</span>, sum);
+</span><span class="ln" data-n="45">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="46">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>018002000195
+0180
+0200
+0195
+sum 575</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>01800
+0180
+cut off</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>
+sum 0</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/15-02/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-02 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-02 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-02#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Exactly so many</span></h3><p>Write <code class="whole">ex4.c</code>. <code class="whole">./ex4 N</code> reads exactly N bytes (1 to 1000) from standard input, however they arrive. If all of them came, it prints <code class="whole">complete: N bytes</code>, and returns 0. If the end came earlier, it prints <code class="whole">only K of N bytes</code>, and returns 1. With a wrong argument, it prints <code class="whole">Usage: ex4 N</code> to stderr and returns 2. Use <code class="whole">io.h</code> and <code class="whole">io.c</code> from this chapter.</p>
+<p>Test it with a pause: <code>(printf &quot;abc&quot;; sleep 1; printf &quot;def&quot;) | ./ex4 6</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">strtol</code> with a pointer to the end shows whether the argument is really a number.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;io.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { MOST = <span class="t-num">1000</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">char</span> buffer[MOST];
+</span><span class="ln" data-n="11">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="12">    <span class="t-key">long</span> size = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (size &lt; <span class="t-num">1</span> || size &gt; MOST || *end != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="15">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 N\n&quot;</span>);
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    ssize_t got = <span class="t-fn">read_all</span>(STDIN_FILENO, buffer, (size_t)size);
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (got == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="22">        <span class="t-fn">perror</span>(<span class="t-str">&quot;ex4&quot;</span>);
+</span><span class="ln" data-n="23">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">if</span> (got &lt; size) {
+</span><span class="ln" data-n="26">        <span class="t-fn">printf</span>(<span class="t-str">&quot;only %zd of %ld bytes\n&quot;</span>, got, size);
+</span><span class="ln" data-n="27">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;complete: %ld bytes\n&quot;</span>, size);
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c io.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c io.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 8</code><button type="button" class="copy" data-copy="./ex4 8">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 8)</span></figcaption><pre tabindex="0"><samp>one
+two
+complete: 8 bytes</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 20; exit status 1)</span></figcaption><pre tabindex="0"><samp>one
+two
+only 8 of 20 bytes</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 5x; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 N</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/15-02/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-02 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-02 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-02#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Length, colon, content, comma</span></h3><p>In 1997, the mathematician Daniel Bernstein suggested a simple format for messages: first the length as a decimal number, then a colon, then the content, and at the end a comma. So <code class="whole">5:Hello,</code> or <code class="whole">0:,</code>. The comma is only there to notice mistakes.</p>
+<p>Write <code class="whole">ex5.c</code>. It reads such messages from standard input until the end, and prints each one as <code class="whole">[Hello]</code> in a line of its own. The longest permitted length is 1000. Line breaks <em>between</em> messages are skipped. If something is wrong (no digit, too long, no comma, or the end in the middle), it prints <code class="whole">bad message</code>, and returns 1.</p>
+<p>You read the length character by character. But then a system call for each character would be expensive. So build a small reader of your own: a structure with a buffer, which only calls <code class="whole">read</code> when it is empty.</p>
+
+<details class="hint"><summary>Hint</summary><p><code>static int next_byte(struct reader *r)</code> returns the next byte as 0 to 255, or -1 at the end, just as <code class="whole">getchar</code> does. All other functions use only this one.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Check the length after each digit. If you wait until the end, <code class="whole">99999999999999</code> has already overflowed your number.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { LONGEST = <span class="t-num">1000</span>, END = -<span class="t-num">1</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> reader {
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> fd;
+</span><span class="ln" data-n="10">    size_t place;               <span class="t-com">/* the next byte in buffer */</span>
+</span><span class="ln" data-n="11">    size_t count;               <span class="t-com">/* so many are valid */</span>
+</span><span class="ln" data-n="12">    <span class="t-key">unsigned</span> <span class="t-key">char</span> buffer[<span class="t-num">4096</span>];
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-com">/* 0 to 255, or END. An error counts as the end, too. */</span>
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">next_byte</span>(<span class="t-key">struct</span> reader *r)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">while</span> (r-&gt;place == r-&gt;count) {
+</span><span class="ln" data-n="19">        ssize_t got = <span class="t-fn">read</span>(r-&gt;fd, r-&gt;buffer, <span class="t-key">sizeof</span> r-&gt;buffer);
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (got == <span class="t-num">0</span> || (got == -<span class="t-num">1</span> &amp;&amp; errno != EINTR)) {
+</span><span class="ln" data-n="22">            <span class="t-key">return</span> END;
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">        <span class="t-key">if</span> (got &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="25">            r-&gt;place = <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">            r-&gt;count = (size_t)got;
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> r-&gt;buffer[r-&gt;place++];
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-com">/* c is the first digit. -1 if it is not a permitted length and a colon. */</span>
+</span><span class="ln" data-n="33"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">read_length</span>(<span class="t-key">struct</span> reader *r, <span class="t-key">int</span> c)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">int</span> length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-key">if</span> (c &lt; <span class="t-str">&#x27;0&#x27;</span> || c &gt; <span class="t-str">&#x27;9&#x27;</span>) {
+</span><span class="ln" data-n="38">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-key">while</span> (c &gt;= <span class="t-str">&#x27;0&#x27;</span> &amp;&amp; c &lt;= <span class="t-str">&#x27;9&#x27;</span>) {
+</span><span class="ln" data-n="41">        length = length * <span class="t-num">10</span> + (c - <span class="t-str">&#x27;0&#x27;</span>);
+</span><span class="ln" data-n="42">        <span class="t-key">if</span> (length &gt; LONGEST) {
+</span><span class="ln" data-n="43">            <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="44">        }
+</span><span class="ln" data-n="45">        c = <span class="t-fn">next_byte</span>(r);
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> c == <span class="t-str">&#x27;:&#x27;</span> ? length : -<span class="t-num">1</span>;
+</span><span class="ln" data-n="48">}
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">print_message</span>(<span class="t-key">struct</span> reader *r, <span class="t-key">int</span> first)
+</span><span class="ln" data-n="51">{
+</span><span class="ln" data-n="52">    <span class="t-key">char</span> text[LONGEST];
+</span><span class="ln" data-n="53">    <span class="t-key">int</span> length = <span class="t-fn">read_length</span>(r, first);
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55">    <span class="t-key">if</span> (length == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="56">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; length; i++) {
+</span><span class="ln" data-n="59">        <span class="t-key">int</span> c = <span class="t-fn">next_byte</span>(r);
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61">        <span class="t-key">if</span> (c == END) {
+</span><span class="ln" data-n="62">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="63">        }
+</span><span class="ln" data-n="64">        text[i] = (<span class="t-key">char</span>)c;
+</span><span class="ln" data-n="65">    }
+</span><span class="ln" data-n="66">    <span class="t-key">if</span> (<span class="t-fn">next_byte</span>(r) != <span class="t-str">&#x27;,&#x27;</span>) {
+</span><span class="ln" data-n="67">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="68">    }
+</span><span class="ln" data-n="69">    <span class="t-fn">printf</span>(<span class="t-str">&quot;[%.*s]\n&quot;</span>, length, text);
+</span><span class="ln" data-n="70">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="71">}
+</span><span class="ln" data-n="72"> 
+</span><span class="ln" data-n="73"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="74">{
+</span><span class="ln" data-n="75">    <span class="t-key">static</span> <span class="t-key">struct</span> reader r = {.fd = STDIN_FILENO};
+</span><span class="ln" data-n="76">    <span class="t-key">int</span> c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="77"> 
+</span><span class="ln" data-n="78">    <span class="t-key">while</span> ((c = <span class="t-fn">next_byte</span>(&amp;r)) != END) {
+</span><span class="ln" data-n="79">        <span class="t-key">if</span> (c != <span class="t-str">&#x27;\n&#x27;</span> &amp;&amp; !<span class="t-fn">print_message</span>(&amp;r, c)) {
+</span><span class="ln" data-n="80">            <span class="t-fn">printf</span>(<span class="t-str">&quot;bad message\n&quot;</span>);
+</span><span class="ln" data-n="81">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="82">        }
+</span><span class="ln" data-n="83">    }
+</span><span class="ln" data-n="84">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="85">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5:Hello,0:,
+[Hello]
+[]
+9:one,
+two:,
+[one,
+two:]</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>5:Hello
+bad message</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>99999999999999:x,
+bad message</samp></pre></figure></div></div></div>
+<p>The second message in the first test contains a line break and a colon, and even something that looks like a new message. This does not matter, because the length has said beforehand how far it goes. With an end mark, this would not work.</p>
+<p>Your <code class="whole">struct reader</code> is the inside of a <code class="whole">FILE</code>, by the way: a descriptor, a buffer, a place and a number.</p>
+</details><p>Save your program as <code>my-work/15-02/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-02 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-02 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-02#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">write(fd, data, 5000)</code> returns 3000. What do you do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>report an error</span><span class="fb" hidden>It is none. <code class="whole">errno</code> does not say anything either.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>write all 5000 bytes again</span><span class="fb" hidden>Then the first 3000 would arrive twice.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>write the remaining 2000, beginning at <code class="whole">data + 3000</code></span><span class="fb" hidden>Yes, and check again how many it were.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">done</code> counts, and the next call begins there.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">read</code> returns -1, and <code class="whole">errno</code> is <code class="whole">EINTR</code>. What does it mean?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>A signal came in between, simply call again</span><span class="fb" hidden>Yes. Nothing has been lost.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The connection has been cut</span><span class="fb" hidden>For this, there are other errors, or 0.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The buffer is too small</span><span class="fb" hidden>Then you would only get fewer bytes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">EINTR</code> is not a real error, but a request to repeat.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program reads 16 bytes with one <code class="whole">read</code> from the network, and only checks for -1. It has worked for two years. Is it right?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Yes, two years are proof enough</span><span class="fb" hidden>It was luck, or a fast network.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>No, some day, only 9 bytes will come</span><span class="fb" hidden>Yes. Then it calculates with 7 old bytes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Yes, because 16 is so small</span><span class="fb" hidden>The border can be anywhere.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Mistakes in timing only show up when the timing changes.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>When is <code class="whole">read_all</code> the wrong choice?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>with files</span><span class="fb" hidden>It works perfectly there.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>if signals can come</span><span class="fb" hidden>It takes care of these.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>if you do not know how many bytes will come</span><span class="fb" hidden>Yes. It would wait for bytes that nobody sends.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>First the length, then <code class="whole">read_all</code>.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A message begins with its length, 4 bytes. What must you do before you use it?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>nothing, it was sent like this</span><span class="fb" hidden>It comes from outside.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>compare it with a largest permitted value</span><span class="fb" hidden>Yes. Otherwise, somebody makes you reserve 4 gigabytes, or overflows your array.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>read it a second time</span><span class="fb" hidden>The bytes are already gone from the stream.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Never trust a number from outside.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li><code class="whole">read</code> returns what is there, at most as much as you asked for. <code class="whole">write</code> may stop in the middle.</li>
+<li>-1 with <code class="whole">EINTR</code> means: interrupted by a signal, call again.</li>
+<li><code class="whole">read_all</code> and <code class="whole">write_all</code> count what is done, and ask for the rest. Put them into a module, and always use them.</li>
+<li>A stream has no borders. Sender and receiver agree: fixed length, an end mark, or the length first.</li>
+<li>Check lengths from outside before using them.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Situation</th>
+  <th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">got &gt; 0</code>, but less than needed</td>
+  <td>go on at <code class="whole">buffer + done</code> with <code class="whole">size - done</code></td>
+</tr>
+<tr>
+  <td><code class="whole">got == 0</code></td>
+  <td>the end. Is something missing?</td>
+</tr>
+<tr>
+  <td><code class="whole">-1</code> and <code class="whole">EINTR</code></td>
+  <td>call again</td>
+</tr>
+<tr>
+  <td><code class="whole">-1</code> and something else</td>
+  <td>report the error</td>
+</tr>
+<tr>
+  <td>test the rare case</td>
+  <td><code>strace -e trace=read -e inject=read:error=EINTR:when=2</code></td>
+</tr>
+<tr>
+  <td>full disk for testing</td>
+  <td>write to <code class="whole">/dev/full</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>You can now read and write every file, if you are allowed to. But who decides this? What was the 0644 when creating a file? And how does a program find out how large a file is, or which files a folder contains? That is what the <span class="soon" title="This chapter is not written yet">next chapter</span> is about.</p>
+
+<label class="tick read"><input type="checkbox" data-read="15-02-when-reads-come-up-short"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="15-01-system-calls-and-file-descriptors.html"><small>Previous</small>System calls and file descriptors</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

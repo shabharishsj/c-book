@@ -672,9 +672,9 @@ Before finishing a chapter, check its text against its lines here and update the
 ## Part 15: System programming basics (Linux)
 15-01 | reviewed | system calls and errno
 15-01 | reviewed | file descriptors: open, read, write, close
-15-02 | todo | partial reads
-15-02 | todo | EINTR
-15-02 | todo | read_all and write_all
+15-02 | reviewed | partial reads
+15-02 | reviewed | EINTR
+15-02 | reviewed | read_all and write_all
 15-03 | todo | permissions
 15-03 | todo | stat
 15-03 | todo | directories
