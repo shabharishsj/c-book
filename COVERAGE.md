@@ -613,13 +613,13 @@ Before finishing a chapter, check its text against its lines here and update the
 13-19 | reviewed | enums with a fixed type
 13-19 | reviewed | _BitInt
 13-19 | reviewed | decimal floating types
-13-20 | todo | attributes
-13-20 | todo | #embed
-13-20 | todo | #warning
-13-20 | todo | #elifdef
-13-20 | todo | __has_include
-13-20 | todo | __VA_OPT__
-13-20 | todo | unreachable()
+13-20 | reviewed | attributes
+13-20 | reviewed | #embed
+13-20 | reviewed | #warning
+13-20 | reviewed | #elifdef
+13-20 | reviewed | __has_include
+13-20 | reviewed | __VA_OPT__
+13-20 | reviewed | unreachable()
 13-21 | todo | <stdbit.h>
 13-21 | todo | <stdckdint.h>
 13-21 | todo | char8_t
