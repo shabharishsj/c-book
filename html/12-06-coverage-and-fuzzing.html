@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coverage and fuzzing - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="12-06" data-slug="12-06-coverage-and-fuzzing">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 12: Debugging, testing and analysis <i>/</i> <b>Coverage and fuzzing</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 12-06</p>
+<h1>Coverage and fuzzing</h1>
+<p>One evening in autumn 1988, a thunderstorm raged over Madison in the state of Wisconsin. Barton Miller, a professor of computer science, was sitting at home, and was connected with the computer in his office by telephone line. The storm disturbed the line. Again and again, characters appeared on the screen that he had not typed. He had to hurry to finish a command before the next flash of lightning spoiled it.</p>
+<p>The disturbed line did not surprise him. Something else did: the <em>programs</em> crashed. These were ordinary tools of Unix that thousands of people used every day. A few wrong characters were enough, and they were dead.</p>
+<p>So he set his students a task: write a program that produces random characters, feed all the usual tools with it, and find out why they fail. The best group tried it on seven versions of Unix. A quarter to a third of all tools crashed or hung. Miller was looking for a name that sounded like noise and chaos, and called the method <strong>fuzz</strong>.</p>
+<p>Nobody had thought of testing with nonsense. The tests of these tools contained sensible inputs, because sensible people had written them. This chapter is about two questions that every such test leaves open: which parts of my program has <em>no</em> test ever reached? And what happens with inputs that nobody would think of?</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Measure with <code class="whole">gcov</code> which lines and branches your tests carry out</li>
+<li>Read such a report properly, and know what 100 percent does not mean</li>
+<li>Let a program invent inputs, and build a small fuzzer yourself</li>
+<li>Say why a fuzzer that sees the coverage is so much better than pure chance</li>
+</ul>
+</section>
+
+<h2 id="the-patient">The patient</h2>
+<p>A device understands commands of the form <code class="whole">set volume=30</code>. This function reads them, and hands back the number:</p>
+
+<figure class="code"><figcaption><span class="file">command.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> COMMAND_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> COMMAND_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Reads &quot;set NAME=NUMBER&quot;. Hands back the number, 0 to 99999, or -1 if</span>
+</span><span class="ln" data-n="7"><span class="t-com">   the text is anything else. It need not end with an end mark. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">command_parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, size_t length);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">command.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;command.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">command_parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, size_t length)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">char</span> name[<span class="t-num">8</span>];
+</span><span class="ln" data-n="6">    size_t used = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (length &lt; <span class="t-num">4</span> || text[<span class="t-num">0</span>] != <span class="t-str">&#x27;s&#x27;</span> || text[<span class="t-num">1</span>] != <span class="t-str">&#x27;e&#x27;</span> || text[<span class="t-num">2</span>] != <span class="t-str">&#x27;t&#x27;</span>
+</span><span class="ln" data-n="10">        || text[<span class="t-num">3</span>] != <span class="t-str">&#x27; &#x27;</span>) {
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    size_t i = <span class="t-num">4</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">while</span> (i &lt; length &amp;&amp; text[i] != <span class="t-str">&#x27;=&#x27;</span>) {
+</span><span class="ln" data-n="17">        name[used] = text[i];
+</span><span class="ln" data-n="18">        used++;
+</span><span class="ln" data-n="19">        i++;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (i == length || used == <span class="t-num">0</span> || name[<span class="t-num">0</span>] == <span class="t-str">&#x27; &#x27;</span>) {
+</span><span class="ln" data-n="22">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (i++; i &lt; length; i++) {
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (text[i] &lt; <span class="t-str">&#x27;0&#x27;</span> || text[i] &gt; <span class="t-str">&#x27;9&#x27;</span> || number &gt; <span class="t-num">9999</span>) {
+</span><span class="ln" data-n="26">            <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">        number = number * <span class="t-num">10</span> + (text[i] - <span class="t-str">&#x27;0&#x27;</span>);
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> number;
+</span><span class="ln" data-n="31">}
+</span></code></pre></figure>
+<p>And these are the tests that somebody has written for it:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">test_command.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#undef</span> NDEBUG
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span> <span class="t-str">&quot;command.h&quot;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-fn">command_parse</span>(text, <span class="t-fn">strlen</span>(text));
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">assert</span>(<span class="t-fn">parse</span>(<span class="t-str">&quot;set volume=30&quot;</span>) == <span class="t-num">30</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">assert</span>(<span class="t-fn">parse</span>(<span class="t-str">&quot;set light=0&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">assert</span>(<span class="t-fn">parse</span>(<span class="t-str">&quot;get volume&quot;</span>) == -<span class="t-num">1</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;all tests passed\n&quot;</span>);
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic test_command.c command.c -o test_command</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic test_command.c command.c -o test_command">Copy</button></div><div class="cmd"><code>./test_command</code><button type="button" class="copy" data-copy="./test_command">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>all tests passed</samp></pre></figure></div></div></div>
+<p>All green. There is a serious mistake in the function all the same. Perhaps you have seen it already. If not, wait: the computer will find it.</p>
+
+<h2 id="coverage-what-was-never-carried-out">Coverage: what was never carried out?</h2>
+<p>GCC can build counters into your program, one for each place. When the program ends, it writes them into a file, and the tool <strong><code class="whole">gcov</code></strong> (it belongs to GCC) puts them beside your source text. This is called <strong>code coverage</strong>:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O0 --coverage test_command.c command.c -o test_command</kbd>
+<kbd>$ ./test_command</kbd>
+all tests passed
+<kbd>$ gcov test_command-command.gcda | head -n 2</kbd>
+File &#x27;command.c&#x27;
+Lines executed:88.89% of 18
+<kbd>$ sed -n &#x27;/return -1/p; /number = number/p; /used++/p&#x27; command.c.gcov</kbd>
+        1:   11:        return -1;
+       11:   18:        used++;
+    #####:   22:        return -1;
+    #####:   26:            return -1;
+        3:   28:        number = number * 10 + (text[i] - &#x27;0&#x27;);</samp></pre></figure>
+<ul>
+<li><strong><code class="whole">--coverage</code></strong> builds in the counters. Always use <code class="whole">-O0</code> with it. Otherwise, lines are merged, and the numbers no longer fit.</li>
+<li>The program runs as usual, and writes a file with the ending <code class="whole">.gcda</code> for each source file. Its name consists of the name of the program and that of the source file: <code>test_command-command.gcda</code>.</li>
+<li><strong><code class="whole">gcov</code></strong> makes <code class="whole">command.c.gcov</code> out of it. In front of each line stands how often it was carried out, then the number of the line. <strong><code class="whole">#####</code></strong> means: <em>never</em>.</li>
+</ul>
+<p>(<code class="whole">sed</code> shows only a few of the lines here. Look at the whole file yourself.)</p>
+<p>Two of the three <code class="whole">return -1</code> have never been reached. So nobody has ever tried a command without <code class="whole">=</code>, nor one with a letter in the number. These are not mistakes. But they are questions that nobody has asked. Now you know which tests to write next: <code class="whole">set volume</code> and <code class="whole">set volume=3x</code>.</p>
+
+<h3 id="lines-are-not-enough">Lines are not enough</h3>
+<p>With the option <code class="whole">-b</code>, <code class="whole">gcov</code> also counts <strong>branches</strong>: for each condition, was it true at least once, and false at least once?</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O0 --coverage test_command.c command.c -o test_command</kbd>
+<kbd>$ ./test_command</kbd>
+all tests passed
+<kbd>$ gcov -b test_command-command.gcda | head -n 5</kbd>
+File &#x27;command.c&#x27;
+Lines executed:88.89% of 18
+Branches executed:100.00% of 28
+Taken at least once:60.71% of 28
+No calls</samp></pre></figure>
+<p>A <em>branch</em> is one of the two ways behind a condition, &quot;true&quot; or &quot;false&quot;. <code class="whole">Branches executed</code> only says that the conditions were reached. <code class="whole">Taken at least once</code> is the interesting number: which of the ways were really taken. It is smaller than that for the lines. Look at <code>if (length &lt; 4 || text[0] != 's' || ...)</code>: the line was carried out, so it counts as covered. But <code class="whole">length &lt; 4</code> was never true, and <code class="whole">text[3] != ' '</code> was not either. One line can contain many ways.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The map with the white areas</span></p><p>Imagine a town map on which your tests draw a line wherever they walk. In the evening, you see: the main street is thick with lines. But the whole quarter behind the station is white. Nobody has ever been there. If there is a hole in the road, you do not know it.</p>
+<p>Coverage shows you the white areas. This is its real value.</p>
+<p><strong>Where this breaks down:</strong> a line on the map only says that somebody walked there. It does not say that they looked around. A test without a single comparison can colour the whole map.</p>
+</section>
+
+<h3 id="what-100-percent-does-not-mean">What 100 percent does not mean</h3>
+<p>With two more tests, <code class="whole">set volume</code> and <code class="whole">set volume=3x</code>, every line is reached. Then the report says <code class="whole">100.00%</code>, and the mistake is still in there. It does not depend on <em>whether</em> the line in the loop is carried out, but on <em>how often</em>: the name has room for 8 characters, and the loop does not check it.</p>
+<p>So use the number in one direction only:</p>
+<ul>
+<li><strong>Low coverage is bad news.</strong> Large parts were never tried.</li>
+<li><strong>High coverage is no good news.</strong> It says nothing about whether the results were checked, and nothing about the values that were <em>not</em> tried.</li>
+</ul>
+<p>If a boss demands &quot;at least 90 percent&quot;, people write tests that call everything and check nothing. It is better to look at the <em>white</em> lines, and ask for each one: is it all right that nobody has ever tried this?</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The coverage of a file is 100 percent of the lines. What do you know for certain?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The file contains no mistakes</span><span class="fb" hidden>Our function can reach 100 percent, and it still has its mistake.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>Each line was carried out at least once by some test</span><span class="fb" hidden>Yes, and nothing more. Not with which values, and not whether anybody looked at the result.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>All branches were tried</span><span class="fb" hidden>For this, there is the separate number with <code class="whole">-b</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Coverage finds what was forgotten, and proves nothing.</p></details></fieldset>
+
+<h2 id="fuzzing-let-the-computer-invent">Fuzzing: let the computer invent</h2>
+<p>Now to the second question. A <strong>fuzzer</strong> calls a function again and again with inputs that it has made up. It does not know the right results. It looks for only one thing: does the program <em>crash</em>? So that no crash goes unnoticed, one builds with sanitizers. They turn every silent overrun into a loud one.</p>
+<p>The simplest fuzzer is Miller's: pure chance. Is that enough for us? A random text begins with <code class="whole">s</code> only in one of about 95 cases, if we take all printable characters. The <code class="whole">e</code> behind it is another one in 95, and so on. For <code class="whole">set </code> alone, one needs on average 95 × 95 × 95 × 95 attempts, over 80 million. And then the interesting part only begins.</p>
+<p>The great idea of modern fuzzers is to use the <em>coverage</em>. It turns blind chance into something that learns:</p>
+
+<figure class="diagram flow" role="img" aria-label="Take an input from the collection. Change it a little. Run the program and watch the coverage. Did it crash? Yes: save the input, a mistake is found. No: did it reach a new place? Yes: add it to the collection. No: throw it away. Go on."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>Take an input from the collection</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node "><span>Change it a little, by chance</span></span></div><div class="down" style="grid-area:4/1/5/2"></div><div class="at" style="grid-area:5/1/6/2"><span class="node "><span>Run the program, and watch the coverage</span></span></div><div class="down" style="grid-area:6/1/7/2"></div><div class="at" style="grid-area:7/1/8/2"><span class="node ask"><span>Did it crash?</span></span></div><div class="at" style="grid-area:7/3/8/4"><span class="node good"><span>Found: save this input</span></span></div><div class="right" style="grid-area:7/2/8/3"><b>yes</b></div><div class="down" style="grid-area:8/1/9/2"><b>no</b></div><div class="at" style="grid-area:9/1/10/2"><span class="node ask"><span>Did it reach something <em>new</em>?</span></span></div><div class="at" style="grid-area:9/3/10/4"><span class="node "><span>Put it into the collection</span></span></div><div class="down" style="grid-area:10/3/11/4"></div><div class="at" style="grid-area:11/3/12/4"><span class="node jump"><span><i>↑ back to:</i> Take an input from the collection</span></span></div><div class="right" style="grid-area:9/2/10/3"><b>yes</b></div><div class="down" style="grid-area:10/1/11/2"><b>no</b></div><div class="at" style="grid-area:11/1/12/2"><span class="node still"><span>Throw it away</span></span></div></div></div></figure>
+<p>An input that begins with <code class="whole">s</code> gets one step further than all others. It is <em>interesting</em>, and is kept. From now on, the fuzzer changes <em>this</em> one. Sooner or later, <code class="whole">se</code> comes out, and gets one step further again. So it does not have to guess four characters at once, but one after the other. Four small searches, one after the other, in place of one gigantic one. (They are not as short as 95 attempts each, because the fuzzer also has to pick the right input and the right place by chance. But thousands are something different from millions.)</p>
+<p>It works like evolution: small changes by chance, and what is of use is kept.</p>
+
+<h3 id="a-fuzzer-in-100-lines">A fuzzer in 100 lines</h3>
+<p>Famous fuzzers are AFL++ and libFuzzer. But one can build a small one with nothing but GCC. The option <code>-fsanitize-coverage=trace-pc</code> lets the compiler insert a call of a certain function at every branch, and <em>we</em> write this function:</p>
+
+<figure class="code"><figcaption><span class="file">fuzz.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-pre">#include</span> <span class="t-str">&quot;command.h&quot;</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">enum</span> { MAP = <span class="t-num">1024</span>, POOL = <span class="t-num">500</span>, SIZE = <span class="t-num">40</span>, RUNS = <span class="t-num">3000000</span> };
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">struct</span> input {
+</span><span class="ln" data-n="12">    <span class="t-key">char</span> data[SIZE];
+</span><span class="ln" data-n="13">    size_t length;
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> hits[MAP];         <span class="t-com">/* this run: how often at each place */</span>
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> known[MAP];        <span class="t-com">/* all runs: which classes were seen */</span>
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">struct</span> input pool[POOL];         <span class="t-com">/* begins with one empty input */</span>
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">int</span> pool_count = <span class="t-num">1</span>;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">struct</span> input current;
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">long</span> run;
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-com">/* The compiler inserts a call of this at each branch of command.c. */</span>
+</span><span class="ln" data-n="26"><span class="t-key">void</span> <span class="t-fn">__sanitizer_cov_trace_pc</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    uintptr_t place = (uintptr_t)<span class="t-fn">__builtin_return_address</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="29">    <span class="t-key">unsigned</span> <span class="t-key">char</span> *counter = &amp;hits[place / <span class="t-num">4</span> % MAP];
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (*counter &lt; <span class="t-num">255</span>) {
+</span><span class="ln" data-n="32">        (*counter)++;
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-com">/* AddressSanitizer calls this before its report. */</span>
+</span><span class="ln" data-n="37"><span class="t-key">void</span> <span class="t-fn">__asan_on_error</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%7ld  \&quot;%.*s\&quot;  CRASH\n&quot;</span>, run, (<span class="t-key">int</span>)current.length, current.data);
+</span><span class="ln" data-n="40">    <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="41">}
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43"><span class="t-com">/* 1, 2, 3, 4-7, 8-15, 16-31, more: one bit for each class. */</span>
+</span><span class="ln" data-n="44"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> <span class="t-fn">class_of</span>(<span class="t-key">unsigned</span> <span class="t-key">char</span> count)
+</span><span class="ln" data-n="45">{
+</span><span class="ln" data-n="46">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> borders[] = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">4</span>, <span class="t-num">8</span>, <span class="t-num">16</span>, <span class="t-num">32</span>};
+</span><span class="ln" data-n="47">    <span class="t-key">unsigned</span> <span class="t-key">char</span> bit = <span class="t-num">0</span>;
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> borders; i++) {
+</span><span class="ln" data-n="50">        <span class="t-key">if</span> (count &gt;= borders[i]) {
+</span><span class="ln" data-n="51">            bit = (<span class="t-key">unsigned</span> <span class="t-key">char</span>)(<span class="t-num">1u</span> &lt;&lt; i);
+</span><span class="ln" data-n="52">        }
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54">    <span class="t-key">return</span> bit;
+</span><span class="ln" data-n="55">}
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">found_something_new</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="58">{
+</span><span class="ln" data-n="59">    <span class="t-key">bool</span> found = <span class="t-key">false</span>;
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; MAP; i++) {
+</span><span class="ln" data-n="62">        <span class="t-key">unsigned</span> <span class="t-key">char</span> bit = <span class="t-fn">class_of</span>(hits[i]);
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64">        <span class="t-key">if</span> ((bit &amp; ~known[i]) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="65">            known[i] |= bit;
+</span><span class="ln" data-n="66">            found = <span class="t-key">true</span>;
+</span><span class="ln" data-n="67">        }
+</span><span class="ln" data-n="68">    }
+</span><span class="ln" data-n="69">    <span class="t-key">return</span> found;
+</span><span class="ln" data-n="70">}
+</span><span class="ln" data-n="71"> 
+</span><span class="ln" data-n="72"><span class="t-key">static</span> <span class="t-key">char</span> <span class="t-fn">any_character</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="73">{
+</span><span class="ln" data-n="74">    <span class="t-key">return</span> (<span class="t-key">char</span>)(<span class="t-str">&#x27; &#x27;</span> + <span class="t-fn">rand</span>() % <span class="t-num">95</span>);
+</span><span class="ln" data-n="75">}
+</span><span class="ln" data-n="76"> 
+</span><span class="ln" data-n="77"><span class="t-com">/* Appends, removes or replaces one to three characters. */</span>
+</span><span class="ln" data-n="78"><span class="t-key">static</span> <span class="t-key">struct</span> input <span class="t-fn">change</span>(<span class="t-key">struct</span> input in)
+</span><span class="ln" data-n="79">{
+</span><span class="ln" data-n="80">    <span class="t-key">for</span> (<span class="t-key">int</span> n = <span class="t-num">1</span> + <span class="t-fn">rand</span>() % <span class="t-num">3</span>; n &gt; <span class="t-num">0</span>; n--) {
+</span><span class="ln" data-n="81">        <span class="t-key">if</span> (in.length &lt; SIZE &amp;&amp; (in.length == <span class="t-num">0</span> || <span class="t-fn">rand</span>() % <span class="t-num">3</span> == <span class="t-num">0</span>)) {
+</span><span class="ln" data-n="82">            in.data[in.length] = <span class="t-fn">any_character</span>();
+</span><span class="ln" data-n="83">            in.length++;
+</span><span class="ln" data-n="84">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">rand</span>() % <span class="t-num">6</span> == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="85">            in.length--;
+</span><span class="ln" data-n="86">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="87">            in.data[(size_t)<span class="t-fn">rand</span>() % in.length] = <span class="t-fn">any_character</span>();
+</span><span class="ln" data-n="88">        }
+</span><span class="ln" data-n="89">    }
+</span><span class="ln" data-n="90">    <span class="t-key">return</span> in;
+</span><span class="ln" data-n="91">}
+</span><span class="ln" data-n="92"> 
+</span><span class="ln" data-n="93"><span class="t-com">/* Pure chance: a new text with 1 to SIZE characters. */</span>
+</span><span class="ln" data-n="94"><span class="t-key">static</span> <span class="t-key">struct</span> input <span class="t-fn">invent</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="95">{
+</span><span class="ln" data-n="96">    <span class="t-key">struct</span> input in = {.length = (size_t)(<span class="t-num">1</span> + <span class="t-fn">rand</span>() % SIZE)};
+</span><span class="ln" data-n="97"> 
+</span><span class="ln" data-n="98">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; in.length; i++) {
+</span><span class="ln" data-n="99">        in.data[i] = <span class="t-fn">any_character</span>();
+</span><span class="ln" data-n="100">    }
+</span><span class="ln" data-n="101">    <span class="t-key">return</span> in;
+</span><span class="ln" data-n="102">}
+</span><span class="ln" data-n="103"> 
+</span><span class="ln" data-n="104"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="105">{
+</span><span class="ln" data-n="106">    <span class="t-key">bool</span> blind = argc == <span class="t-num">2</span> &amp;&amp; <span class="t-fn">strcmp</span>(argv[<span class="t-num">1</span>], <span class="t-str">&quot;blind&quot;</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="107"> 
+</span><span class="ln" data-n="108">    <span class="t-fn">srand</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="109">    <span class="t-key">for</span> (run = <span class="t-num">1</span>; run &lt;= RUNS; run++) {
+</span><span class="ln" data-n="110">        <span class="t-key">char</span> *exact = NULL;
+</span><span class="ln" data-n="111"> 
+</span><span class="ln" data-n="112">        current = blind ? <span class="t-fn">invent</span>() : <span class="t-fn">change</span>(pool[<span class="t-fn">rand</span>() % pool_count]);
+</span><span class="ln" data-n="113">        exact = <span class="t-fn">malloc</span>(current.length + <span class="t-num">1</span>);
+</span><span class="ln" data-n="114">        <span class="t-key">if</span> (exact == NULL) {
+</span><span class="ln" data-n="115">            <span class="t-key">return</span> EXIT_FAILURE;
+</span><span class="ln" data-n="116">        }
+</span><span class="ln" data-n="117">        <span class="t-fn">memcpy</span>(exact, current.data, current.length);
+</span><span class="ln" data-n="118">        <span class="t-fn">memset</span>(hits, <span class="t-num">0</span>, <span class="t-key">sizeof</span> hits);
+</span><span class="ln" data-n="119">        <span class="t-fn">command_parse</span>(exact, current.length);
+</span><span class="ln" data-n="120">        <span class="t-fn">free</span>(exact);
+</span><span class="ln" data-n="121"> 
+</span><span class="ln" data-n="122">        <span class="t-key">if</span> (!blind &amp;&amp; <span class="t-fn">found_something_new</span>() &amp;&amp; pool_count &lt; POOL) {
+</span><span class="ln" data-n="123">            pool[pool_count] = current;
+</span><span class="ln" data-n="124">            pool_count++;
+</span><span class="ln" data-n="125">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%7ld  \&quot;%.*s\&quot;\n&quot;</span>, run, (<span class="t-key">int</span>)current.length, current.data);
+</span><span class="ln" data-n="126">            <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="127">        }
+</span><span class="ln" data-n="128">    }
+</span><span class="ln" data-n="129">    <span class="t-fn">printf</span>(<span class="t-str">&quot;nothing found\n&quot;</span>);
+</span><span class="ln" data-n="130">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="131">}
+</span></code></pre></figure>
+<p>The heart of it is <code class="whole">main</code>: make an input, run the function, and ask whether something new was reached. <code class="whole">hits</code> counts for this one run how often each branch was passed. From the address of the branch, a place in this table is calculated. (Two branches can share a place by chance. That is rare, and does no harm.) <code class="whole">known</code> remembers what earlier runs have reached, and <code class="whole">bit &amp; ~known[i]</code> asks: is there a class in this run that is not known yet? After a crash, AddressSanitizer prints its report, and ends the program.</p>
+<p>(<code>__builtin_return_address(0)</code> is an extension of GCC: the address to which this function will return, so the place of the branch. The input is copied into a block from <code class="whole">malloc</code>, so that the sanitizer also notices if the function <em>reads</em> too far.)</p>
+<p>First blind: in each attempt a completely new random text, without looking at the coverage. Then with it. Only <code class="whole">command.c</code> gets the counters, and the last command shows only the lines of our fuzzer:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g -fsanitize=address -fsanitize-coverage=trace-pc -c command.c</kbd>
+<kbd>$ gcc -std=c17 -g -fsanitize=address fuzz.c command.o -o fuzz</kbd>
+<kbd>$ ./fuzz blind</kbd>
+nothing found
+<kbd>$ ./fuzz 2&gt;&amp;1 | grep -E &#x27;^ +[0-9]+  &quot;|^SUMMARY&#x27;</kbd>
+      1  &quot;v&quot;
+    363  &quot;vl:/&quot;
+   1374  &quot;sl:/&quot;
+   2495  &quot;se:T&quot;
+   3060  &quot;setT&quot;
+   5444  &quot;set &quot;
+   5457  &quot;set K&quot;
+   5495  &quot;set &quot;E&quot;
+   5503  &quot;set &quot;Ea&quot;
+   5532  &quot;set &quot;zabz&quot;
+   5638  &quot;set &quot;zabz!|&quot;
+   5682  &quot;set &quot;zabz!|u&quot;
+   5722  &quot;set &quot;zabr!|uN&quot;  CRASH
+SUMMARY: AddressSanitizer: stack-buffer-overflow ~/12-06-coverage-and-fuzzing/command.c:17 in command_parse</samp></pre></figure>
+<p>Read the second list slowly. Nobody has told the fuzzer what a command looks like. The number in front says in which attempt an input was found. Look at the beginnings, line by line: first there is an <code class="whole">s</code>, then <code class="whole">se</code>, then <code class="whole">set</code>, then the space behind it. The fuzzer has worked all this out by itself. And then it noticed that longer names lead to more rounds in the loop, and tried still longer ones. After less than 6000 attempts, so in the blink of an eye, there is the mistake: the name does not fit into <code class="whole">name[8]</code>. The blind one had 3 million attempts, and has found nothing at all.</p>
+<p>The classes in <code class="whole">class_of</code> were important for that. If the fuzzer only knew &quot;loop reached, yes or no&quot;, a name with 7 characters would be nothing new compared with one with 2.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Every crash becomes a test</span></p><p>Save the input that the fuzzer has found. Make it small, as in <a href="12-01-a-debugging-method.html">A debugging method</a>: here, <code class="whole">set aaaaaaaaa=1</code> is enough. (With 8 letters, the name just fits. The ninth one is too many.) Then write it into your tests, and only then repair the function. So the mistake can never come back, and the next run of the fuzzer begins with good material.</p>
+</section>
+
+<h3 id="what-is-worth-fuzzing">What is worth fuzzing?</h3>
+<p>Everything that reads data <em>from outside</em>: file formats, network messages, commands, pictures, settings. There, an attacker chooses the input. This is why the makers of browsers and operating systems let fuzzers run day and night, on thousands of computers. Since 2016, Google does this for important free projects as well, in a service named OSS-Fuzz.</p>
+<p>It is of little use for functions that get only checked values from your own program.</p>
+<p>A fuzzer can also find more than crashes, if you help it with an <code class="whole">assert</code>. Remember the properties from the <a href="12-05-unit-testing.html">last chapter</a>: &quot;pack and unpack must give the original&quot;. Write that as an assertion into the function that the fuzzer calls, and it will look for an input that violates it.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Fuzz the message parser on the PC</span></p><p>A device that receives messages by radio or over a cable is exposed to everybody who is near. The function that takes these messages apart is therefore the most important one for fuzzing. It needs no hardware: bytes in, structure out. So it can be built on the PC, with sanitizers and a fuzzer, where 100,000 attempts take a second. On the chip, the same mistake would perhaps show itself as &quot;restarts sometimes&quot; after months.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Coverage from yesterday</span></p><p>You add a test, run everything, and the numbers are strange: lines that nobody calls any more still count as covered.</p>
+<p><strong>What you see:</strong> <code class="whole">gcov</code> prints impossible numbers, or a message about files that do not fit together (<code class="whole">stamp mismatch</code>).</p>
+<p><strong>Why:</strong> the <code class="whole">.gcda</code> files <em>collect</em>. Each run adds its numbers to the old ones, also those from an older version of the program.</p>
+<p><strong>Fixed:</strong> <code class="whole">rm -f *.gcda</code> before each measurement.</p>
+<p><strong>How to avoid it:</strong> a build folder of its own for coverage, with a preset that sets <code class="whole">--coverage</code>.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Fuzzing without sanitizers</span></p><figure class="term"><figcaption>Terminal <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O0 -fno-stack-protector -c command.c -o plain.o</kbd>
+<kbd>$ printf &#x27;#include &lt;stdio.h&gt;\n#include &quot;command.h&quot;\nint main(void) { printf(&quot;%%d\\n&quot;, command_parse(&quot;set 123456789=5&quot;, 15)); return 0; }\n&#x27; &gt; call.c</kbd>
+<kbd>$ gcc -std=c17 call.c plain.o -o call &amp;&amp; ./call</kbd>
+0</samp></pre></figure>
+<p><strong>What you see:</strong> a name with nine characters, and no crash at all. (<code class="whole">printf</code> only writes a small program here that calls the function with this text.) The fuzzer would throw this input away as uninteresting. But look at the result: 0. The number behind the <code class="whole">=</code> is 5. So something has gone wrong in silence.</p>
+<p><strong>Why:</strong> the bytes beyond the end of the array have hit another variable of the function. The behaviour is undefined. Another time, the result could even be right.</p>
+<p><strong>Fixed:</strong> <code>-fsanitize=address,undefined</code>.</p>
+<p><strong>How to avoid it:</strong> a fuzzer only finds what <em>shows</em> itself. Sanitizers and assertions are its eyes.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>Measuring coverage with <code class="whole">-O2</code>.</strong> Lines disappear or are merged. Use <code class="whole">-O0</code>.</li>
+<li><strong>Aiming at 100 percent.</strong> The last lines are often <code class="whole">out of memory</code>. Look at them, and decide. Do not write senseless tests for them.</li>
+<li><strong>A function that remembers something.</strong> If the result depends on the previous call, a found input does not crash a second time. Reset the state before each attempt.</li>
+<li><strong>Fuzzing with files and network.</strong> Each attempt then takes milliseconds in place of microseconds. Fuzz the function that gets the bytes.</li>
+<li><strong>Stopping the fuzzer after a minute.</strong> The first mistakes come quickly, and the deep ones after hours.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>What does it mean if the fuzzer finds nothing?</strong> That many millions of inputs have not led to a crash. The longer it has run, the less likely it is that a simple input will do it. It is never a proof.</p>
+<p><strong>Does fuzzing replace my tests?</strong> No. It does not know what is right. <code class="whole">set volume=30</code> could hand back 31, and the fuzzer would be satisfied. Tests check the meaning, and the fuzzer looks for collapses.</p>
+<p><strong>Is this what attackers do?</strong> Yes, exactly this. So it is better if you find the mistakes first.</p>
+<p><strong>How do I get prettier coverage reports?</strong> <code class="whole">lcov</code> and <code class="whole">gcovr</code> make web pages from the numbers, with green and red lines. Many editors can show them as well. The content is the same as in the <code class="whole">.gcov</code> file.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="the-real-tools">The real tools</h2><span class="tag">Deeper</span></summary><p>Our fuzzer is a model. The real ones do the same, but better:</p>
+<ul>
+<li><strong>libFuzzer</strong> belongs to the compiler Clang. You write only one function, <code>int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)</code>, and build with <code>clang -g -fsanitize=fuzzer,address</code>. (NOT TESTED here, because Clang is not installed on the computer on which this book was made.)</li>
+<li><strong>AFL++</strong> works with whole programs that read a file or the standard input. It builds them with its own compiler, <code class="whole">afl-cc</code>, and starts them thousands of times per second.</li>
+<li>Both watch <strong>comparisons</strong>. If the program compares four bytes with <code class="whole">0x47424F4F</code>, chance would need billions of attempts. But the fuzzer sees the comparison, and simply writes the expected value into the input. GCC can do this, too, with <code>-fsanitize-coverage=trace-cmp</code>.</li>
+<li>Both accept a <strong>dictionary</strong> with words of the format, and a <strong>corpus</strong>, a folder with good examples to begin with. A few small, real files save hours.</li>
+<li>They work on many cores at the same time, and exchange what they have found.</li>
+</ul>
+<p><strong>Conditions in detail.</strong> For very critical software, such as that in aircraft, one demands more than branches: for each part of a condition, it must be shown that it alone can change the result. This is called MC/DC. GCC has supported it since version 14 with <code class="whole">-fcondition-coverage</code>.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li>The counters are written when the program ends normally, by a function that is registered like one with <code class="whole">atexit</code>. After a crash or <code class="whole">_Exit</code>, they are missing. With <code class="whole">__gcov_dump()</code>, one can write them at any time.</li>
+<li><code class="whole">.gcno</code> files are made when translating, and contain the plan of the program. <code class="whole">.gcda</code> files are made when running, and contain the numbers. Both must come from the same build.</li>
+<li>For a chip, the counters need memory, and there is no file system. GCC offers <code class="whole">-fprofile-info-section</code> for that. The numbers are then sent over a cable.</li>
+<li><code class="whole">__sanitizer_cov_trace_pc</code> must not be instrumented itself. Otherwise, it would call itself without end. That is why <code class="whole">fuzz.c</code> was translated <em>without</em> the option.</li>
+<li>The names with two underscores at the beginning are reserved for the compiler and the library. We define them only because GCC and AddressSanitizer document them for this purpose.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/12-06/</code>, and check them from there with
+<code>python3 ../../tools/try.py 12-06 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>This program counts by hand how often each place is reached. What does it print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> hits[<span class="t-num">3</span>];
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">sign</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    hits[<span class="t-num">0</span>]++;
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (x &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="9">        hits[<span class="t-num">1</span>]++;
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    hits[<span class="t-num">2</span>]++;
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> x &gt; <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-fn">sign</span>(<span class="t-num">5</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">sign</span>(<span class="t-num">7</span>);
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="21">        <span class="t-fn">printf</span>(<span class="t-str">&quot;place %d: %d\n&quot;</span>, i, hits[i]);
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>place 0: 2
+place 1: 0
+place 2: 2</samp></pre></figure></details></section></div></div></div>
+<p>One place was never reached. Save the program as <code class="whole">ex1.c</code>. Add calls so that every place is reached, <em>and</em> so that <code class="whole">x &gt; 0</code> was once true and once false. If a place was never reached, print <code class="whole">NEVER</code> in place of the number. (Try it before you add the calls.) At the end, print how many places were covered. With one call for each missing case, the output is:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">place 0: 4
+</span><span class="ln" data-n="2">place 1: 1
+</span><span class="ln" data-n="3">place 2: 3
+</span><span class="ln" data-n="4">3 of 3 places covered
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>Which numbers have not been tried yet? There are three classes: negative, zero, positive.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { PLACES = <span class="t-num">3</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> hits[PLACES];
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">sign</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    hits[<span class="t-num">0</span>]++;
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (x &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="11">        hits[<span class="t-num">1</span>]++;
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    hits[<span class="t-num">2</span>]++;
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> x &gt; <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> covered = <span class="t-num">0</span>;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-fn">sign</span>(<span class="t-num">5</span>);
+</span><span class="ln" data-n="23">    <span class="t-fn">sign</span>(<span class="t-num">7</span>);
+</span><span class="ln" data-n="24">    <span class="t-fn">sign</span>(-<span class="t-num">3</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">sign</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="26">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; PLACES; i++) {
+</span><span class="ln" data-n="27">        <span class="t-key">if</span> (hits[i] &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="28">            <span class="t-fn">printf</span>(<span class="t-str">&quot;place %d: %d\n&quot;</span>, i, hits[i]);
+</span><span class="ln" data-n="29">            covered++;
+</span><span class="ln" data-n="30">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="31">            <span class="t-fn">printf</span>(<span class="t-str">&quot;place %d: NEVER\n&quot;</span>, i);
+</span><span class="ln" data-n="32">        }
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d of %d places covered\n&quot;</span>, covered, PLACES);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>place 0: 4
+place 1: 1
+place 2: 3
+3 of 3 places covered</samp></pre></figure></div></div></div>
+<p><code class="whole">sign(0)</code> reaches no new <em>line</em>. Only the branch coverage would show that it was missing. And 0 is the most important test of all here.</p>
+</details><p>Save your program as <code>my-work/12-06/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-06 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-06 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-06#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the reader of the report</span></h3><p>A line in a <code class="whole">.gcov</code> file has the form <code class="whole">COUNT:LINE:SOURCE</code>, with spaces in front. The count is a number (with a <code class="whole">*</code> behind it if only a part of the line was reached), <code class="whole">-</code> for a line without code, or <code class="whole">#####</code> for one that was never carried out. Complete the function <code class="whole">parse_line</code>. It hands back <code class="whole">LINE_NONE</code>, <code class="whole">LINE_COVERED</code> or <code class="whole">LINE_MISSED</code>, and stores the number of the line. Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> line_kind { LINE_NONE, LINE_COVERED, LINE_MISSED };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">enum</span> line_kind <span class="t-fn">parse_line</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> *number)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> LINE_NONE;
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">char</span> line[<span class="t-num">500</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="15">    <span class="t-key">int</span> covered = <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">    <span class="t-key">int</span> missed = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="19">        <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">        <span class="t-key">enum</span> line_kind kind = <span class="t-fn">parse_line</span>(line, &amp;number);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">        <span class="t-key">if</span> (kind == LINE_COVERED) {
+</span><span class="ln" data-n="23">            covered++;
+</span><span class="ln" data-n="24">        } <span class="t-key">else</span> <span class="t-key">if</span> (kind == LINE_MISSED) {
+</span><span class="ln" data-n="25">            missed++;
+</span><span class="ln" data-n="26">            <span class="t-fn">printf</span>(<span class="t-str">&quot;never: line %d\n&quot;</span>, number);
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d of %d lines\n&quot;</span>, covered, covered + missed);
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>For the four lines</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">        -:    1:<span class="t-com">#include &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2">        3:    7:    if (x &lt; 0) {
+</span><span class="ln" data-n="3">    <span class="t-com">#####:    8:        return -1;</span>
+</span><span class="ln" data-n="4">       2*:    9:    }
+</span></code></pre></figure>
+<p>it should print <code class="whole">never: line 8</code> and <code class="whole">2 of 3 lines</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p><code>sscanf(text, &quot; %19[^:]:%d:&quot;, count, number)</code> reads both parts.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> line_kind { LINE_NONE, LINE_COVERED, LINE_MISSED };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">enum</span> line_kind <span class="t-fn">parse_line</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> *number)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> count[<span class="t-num">20</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(text, <span class="t-str">&quot; %19[^:]:%d:&quot;</span>, count, number) != <span class="t-num">2</span>
+</span><span class="ln" data-n="11">        || <span class="t-fn">strcmp</span>(count, <span class="t-str">&quot;-&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> LINE_NONE;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> count[<span class="t-num">0</span>] == <span class="t-str">&#x27;#&#x27;</span> ? LINE_MISSED : LINE_COVERED;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">char</span> line[<span class="t-num">500</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> covered = <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">    <span class="t-key">int</span> missed = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="24">        <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">        <span class="t-key">enum</span> line_kind kind = <span class="t-fn">parse_line</span>(line, &amp;number);
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">        <span class="t-key">if</span> (kind == LINE_COVERED) {
+</span><span class="ln" data-n="28">            covered++;
+</span><span class="ln" data-n="29">        } <span class="t-key">else</span> <span class="t-key">if</span> (kind == LINE_MISSED) {
+</span><span class="ln" data-n="30">            missed++;
+</span><span class="ln" data-n="31">            <span class="t-fn">printf</span>(<span class="t-str">&quot;never: line %d\n&quot;</span>, number);
+</span><span class="ln" data-n="32">        }
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d of %d lines\n&quot;</span>, covered, covered + missed);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>        -:    1:#include &lt;stdio.h&gt;
+        3:    7:    if (x &lt; 0) {
+    #####:    8:        return -1;
+never: line 8
+       2*:    9:    }
+2 of 3 lines</samp></pre></figure></div></div></div>
+<p>Try it with the real report: <code class="whole">./ex2 &lt; command.c.gcov</code>.</p>
+</details><p>Save your program as <code>my-work/12-06/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-06 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-06 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-06#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair what the fuzzer has found</span></h3><p>Repair <code class="whole">command_parse</code>. The name may have at most 7 characters. A longer one makes the whole command invalid. There is a second mistake that a fuzzer does not find, because nothing crashes: <code class="whole">set volume=</code>, without a number, gives 0, although the comment demands a number. The tests in <code class="whole">main</code> stay as they are. Save the program as <code class="whole">ex3.c</code>. It should print <code class="whole">all tests passed</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">command_parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, size_t length)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> name[<span class="t-num">8</span>];
+</span><span class="ln" data-n="7">    size_t used = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (length &lt; <span class="t-num">4</span> || <span class="t-fn">memcmp</span>(text, <span class="t-str">&quot;set &quot;</span>, <span class="t-num">4</span>) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    size_t i = <span class="t-num">4</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">while</span> (i &lt; length &amp;&amp; text[i] != <span class="t-str">&#x27;=&#x27;</span>) {
+</span><span class="ln" data-n="17">        name[used] = text[i];
+</span><span class="ln" data-n="18">        used++;
+</span><span class="ln" data-n="19">        i++;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (i == length || used == <span class="t-num">0</span> || name[<span class="t-num">0</span>] == <span class="t-str">&#x27; &#x27;</span>) {
+</span><span class="ln" data-n="22">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (i++; i &lt; length; i++) {
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (text[i] &lt; <span class="t-str">&#x27;0&#x27;</span> || text[i] &gt; <span class="t-str">&#x27;9&#x27;</span> || number &gt; <span class="t-num">9999</span>) {
+</span><span class="ln" data-n="26">            <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">        number = number * <span class="t-num">10</span> + (text[i] - <span class="t-str">&#x27;0&#x27;</span>);
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> number;
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> {
+</span><span class="ln" data-n="36">        <span class="t-key">const</span> <span class="t-key">char</span> *text;
+</span><span class="ln" data-n="37">        <span class="t-key">int</span> expected;
+</span><span class="ln" data-n="38">    } cases[] = {
+</span><span class="ln" data-n="39">        {<span class="t-str">&quot;set volume=30&quot;</span>, <span class="t-num">30</span>}, {<span class="t-str">&quot;set a=0&quot;</span>, <span class="t-num">0</span>}, {<span class="t-str">&quot;set abcdefg=99999&quot;</span>, <span class="t-num">99999</span>},
+</span><span class="ln" data-n="40">        {<span class="t-str">&quot;set abcdefgh=1&quot;</span>, -<span class="t-num">1</span>}, {<span class="t-str">&quot;set aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=1&quot;</span>, -<span class="t-num">1</span>},
+</span><span class="ln" data-n="41">        {<span class="t-str">&quot;set volume=&quot;</span>, -<span class="t-num">1</span>}, {<span class="t-str">&quot;set volume&quot;</span>, -<span class="t-num">1</span>}, {<span class="t-str">&quot;set =5&quot;</span>, -<span class="t-num">1</span>},
+</span><span class="ln" data-n="42">        {<span class="t-str">&quot;set  =5&quot;</span>, -<span class="t-num">1</span>}, {<span class="t-str">&quot;set a=3x&quot;</span>, -<span class="t-num">1</span>}, {<span class="t-str">&quot;set a=100000&quot;</span>, -<span class="t-num">1</span>},
+</span><span class="ln" data-n="43">        {<span class="t-str">&quot;set&quot;</span>, -<span class="t-num">1</span>}, {<span class="t-str">&quot;&quot;</span>, -<span class="t-num">1</span>}, {<span class="t-str">&quot;get a=1&quot;</span>, -<span class="t-num">1</span>},
+</span><span class="ln" data-n="44">    };
+</span><span class="ln" data-n="45">    <span class="t-key">int</span> failures = <span class="t-num">0</span>;
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> cases / <span class="t-key">sizeof</span> cases[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="48">        <span class="t-key">int</span> got = <span class="t-fn">command_parse</span>(cases[i].text, <span class="t-fn">strlen</span>(cases[i].text));
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">        <span class="t-key">if</span> (got != cases[i].expected) {
+</span><span class="ln" data-n="51">            <span class="t-fn">printf</span>(<span class="t-str">&quot;\&quot;%s\&quot;: %d\n&quot;</span>, cases[i].text, got);
+</span><span class="ln" data-n="52">            failures++;
+</span><span class="ln" data-n="53">        }
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-key">if</span> (failures == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="56">        <span class="t-fn">printf</span>(<span class="t-str">&quot;all tests passed\n&quot;</span>);
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">    <span class="t-key">return</span> failures == <span class="t-num">0</span> ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="59">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Is the array <code class="whole">name</code> needed at all? What does the function still use it for?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Behind the <code class="whole">=</code>, there must be at least one character. When can you check that?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { LONGEST_NAME = <span class="t-num">7</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">command_parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, size_t length)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (length &lt; <span class="t-num">4</span> || <span class="t-fn">memcmp</span>(text, <span class="t-str">&quot;set &quot;</span>, <span class="t-num">4</span>) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    size_t i = <span class="t-num">4</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">while</span> (i &lt; length &amp;&amp; text[i] != <span class="t-str">&#x27;=&#x27;</span>) {
+</span><span class="ln" data-n="17">        i++;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    size_t name_length = i - <span class="t-num">4</span>;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (i == length || name_length == <span class="t-num">0</span> || name_length &gt; LONGEST_NAME
+</span><span class="ln" data-n="23">        || text[<span class="t-num">4</span>] == <span class="t-str">&#x27; &#x27;</span> || i + <span class="t-num">1</span> == length) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">for</span> (i++; i &lt; length; i++) {
+</span><span class="ln" data-n="27">        <span class="t-key">if</span> (text[i] &lt; <span class="t-str">&#x27;0&#x27;</span> || text[i] &gt; <span class="t-str">&#x27;9&#x27;</span> || number &gt; <span class="t-num">9999</span>) {
+</span><span class="ln" data-n="28">            <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="29">        }
+</span><span class="ln" data-n="30">        number = number * <span class="t-num">10</span> + (text[i] - <span class="t-str">&#x27;0&#x27;</span>);
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> number;
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> {
+</span><span class="ln" data-n="38">        <span class="t-key">const</span> <span class="t-key">char</span> *text;
+</span><span class="ln" data-n="39">        <span class="t-key">int</span> expected;
+</span><span class="ln" data-n="40">    } cases[] = {
+</span><span class="ln" data-n="41">        {<span class="t-str">&quot;set volume=30&quot;</span>, <span class="t-num">30</span>}, {<span class="t-str">&quot;set a=0&quot;</span>, <span class="t-num">0</span>}, {<span class="t-str">&quot;set abcdefg=99999&quot;</span>, <span class="t-num">99999</span>},
+</span><span class="ln" data-n="42">        {<span class="t-str">&quot;set abcdefgh=1&quot;</span>, -<span class="t-num">1</span>}, {<span class="t-str">&quot;set aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=1&quot;</span>, -<span class="t-num">1</span>},
+</span><span class="ln" data-n="43">        {<span class="t-str">&quot;set volume=&quot;</span>, -<span class="t-num">1</span>}, {<span class="t-str">&quot;set volume&quot;</span>, -<span class="t-num">1</span>}, {<span class="t-str">&quot;set =5&quot;</span>, -<span class="t-num">1</span>},
+</span><span class="ln" data-n="44">        {<span class="t-str">&quot;set  =5&quot;</span>, -<span class="t-num">1</span>}, {<span class="t-str">&quot;set a=3x&quot;</span>, -<span class="t-num">1</span>}, {<span class="t-str">&quot;set a=100000&quot;</span>, -<span class="t-num">1</span>},
+</span><span class="ln" data-n="45">        {<span class="t-str">&quot;set&quot;</span>, -<span class="t-num">1</span>}, {<span class="t-str">&quot;&quot;</span>, -<span class="t-num">1</span>}, {<span class="t-str">&quot;get a=1&quot;</span>, -<span class="t-num">1</span>},
+</span><span class="ln" data-n="46">    };
+</span><span class="ln" data-n="47">    <span class="t-key">int</span> failures = <span class="t-num">0</span>;
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> cases / <span class="t-key">sizeof</span> cases[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="50">        <span class="t-key">int</span> got = <span class="t-fn">command_parse</span>(cases[i].text, <span class="t-fn">strlen</span>(cases[i].text));
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52">        <span class="t-key">if</span> (got != cases[i].expected) {
+</span><span class="ln" data-n="53">            <span class="t-fn">printf</span>(<span class="t-str">&quot;\&quot;%s\&quot;: %d\n&quot;</span>, cases[i].text, got);
+</span><span class="ln" data-n="54">            failures++;
+</span><span class="ln" data-n="55">        }
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">    <span class="t-key">if</span> (failures == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="58">        <span class="t-fn">printf</span>(<span class="t-str">&quot;all tests passed\n&quot;</span>);
+</span><span class="ln" data-n="59">    }
+</span><span class="ln" data-n="60">    <span class="t-key">return</span> failures == <span class="t-num">0</span> ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="61">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>all tests passed</samp></pre></figure></div></div></div>
+<p>The best repair is often the one that <em>removes</em> something: without the copy, there is no array that could overflow. The second mistake shows the limits of fuzzing. Only somebody who has read the comment can find it.</p>
+</details><p>Save your program as <code>my-work/12-06/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-06 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-06 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-06#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a blind fuzzer, <code class="whole">ex4.c</code>. It looks for an input for which this function hands back <code class="whole">false</code>, although it should always hand back <code class="whole">true</code>. The function doubles a number and halves it again, in a strange way:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">survives</span>(<span class="t-key">unsigned</span> <span class="t-key">char</span> x)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">unsigned</span> <span class="t-key">char</span> doubled = (<span class="t-key">unsigned</span> <span class="t-key">char</span>)(x * <span class="t-num">2</span>);
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> doubled / <span class="t-num">2</span> == x;
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+<ul>
+<li>First, try chance: with <code class="whole">srand(1)</code>, call <code class="whole">survives</code> with <code class="whole">rand() % 256</code>, until it hands back <code class="whole">false</code>. Print <code class="whole">found something</code>.</li>
+<li>Then make the input <em>small</em>: look for the smallest number for which it fails, and print <code class="whole">smallest: N</code>.</li>
+<li>Then try all 256 values, and print <code class="whole">N of 256 fail</code>.</li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p>For the second part, you need no trick. Begin at 0.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>With <code class="whole">unsigned char</code>, a loop <code>for (unsigned char x = 0; x &lt; 256; x++)</code> never ends. Take an <code class="whole">int</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { VALUES = <span class="t-num">256</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">survives</span>(<span class="t-key">unsigned</span> <span class="t-key">char</span> x)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">unsigned</span> <span class="t-key">char</span> doubled = (<span class="t-key">unsigned</span> <span class="t-key">char</span>)(x * <span class="t-num">2</span>);
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> doubled / <span class="t-num">2</span> == x;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">int</span> failures = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> smallest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-fn">srand</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="20">    <span class="t-key">while</span> (<span class="t-fn">survives</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)(<span class="t-fn">rand</span>() % VALUES))) {
+</span><span class="ln" data-n="21">        <span class="t-com">/* go on until one fails */</span>
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;found something\n&quot;</span>);
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">while</span> (<span class="t-fn">survives</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)smallest)) {
+</span><span class="ln" data-n="26">        smallest++;
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;smallest: %d\n&quot;</span>, smallest);
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">for</span> (<span class="t-key">int</span> x = <span class="t-num">0</span>; x &lt; VALUES; x++) {
+</span><span class="ln" data-n="31">        <span class="t-key">if</span> (!<span class="t-fn">survives</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)x)) {
+</span><span class="ln" data-n="32">            failures++;
+</span><span class="ln" data-n="33">        }
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d of %d fail\n&quot;</span>, failures, VALUES);
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>found something
+smallest: 128
+128 of 256 fail</samp></pre></figure></div></div></div>
+<p>128 is the first value whose double no longer fits into 8 bits. With only 256 possible inputs, one does not need chance at all: try <em>all</em> of them. For functions with one byte, that is the best test there is.</p>
+</details><p>Save your program as <code>my-work/12-06/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-06 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-06 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-06#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A fuzzer that climbs</span></h3><p>Here is a lock. It opens only for one word, but tells you how far you have come:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* How many characters are right, from the beginning? */</span>
+</span><span class="ln" data-n="2"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">steps</span>(<span class="t-key">const</span> <span class="t-key">char</span> *word)
+</span><span class="ln" data-n="3">{
+</span><span class="ln" data-n="4">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> secret[] = <span class="t-str">&quot;sesame&quot;</span>;
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">while</span> (secret[n] != <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; word[n] == secret[n]) {
+</span><span class="ln" data-n="8">        n++;
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> n;
+</span><span class="ln" data-n="11">}
+</span></code></pre></figure>
+<p>This is what the coverage tells a fuzzer. Write <code class="whole">ex5.c</code>, which opens the lock twice, both times with small letters and words of 6 characters:</p>
+<ol>
+<li><strong>Climbing</strong>: begin with <code class="whole">aaaaaa</code>. In each attempt, replace <em>one</em> randomly chosen character by a random letter. If the new word gets further than the old one, or just as far, keep it. Otherwise, take the old one again.</li>
+<li><strong>Blind</strong>: in each attempt, 6 new random letters. Give up after a million attempts.</li>
+</ol>
+<p>Do not use the secret word in your program, only <code class="whole">steps(word) == 6</code>. Since the number of attempts depends on chance, print only these lines, and take <code class="whole">srand(1)</code>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">climbing: sesame, fewer than 10000 attempts
+</span><span class="ln" data-n="2">blind: gave up
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>Two arrays: the best word so far, and the attempt. Copy the first into the second, and change one character.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>How many different words with 6 letters are there? 26 to the power of 6 are more than 300 million.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { LENGTH = <span class="t-num">6</span>, LIMIT = <span class="t-num">1000000</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* How many characters are right, from the beginning? */</span>
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">steps</span>(<span class="t-key">const</span> <span class="t-key">char</span> *word)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> secret[] = <span class="t-str">&quot;sesame&quot;</span>;
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">while</span> (secret[n] != <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; word[n] == secret[n]) {
+</span><span class="ln" data-n="15">        n++;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> n;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">char</span> <span class="t-fn">any_letter</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> (<span class="t-key">char</span>)(<span class="t-str">&#x27;a&#x27;</span> + <span class="t-fn">rand</span>() % <span class="t-num">26</span>);
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-com">/* Hands back the number of attempts. */</span>
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">climb</span>(<span class="t-key">char</span> best[LENGTH + <span class="t-num">1</span>])
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">long</span> attempts = <span class="t-num">0</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">while</span> (<span class="t-fn">steps</span>(best) &lt; LENGTH) {
+</span><span class="ln" data-n="31">        <span class="t-key">char</span> word[LENGTH + <span class="t-num">1</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">        <span class="t-fn">strcpy</span>(word, best);
+</span><span class="ln" data-n="34">        word[<span class="t-fn">rand</span>() % LENGTH] = <span class="t-fn">any_letter</span>();
+</span><span class="ln" data-n="35">        <span class="t-key">if</span> (<span class="t-fn">steps</span>(word) &gt;= <span class="t-fn">steps</span>(best)) {
+</span><span class="ln" data-n="36">            <span class="t-fn">strcpy</span>(best, word);
+</span><span class="ln" data-n="37">        }
+</span><span class="ln" data-n="38">        attempts++;
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> attempts;
+</span><span class="ln" data-n="41">}
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">guess_blindly</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="44">{
+</span><span class="ln" data-n="45">    <span class="t-key">for</span> (<span class="t-key">long</span> i = <span class="t-num">0</span>; i &lt; LIMIT; i++) {
+</span><span class="ln" data-n="46">        <span class="t-key">char</span> word[LENGTH + <span class="t-num">1</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48">        <span class="t-key">for</span> (<span class="t-key">int</span> k = <span class="t-num">0</span>; k &lt; LENGTH; k++) {
+</span><span class="ln" data-n="49">            word[k] = <span class="t-fn">any_letter</span>();
+</span><span class="ln" data-n="50">        }
+</span><span class="ln" data-n="51">        <span class="t-key">if</span> (<span class="t-fn">steps</span>(word) == LENGTH) {
+</span><span class="ln" data-n="52">            <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="53">        }
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="56">}
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="59">{
+</span><span class="ln" data-n="60">    <span class="t-key">char</span> word[LENGTH + <span class="t-num">1</span>] = <span class="t-str">&quot;aaaaaa&quot;</span>;
+</span><span class="ln" data-n="61"> 
+</span><span class="ln" data-n="62">    <span class="t-fn">srand</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64">    <span class="t-key">long</span> attempts = <span class="t-fn">climb</span>(word);
+</span><span class="ln" data-n="65"> 
+</span><span class="ln" data-n="66">    <span class="t-fn">printf</span>(<span class="t-str">&quot;climbing: %s, %s\n&quot;</span>, word,
+</span><span class="ln" data-n="67">           attempts &lt; <span class="t-num">10000</span> ? <span class="t-str">&quot;fewer than 10000 attempts&quot;</span> : <span class="t-str">&quot;many attempts&quot;</span>);
+</span><span class="ln" data-n="68">    <span class="t-fn">printf</span>(<span class="t-str">&quot;blind: %s\n&quot;</span>, <span class="t-fn">guess_blindly</span>() ? <span class="t-str">&quot;opened&quot;</span> : <span class="t-str">&quot;gave up&quot;</span>);
+</span><span class="ln" data-n="69">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="70">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>climbing: sesame, fewer than 10000 attempts
+blind: gave up</samp></pre></figure></div></div></div>
+<p>A little information after each attempt makes the difference between a second and years. This is also the reason why a real password check must never tell how many characters were right, not even by the <em>time</em> that it takes. You know such an attack from <a href="05-06-strings-by-hand.html">Strings by hand</a>.</p>
+</details><p>Save your program as <code>my-work/12-06/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-06 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-06 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-06#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">#####</code> mean in a <code class="whole">.gcov</code> file?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>There is a mistake in this line</span><span class="fb" hidden><code class="whole">gcov</code> does not look for mistakes.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>No test has ever carried out this line</span><span class="fb" hidden>Yes. Ask whether that is all right.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>This line contains no code</span><span class="fb" hidden>For that, there is a <code class="whole">-</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The white areas on the map are the interesting ones.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does a fuzzer keep inputs that reach a new place?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Because they crash the program</span><span class="fb" hidden>Those that crash are saved separately, as a find.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>So that it can go on from there, and need not guess everything at once</span><span class="fb" hidden>Yes: first <code class="whole">s</code>, then <code class="whole">se</code>, then <code class="whole">set</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>So that no input is tried twice</span><span class="fb" hidden>This can happen, and does not matter.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Step by step: 95 + 95 + 95 attempts in place of 95 × 95 × 95.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A fuzzer has been running for a week, and has found nothing. What do you know?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The function always gives the right result</span><span class="fb" hidden>It has not checked any result.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Nothing at all</span><span class="fb" hidden>This would be too little. Many millions of inputs have not led to a crash.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>It is less likely now that a simple input crashes it</span><span class="fb" hidden>Yes. It is a good sign, and not a proof.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Fuzzers look for collapses, and only tests know what is right.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does one build with sanitizers for fuzzing?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q6"> <span>Many overruns do not crash by themselves. The sanitizer makes them visible</span><span class="fb" hidden>Yes. Without it, the fuzzer would overlook them.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The program becomes faster</span><span class="fb" hidden>It becomes slower. This is worth it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The fuzzer needs them for the coverage</span><span class="fb" hidden>This comes from a different option.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>What nobody notices, nobody can find.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which function is the best candidate for a fuzzer?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span>one that calculates the average of a list that was already checked</span><span class="fb" hidden>Its input comes from your own program.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span>one that takes apart a message from the network</span><span class="fb" hidden>Yes. There, strangers decide what comes in.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span><code class="whole">main</code></span><span class="fb" hidden>It has too many tasks at once. Fuzz the function that gets the bytes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Wherever data comes from outside, somebody will send nonsense, by accident or on purpose.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li><code class="whole">--coverage</code> and <code class="whole">gcov</code> show which lines and branches no test has reached.</li>
+<li>Low coverage is bad news. High coverage is no proof of anything.</li>
+<li>A fuzzer invents inputs, and looks for crashes. Sanitizers and assertions are its eyes.</li>
+<li>With the coverage as a guide, it learns step by step. Blind chance does not get anywhere.</li>
+<li>Fuzz whatever reads data from strangers.</li>
+<li>Each input that was found becomes a test.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>build in counters</td>
+  <td><code>gcc -O0 --coverage test.c file.c -o test</code></td>
+</tr>
+<tr>
+  <td>report for <code class="whole">file.c</code></td>
+  <td><code class="whole">gcov test-file.gcda</code>, then read <code class="whole">file.c.gcov</code></td>
+</tr>
+<tr>
+  <td>branches as well</td>
+  <td><code class="whole">gcov -b</code></td>
+</tr>
+<tr>
+  <td>begin anew</td>
+  <td><code class="whole">rm -f *.gcda</code></td>
+</tr>
+<tr>
+  <td>never carried out</td>
+  <td><code class="whole">grep '#####' file.c.gcov</code></td>
+</tr>
+<tr>
+  <td>calls at each branch</td>
+  <td><code>-fsanitize-coverage=trace-pc</code></td>
+</tr>
+<tr>
+  <td>with Clang</td>
+  <td><code>clang -g -fsanitize=fuzzer,address</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>All methods up to now had to <em>run</em> the program. But some mistakes can be seen without that, only by reading: a forgotten <code class="whole">free</code> in a rare case, a <code class="whole">NULL</code> that is followed three functions later. Human readers get tired. In the next chapter, you hire some that do not.</p>
+
+<label class="tick read"><input type="checkbox" data-read="12-06-coverage-and-fuzzing"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="12-05-unit-testing.html"><small>Previous</small>Unit testing</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

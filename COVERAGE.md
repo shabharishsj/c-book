@@ -540,8 +540,8 @@ Before finishing a chapter, check its text against its lines here and update the
 12-05 | reviewed | unit testing
 12-05 | reviewed | a tiny test runner
 12-05 | reviewed | testing edge cases
-12-06 | todo | code coverage
-12-06 | todo | fuzzing basics
+12-06 | reviewed | code coverage
+12-06 | reviewed | fuzzing basics
 12-07 | todo | static analysis
 12-07 | todo | -fanalyzer
 12-07 | todo | clang-tidy
