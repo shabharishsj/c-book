@@ -116,7 +116,7 @@ subtract.c:6:28: runtime error: signed integer overflow: 2000000000 - -200000000
 
 The largest number stands at the front. 2000000000 minus -2000000000 would be 4000000000, and that does not fit into an `int`. On this computer, it became a negative number, so "smaller". In fact, a signed overflow is undefined behaviour, and nothing at all is guaranteed.
 
-Look at what the function told `qsort` in this run about the three pairs:
+Look at what the function answers on this computer for each of the three pairs (`qsort` does not always ask about all of them):
 
 | Question | Difference | Answer |
 |---|---|---|
