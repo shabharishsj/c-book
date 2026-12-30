@@ -1,8 +1,8 @@
 # Memory pools
 
-A small device beside a hospital bed counts drops. It has run for 200 days, and every second it fetches a bit of memory for a message and gives it back. On day 201, `malloc` says `NULL`. What should the device do now? Show a message "Out of memory, please restart"?
+A small device beside a hospital bed counts drops. It has run for 200 days, and every second it fetches a bit of memory for a message and gives it back. On day 201, `malloc` says `NULL`: there is still enough free memory, but it lies scattered in small pieces. What should the device do now? Show a message "Out of memory, please restart"?
 
-Nobody wants to answer this question at the bedside. So one builds the device in such a way that the question cannot come up. It has room for exactly 16 messages, from the first second on. Fetching one always takes equally long, no matter whether it is the first day or the thousandth. And nothing can become fragmented.
+Nobody wants to answer this question at the bedside. So one plans it differently. At most 16 messages can exist at the same time: this number was calculated beforehand, from what the device does. So it gets room for exactly 16 messages, from the first second on. Fetching one always takes equally long, no matter whether it is the first day or the thousandth. And nothing can become fragmented: all places have the same size, so every free one is right for every message.
 
 This is a **memory pool**. It is surprisingly small: ten lines are enough for the core.
 
@@ -162,7 +162,7 @@ int main(void)
 a's place comes next: yes
 ```
 
-Take your time for `pool_get` and `pool_put`. There is no loop any more. Fetching: take the first one from the list. Giving back: put it at the front of the list. You know both from [linked lists](08-08-hiding-the-details.md), as `push` and its counterpart.
+Read `pool_get` and `pool_put` slowly. There is no loop any more. Fetching: take the first one from the list. Giving back: put it at the front of the list. You know this from [linked lists](08-08-hiding-the-details.md): giving back is the function `list_push`, and fetching takes the first element off again.
 
 Three things from this part come together here:
 
@@ -180,7 +180,7 @@ slot 3 (next) | 1096 | NULL
 first | 1128 | 1064 -> slot 2 (next)
 ```
 
-The pool needs a label for each place in the form of `used`? No: whoever has fetched a place knows that it is in use. And the pool only knows the free ones. This is why it is the user's job not to give anything back twice.
+In the first version, each place had a member `used`. Here, there is none. The pool knows only the free places. It does not know which ones are in use, and so it cannot notice if somebody gives a place back twice. To avoid that is the job of whoever uses the pool.
 
 ::: mental-model Trays in the canteen
 At the entrance to the canteen, there is a stack of trays. Whoever comes in takes the top one. Whoever leaves puts theirs on top again. Nobody searches, and nobody cares *which* tray they get, because all are the same.
@@ -296,7 +296,9 @@ int main(void)
 Two new conditions appear here, because the pool does not know the type:
 
 - **Size:** a block must be large enough for a pointer. For blocks of 4 bytes, it does not work on a PC.
-- **Alignment:** the memory must begin at a suitable address, and the block size must be a multiple of the alignment. `sizeof` of a structure always fulfils this, as you know from [Struct layout](08-06-struct-layout.md).
+- **Alignment:** each block contains sometimes your data, and sometimes a pointer. So its address must be suitable for both. The memory must begin at such an address, and the block size must be a multiple of both alignments. For your own structure, `sizeof` always fulfils this, as you know from [Struct layout](08-06-struct-layout.md). For the pointer, `pool_init` checks it. (`alignof(type)` is the alignment of a type.) A structure of three `float`s, for example, has 12 bytes. This is no multiple of 8, so `pool_init` refuses it, and you would have to take blocks of 16 bytes.
+
+(The two casts in `pool_init`, first to `void *` and then to `struct free_block *`, only prevent a warning about alignment. We have checked it ourselves.)
 
 The memory comes from outside: a `static` array as here, or a large piece from `malloc`. So the pool itself does not need to know where it comes from.
 
@@ -304,7 +306,7 @@ Is this right according to the standard? With memory from `malloc`: yes, without
 
 ## Pool, malloc, or array? [Core]
 
-| | `malloc` | Pool | Fixed array, all places always in use |
+| | `malloc` | Pool | Normal array whose elements are all needed all the time |
 |---|---|---|---|
 | sizes | any | only one | only one |
 | time for fetching | varies | always the same, a few steps | nothing to fetch |
@@ -317,7 +319,7 @@ A pool is suitable if **many things of the same type come and go in any order**:
 
 And then there is a relative of it, the *arena* from [How a heap works](07-06-how-a-heap-works.md): any sizes, but giving back only everything at once.
 
-Is a pool faster? Here is a measurement. Ten million times fetching and giving back, in a mix of 1000 pieces. (To keep the program short, the pool has no `pool_init`. The first loop with `pool_put` does the same thing.)
+Is a pool faster? Here is a measurement. 1000 pieces are in use all the time. Ten million times, one of them is given back, and a new one is fetched. (`i * 7 % LIVE` chooses each time a different one, so that it is not simply one after the other. To keep the program short, the pool has no `pool_init`: the loop that calls `pool_put` for every slot puts all of them into the free list. And `pool_get` does not check for `NULL`, because here, there is always one free.)
 
 ```c file=race.c varying-output timeout=60
 #include <stdio.h>
@@ -399,11 +401,11 @@ malloc: 0.068 s
 pool:   0.048 s
 ```
 
-(Translated without optimisation. `i * 7` stays below the limit of `int` here.) On my computer, the pool is ahead, but `malloc` is by no means slow. Divide by ten million: both need only a few nanoseconds per step. (With `-O2`, the option with which the compiler makes programs faster, the lead of the pool grows to about seven times, because the compiler can see through its few lines completely.)
+(Compiled without optimising. `i * 7` stays below the limit of `int` here.) On my computer, the pool is ahead, but `malloc` is by no means slow. Divide by ten million: both need only a few nanoseconds per step. (With `-O2`, the option with which the compiler makes programs faster, the pool is about seven times as fast as `malloc`, because the compiler can put its few lines directly in the place of the calls.)
 
 The reason why `malloc` keeps up so well is a compliment for pools. The `malloc` of Linux keeps short lists of blocks of equal size that have just been given back, and serves you from them. So here, a pool competes against something like a pool! Only when such a list is empty does the longer search from [How a heap works](07-06-how-a-heap-works.md) begin.
 
-So do not take a pool mainly for its speed. Take it because it is *predictable*: it has no slow case. And on small chips, `malloc` is often a very simple one, which really searches each time.
+So do not take a pool mainly for its speed. Take it because it is *predictable*: it has no slow case. And the `malloc` for small chips is often much simpler, without such lists. It searches each time.
 
 ```flow alt="Are all blocks of the same size and is there a known maximum? If no, malloc. If yes: do they come and go in any order? Then a pool. Otherwise a fixed array."
 Do all blocks have the same size, and do you know the largest number of them? -no-> `malloc`
@@ -412,7 +414,7 @@ Do they come and go in any order? -no-> A fixed array
 ```
 
 ::: in-firmware The standard solution
-In firmware, pools are everywhere. All common small operating systems bring them along: they are called *memory pools*, *memory slabs* or *fixed blocks*. Network software for microcontrollers, such as lwIP, takes its packets from pools. The most important question there is not the program, but the number: how many blocks are enough? One measures the *lowest* number of free blocks during long tests (a low-water mark), and adds a reserve. And one decides beforehand what happens if none is left: throw away the new message, or the oldest one? "It will not happen" is not an answer.
+In firmware, pools are everywhere. All common small operating systems bring them along: they are called *memory pools*, *memory slabs* or *fixed blocks*. Network software for microcontrollers, such as lwIP, takes its packets from pools. The program is the easy part. The difficult question is: how many blocks are enough? One measures the *lowest* number of free blocks during long tests (a low-water mark), and adds a reserve. And one decides beforehand what happens if none is left: throw away the new message, or the oldest one? "It will not happen" is not an answer.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -488,9 +490,9 @@ second `put(a)` | 2, then 2, then 2, and so on for ever
 
 After the second `put(a)`, the `next` of place 2 leads to place 2 itself. So two users get the *same* memory, and overwrite each other's values.
 
-**Fixed:** give back only once, and set the pointer to `NULL` after that.
+**Fixed:** give back only once. (Setting the pointer to `NULL` afterwards helps only if `put` ignores `NULL`, as `pool_put` in `any-pool.c` does. The simple `put` here would follow it and crash. And a second copy of the pointer would still be there.)
 
-**How to avoid it:** `malloc` checks for this and stops the program. Your pool must do it itself. See "Finding mistakes" below.
+**How to avoid it:** the C library of Linux notices many cases of a double `free` and stops the program. Your pool must do it itself. See "Finding mistakes" below.
 :::
 
 ::: mistake Still reading after giving back
@@ -540,13 +542,13 @@ int main(void)
 
 Some shorter ones:
 
-- **Forgetting `pool_init`.** Then `first` is `NULL`, and the pool is "full" from the beginning.
-- **Expecting zeros.** A fetched block contains what the last user left, and at the beginning a `next`. If you need zeros, use `memset`, or assign a whole structure.
+- **Forgetting `pool_init`.** Then `first` is `NULL`, and the pool looks as if no block were free. (This state is called "empty" when one thinks of the free blocks, and "full" when one thinks of the places in use. It is the same thing.)
+- **Expecting zeros.** A fetched block contains what the last user left, and in its first eight bytes the old `next`. If you need zeros, use `memset`, or assign a whole structure.
 - **Giving a block back to the wrong pool.** At first, nothing happens. Later, one pool hands out memory of the other one.
 - **Not checking for `NULL`** because "it is always enough". Test it with a pool of the size 1.
 
 ::: wondering
-**May a pool grow?** Yes: if it is empty, it fetches a new large piece with `malloc` and cuts it up. Many programs on the PC do it this way. But then the maximum is open again.
+**May a pool grow?** Yes: if no block is free any more, it fetches a new large piece with `malloc` and cuts it up. Many programs on the PC do it this way. But then the maximum is open again.
 
 **Why is the block that was given back last handed out first?** It is the simplest way. And it is good for the [cache](07-08-virtual-memory-and-cache.md): this memory has just been used, so it is probably still there.
 
@@ -558,16 +560,16 @@ Some shorter ones:
 :::
 
 ::: bug-story Dead beef and bad coffee
-In 1994, Jeff Bonwick of the company Sun described a new memory allocator for the core of the operating system Solaris. He had noticed something: the kernel constantly fetches the same kinds of things, and often, filling them with their first values costs more time than fetching the memory. So he gave each kind a store of its own, with blocks of equal size. And parts that are always the same at the beginning are not deleted when a block is given back, and so need not be filled in again. In one frequent case, the time fell from 33 to 5.7 millionths of a second.
+In 1994, Jeff Bonwick of the company Sun described a new way to manage the memory in the kernel, the core, of the operating system Solaris. He had noticed something: a kernel constantly fetches the same kinds of things, and often, filling them with their first values costs more time than fetching the memory. So he gave each kind a store of its own, with blocks of equal size. And parts that are always the same at the beginning are not deleted when a block is given back, and so need not be filled in again. In one frequent case, the time fell from 33 to 5.7 millionths of a second.
 
-He called the pieces of memory "slabs". The name stuck, he writes, because it was more distinctive than "object" or "cache". The idea spread to many other systems, and Linux, too, has a slab allocator today.
+He called the large pieces of memory that are cut into such blocks "slabs". The name stuck, he writes, because it was more distinctive than "object" or "cache". The idea spread to many other systems, and Linux, too, has a slab allocator today.
 
-One detail makes programmers smile to this day. For finding mistakes, the allocator fills blocks that have been given back with the pattern `0xdeadbeef`, and freshly fetched ones with `0xbaddcafe`. Both are normal hexadecimal numbers. But if you see one of them in a debugger at three o'clock in the morning, then you know at once what has happened: somebody is using dead memory, or memory that nobody has filled yet.
+One detail makes programmers smile to this day. There is a special mode for finding mistakes, which is slower. In this mode, nothing is kept. Blocks that have been given back are filled with the pattern `0xdeadbeef`, and freshly fetched ones with `0xbaddcafe`. Both are normal hexadecimal numbers, but the digits a to f happen to form words: "dead beef" and "bad cafe". If you see one of them in a debugger at three o'clock in the morning, then you know at once what has happened: somebody is using dead memory, or memory that nobody has filled yet.
 :::
 
 ## Finding mistakes [Deeper]
 
-A pool can check itself. It costs a little, so one switches it on only while testing:
+A pool can check itself. That makes it slower, so one uses such a version only while testing. (How one switches between two versions with an option of the compiler comes in [Part 9](09-12-conditional-compilation.md).)
 
 ```c file=checked.c
 #include <assert.h>
@@ -656,11 +658,11 @@ all checks passed
 
 Three checks: does the block belong to this pool, is it already free, and has somebody written into it while it was free? (The first eight bytes are not checked, because the pool itself keeps its `next` there.) The pattern has a second advantage: if you see the value `a5a5a5a5` in the debugger, you know at once that somebody is using memory that has been given back.
 
-AddressSanitizer can also be taught to recognise pools: with `ASAN_POISON_MEMORY_REGION` from `sanitizer/asan_interface.h`, you mark a free block as forbidden. After that, every access to it is reported, just as with `free`. `ASAN_UNPOISON_MEMORY_REGION` allows it again. The pool itself needs this too, before it reads the `next`.
+AddressSanitizer can also be taught to recognise pools. The header `sanitizer/asan_interface.h` has two calls for this. At the end of `pool_put`, `ASAN_POISON_MEMORY_REGION(s, sizeof *s);` marks the block as forbidden. After that, every access to it is reported, just as after `free`. At the beginning of `pool_get`, `ASAN_UNPOISON_MEMORY_REGION(s, sizeof *s);` allows it again, because the pool itself has to read the `next` in it.
 
 ## Handles with a number [Deeper]
 
-Instead of an address, a pool can hand out a *number*: the index of the place. This is safer, because an index can be checked. And if each place also counts how many times it has been handed out, then the pool recognises old handles:
+Instead of an address, a pool can hand out a *number*: the index of the place. This is safer, because an index can be checked. And if each place also counts how many times it has been given back, its *generation*, then the pool recognises old handles. The handle contains the generation at the moment of fetching. If the place has been given back since then, the two numbers no longer match:
 
 ```c file=generation.c
 #include <stdbool.h>
@@ -741,9 +743,9 @@ Game engines work like this, because there, a rocket often still refers to a tar
 
 - Converting a pointer to a union into a pointer to one of its members, and back, is explicitly allowed in the standard.
 - Writing to `s->next` makes `next` the valid member of the union. The bytes of the message that lie under it are overwritten, and the rest has unspecified values.
-- With memory from `malloc`, each write access determines the type of the block anew (effective type). So a block may be a `struct free_block` at first and a `struct event` later. With a declared `unsigned char` array, this is not covered by the wording, but it is common and is supported by the usual compilers. If you want to be strict, use a union as in `pool.c`, or memory from `malloc`.
+- Memory from `malloc` has no type of its own. What you write into it decides which type it contains, and you may write something else later. So a block may be a `struct free_block` at first and a `struct event` after that. An array that was declared as `unsigned char` always remains an array of `unsigned char`, and strictly speaking, one must not store other types in it. It is common all the same, and the usual compilers support it. If you want to be strict, use a union as in `pool.c`, or memory from `malloc`.
 - Comparing two pointers with `<` in order to find out whether a block belongs to a pool is undefined if they do not point into the same array. `==` is always allowed. That is why `belongs_to_pool` compares for equality.
-- `alignas(max_align_t)` is enough for all normal types. For types with a stricter alignment, name it explicitly.
+- `alignas(max_align_t)` is enough for all normal types. If a type needs more, write its alignment there, for example `alignas(64)`.
 
 ## Exercises [Core]
 
@@ -1130,9 +1132,9 @@ With the wrong order in `put`, each place points to itself. Then the pool would 
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` with a waiting list for a doctor's practice. There are at most 5 patients. Each patient is an entry from a pool and hangs in a queue: whoever came first is called first. A line of the input is either
+Write a program `ex4.c` with a waiting list for a doctor's practice. There are at most 5 patients. Each patient is an entry from a pool. The entries of those who are waiting form a linked list, a *queue*: new ones are added at the end, and the next one is taken from the front. So whoever came first is called first. A line of the input is either
 
-- `+ Name` (one word, at most 15 letters): the patient comes. If the pool is empty: `full, sorry Name`.
+- `+ Name` (one word, at most 15 letters): the patient comes. If there is no free entry left: `full, sorry Name`.
 - `-`: the next one is called: `Name, please`. If nobody is waiting: `nobody waiting`.
 
 At the end of the input, print how many are still waiting. Do without `malloc`.
@@ -1155,7 +1157,7 @@ In the entry, you need `next` in both states: for the free list and for the queu
 :::
 
 ::: hint
-For the queue, remember two pointers: `head` (called next) and `tail` (came last). When appending: if `tail` is `NULL`, the new one is also the `head`. Read with `scanf(" %c", &what)`, and for `+` with `scanf("%15s", name)`.
+For the queue, remember two pointers: `head` leads to the patient who will be called first, and `tail` to the one who came last. When adding: if `tail` is `NULL`, nobody is waiting, and the new one is also the `head`. When taking the last patient away, set `tail` to `NULL` as well. Read with `scanf(" %c", &what)`, and for `+` with `scanf("%15s", name)`.
 :::
 
 ::: solution
@@ -1289,7 +1291,7 @@ Extend the pool for any size. If it is empty, it fetches a new *chunk* from `mal
 - `void pool_put(struct pool *p, void *block)`
 - `void pool_destroy(struct pool *p)`
 
-Fetch 250 blocks of 24 bytes, write a number into each, check them all, give all back, fetch 250 again, and print how many chunks there are. Valgrind should not find anything.
+Fetch 250 blocks of 24 bytes, write a number into each, check them all, give all back, fetch 250 again, and print after each round how many chunks there are. (For that, go through the list of chunks and count.) Valgrind should not find anything.
 
 ```
 3 chunks
@@ -1301,7 +1303,7 @@ A chunk is a structure with a flexible array: `struct chunk { struct chunk *next
 :::
 
 ::: hint
-Only add new blocks to the free list when it is empty. For the size of a chunk: `sizeof(struct chunk) + 100 * block_size`. Check for an overflow in `pool_init`.
+Only add new blocks to the free list when it is empty. For the size of a chunk: `sizeof(struct chunk) + 100 * block_size`. This multiplication can overflow, so refuse a block size that is too large in `pool_init`.
 :::
 
 ::: solution
@@ -1484,7 +1486,7 @@ why: A pool is good at one thing, and `malloc` is reasonable at everything.
 - With a union of `next` and content, this is clean: the address of the content is also that of the place.
 - A block must have room for a pointer and be aligned.
 - Pools do not check anything: giving back twice and using something after giving it back remain silent. Build in checks for testing.
-- Decide beforehand what happens if the pool is empty.
+- Decide beforehand what happens if no block is free any more.
 
 | To do this | Write this |
 |---|---|
@@ -1492,7 +1494,7 @@ why: A pool is good at one thing, and `malloc` is reasonable at everything.
 | fetch | `s = p->first; p->first = s->next;` |
 | give back | `s->next = p->first; p->first = s;` |
 | recognise "full" | `p->first == NULL` |
-| find old users | fill with a pattern when giving back |
+| find accesses after giving back | fill with a pattern when giving back |
 :::
 
 With this, you have all the tools of this part: structures, enums, unions, lists, handles and pools. In the wrap-up, the thermostat gets a thorough tidy-up. Its many loose variables become a few well-named types, and you will see how much easier it is to read after that.
