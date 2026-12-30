@@ -258,7 +258,7 @@ Before finishing a chapter, check its text against its lines here and update the
 06-15 | reviewed | wide characters
 06-15 | reviewed | uchar.h
 06-15 | reviewed | character conversion
-06-99 | todo | part project and mixed revision quiz
+06-99 | reviewed | part project and mixed revision quiz
 
 ## Part 7: Memory
 07-01 | todo | code, read-only data, data, BSS, heap and stack

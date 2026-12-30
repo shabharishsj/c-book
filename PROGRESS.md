@@ -1,9 +1,9 @@
 # Progress
 
 ## Next step
-**Finish 06-99** (Part 6 wrap-up): newbie review, browser check, Part 6 rows in the tables below. Then write 07-01.
+**Write 07-01** (How memory behaves).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
-06-99 is a word counter (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
+07-99 is a hex dump tool (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
 ## Approvals and feedback
 - 2026-12-30: "Keep performing your work until we hit the usage limit": several chapters in a row are
@@ -162,7 +162,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - Kit: only Edge was tried with pages opened from disk; Firefox, Safari and a screen reader
   were not. QEMU has not run a program yet (needed before Part 16).
 
-- Browser checks of Parts 1 to 5, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
+- Browser checks of Parts 1 to 6, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
   mode and phone width were fine in the built-in browser.
 - 06-14: line endings and encodings on Windows and the MSVC option /utf-8 are described, not run.
 - 01-08: Clang and MSVC are described, not run (not installed).
@@ -228,6 +228,20 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | string | a goods train with a red lamp on the last wagon | behind the last wagon, memory goes on | 05-05 |
 | copying with a limit | writing on a label for a jar | a program does not see that the name was cut off | 05-06 |
 | ring buffer | a round table with twelve plates | an array does not show which one is fresh | 05-99 |
+| pointer arithmetic | a person walking from house to house | a pointer can walk on into the fields | 06-03 |
+| array and pointer | houses, and a visiting card with an address | in speech, both are mixed up | 06-04 |
+| const | a museum visitor, and a restorer at one picture | others may still change the picture | 06-05 |
+| pointer to a pointer | a locker with a slip in it | nobody does it for a single thing | 06-06 |
+| declaration | a parcel, unpacked from the inside | real parcels are opened from the outside | 06-07 |
+| function pointer | a telephone number of a craftsman | a wrong address is carried out as if it were instructions | 06-08 |
+| void pointer | the cloakroom: a number, and nobody knows what is in the bag | bytes do not say what they mean | 06-09 |
+| string functions | workers without a foreman | they never come back to complain | 06-10 |
+| memmove | moving books on a shelf, beginning at the free end | memory keeps the old content | 06-11 |
+| snprintf | a strip of paper of a certain length | nobody notices a text that was cut off | 06-12 |
+| fgets | a secretary who takes the whole letter | the desk has a certain size | 06-13 |
+| UTF-8 | trains with a label on the engine | a text can be cut between engine and wagon | 06-14 |
+| wchar_t | boxes of equal size | on Windows, the boxes are too small | 06-15 |
+| table of words | a box of index cards | a program looks through all cards | 06-99 |
 | fixing the first error | following directions through a town; after one wrong turn all later steps look wrong | GCC tries to find its way back | 01-05 |
 | binary | light switches with 8, 4, 2, 1 painted above | memory loses its bits without power; bits do not say what they mean | 01-06 |
 | planning | a drawing before the house | code is easier to change than a house | 01-07, 01-99 |
@@ -286,6 +300,22 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 05-05 | string, null character, string literal, `const char *`, buffer, buffer overflow, [Deeper] joining literals, all escape sequences |
 | 05-06 | length and size, safe copy, compare, grid of words, `%7s`, [Deeper] timing attack, [Expert] `strncpy`, `strlcpy` |
 | 05-99 | ring buffer |
+| 06-01 | address, `&`, pointer, dereferencing, `*`, `%p`, `NULL`, wild pointer, dangling pointer |
+| 06-02 | pointer parameter, out parameter, [Deeper] XOR swap, [Expert] pass by reference |
+| 06-03 | pointer arithmetic, place behind the end, `ptrdiff_t`, `%td`, half-open range, merge |
+| 06-04 | decay in full, `extern int a[]`, `%.*s`, [Deeper] `static` in brackets |
+| 06-05 | pointer to const, const pointer, const correctness, `-Wcast-qual` |
+| 06-06 | pointer to pointer, "fetch, work, store", array of pointers, ragged, `argc`, `argv`, [Deeper] list with `NULL` at the end |
+| 06-07 | right-left rule, pointer to array, `typedef`, [Expert] variably modified types |
+| 06-08 | function pointer, callback, table of functions, handler, [Deeper] state machine with functions |
+| 06-09 | `void *`, bytes with `unsigned char *`, context of a callback, [Deeper] `uintptr_t`, [Expert] provenance |
+| 06-10 | `string.h`: `strlen strcmp strncmp strcpy strcat strchr strrchr strstr strncpy`, `ctype.h`, [Deeper] `strcspn strspn strpbrk` |
+| 06-11 | `memcpy memmove memset memcmp memchr`, overlap, [Deeper] `restrict` |
+| 06-12 | `snprintf`, `sscanf`, `%[^;]`, `strtok`, POSIX, `-std=gnu17`, [Expert] Annex K |
+| 06-13 | `fgets`, `stdin`, `strtol`, `errno`, `ERANGE`, `read_line`, `parse_int`, `read_int`, `strtod` |
+| 06-14 | Unicode, code point, encoding, UTF-8, continuation byte, `\r\n`, BOM, [Expert] UTF-16, UTF-32 |
+| 06-15 | `wchar_t`, `L""`, locale, `setlocale`, `mbstowcs`, `wcstombs`, `towupper`, [Deeper] `uchar.h` |
+| 06-99 | command-line tool, options, streaming |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -336,6 +366,20 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 05-05 | `'\0'` ends a string; one byte more | `==` compares texts | question |
 | 05-06 | copy with `size - 1`, always set the end mark | a comparison that gives 0 means "different" | true story |
 | 06-02 (pilot) | pass an address to let a function change your variable | swapping the pointers swaps the values | broken program |
+| 06-01 | `p = ...` moves the arrow, `*p = ...` changes the target | `int *p = &a` stores into `*p` | demo |
+| 06-03 | `p + 1` is the next element | it is one byte further | true story |
+| 06-04 | an array contains its elements, a pointer an address | "arrays are pointers" | broken program |
+| 06-05 | in front of the star: the target; behind it: the pointer | `const int *p` never changes | question |
+| 06-06 | to change a pointer of the caller, one star more | a grid is an `int **` | true story |
+| 06-07 | name, right, left, out | read from left to right | question |
+| 06-08 | without round brackets, a function is handed over | `sort(list, n, by_name())` | demo |
+| 06-09 | address without a type; size in bytes | the compiler remembers the type | question |
+| 06-10 | `strcmp(a, b) == 0`; `strlen` walks each time | `strncpy` is the safe `strcpy` | true story |
+| 06-11 | same array: `memmove`; number in bytes | `memset(a, 1, ...)` gives ones | broken program |
+| 06-12 | the result of `snprintf` is what would have been needed | `strtok` is harmless | demo |
+| 06-13 | first the line, then its content | `atoi` reports errors | question |
+| 06-14 | a `char` is a byte; bytes with `10` continue | `strlen` counts letters | question |
+| 06-15 | wide functions count elements | `wchar_t` is the same everywhere | true story |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -438,7 +482,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Note: fgets + strtol come after pointers. Only a first look at errno.
 - 06-14-unicode-and-utf-8 | Unicode and UTF-8 | reviewed
 - 06-15-wide-characters | Wide characters | reviewed
-- 06-99 Part 6 wrap-up - todo
+- 06-99 Part 6 wrap-up - reviewed
   - Project: word counter (stand-alone tool)
 
 ### Part 7: Memory

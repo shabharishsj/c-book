@@ -12,6 +12,8 @@ $ tr -cs A-Za-z '\n' < cat.txt | tr A-Z a-z | sort | uniq -c | sort -rn | head -
       2 dog
 ```
 
+`tr` puts each word on a line of its own, and makes capital letters small. `sort` brings equal words together. `uniq -c` counts neighbours that are equal, and the second `sort` puts the largest number first. `head` shows the first three lines. (Among words that occur equally often, the order here is not that of the alphabet. Your tool will do better.)
+
 Both of them were right, each in their own way. One showed how one builds a good tool, and the other one how one combines good tools. In this wrap-up, you build such a tool yourself: small, reliable, and suited to be combined with others.
 
 ::: goals
@@ -66,7 +68,7 @@ With options, it does more:
 - With `-t`, the most frequent word comes first. For equal numbers, the alphabet decides.
 - The lists look like this: the number, 5 places wide, a space, and the word.
 - At most 1000 different words are remembered, with at most 31 bytes each. If there are more words, the tool says so on `stderr`. Longer words are cut off.
-- For wrong options, it prints a short help text on `stderr` and returns 1.
+- The two options cannot be combined. For wrong options, it prints a short help text on `stderr` and returns 1.
 
 The number behind `-t` must be from 1 to 1000. What about `-t`, `-t x` and `-t 0`? They are wrong options.
 
@@ -98,11 +100,11 @@ Imagine the text being read aloud to you. In front of you stands a box with card
 
 ### Step by step
 
-1. **Only counting.** Lines, words and characters, without any table. Compare your lines and words with the tool `wc`, for example with `wc -lw < cat.txt`.
+1. **Only counting.** Lines, words and characters, without any table. Compare your lines and words with the tool `wc` ("word count"): `wc -lw < cat.txt` prints both numbers.
 2. **Collecting a word.** Print each finished word on a line of its own. Is the last word there, if the text ends without a new line?
-3. **The table.** `size_t find_word(...)` and `enter_word(...)`, with tests.
-4. **The list with `-a`.** First without sorting, and then with it.
-5. **The order as a function pointer.** `by_name` and `by_count`.
+3. **The table.** `size_t find_word(const char *word)` hands back the row of a word, or `used` if it is not there. `void enter_word(const char *word)` uses it. For testing, call `enter_word` a few times at the start of `main`, check the table with `assert`, and delete these lines later.
+4. **The list with `-a`.** `print_rows` prints the table. First without sorting, and then with it.
+5. **The order as a function pointer.** `print_rows` gets the rule as a parameter: `by_name` or `by_count`.
 6. **The options.** `parse_int` from [Safe input](06-13-safe-input.md) helps with the number.
 7. **The limits.** What happens with word number 1001, and with a word of 100 letters? Test it with `MAX_WORDS = 3`.
 
@@ -126,7 +128,7 @@ The type for the rule of sorting could be `typedef bool (*Before)(size_t a, size
 :::
 
 ::: hint
-If a word is too long: go on counting its characters, but do not store them any more. At the end, make sure that the last stored character is not cut in the middle, as in [Unicode and UTF-8](06-14-unicode-and-utf-8.md). If you store only 31 bytes, look at the byte that would be the next one.
+If a word is too long: go on counting its characters, but do not store them any more. At the end, make sure that the last stored character is not cut in the middle, as in [Unicode and UTF-8](06-14-unicode-and-utf-8.md). When the 32nd byte of a word arrives, it does not fit any more. Look at it at this moment, before you throw it away: is it a continuation? Then the stored part ends with half a character, and this half has to go, too.
 :::
 
 ::: solution
@@ -376,10 +378,10 @@ characters 70
 | safe input | `parse_int`, and `getchar` with an `int` |
 | UTF-8 | counting characters, and cutting without damage |
 
-And one more thing is visible: the decisions stand at the top, and do not know anything about reading and printing. As with the thermostat.
+And one more thing is visible: functions such as `belongs_to_word` and `by_count` only decide something. They stand at the top, and do not know anything about reading and printing. It is the same division as in the thermostat.
 
 ::: in-firmware Is a card box the right thing for a chip?
-The table takes 1000 x 32 bytes, plus 4000 for the numbers: 36 KB. On a PC, that is nothing. Many small chips have less memory than that *altogether*. There, one would ask first: do I need the words, or only their number? For counting alone, a few bytes are enough, no matter whether the text has one page or a million. Such programs, which look at each piece of data only once and then forget it, are called *streaming*. In firmware, it is the normal way to work.
+The table takes 1000 x 32 bytes, plus 4000 for the numbers, plus 8000 for the order: 44 KB. On a PC, that is nothing. Many small chips have less memory than that *altogether*. There, one would ask first: do I need the words, or only their number? For counting alone, a few bytes are enough, no matter whether the text has one page or a million. Such programs, which look at each piece of data only once and then forget it, are called *streaming*. In firmware, it is the normal way to work.
 :::
 
 ### Make it yours
@@ -615,4 +617,4 @@ why: Two separate channels, one for data and one for people.
 | limits that are reported | `overflow`, and a message on `stderr` |
 :::
 
-1000 words, 31 letters: your tool has fixed limits, because you must decide in advance how large the arrays are. A real program should be able to say *while it is running*: "I need more memory now." In Part 7, you get exactly that. And with it, the responsibility to give it back.
+1000 words, 31 bytes each: your tool has fixed limits, because you must decide in advance how large the arrays are. A real program should be able to say *while it is running*: "I need more memory now." In Part 7, you get exactly that. And with it, the responsibility to give it back.
