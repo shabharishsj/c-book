@@ -54,9 +54,9 @@ In this chapter, you do the work of the boss by hand, step by step, and look at 
 ## The whole way [Core]
 
 ```flow alt="main.c goes through the preprocessor to main.i, through the compiler to main.s, and through the assembler to main.o. square.c goes the same way to square.o. The linker makes the program out of both and the library. The loader puts it into memory, and it runs."
-main.c --> preprocessor --> main.i --> compiler --> main.s --> assembler --> main.o --> linker
-square.c --> the same three steps --> square.o --> linker
-C library --> linker --> squares --> loader --> running program
+`main.c`, your text -> The preprocessor makes `main.i` -> The compiler makes `main.s` -> The assembler makes `main.o` -> The linker puts everything together: the program `squares` -> The loader puts it into memory -> The program runs [good]
+`square.c`: the same three steps make `square.o` -> The linker puts everything together: the program `squares`
+The C library, ready-made -> The linker puts everything together: the program `squares`
 ```
 
 | Step | Option that stops after it | Result |

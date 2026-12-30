@@ -3,7 +3,7 @@
 #include <stdio.h>
 
 /* Copies as much as fits. to always has an end mark afterwards.
-   size is the size of the array to and must be above 0.
+   `to` is the target, and size is the size of this array in bytes. It must be above 0.
    Hands back false if something had to be cut off. */
 bool copy_text(char to[], size_t size, const char from[])
 {

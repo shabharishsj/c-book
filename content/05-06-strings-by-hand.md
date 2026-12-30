@@ -1,21 +1,23 @@
 # Strings by hand
 
-In the years after 2006, owners of the game console Wii could only start programs that the maker, Nintendo, had signed. The signature contained a long number, a kind of fingerprint of the program. The console worked out the fingerprint itself and compared the two. If they were not equal, the program did not start. That was mathematically safe.
+In the years after 2006, owners of the game console Wii could only start programs that the maker, Nintendo, allowed. With each program came a *signature*. It contained a long number, a kind of fingerprint of the program. The console worked out the fingerprint of the program itself, and compared the two numbers. If they were not equal, the program did not start.
 
-But then some hackers looked at *how* they were compared. The console used a function for strings. And a function for strings stops, as you know, at the first byte with the value 0. A fingerprint is not a text, though. It can contain any bytes, also a 0, and even right at the beginning. So this was the way in:
+The idea was good. If somebody changes one byte of a program, its fingerprint changes completely, and only Nintendo could make a signature for a certain fingerprint.
 
-1. The hackers already knew how to make a false signature whose number began with a 0.
+But some people wanted to run programs of their own on their Wii. They looked at *how* the two numbers were compared. The console used a function for strings. And a function for strings stops, as you know, at the first byte with the value 0. A fingerprint is not a text, though. It can contain any bytes, also a 0, and even right at the beginning. So this was the way in:
+
+1. They could not make a real signature. But they gave their program a false one that consisted only of zeros. When the console calculated the number from it, the result was 0 as well. So its first byte was a 0.
 2. They changed their own program a little, again and again, until its fingerprint began with a 0 as well. One of 256 fingerprints does, so that does not take long.
 3. The console compared the first bytes: 0 and 0. They were equal.
 4. A 0 means "the text ends here". So the function compared *nothing more*, and reported: equal.
 
 ```layers alt="The two fingerprints, byte by byte. Both begin with 0. All the bytes after it are different, but the function has already stopped."
-In the signature | 0 | 91 | 7 | 203 | ...
+From the signature | 0 | 0 | 0 | 0 | ...
 Of the program | 0 | 18 | 164 | 55 | ...
 Compared? | yes | no | no | no | no
 ```
 
-A lock that was mathematically safe stood open, because somebody had used a string function without thinking about what it does inside. So in this chapter, you write the most important ones yourself.
+So the console started their program. A lock that was well planned stood open, because somebody had used a string function without thinking about what it does inside. So in this chapter, you write the most important ones yourself.
 
 ::: goals
 - Write functions that measure, copy and compare strings
@@ -91,7 +93,7 @@ A good copy function gets the size of the target, never writes more, and reports
 #include <stdio.h>
 
 /* Copies as much as fits. to always has an end mark afterwards.
-   size is the size of the array to and must be above 0.
+   `to` is the target, and size is the size of this array in bytes. It must be above 0.
    Hands back false if something had to be cut off. */
 bool copy_text(char to[], size_t size, const char from[])
 {
@@ -126,7 +128,7 @@ int main(void)
 0 [Chris]
 ```
 
-Go through the three cases. "Peter" has 5 letters and fits exactly. "Christopher" is cut off after 5, and the end mark is in its place. The array is *always* a valid string afterwards. And with `false`, the caller finds out that something is missing. Whether that is bad, only the caller can decide: a name in a list may be cut off, but a file name may not.
+The last line of the function asks: is `from` at its end? Then everything has been copied, and the answer is `true`. Now go through the three cases. "Peter" has 5 letters and fits exactly. "Christopher" is cut off after 5, and the end mark is in its place. The array is *always* a valid string afterwards. And with `false`, the caller finds out that something is missing. Whether that is bad, only the caller can decide: a name in a list may be cut off, but a file name may not.
 
 `size - 1` leaves one place free for the end mark. This `- 1` is the most frequently forgotten one in the whole world of C.
 
@@ -178,7 +180,7 @@ int main(void)
 All tests passed.
 ```
 
-The loop runs for as long as both have the same letter and the text is not at its end. Then there are only two possibilities. Either it stopped at a difference, or both have arrived at the end mark together. The last line covers both: are the two characters equal *here*?
+The loop goes on as long as `a` is not at its end and both have the same letter. When it stops, there are only two possibilities. Either it stopped at a difference, or both have arrived at the end mark together. The `return` covers both: are the two characters equal *here*?
 
 Look at "cat" and "cats":
 
@@ -226,9 +228,11 @@ int main(void)
 1
 ```
 
-The last line may surprise you: "Zebra" comes *before* "ant". The numbers of the characters are compared, and in ASCII, all capital letters come before all small ones. (The casts matter only for characters outside of ASCII, such as parts of an é. In a `char`, they can be negative numbers. With the casts, they count as numbers above 127.)
+How does it work? `'a'` has the number 97 and `'b'` 98. For "apple" and "banana", the first letters are already different, and 97 - 98 is -1. That is below 0, so "apple" comes first. And if one word is the beginning of the other one? For "cats" and "cat", the first difference is the `s` and the end mark: 115 - 0 is above 0, so "cat" comes first. (Two `unsigned char`s become `int`s before the subtraction. So the result can be negative.)
 
-The library function `strcmp` works in the same way and gives the same three kinds of answers. It is a common trap: 0 means *equal*.
+The last line of the output may surprise you: "Zebra" comes *before* "ant". The numbers of the characters are compared, and in ASCII, all capital letters come before all small ones. (What are the casts for? Letters such as é are not in ASCII. They are stored in two bytes, and on a PC, these are negative numbers in a `char`. With the casts, they count as numbers above 127.)
+
+The library function `strcmp` works in the same way and gives the same three kinds of answers. Many people fall into this trap: 0 does not mean "no". It means *equal*.
 
 ```quiz
 Q: `compare_texts(a, b)` gives back 0. What does that mean?
@@ -276,7 +280,7 @@ row 2 | E | a | r | t | h | . | . | .
 row 3 | M | a | r | s | . | . | . | .
 ```
 
-A grid is right if the words come from the user or if they change. For fixed lists, there is another form that saves space: a list that contains only the *addresses* of the texts. You will meet it in [Part 6](06-06-pointers-to-pointers.md).
+A grid is a good choice if the words come from the user or if they change. For fixed lists, there is another form that saves space: a list that contains only the *addresses* of the texts. You will meet it in [Part 6](06-06-pointers-to-pointers.md).
 
 ## Reading a word safely [Core]
 
@@ -309,14 +313,14 @@ Hello, Christo!
 (There was more, starting with 'p'.)
 ```
 
-Always the size of the array minus 1. Unfortunately, you cannot write a variable or a constant there. The number must stand between the quotes, as in `"%7s"`, and you have to change it by hand together with the size.
+The number between `%` and `s` is always the size of the array minus 1. Unfortunately, you cannot use a variable or the name of a constant for it. It must be a plain number in the text, as in `"%7s"`. If you change the size of the array, you have to change it by hand as well.
 
-What did not fit stays in the queue, as you know from [Part 3](03-05-repeating-with-while.md). The next `scanf` would take "pher" as the next word. So throw away the rest of the line if something is left.
+What did not fit stays in the queue, as you know from [Part 3](03-05-repeating-with-while.md). The next `scanf` would take "pher" as the next word. If your program asks for one word per line, throw away the rest of the line, with the loop from Part 3: `while (c != '\n' && c != EOF) { c = getchar(); }`. If you *want* to read several words from one line, do not do that.
 
 A whole line with spaces in it, such as "Ada Lovelace", cannot be read with `%s`. For that, there is `fgets`, in [the chapter on safe input](06-13-safe-input.md).
 
 ::: in-firmware Commands over a wire
-Many devices have a serial connection for service. A technician types `led on` or `temp?`, and the device answers. The firmware collects the characters in a buffer until the end of the line comes, and then compares it with the commands that it knows. Exactly this needs a copy with a limit and a comparison, and both must survive a cat that walks over the keyboard.
+Many devices have a serial connection for service. A technician types `led on` or `temp?`, and the device answers. The firmware collects the characters in a buffer until the end of the line comes, and then compares it with the commands that it knows. For that, it needs a copy with a limit and a comparison. And whatever arrives, even a thousand random characters, the device must not crash.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -385,10 +389,10 @@ Some shorter ones:
 - **`if (compare_texts(a, b))` for "if they are equal".** It is true if they are *different*. Write `== 0`.
 - **`scanf("%8s", name)` with `char name[8]`.** One too many, because the end mark is not counted.
 - **Going backwards through an empty text.** With `size_t`, `length - 1` is then a gigantic number.
-- **`copy_text(name, sizeof name, name)` and similar.** Source and target must be two different arrays. Otherwise, a function may overwrite letters that it still has to read.
+- **Source and target in the same array.** `copy_text(name + 1, ...)` is a form that you will learn in Part 6: it moves a text by one place. But the function writes a letter to a place that it still has to read, and the whole text becomes one single letter. So source and target must be two different arrays.
 
 ::: wondering
-**Should I use these functions in my programs?** `copy_text`, yes! The library has nothing that does it so clearly. For measuring and comparing, take the ones from the library, `strlen` and `strcmp`. They need the line `#include <string.h>`, and [Part 6](06-10-string-functions.md) presents them. In the exercises here, use your own. They do the same, and they are much faster, because they look at many bytes at once.
+**Should I use these functions in my programs?** `copy_text`, yes! The library has nothing that does it so clearly. (For now, copy the function into each program that needs it. In [Part 9](09-07-header-files.md), you will put such functions into a file of their own.) For measuring and comparing, take the ones from the library, `strlen` and `strcmp`. They need the line `#include <string.h>`, and [Part 6](06-10-string-functions.md) presents them. The library's functions do the same as yours, but they are much faster, because they look at many bytes at once. In the exercises here, use your own all the same, for practice.
 
 **Why does `copy_text` not simply refuse if the text is too long?** That would also be a good design. It is only important that you decide, and write the decision into the comment.
 
@@ -417,7 +421,7 @@ It is elegant, and it saves one line. But it takes longer to read, and there is 
 
 `same_text` stops at the first difference. For normal texts, that is good. For passwords, it is a leak: if the first letter is right, the function takes a tiny bit longer than if it is wrong. Somebody who can measure this time often enough finds out the password letter by letter. This is called a *timing attack*.
 
-So for secrets, one compares *all* bytes in any case and collects the differences:
+So for secrets, one compares *all* bytes in any case and collects the differences. For that, two bit operators from [Part 4](04-12-bitwise-basics.md) are useful: `a ^ b` is 0 only if both bytes are equal, and `|=` can only add ones and never removes them. So if a single byte is different, `difference` is no longer 0 at the end:
 
 ```c file=constant-time.c
 #include <assert.h>
@@ -458,7 +462,7 @@ It gets the number of bytes and does not stop at a 0. So it would also have clos
 - `strcmp` compares the characters as `unsigned char`, as in our function. The standard promises only the *sign* of the result and not the value. So never write `== -1`.
 - `strcpy` and similar functions require that source and target do not overlap. Otherwise, the behaviour is undefined.
 - `strncpy` does not do what its name suggests. It fills the rest of the target with zeros, and if the source is too long, it sets *no* end mark. It was made for fields of a fixed width in the files of old Unix systems. For normal copying, it is the wrong tool.
-- `strlcpy`, a function similar to our `copy_text`, comes from OpenBSD. Since version 2.38, glibc has it as well, but it is not part of the C standard.
+- `strlcpy`, a function similar to our `copy_text`, comes from OpenBSD, a relative of Linux. Since version 2.38, *glibc* has it as well, the C library of Linux, but it is not part of the C standard.
 - In real libraries, `strlen` reads 16 or 32 bytes at once, also beyond the end mark. It may do that, because it is written for one particular processor, and it makes sure that it never touches memory that does not belong to the program. In your own C code, this would be undefined behaviour.
 
 ## Exercises [Core]
@@ -492,11 +496,11 @@ eoe
 Save it as `ex1.c`, and replace the second assignment by one or more others, so that the first line ends with `there`.
 
 ::: hint
-What stands behind the end mark that was put into "three"? It is still there. So `words[2][4]` still contains a letter.
+For the prediction: `words[2][2] = '\0'` cuts the text off after "th". But the letters behind it are still in the array. So `words[2][4]` still contains its letter.
 :::
 
 ::: hint
-"three" and "there" differ in two places, but both have 5 letters. So one assignment is not enough: add a second one.
+For the change: "three" and "there" differ in two places, but both have 5 letters. So one assignment is not enough: add a second one.
 :::
 
 ::: solution
@@ -743,10 +747,10 @@ Mia
 Tom
 ```
 
-Use a grid for the names, `compare_texts` for the order, and [the sorting method from the chapter on arrays and functions](05-03-arrays-and-functions.md). If somebody types a name that is too long, it does not matter if the rest is taken as the next name.
+Here, all names may stand on one line, so do not throw away the rest of a line. Use a grid with 10 rows and `WIDTH` columns for the names (`enum { MAX = 10, WIDTH = 16 };`), `compare_texts` for the order, and [the sorting method from the chapter on arrays and functions](05-03-arrays-and-functions.md). If somebody types a name that is too long, it does not matter if the rest is taken as the next name.
 
 ::: hint
-To exchange two names, you need a third array and three copies. Write a function for it: `void swap_rows(char list[][WIDTH], size_t a, size_t b)`.
+To exchange two names, you need a third array and three calls of `copy_text`. (A row such as `list[a]` is a normal string.) Write a function for it: `void swap_rows(char list[][WIDTH], size_t a, size_t b)`.
 :::
 
 ::: hint
@@ -887,10 +891,10 @@ why: String functions are for texts. For other bytes, hand over the number of by
 | To do this | Write this |
 |---|---|
 | length | `while (s[n] != '\0') { n++; }` |
-| copy safely | `copy_text(to, sizeof to, from)` |
+| copy safely (`to` is an array of this function, not a parameter) | `copy_text(to, sizeof to, from)` |
 | are they equal? | `same_text(a, b)`, or `strcmp(a, b) == 0` |
-| list of 10 words | `char list[10][16] = {""};` |
-| read a word | `char w[16]; scanf("%15s", w)` |
+| list of 10 words, all empty at first | `char list[10][16] = {""};` |
+| read a word | `char w[16] = ""; if (scanf("%15s", w) != 1) { ... }` |
 :::
 
 That completes Part 5. You can store many values, search through them, sort them and turn them into texts. In the wrap-up, the thermostat gets a memory: it will show you how the temperature has changed over the last hours.
