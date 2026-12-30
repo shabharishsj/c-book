@@ -528,9 +528,9 @@ Before finishing a chapter, check its text against its lines here and update the
 12-01 | reviewed | a debugging method
 12-01 | reviewed | making a bug small
 12-01 | reviewed | bisecting
-12-02 | todo | GDB in depth
-12-02 | todo | watchpoints
-12-02 | todo | conditional breakpoints
+12-02 | reviewed | GDB in depth
+12-02 | reviewed | watchpoints
+12-02 | reviewed | conditional breakpoints
 12-03 | todo | backtraces
 12-03 | todo | core dumps
 12-03 | todo | strace

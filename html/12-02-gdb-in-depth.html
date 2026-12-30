@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GDB in depth - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="12-02" data-slug="12-02-gdb-in-depth">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 12: Debugging, testing and analysis <i>/</i> <b>GDB in depth</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 12-02</p>
+<h1>GDB in depth</h1>
+<p>A small shop sells screws and locks. At the end of the day, the program says that there are <em>minus four</em> locks on the shelf:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">stock.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> ITEMS <span class="t-num">5</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> item {
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> name[<span class="t-num">8</span>];
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> pieces;
+</span><span class="ln" data-n="9">    <span class="t-key">double</span> price;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">struct</span> item shelf[ITEMS] = {
+</span><span class="ln" data-n="13">    {<span class="t-str">&quot;screw&quot;</span>, <span class="t-num">500</span>, <span class="t-num">0.05</span>}, {<span class="t-str">&quot;nut&quot;</span>, <span class="t-num">300</span>, <span class="t-num">0.04</span>}, {<span class="t-str">&quot;bolt&quot;</span>, <span class="t-num">120</span>, <span class="t-num">0.30</span>},
+</span><span class="ln" data-n="14">    {<span class="t-str">&quot;hinge&quot;</span>, <span class="t-num">40</span>, <span class="t-num">1.99</span>}, {<span class="t-str">&quot;lock&quot;</span>, <span class="t-num">12</span>, <span class="t-num">14.5</span>}
+</span><span class="ln" data-n="15">};
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">struct</span> item *<span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; ITEMS; i++) {
+</span><span class="ln" data-n="20">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(shelf[i].name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="21">            <span class="t-key">return</span> &amp;shelf[i];
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">take</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">struct</span> item *item = <span class="t-fn">find</span>(name);
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (item != NULL) {
+</span><span class="ln" data-n="32">        item-&gt;pieces -= count;
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-key">const</span> <span class="t-key">char</span> *orders[] = {<span class="t-str">&quot;nut&quot;</span>, <span class="t-str">&quot;bolt&quot;</span>, <span class="t-str">&quot;screw&quot;</span>, <span class="t-str">&quot;lock&quot;</span>, <span class="t-str">&quot;nut&quot;</span>, <span class="t-str">&quot;lock&quot;</span>, <span class="t-str">&quot;bolt&quot;</span>};
+</span><span class="ln" data-n="39">    <span class="t-key">const</span> <span class="t-key">int</span> counts[] = {<span class="t-num">100</span>, <span class="t-num">20</span>, <span class="t-num">250</span>, <span class="t-num">7</span>, <span class="t-num">50</span>, <span class="t-num">9</span>, <span class="t-num">30</span>};
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">7</span>; i++) {
+</span><span class="ln" data-n="42">        <span class="t-fn">take</span>(orders[i], counts[i]);
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-fn">printf</span>(<span class="t-str">&quot;lock: %d pieces\n&quot;</span>, <span class="t-fn">find</span>(<span class="t-str">&quot;lock&quot;</span>)-&gt;pieces);
+</span><span class="ln" data-n="45">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="46">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic stock.c -o stock</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic stock.c -o stock">Copy</button></div><div class="cmd"><code>./stock</code><button type="button" class="copy" data-copy="./stock">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>lock: -4 pieces</samp></pre></figure></div></div></div>
+<p>Which of the orders was it? With seven orders, one finds it by reading. Imagine that there are seventy thousand. You could step through the program with <code class="whole">next</code>, and press Enter seventy thousand times. Or you give the debugger a job: &quot;Let it run. Stop at the moment when the number of locks becomes negative. Then show me who it was.&quot;</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g stock.c -o stock</kbd>
+<kbd>$ gdb -q -batch -ex &#x27;break main&#x27; -ex run -ex &#x27;watch shelf[4].pieces if shelf[4].pieces &lt; 0&#x27; -ex continue -ex backtrace -ex &#x27;frame 1&#x27; -ex &#x27;print i&#x27; ./stock 2&gt;&amp;1 | tail -n 13</kbd>
+Hardware watchpoint 2: shelf[4].pieces
+
+Hardware watchpoint 2: shelf[4].pieces
+
+Old value = 5
+New value = -4
+take (name=0x555555556013 &quot;lock&quot;, count=9) at stock.c:34
+34	}
+#0  take (name=0x555555556013 &quot;lock&quot;, count=9) at stock.c:34
+#1  0x0000555555555301 in main () at stock.c:42
+#1  0x0000555555555301 in main () at stock.c:42
+42	        take(orders[i], counts[i]);
+$1 = 5</samp></pre></figure>
+<p>There is the answer. The number of locks went from 5 to -4 in the function <code class="whole">take</code>, which was called with <code class="whole">count=9</code>. The caller is <code class="whole">main</code>, and its variable <code class="whole">i</code> has the value 5 there (<code class="whole">$1 = 5</code>). So it was the sixth order: 9 locks, and only 5 were left. The function <code class="whole">take</code> does not check whether there are enough.</p>
+<p>The most important word in this command was <code class="whole">watch</code>. You will get to know all the others in this chapter, too.</p>
+<p>You know the basic commands from <a href="05-01-find-your-crash.html">Find your crash</a>: <code class="whole">run</code>, <code class="whole">break</code>, <code class="whole">next</code>, <code class="whole">step</code>, <code class="whole">continue</code>, <code class="whole">print</code>, <code class="whole">backtrace</code>. With them, you follow the program. In this chapter, you learn to let the program come to <em>you</em>: it stops only when something interesting happens. Which command is the right one depends on what you know already:</p>
+
+<figure class="diagram flow" role="img" aria-label="Does the program hang? Yes: Ctrl+C and backtrace. No: do you know which variable is wrong? Yes: watch. No: do you know in which function it happens? Yes: break with a condition. No: halve the program with breakpoints."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node ask"><span>Does the program hang?</span></span></div><div class="at" style="grid-area:1/3/2/4"><span class="node still"><span>Ctrl+C, then <code class="whole">backtrace</code></span></span></div><div class="right" style="grid-area:1/2/2/3"><b>yes</b></div><div class="down" style="grid-area:2/1/3/2"><b>no</b></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Do you know <em>which variable</em> is wrong?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node still"><span><code class="whole">watch</code> it</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>yes</b></div><div class="down" style="grid-area:4/1/5/2"><b>no</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Do you know <em>in which function</em> it happens?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node still"><span><code class="whole">break</code> there, with a condition</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>yes</b></div><div class="down" style="grid-area:6/1/7/2"><b>no</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node still"><span>Halve the program, with a breakpoint in the middle</span></span></div></div></div></figure>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Look at any piece of data: structures, arrays, memory</li>
+<li>Stop only when a condition holds, or after a certain number of times</li>
+<li>Let GDB watch a variable, and find out who changes it</li>
+<li>Move through the calls, and try out a repair without translating again</li>
+<li>Let GDB write a log, without changing the program</li>
+</ul>
+</section>
+
+<h2 id="how-to-read-this-chapter">How to read this chapter</h2>
+<p>Normally, you start GDB, and type one command after the other: <code class="whole">gdb ./stock</code>. In a book, this looks confusing. So the examples here hand over all commands at once: <code class="whole">-ex 'command'</code> for each one, and <code class="whole">-batch</code> for &quot;end when you are finished&quot;. You can type the same commands by hand, at the prompt <code class="whole">(gdb)</code>, without <code class="whole">-ex</code> and without the quotes. Do that. Reading about a debugger is like reading about swimming.</p>
+<p>(<code class="whole">-q</code> means &quot;quiet&quot;, without the greeting. At the start, GDB prints some lines about threads and libraries. In the examples, <code class="whole">tail</code>, <code class="whole">grep</code> and <code class="whole">cut</code> leave out what is not needed. And your addresses will be different.)</p>
+<p>Three things make life at the prompt easier:</p>
+<ul>
+<li><strong>Enter alone</strong> repeats the last command. So for ten steps, type <code class="whole">next</code> once, and then press Enter nine times.</li>
+<li><strong>Short forms</strong> are enough, as long as they are clear: <code class="whole">b</code> for <code class="whole">break</code>, <code class="whole">r</code> for <code class="whole">run</code>, <code class="whole">c</code> for <code class="whole">continue</code>, <code class="whole">n</code>, <code class="whole">s</code>, <code class="whole">p</code> for <code class="whole">print</code>, <code class="whole">bt</code> for <code class="whole">backtrace</code>.</li>
+<li><strong>The Tab key</strong> completes names of functions and variables. And <code class="whole">help watch</code> explains a command.</li>
+</ul>
+<p>With <strong>Ctrl+X, then A</strong>, GDB divides the window. At the top, you see your source text with the present line, and below, you type. The same keys switch it off again. (VS Code shows the same with the mouse. In the background, GDB does the work there, too.)</p>
+
+<h2 id="look-at-everything">Look at everything</h2>
+<p><code class="whole">print</code> can do much more than show a number. We stop at the first call of <code class="whole">take</code>:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g stock.c -o stock</kbd>
+<kbd>$ gdb -q -batch -ex &#x27;break take&#x27; -ex run -ex &#x27;print name&#x27; -ex &#x27;print shelf[1]&#x27; -ex &#x27;print shelf[1].pieces * 2&#x27; -ex &#x27;print sizeof shelf&#x27; ./stock 2&gt;&amp;1 | grep &#x27;^\$&#x27;</kbd>
+$1 = 0x555555556004 &quot;nut&quot;
+$2 = {name = &quot;nut\000\000\000\000&quot;, pieces = 300, price = 0.040000000000000001}
+$3 = 600
+$4 = 120</samp></pre></figure>
+<ul>
+<li>A whole <strong>structure</strong> at once, with the names of its members. For a long one, <code class="whole">set print pretty on</code> puts each member on a line of its own.</li>
+<li>Any <strong>expression</strong> of C. GDB calculates with the present values.</li>
+<li><code class="whole">$1</code>, <code class="whole">$2</code> are the numbers of the results. You can use them later: <code class="whole">print $2.pieces</code>.</li>
+</ul>
+<p>(0.04 is shown as 0.040000000000000001. This is not a mistake of GDB. You know from <a href="04-13-how-floating-point-works.html">How floating point works</a> that 0.04 has no exact form. GDB prints more digits than <code class="whole">printf</code>.)</p>
+<p><code class="whole">print counts</code> would show the whole array here, because GDB knows how long it is. But in a function that has got the array as a parameter, there is only a <em>pointer</em>. Then <code class="whole">print *p</code> shows one single element. With <strong><code class="whole">@</code></strong>, you say how many you want: &quot;from here on, so many&quot;. It also works for a part of an array:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g stock.c -o stock</kbd>
+<kbd>$ gdb -q -batch -ex &#x27;break 42&#x27; -ex run -ex &#x27;print *counts@3&#x27; -ex &#x27;print *shelf@2&#x27; -ex &#x27;info locals&#x27; ./stock 2&gt;&amp;1 | tail -n 6 | cut -c 1-150</kbd>
+42	        take(orders[i], counts[i]);
+$1 = {100, 20, 250}
+$2 = {{name = &quot;screw\000\000&quot;, pieces = 500, price = 0.050000000000000003}, {name = &quot;nut\000\000\000\000&quot;, pieces = 300, price = 0.040000000000000001}
+i = 0
+orders = {0x555555556004 &quot;nut&quot;, 0x555555556008 &quot;bolt&quot;, 0x55555555600d &quot;screw&quot;, 0x555555556013 &quot;lock&quot;, 0x555555556004 &quot;nut&quot;, 0x555555556013 &quot;lock&quot;, 0x5
+counts = {100, 20, 250, 7, 50, 9, 30}</samp></pre></figure>
+<ul>
+<li><code class="whole">*counts@3</code> means: beginning with the element <code class="whole">*counts</code> (so <code class="whole">counts[0]</code>), three elements.</li>
+<li><strong><code class="whole">info locals</code></strong> shows all local variables of this function at once. <strong><code class="whole">info args</code></strong> does the same for the parameters.</li>
+</ul>
+<p>A letter behind a slash chooses the form:</p>
+<table>
+<thead>
+<tr>
+  <th>Command</th>
+  <th>Shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">print/x n</code></td>
+  <td>hexadecimal</td>
+</tr>
+<tr>
+  <td><code class="whole">print/t n</code></td>
+  <td>binary (&quot;t&quot; for <em>two</em>)</td>
+</tr>
+<tr>
+  <td><code class="whole">print/d c</code></td>
+  <td>as a decimal number, also for a <code class="whole">char</code></td>
+</tr>
+<tr>
+  <td><code class="whole">print/c n</code></td>
+  <td>as a character</td>
+</tr>
+<tr>
+  <td><code class="whole">ptype item</code></td>
+  <td>the type, with all members</td>
+</tr>
+<tr>
+  <td><code class="whole">x/8xb name</code></td>
+  <td>the memory itself: 8 units, in hex, as <strong>b</strong>ytes</td>
+</tr>
+<tr>
+  <td><code class="whole">x/s name</code></td>
+  <td>the memory as a string</td>
+</tr>
+</tbody>
+</table>
+<p><strong><code class="whole">x</code></strong> (&quot;examine&quot;) is for looking at raw memory, as in a hex dump. After the slash stand a number, the form, and the size: <code class="whole">b</code> for 1 byte, <code class="whole">h</code> for 2, <code class="whole">w</code> for 4, and <code class="whole">g</code> for 8. What you leave out, GDB chooses by itself.</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g stock.c -o stock</kbd>
+<kbd>$ gdb -q -batch -ex &#x27;break take&#x27; -ex run -ex &#x27;print/x count&#x27; -ex &#x27;print/t count&#x27; -ex &#x27;x/8xb name&#x27; -ex &#x27;x/s name&#x27; ./stock 2&gt;&amp;1 | tail -n 4</kbd>
+$1 = 0x64
+$2 = 1100100
+0x555555556004:	0x6e	0x75	0x74	0x00	0x62	0x6f	0x6c	0x74
+0x555555556004:	&quot;nut&quot;</samp></pre></figure>
+<p>In the third line, there are the three letters of <code class="whole">nut</code>, 0x6e, 0x75 and 0x74, then the end mark 0x00. And behind it, the next string already begins. The compiler has put all these strings directly one after the other.</p>
+
+<h2 id="stop-only-when-it-matters">Stop only when it matters</h2>
+<p>A breakpoint in a function that is called a million times is of little use. So give it a <strong>condition</strong>. Behind <code class="whole">if</code> stands any expression of C:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g stock.c -o stock</kbd>
+<kbd>$ gdb -q -batch -ex &#x27;break take if count &gt; 200&#x27; -ex run -ex backtrace ./stock 2&gt;&amp;1 | tail -n 3</kbd>
+29	    struct item *item = find(name);
+#0  take (name=0x55555555600d &quot;screw&quot;, count=250) at stock.c:29
+#1  0x0000555555555301 in main () at stock.c:42</samp></pre></figure>
+<p>GDB stops at every call, checks the condition, and goes on by itself if it does not hold. You only see the one that you want. (Each check takes a little time. With millions of calls, this becomes slow. Then put the question into the program itself for a moment, for example <code>if (count &gt; 200) { printf(&quot;here\n&quot;); }</code>, and set an ordinary breakpoint at this <code class="whole">printf</code>.)</p>
+<p>For strings, use a function that GDB knows by itself: <code>break take if $_streq(name, &quot;lock&quot;)</code>.</p>
+<p>More ways to choose the right moment:</p>
+<table>
+<thead>
+<tr>
+  <th>Command</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">break 32</code></td>
+  <td>line 32 of the present file</td>
+</tr>
+<tr>
+  <td><code class="whole">break list.c:120</code></td>
+  <td>in another file</td>
+</tr>
+<tr>
+  <td><code class="whole">tbreak main</code></td>
+  <td>stop only <em>once</em> (&quot;temporary&quot;)</td>
+</tr>
+<tr>
+  <td><code class="whole">ignore 1 99</code></td>
+  <td>pass over breakpoint 1 the next 99 times</td>
+</tr>
+<tr>
+  <td><code class="whole">condition 1 count &lt; 0</code></td>
+  <td>give breakpoint 1 a (new) condition</td>
+</tr>
+<tr>
+  <td><code class="whole">info breakpoints</code></td>
+  <td>list all of them, with the number of hits</td>
+</tr>
+<tr>
+  <td><code class="whole">disable 1</code>, <code class="whole">enable 1</code>, <code class="whole">delete 1</code></td>
+  <td>switch off, on, remove</td>
+</tr>
+</tbody>
+</table>
+<p><code class="whole">info breakpoints</code> helps with a trick. Suppose that the program crashes in a loop, but nobody knows in which round. Set a breakpoint in the loop, and <code class="whole">ignore 1 1000000</code>. Let it crash, and look at <code class="whole">info breakpoints</code>: &quot;already hit 4711 times&quot;. Then <code class="whole">ignore 1 4710</code> and <code class="whole">run</code> again. Now the program stops at the last round before the crash.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A function <code class="whole">store(int index)</code> is called 10,000 times. For one call, <code class="whole">index</code> is negative. How do you find out who makes this call?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">break store</code>, and then <code class="whole">continue</code> until it is negative</span><span class="fb" hidden>This works, but you would press Enter up to 10,000 times.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span><code class="whole">break store if index &lt; 0</code>, <code class="whole">run</code>, <code class="whole">backtrace</code></span><span class="fb" hidden>Yes. GDB waits for the right call, and <code class="whole">backtrace</code> names the caller.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">print index</code> in front of <code class="whole">run</code></span><span class="fb" hidden>Before the start, the parameter does not exist.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Say <em>when</em> you want to stop, and not only where.</p></details></fieldset>
+
+<h2 id="who-has-changed-this">Who has changed this?</h2>
+<p>A breakpoint watches a place in the <em>code</em>. Sometimes you know the opposite: which <em>variable</em> is wrong, but not which of 200 lines does it. For that, there is the <strong>watchpoint</strong>. It stops wherever in the program the value changes. (A local variable exists only while its function is running. So one first stops in this function with <code class="whole">break</code>, and then says <code class="whole">watch</code>. For a global variable, <code class="whole">break main</code> is a good habit.)</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g stock.c -o stock</kbd>
+<kbd>$ gdb -q -batch -ex &#x27;break main&#x27; -ex run -ex &#x27;watch shelf[4].pieces&#x27; -ex continue -ex continue ./stock 2&gt;&amp;1 | tail -n 13</kbd>
+Hardware watchpoint 2: shelf[4].pieces
+
+Old value = 12
+New value = 5
+take (name=0x555555556013 &quot;lock&quot;, count=7) at stock.c:34
+34	}
+
+Hardware watchpoint 2: shelf[4].pieces
+
+Old value = 5
+New value = -4
+take (name=0x555555556013 &quot;lock&quot;, count=9) at stock.c:34
+34	}</samp></pre></figure>
+<p>Each time, GDB shows the old and the new value, and the line that would come <em>next</em>. The change itself was in the line that was carried out before it, here line 32. A watchpoint can have a condition, too. This is what we did at the beginning of the chapter.</p>
+<table>
+<thead>
+<tr>
+  <th>Command</th>
+  <th>Stops when somebody</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">watch x</code></td>
+  <td><em>changes</em> <code class="whole">x</code></td>
+</tr>
+<tr>
+  <td><code class="whole">rwatch x</code></td>
+  <td><em>reads</em> <code class="whole">x</code></td>
+</tr>
+<tr>
+  <td><code class="whole">awatch x</code></td>
+  <td>reads or changes it</td>
+</tr>
+<tr>
+  <td><code class="whole">watch -l *p</code></td>
+  <td>changes the memory to which <code class="whole">p</code> points <em>now</em></td>
+</tr>
+</tbody>
+</table>
+<p>The last one is the most useful one for pointers. <code class="whole">watch p-&gt;count</code> also depends on <code class="whole">p</code>. If <code class="whole">p</code> later points somewhere else, or the function ends, this expression means something different, and the watchpoint is of no use any more. With <code class="whole">-l</code> (&quot;location&quot;), GDB works out the <em>address</em> once, and keeps watching this place, whatever happens to <code class="whole">p</code>.</p>
+<p>This is the best tool for a certain kind of nightmare: a variable changes its value, although <em>no line in the program assigns anything to it</em>. Then somebody is writing beyond the end of an array next to it, or through an old pointer. The watchpoint does not care by what <em>name</em> the memory is changed.</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">trample.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> box {
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> slots[<span class="t-num">4</span>];
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> limit;
+</span><span class="ln" data-n="6">};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">fill</span>(<span class="t-key">int</span> *slots, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt;= count; i++) {
+</span><span class="ln" data-n="11">        slots[i] = i * <span class="t-num">10</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">struct</span> box b = {{<span class="t-num">0</span>}, <span class="t-num">100</span>};
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-fn">fill</span>(b.slots, <span class="t-num">4</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;limit %d\n&quot;</span>, b.limit);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic trample.c -o trample</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic trample.c -o trample">Copy</button></div><div class="cmd"><code>./trample</code><button type="button" class="copy" data-copy="./trample">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>limit 40</samp></pre></figure></div></div></div>
+<p>The limit was 100, and now it is 40. Nowhere does it say <code class="whole">limit = 40</code>. (The behaviour is undefined. Here, the value was written into the member that lies behind the array.) The variable <code class="whole">b</code> belongs to <code class="whole">main</code>. So we stop in <code class="whole">fill</code>, go up to <code class="whole">main</code> with <code class="whole">up</code>, and set the watchpoint there:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g trample.c -o trample</kbd>
+<kbd>$ gdb -q -batch -ex &#x27;break fill&#x27; -ex run -ex &#x27;up&#x27; -ex &#x27;watch -l b.limit&#x27; -ex continue -ex &#x27;print i&#x27; ./trample 2&gt;&amp;1 | tail -n 6</kbd>
+
+Old value = 100
+New value = 40
+fill (slots=0x7fffffffe510, count=4) at trample.c:10
+10	    for (int i = 0; i &lt;= count; i++) {
+$1 = 4</samp></pre></figure>
+<p>It was <code class="whole">fill</code>, with <code class="whole">i = 4</code>. An array with 4 places has no place number 4.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">Why only four?</span></p><p>GDB says &quot;<em>Hardware</em> watchpoint&quot;. It does not compare the value after each line. That would be a hundred times slower. The processor does it: it has special registers for this, into which GDB writes the address. If the program then touches this address, the processor stops by itself. So a watchpoint costs no time at all.</p>
+<p>On PC processors, there are exactly four such registers, DR0 to DR3, each one for at most 8 bytes. They have been there since the 80386 from 1985. If you want to watch a fifth variable, GDB refuses. If one thing alone is too large for the registers, such as a whole array, GDB carries out the program step by step and compares after each one. This is the slow method. Small chips have such registers, too, often two or four of them.</p>
+</section>
+
+<h2 id="move-through-the-calls">Move through the calls</h2>
+<p>When the program stands still, a pile of calls is open, as you know from <a href="07-05-the-stack-up-close.html">The stack up close</a>. You can look into each of these functions:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g stock.c -o stock</kbd>
+<kbd>$ gdb -q -batch -ex &#x27;break take if count == 9&#x27; -ex run -ex &#x27;info args&#x27; -ex up -ex &#x27;print i&#x27; -ex &#x27;print orders[i]&#x27; -ex down -ex finish ./stock 2&gt;&amp;1 | tail -n 9</kbd>
+count = 9
+#1  0x0000555555555301 in main () at stock.c:42
+42	        take(orders[i], counts[i]);
+$1 = 5
+$2 = 0x555555556013 &quot;lock&quot;
+#0  take (name=0x555555556013 &quot;lock&quot;, count=9) at stock.c:29
+29	    struct item *item = find(name);
+main () at stock.c:41
+41	    for (int i = 0; i &lt; 7; i++) {</samp></pre></figure>
+<ul>
+<li><strong><code class="whole">up</code></strong> goes to the caller, and <strong><code class="whole">down</code></strong> goes back. With <code class="whole">frame 2</code>, you jump directly to number 2 of the <code class="whole">backtrace</code>. The program does not move at all while you do this. Only your view changes.</li>
+<li><strong><code class="whole">finish</code></strong> lets the present function run to its end, and stops in the caller, directly behind the call. (That is why it shows line 41, the head of the loop, which comes next.) If the function hands back a value, GDB prints it.</li>
+<li><strong><code class="whole">until 40</code></strong> runs on to line 40. Use it to get out of a loop.</li>
+<li><strong><code class="whole">advance find</code></strong> runs on until the function <code class="whole">find</code> is reached.</li>
+</ul>
+
+<h3 id="try-out-a-repair">Try out a repair</h3>
+<p>You believe that you know the mistake. Before you change the source text and translate it again, try it out. GDB can change variables, and call functions:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g stock.c -o stock</kbd>
+<kbd>$ gdb -q -batch -ex &#x27;break take if count == 9&#x27; -ex run -ex &#x27;print find(&quot;lock&quot;)-&gt;pieces&#x27; -ex &#x27;set var count = 0&#x27; -ex continue ./stock 2&gt;&amp;1 | tail -n 3</kbd>
+$1 = 5
+lock: 5 pieces
+[Inferior 1 (process 840) exited normally]</samp></pre></figure>
+<ul>
+<li><code>print find(&quot;lock&quot;)-&gt;pieces</code> <em>calls</em> the function <code class="whole">find</code>, while the program stands still. Careful: if a function changes something, it really does that.</li>
+<li><strong><code class="whole">set var count = 0</code></strong> changes the variable. Then the program goes on with this value. It is as if nobody had ordered locks the second time, so 5 are left. Now you know: if <code class="whole">take</code> refused such an order, the result would be right. The real repair, a check in <code class="whole">take</code>, belongs in the source text.</li>
+</ul>
+<p>You can also go on somewhere else: <code class="whole">return</code> leaves the present function at once, without doing the rest of it. <code class="whole">return -1</code> also chooses the value that is handed back.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The stage with frozen actors</span></p><p>In <a href="05-01-find-your-crash.html">Find your crash</a>, the debugger was a film with a pause button. By now, it is more. Imagine a theatre in which you can call &quot;stop&quot;. All actors freeze. You walk between them, look into their pockets, and read the letters in their hands. You may even exchange a letter. Then you call &quot;go on&quot;, and the play continues with the new letter.</p>
+<p>And you can hire a guard: &quot;Stand beside this vase. As soon as somebody touches it, call stop.&quot; This is a watchpoint.</p>
+<p><strong>Where this breaks down:</strong> in the real world, time goes on. If the frozen program was talking to another computer, the other side does not wait. It hangs up. And a motor that was running goes on running.</p>
+</section>
+
+<h2 id="let-gdb-write-the-log">Let GDB write the log</h2>
+<p>You want to see all calls, but not stop. In the program, you would write a <code class="whole">printf</code>, translate it again, and take it out again afterwards. GDB can do it for you, without changing the program:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g stock.c -o stock</kbd>
+<kbd>$ gdb -q -batch -ex &#x27;dprintf take,&quot;take %s %d\n&quot;, name, count&#x27; -ex run ./stock 2&gt;&amp;1 | grep &#x27;^take&#x27;</kbd>
+take nut 100
+take bolt 20
+take screw 250
+take lock 7
+take nut 50
+take lock 9
+take bolt 30</samp></pre></figure>
+<p><strong><code>dprintf PLACE,&quot;format&quot;, values</code></strong> (&quot;dynamic printf&quot;) prints a line each time, and goes on. The source text stays as it is. This is ideal if translating takes a long time.</p>
+<p>If more should happen, you attach <strong>commands</strong> to a breakpoint. They stand between <code class="whole">commands</code> and <code class="whole">end</code>, and belong to the breakpoint that was set last. They are carried out at each stop. The easiest way is to write them into a file:</p>
+
+<figure class="code"><figcaption><span class="file">watch-locks.gdb</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">break take if $_streq(name, <span class="t-str">&quot;lock&quot;</span>)
+</span><span class="ln" data-n="2">commands
+</span><span class="ln" data-n="3">  silent
+</span><span class="ln" data-n="4">  printf <span class="t-str">&quot;take %d of %d locks\n&quot;</span>, count, shelf[4].pieces
+</span><span class="ln" data-n="5">  continue
+</span><span class="ln" data-n="6">end
+</span><span class="ln" data-n="7">run
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g stock.c -o stock</kbd>
+<kbd>$ gdb -q -batch -x watch-locks.gdb ./stock 2&gt;&amp;1 | grep -E &#x27;^take|^lock&#x27;</kbd>
+take 7 of 12 locks
+take 9 of 5 locks
+lock: -4 pieces</samp></pre></figure>
+<ul>
+<li><code class="whole">silent</code> leaves out the usual message at each stop.</li>
+<li><code class="whole">continue</code> as the last command lets the program go on.</li>
+<li><code class="whole">-x FILE</code> reads the commands from a file. In GDB itself, <code class="whole">source watch-locks.gdb</code> does the same.</li>
+</ul>
+<p>Such a file is worth keeping. If the mistake comes back in half a year, the tool for finding it is still there. You can also put commands that you always want, such as <code class="whole">set print pretty on</code>, into the file <code class="whole">~/.gdbinit</code>. GDB reads it at each start.</p>
+
+<h2 id="a-program-that-is-already-running">A program that is already running</h2>
+<p>Sometimes, a program hangs. It does nothing, and does not end either. Do not kill it! It is a rare chance, because the failure is happening <em>right now</em>.</p>
+<ul>
+<li>If you have started it in GDB, press <strong>Ctrl+C</strong>. The program stops, and GDB is there. <code class="whole">backtrace</code> shows where it is hanging.</li>
+<li>If it runs somewhere else, attach GDB to it: <strong><code class="whole">gdb -p PID</code></strong>. You get the PID from <code class="whole">pgrep name</code>. When you leave GDB with <code class="whole">detach</code> and <code class="whole">quit</code>, the program goes on.</li>
+</ul>
+<p>Here is a program that waits for something that never comes. (<code class="whole">usleep(1000)</code> from <code class="whole">unistd.h</code> pauses for a thousandth of a second. This function belongs to POSIX, hence <code class="whole">-std=gnu17</code>.)</p>
+
+<figure class="code"><figcaption><span class="file">hang.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">volatile</span> <span class="t-key">int</span> ready = <span class="t-num">0</span>;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">wait_for_answer</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">while</span> (!ready) {
+</span><span class="ln" data-n="9">        <span class="t-fn">usleep</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">wait_for_answer</span>();
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;done\n&quot;</span>);
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal <span class="flag flag-bad">NOT TESTED: attaching to another process needs special rights on Ubuntu; the text below explains it</span></figcaption><pre tabindex="0"><samp><kbd>$ ./hang &amp;</kbd>
+<kbd>$ sudo gdb -q -p $(pgrep hang) -batch -ex &#x27;backtrace 3&#x27;</kbd></samp></pre></figure>
+<p>(The <code class="whole">&amp;</code> starts the program in the background. <code class="whole">kill %1</code> ends it afterwards.) Ubuntu allows this only to the administrator, or for programs that you have started from GDB itself. Hence the <code class="whole">sudo</code>. (Otherwise, any bad program could look into the memory of your browser.)</p>
+<p>If you start the program from GDB, you need no special rights. Here, <code class="whole">timeout</code> plays your Ctrl+C. After two seconds, it sends the same signal:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=gnu17 -g hang.c -o hang</kbd>
+<kbd>$ timeout -s INT 2 gdb -q -batch -ex run -ex backtrace ./hang 2&gt;&amp;1 | grep -o &#x27;wait_for_answer () at hang.c:[0-9]*\|main () at .*&#x27;</kbd>
+wait_for_answer () at hang.c:9
+main () at hang.c:15</samp></pre></figure>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The same commands, over a cable</span></p><p>On a chip, GDB does not start the program itself. A small device, the <em>debug probe</em>, is connected to the chip by a cable. A program on your PC, for example OpenOCD, speaks with the probe, and offers a connection to GDB. You type <code class="whole">target remote :3333</code> (3333 is the number under which OpenOCD can be reached), and after that, everything is as you know it: <code class="whole">break</code>, <code class="whole">print</code>, <code class="whole">watch</code>.</p>
+<p>Three differences matter:</p>
+<ul>
+<li>There are only a few <strong>breakpoints</strong>, often six. The program lies in the flash, and cannot simply be changed there. So the chip needs a register for each breakpoint.</li>
+<li>The parts of a chip, such as its pins and timers, are controlled by certain memory addresses. <code class="whole">x/1xw 0x40010800</code> reads such an address (the number is from a data sheet). You see directly whether the pin is really switched on.</li>
+<li>The chip stands still, but the world does not. If you stop in the middle of controlling a motor, it stays switched on. Good probes can switch off certain parts of the chip while it is stopped.</li>
+</ul>
+</section>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">The bug that no debugger could see</span></p><p>In 1996, the game <em>Crash Bandicoot</em> was being finished for the first PlayStation. Dave Baggett had written the part that saves the game on a small memory card. Now and then, saving failed, and often everything on the card was lost. Nobody knew why, and most of the time, it worked.</p>
+<p>So Baggett made the program small. He threw out one large part of the game, and tried it many times: the failure still came. Then he threw out the next part. In this way, he went on for weeks, a few hours each time. In the end, almost nothing of the game was left. A few lines started the machine and wrote on the card. And still, it failed now and then.</p>
+<p>In what was left, one line set the clock of the machine to 1000 ticks per second, in place of the usual 100. Without this line, the failure did not come any more. And there was a second clue: it came more often if somebody moved the controller in their hands. So he wrote a program of about 30 lines that showed the failure, and sent it to the maker, Sony. An engineer there first said that this was impossible. The next day, he called back: it was a mistake in the <em>hardware</em>. With the fast clock, the signals for the card and those for the controller disturbed each other.</p>
+<p>The finished game avoids this: it sets the clock to the slow speed while something is being saved.</p>
+<p>Programmers are right to suspect their own code first. It is the hardware perhaps once in a thousand times. But only a very small program can prove it. A debugger would not have helped here. The method from the last chapter did.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">&quot;optimized out&quot;</span></p><figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g -O2 stock.c -o fast</kbd>
+<kbd>$ gdb -q -batch -ex &#x27;break take&#x27; -ex run -ex &#x27;print count&#x27; ./fast 2&gt;&amp;1 | tail -n 1</kbd>
+$1 = &lt;optimized out&gt;</samp></pre></figure>
+<p><strong>What you see:</strong> GDB jumps back and forth between lines, and does not know many variables.</p>
+<p><strong>Why:</strong> with <code class="whole">-O2</code>, functions are put into others, and variables disappear, as in <a href="11-02-gcc-for-everyday-work.html">GCC for everyday work</a>.</p>
+<p><strong>Fixed:</strong> build with <code class="whole">-g -O0</code>, or <code class="whole">-Og</code>, for example with the preset <code class="whole">debug</code>.</p>
+<p><strong>How to avoid it:</strong> a separate folder for the debug build. And if the failure appears <em>only</em> with <code class="whole">-O2</code>, use the sanitizers first.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The old program</span></p><p>You have corrected the source text, and GDB shows the new lines. But the program behaves as before, or GDB stops in strange places.</p>
+<p><strong>What you see:</strong> sometimes a message, &quot;Source file is more recent than executable&quot;.</p>
+<p><strong>Why:</strong> GDB reads the source text only for showing it. What runs is the old program. The line numbers in it belong to the old text.</p>
+<p><strong>Fixed:</strong> build again. In GDB, you can type <code class="whole">make</code> for that, or <code>shell cmake --build build</code>. Then <code class="whole">run</code> starts the new version, and all your breakpoints are still there.</p>
+<p><strong>How to avoid it:</strong> build and start with one command: <code>cmake --build build &amp;&amp; gdb ./build/program</code>.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code class="whole">print name = &quot;lock&quot;</code></strong> with one <code class="whole">=</code> <em>changes</em> the variable. For comparing: <code class="whole">==</code>, and for strings <code class="whole">$_streq</code>.</li>
+<li><strong>Watching a local variable after the end of its function.</strong> GDB says that the watchpoint is deleted, because the frame is gone.</li>
+<li><strong><code class="whole">step</code> into <code class="whole">printf</code>.</strong> You land in the C library, without its source text. <code class="whole">finish</code> brings you back. Use <code class="whole">next</code> for calls that you trust.</li>
+<li><strong>Arguments and input.</strong> <code>run -t &quot;2027-01-15 06:00&quot; &lt; input.txt</code> works as in the shell. Or start with <code>gdb --args ./program -t x</code>.</li>
+<li><strong>Forgetting <code class="whole">-g</code>.</strong> <code>No symbol &quot;count&quot; in current context</code>. GDB then knows only the names of functions.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Must I remember all of this?</strong> No. With <code class="whole">break ... if</code>, <code class="whole">watch</code>, <code class="whole">backtrace</code>, <code class="whole">up</code> and <code class="whole">print</code>, you get very far. Come back to this page when you need more.</p>
+<p><strong>Is <code class="whole">printf</code> bad, then?</strong> Not at all. It is often faster, for example if you want to see how a value develops over a thousand rounds. A debugger is better when you do not know yet <em>what</em> you want to see. Good programmers use both.</p>
+<p><strong>Can GDB go backwards?</strong> Yes, in a small way. After <code class="whole">record</code>, GDB notes every instruction. Then <code class="whole">reverse-next</code> and <code class="whole">reverse-continue</code> work. This is very slow, and only good for short pieces. The tool <code class="whole">rr</code> does it for whole programs.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="going-backwards-and-types-of-your-own">Going backwards, and types of your own</h2><span class="tag">Deeper</span></summary><p><strong>Backwards.</strong> You remember <code class="whole">trample.c</code>, in which the limit became 40. Here, the function <code class="whole">fill</code> first runs to its end, and is recorded. Then we go <em>back</em> to the last change of the limit:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g trample.c -o trample</kbd>
+<kbd>$ gdb -q -batch -ex &#x27;break fill&#x27; -ex run -ex record -ex finish -ex &#x27;watch b.limit&#x27; -ex reverse-continue -ex &#x27;print i&#x27; ./trample 2&gt;&amp;1 | tail -n 6</kbd>
+
+Old value = 40
+New value = 100
+fill (slots=0x7fffffffe510, count=4) at trample.c:11
+11	        slots[i] = i * 10;
+$1 = 4</samp></pre></figure>
+<p>Look at the values: &quot;old&quot; is 40, and &quot;new&quot; is 100, because time runs backwards. With this, you can ask the question that one really has when debugging: &quot;where does this wrong value <em>come from</em>?&quot;</p>
+<p>(It does not work with every program. The recording does not understand some modern instructions of the processor, such as those in fast library functions. Then GDB reports it, and stops.)</p>
+<p><strong>Python.</strong> GDB contains the language Python. With it, one can write one's own commands, and teach GDB to print a linked list as a list. Many large projects bring such files along. The step-through tables in this book are also made by GDB with a few lines of Python.</p>
+<p><strong>Several breakpoints with one command.</strong> <code class="whole">rbreak ^list_</code> sets a breakpoint at every function whose name begins with <code class="whole">list_</code>.</p>
+<p><strong>Catching events.</strong> <code class="whole">catch syscall openat</code> stops at every opening of a file, and <code class="whole">catch signal SIGSEGV</code> at a crash. With <code>handle SIGUSR1 nostop noprint</code>, you tell GDB to leave a certain signal alone.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li>For a normal breakpoint, GDB replaces the first byte of the instruction by a special one (<code class="whole">int3</code> on x86). That is why there can be any number of them. When it is hit, GDB puts the old byte back for a moment. <code class="whole">hbreak</code> uses a register of the processor instead.</li>
+<li>The line of a breakpoint is that of the first instruction <em>after</em> the preparation of the stack frame. At <code class="whole">break *take</code>, with a star, you stop at the very first instruction, and the parameters are not in their places yet.</li>
+<li><code class="whole">watch</code> with a condition stops only if the value has changed <em>and</em> the condition holds. If the value is changed to the same value, nothing happens.</li>
+<li><code class="whole">print</code> can call macros only if the program was translated with <code class="whole">-g3</code>.</li>
+<li>GDB switches off ASLR for programs that it starts itself, so that the addresses are the same in every run. <code>set disable-randomization off</code> switches it on again.</li>
+<li><code class="whole">next</code> steps over calls, but a breakpoint <em>in</em> the called function still stops.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/12-02/</code>, and check them from there with
+<code>python3 ../../tools/try.py 12-02 1</code>. Use GDB for the first three, even if you see the mistake at once. It is about the tool.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>What does this program print? Predict it, and then watch <code class="whole">x</code> with GDB: <code class="whole">break 7</code>, <code class="whole">run</code>, <code class="whole">watch x</code>, and then <code class="whole">continue</code> several times. (In line 7, <code class="whole">x</code> already has its start value.) How often does the value change?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> x = <span class="t-num">5</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="8">        x = x &gt; <span class="t-num">3</span> ? x - <span class="t-num">2</span> : <span class="t-num">3</span>;
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, x);
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3</samp></pre></figure></details></section></div></div></div>
+<p>GDB reports a change only if the new value is different from the old one. Now let your program do what GDB has done. Save it as <code class="whole">ex1.c</code>. It should print a line for each real change of <code class="whole">x</code>, and at the end, how many assignments and how many changes there were:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">x: 5 -&gt; 3
+</span><span class="ln" data-n="2">x = 3 after 4 assignments, 1 changes
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>Remember the old value before the assignment, and compare afterwards.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> x = <span class="t-num">5</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> assignments = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> changes = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="10">        <span class="t-key">int</span> old = x;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">        x = x &gt; <span class="t-num">3</span> ? x - <span class="t-num">2</span> : <span class="t-num">3</span>;
+</span><span class="ln" data-n="13">        assignments++;
+</span><span class="ln" data-n="14">        <span class="t-key">if</span> (x != old) {
+</span><span class="ln" data-n="15">            <span class="t-fn">printf</span>(<span class="t-str">&quot;x: %d -&gt; %d\n&quot;</span>, old, x);
+</span><span class="ln" data-n="16">            changes++;
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;x = %d after %d assignments, %d changes\n&quot;</span>, x, assignments, changes);
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>x: 5 -&gt; 3
+x = 3 after 4 assignments, 1 changes</samp></pre></figure></div></div></div>
+<p>In the first round, 5 becomes 3. In the other three, 3 is assigned to a 3. GDB is silent there, because there is nothing to see for it. (At the end of <code class="whole">main</code>, it also reports that the watchpoint was deleted, because <code class="whole">x</code> no longer exists.)</p>
+</details><p>Save your program as <code>my-work/12-02/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-02 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-02 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-02#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the watcher</span></h3><p>This program has a small memory of eight <code class="whole">int</code> values. All writing goes through the function <code class="whole">store</code>. Complete it so that it works like <code class="whole">watch ... if</code>: if the watched place is changed, and the new value is smaller than <code class="whole">limit</code>, it prints the place, the old and the new value, and the name of the writer. Then it stores the value in any case. Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> memory[<span class="t-num">8</span>] = {<span class="t-num">10</span>, <span class="t-num">20</span>, <span class="t-num">30</span>, <span class="t-num">40</span>, <span class="t-num">50</span>, <span class="t-num">60</span>, <span class="t-num">70</span>, <span class="t-num">80</span>};
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> watch {
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> place;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> limit;                  <span class="t-com">/* report only values below this */</span>
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> watch guard = {.place = <span class="t-num">4</span>, .limit = <span class="t-num">0</span>};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">store</span>(<span class="t-key">int</span> place, <span class="t-key">int</span> value, <span class="t-key">const</span> <span class="t-key">char</span> *writer)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-fn">store</span>(<span class="t-num">4</span>, <span class="t-num">25</span>, <span class="t-str">&quot;refill&quot;</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">store</span>(<span class="t-num">3</span>, -<span class="t-num">1</span>, <span class="t-str">&quot;refill&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">store</span>(<span class="t-num">4</span>, -<span class="t-num">5</span>, <span class="t-str">&quot;sell&quot;</span>);
+</span><span class="ln" data-n="22">    <span class="t-fn">store</span>(<span class="t-num">4</span>, -<span class="t-num">5</span>, <span class="t-str">&quot;sell&quot;</span>);
+</span><span class="ln" data-n="23">    <span class="t-fn">store</span>(<span class="t-num">4</span>, <span class="t-num">12</span>, <span class="t-str">&quot;refill&quot;</span>);
+</span><span class="ln" data-n="24">    <span class="t-fn">store</span>(<span class="t-num">4</span>, -<span class="t-num">1</span>, <span class="t-str">&quot;repair&quot;</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;memory[4] = %d\n&quot;</span>, memory[<span class="t-num">4</span>]);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>It should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">memory[4]: 25 -&gt; -5 by sell
+</span><span class="ln" data-n="2">memory[4]: 12 -&gt; -1 by repair
+</span><span class="ln" data-n="3">memory[4] = -1
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>Three conditions must hold at the same time. Which ones?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The second <code class="whole">store(4, -5, &quot;sell&quot;)</code> does not change anything, so there is no message.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> memory[<span class="t-num">8</span>] = {<span class="t-num">10</span>, <span class="t-num">20</span>, <span class="t-num">30</span>, <span class="t-num">40</span>, <span class="t-num">50</span>, <span class="t-num">60</span>, <span class="t-num">70</span>, <span class="t-num">80</span>};
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> watch {
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> place;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> limit;                  <span class="t-com">/* report only values below this */</span>
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> watch guard = {.place = <span class="t-num">4</span>, .limit = <span class="t-num">0</span>};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">store</span>(<span class="t-key">int</span> place, <span class="t-key">int</span> value, <span class="t-key">const</span> <span class="t-key">char</span> *writer)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">int</span> old = memory[place];
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (place == guard.place &amp;&amp; value != old &amp;&amp; value &lt; guard.limit) {
+</span><span class="ln" data-n="17">        <span class="t-fn">printf</span>(<span class="t-str">&quot;memory[%d]: %d -&gt; %d by %s\n&quot;</span>, place, old, value, writer);
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    memory[place] = value;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-fn">store</span>(<span class="t-num">4</span>, <span class="t-num">25</span>, <span class="t-str">&quot;refill&quot;</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">store</span>(<span class="t-num">3</span>, -<span class="t-num">1</span>, <span class="t-str">&quot;refill&quot;</span>);
+</span><span class="ln" data-n="26">    <span class="t-fn">store</span>(<span class="t-num">4</span>, -<span class="t-num">5</span>, <span class="t-str">&quot;sell&quot;</span>);
+</span><span class="ln" data-n="27">    <span class="t-fn">store</span>(<span class="t-num">4</span>, -<span class="t-num">5</span>, <span class="t-str">&quot;sell&quot;</span>);
+</span><span class="ln" data-n="28">    <span class="t-fn">store</span>(<span class="t-num">4</span>, <span class="t-num">12</span>, <span class="t-str">&quot;refill&quot;</span>);
+</span><span class="ln" data-n="29">    <span class="t-fn">store</span>(<span class="t-num">4</span>, -<span class="t-num">1</span>, <span class="t-str">&quot;repair&quot;</span>);
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;memory[4] = %d\n&quot;</span>, memory[<span class="t-num">4</span>]);
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>memory[4]: 25 -&gt; -5 by sell
+memory[4]: 12 -&gt; -1 by repair
+memory[4] = -1</samp></pre></figure></div></div></div>
+<p>In a chip without a debugger, one sometimes builds exactly such a guard into the program. It works only if everybody really uses <code class="whole">store</code>. A hardware watchpoint also sees those who go past it.</p>
+</details><p>Save your program as <code>my-work/12-02/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-02 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-02 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-02#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Who writes there?</span></h3><p>A game counts lives and points. The player begins with 3 lives, collects five coins of 10 points, and should end with <code class="whole">3 lives, 50 points</code>. The program prints something else. There is no line that changes <code class="whole">lives</code>. Find the culprit with <code class="whole">watch -l</code>. Then repair the cause. There is also a second mistake. Save the program as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> game {
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> last_coins[<span class="t-num">4</span>];          <span class="t-com">/* the last four coins */</span>
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> lives;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> points;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> collected;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">collect</span>(<span class="t-key">struct</span> game *g, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    g-&gt;last_coins[g-&gt;collected] = value;
+</span><span class="ln" data-n="14">    g-&gt;collected++;
+</span><span class="ln" data-n="15">    g-&gt;points = value;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">struct</span> game g = {.lives = <span class="t-num">3</span>};
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="23">        <span class="t-fn">collect</span>(&amp;g, <span class="t-num">10</span>);
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d lives, %d points\n&quot;</span>, g.lives, g.points);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>In GDB: <code class="whole">break collect</code>, <code class="whole">run</code>, <code class="whole">watch -l g-&gt;lives</code>, <code class="whole">delete 1</code>, <code class="whole">continue</code>. Then <code class="whole">print *g</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Only the last <em>four</em> coins are to be kept. You have built such a ring in <a href="05-99-wrap-up.html">Part 5</a>, with <code class="whole">%</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> LAST <span class="t-num">4</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> game {
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> last_coins[LAST];       <span class="t-com">/* the last four coins */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> lives;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> points;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> collected;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">collect</span>(<span class="t-key">struct</span> game *g, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    g-&gt;last_coins[g-&gt;collected % LAST] = value;
+</span><span class="ln" data-n="15">    g-&gt;collected++;
+</span><span class="ln" data-n="16">    g-&gt;points += value;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">struct</span> game g = {.lives = <span class="t-num">3</span>};
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="24">        <span class="t-fn">collect</span>(&amp;g, <span class="t-num">10</span>);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d lives, %d points\n&quot;</span>, g.lives, g.points);
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3 lives, 50 points</samp></pre></figure></div></div></div>
+<p>The fifth coin was written into <code class="whole">last_coins[4]</code>. There is no such place, and behind the array lies <code class="whole">lives</code>. So the player suddenly had 10 lives. The second mistake was <code class="whole">=</code> in place of <code class="whole">+=</code> for the points. A mistake like the first one can stay unnoticed for a long time, because the players will not complain about too many lives.</p>
+</details><p>Save your program as <code>my-work/12-02/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-02 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-02 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-02#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a tiny debugger prompt. The program <code class="whole">ex4.c</code> has an array <code class="whole">int memory[16]</code>, in which <code class="whole">memory[i]</code> is <code class="whole">i * i</code>. It prints no prompt, and reads commands from the standard input, one in each line:</p>
+<ul>
+<li><code class="whole">p N</code> prints <code class="whole">memory[N] = V</code>.</li>
+<li><code class="whole">x N COUNT</code> prints <code class="whole">COUNT</code> values from place <code class="whole">N</code> on, in one line, separated by spaces. <code class="whole">COUNT</code> must be at least 1. Otherwise, it is an unknown command.</li>
+<li><code class="whole">set N V</code> stores <code class="whole">V</code> at place <code class="whole">N</code>, and prints nothing.</li>
+<li><code class="whole">q</code> ends the program. The end of the input does the same.</li>
+<li>An empty line repeats the last command, as in GDB. At the beginning, it does nothing.</li>
+<li>For a place that does not exist (also in the middle of <code class="whole">x</code>), print <code class="whole">no memory at N</code>, with the first missing place. For everything else, print <code class="whole">unknown command</code>.</li>
+</ul>
+<p>For</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">p 3
+</span><span class="ln" data-n="2">x 4 3
+</span><span class="ln" data-n="3">set 3 100
+</span><span class="ln" data-n="4">p 3
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6">q
+</span></code></pre></figure>
+<p>the answers are</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">memory[3] = 9
+</span><span class="ln" data-n="2">16 25 36
+</span><span class="ln" data-n="3">memory[3] = 100
+</span><span class="ln" data-n="4">memory[3] = 100
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>Keep the last line in an array of its own. If the new line is empty, use the old one.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code>sscanf(line, &quot;x %d %d&quot;, &amp;place, &amp;count) == 2</code> recognises a command together with its numbers. Take care that <code class="whole">x 4 3</code> prints nothing if one of the places is missing: check first, then print.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> SIZE <span class="t-num">16</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> LINE_SIZE <span class="t-num">100</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> memory[SIZE];
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* false after a message if one of the places does not exist. */</span>
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">check</span>(<span class="t-key">int</span> place, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="14">        <span class="t-key">if</span> (place &lt; <span class="t-num">0</span> || place &gt;= SIZE - i) {
+</span><span class="ln" data-n="15">            <span class="t-fn">printf</span>(<span class="t-str">&quot;no memory at %d\n&quot;</span>, place &lt; <span class="t-num">0</span> ? place : SIZE);
+</span><span class="ln" data-n="16">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">examine</span>(<span class="t-key">int</span> place, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (!<span class="t-fn">check</span>(place, count)) {
+</span><span class="ln" data-n="25">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="28">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s%d&quot;</span>, i &gt; <span class="t-num">0</span> ? <span class="t-str">&quot; &quot;</span> : <span class="t-str">&quot;&quot;</span>, memory[place + i]);
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-com">/* false: end the program. */</span>
+</span><span class="ln" data-n="34"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">run</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">int</span> place = <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(line, <span class="t-str">&quot;q&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="40">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;p %d&quot;</span>, &amp;place) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="43">        <span class="t-key">if</span> (<span class="t-fn">check</span>(place, <span class="t-num">1</span>)) {
+</span><span class="ln" data-n="44">            <span class="t-fn">printf</span>(<span class="t-str">&quot;memory[%d] = %d\n&quot;</span>, place, memory[place]);
+</span><span class="ln" data-n="45">        }
+</span><span class="ln" data-n="46">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;x %d %d&quot;</span>, &amp;place, &amp;number) == <span class="t-num">2</span> &amp;&amp; number &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="47">        <span class="t-fn">examine</span>(place, number);
+</span><span class="ln" data-n="48">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;set %d %d&quot;</span>, &amp;place, &amp;number) == <span class="t-num">2</span>) {
+</span><span class="ln" data-n="49">        <span class="t-key">if</span> (<span class="t-fn">check</span>(place, <span class="t-num">1</span>)) {
+</span><span class="ln" data-n="50">            memory[place] = number;
+</span><span class="ln" data-n="51">        }
+</span><span class="ln" data-n="52">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="53">        <span class="t-fn">printf</span>(<span class="t-str">&quot;unknown command\n&quot;</span>);
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="56">}
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="59">{
+</span><span class="ln" data-n="60">    <span class="t-key">char</span> line[LINE_SIZE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="61">    <span class="t-key">char</span> last[LINE_SIZE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="62"> 
+</span><span class="ln" data-n="63">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; SIZE; i++) {
+</span><span class="ln" data-n="64">        memory[i] = i * i;
+</span><span class="ln" data-n="65">    }
+</span><span class="ln" data-n="66">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="67">        line[<span class="t-fn">strcspn</span>(line, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="68">        <span class="t-key">if</span> (line[<span class="t-num">0</span>] != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="69">            <span class="t-fn">strcpy</span>(last, line);
+</span><span class="ln" data-n="70">        }
+</span><span class="ln" data-n="71">        <span class="t-key">if</span> (last[<span class="t-num">0</span>] != <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; !<span class="t-fn">run</span>(last)) {
+</span><span class="ln" data-n="72">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="73">        }
+</span><span class="ln" data-n="74">    }
+</span><span class="ln" data-n="75">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="76">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>p 3
+memory[3] = 9
+x 4 3
+16 25 36
+set 3 100
+p 3
+memory[3] = 100
+
+memory[3] = 100
+q</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>
+x 14 3
+no memory at 16
+p 16
+no memory at 16
+p -1
+no memory at -1
+fly
+unknown command
+x 14 2
+196 225</samp></pre></figure></div></div></div>
+<p>In <code class="whole">check</code>, the comparison is <code class="whole">place &gt;= SIZE - i</code>, and not <code class="whole">place + i &gt;= SIZE</code>. So nothing can overflow, even if somebody types a very large number.</p>
+</details><p>Save your program as <code>my-work/12-02/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-02 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-02 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-02#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A backtrace of your own</span></h3><p>Write a program that notes its own calls. The program <code class="whole">ex5.c</code> contains a small stack of names, with these functions:</p>
+<ul>
+<li><code>void enter(const char *name, int value)</code> puts a call on it.</li>
+<li><code class="whole">void leave(void)</code> takes the top one away.</li>
+<li><code class="whole">void print_calls(void)</code> prints all open calls like GDB, the innermost one first.</li>
+</ul>
+<p>Calculate the factorial of <code class="whole">n</code> with a recursive function <code class="whole">long factorial(int n)</code>, which calls <code class="whole">enter</code> at its beginning and <code class="whole">leave</code> in front of each <code class="whole">return</code>. At <code class="whole">n == 1</code>, before it returns, it calls <code class="whole">print_calls</code> once. <code class="whole">main</code> also begins with <code class="whole">enter(&quot;main&quot;, 0)</code>. For the argument 4, the output should be:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">#0 factorial (1)</span>
+</span><span class="ln" data-n="2"><span class="t-com">#1 factorial (2)</span>
+</span><span class="ln" data-n="3"><span class="t-com">#2 factorial (3)</span>
+</span><span class="ln" data-n="4"><span class="t-com">#3 factorial (4)</span>
+</span><span class="ln" data-n="5"><span class="t-com">#4 main (0)</span>
+</span><span class="ln" data-n="6">24
+</span><span class="ln" data-n="7">depth at the end: 1
+</span></code></pre></figure>
+<ul>
+<li>There is room for 8 calls. If there are more, they are counted, but not stored. In place of the missing ones, <code class="whole">print_calls</code> prints one line at the beginning, <code class="whole">(N calls not stored)</code>. The others keep their right numbers.</li>
+<li>Without an argument from 1 to 20, print <code class="whole">Usage: ex5 N</code> on <code class="whole">stderr</code>, and hand back 2.</li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p>Two numbers: how deep are we, and how many places are there? Store only if the depth is smaller than 8.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Number 0 is the innermost call. If the depth is 21 and 8 are stored, the stored ones have the numbers 13 to 20.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> ROOM <span class="t-num">8</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> call {
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">struct</span> call calls[ROOM];
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">int</span> depth = <span class="t-num">0</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">enter</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (depth &lt; ROOM) {
+</span><span class="ln" data-n="17">        calls[depth] = (<span class="t-key">struct</span> call){name, value};
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    depth++;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">leave</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    depth--;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_calls</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">int</span> stored = depth &lt; ROOM ? depth : ROOM;
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (depth &gt; stored) {
+</span><span class="ln" data-n="32">        <span class="t-fn">printf</span>(<span class="t-str">&quot;(%d calls not stored)\n&quot;</span>, depth - stored);
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-key">for</span> (<span class="t-key">int</span> i = stored - <span class="t-num">1</span>; i &gt;= <span class="t-num">0</span>; i--) {
+</span><span class="ln" data-n="35">        <span class="t-fn">printf</span>(<span class="t-str">&quot;#%d %s (%d)\n&quot;</span>, depth - <span class="t-num">1</span> - i, calls[i].name, calls[i].value);
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">factorial</span>(<span class="t-key">int</span> n)
+</span><span class="ln" data-n="40">{
+</span><span class="ln" data-n="41">    <span class="t-fn">enter</span>(<span class="t-str">&quot;factorial&quot;</span>, n);
+</span><span class="ln" data-n="42">    <span class="t-key">if</span> (n == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="43">        <span class="t-fn">print_calls</span>();
+</span><span class="ln" data-n="44">        <span class="t-fn">leave</span>();
+</span><span class="ln" data-n="45">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48">    <span class="t-key">long</span> result = n * <span class="t-fn">factorial</span>(n - <span class="t-num">1</span>);
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">    <span class="t-fn">leave</span>();
+</span><span class="ln" data-n="51">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="52">}
+</span><span class="ln" data-n="53"> 
+</span><span class="ln" data-n="54"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="55">{
+</span><span class="ln" data-n="56">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="57">    <span class="t-key">long</span> n = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59">    <span class="t-key">if</span> (n &lt; <span class="t-num">1</span> || n &gt; <span class="t-num">20</span> || *end != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="60">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 N\n&quot;</span>);
+</span><span class="ln" data-n="61">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="62">    }
+</span><span class="ln" data-n="63">    <span class="t-fn">enter</span>(<span class="t-str">&quot;main&quot;</span>, <span class="t-num">0</span>);
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65">    <span class="t-key">long</span> result = <span class="t-fn">factorial</span>((<span class="t-key">int</span>)n);
+</span><span class="ln" data-n="66"> 
+</span><span class="ln" data-n="67">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld\n&quot;</span>, result);
+</span><span class="ln" data-n="68">    <span class="t-fn">printf</span>(<span class="t-str">&quot;depth at the end: %d\n&quot;</span>, depth);
+</span><span class="ln" data-n="69">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="70">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 4</code><button type="button" class="copy" data-copy="./ex5 4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 4)</span></figcaption><pre tabindex="0"><samp>#0 factorial (1)
+#1 factorial (2)
+#2 factorial (3)
+#3 factorial (4)
+#4 main (0)
+24
+depth at the end: 1</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 9)</span></figcaption><pre tabindex="0"><samp>(2 calls not stored)
+#2 factorial (3)
+#3 factorial (4)
+#4 factorial (5)
+#5 factorial (6)
+#6 factorial (7)
+#7 factorial (8)
+#8 factorial (9)
+#9 main (0)
+362880
+depth at the end: 1</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 21; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 N</samp></pre></figure></div></div></div>
+<p>The last line is a good test: if a <code class="whole">leave</code> were missing somewhere, the depth would not be 1 at the end. GDB does not need any of this. It reads the real stack, with the return addresses, and the table from <code class="whole">-g</code> tells it the names.</p>
+</details><p>Save your program as <code>my-work/12-02/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-02 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-02 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-02#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A variable gets a wrong value, and you do not know where. What do you use?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">break</code> in every function</span><span class="fb" hidden>You would have to guess in which one it happens.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span><code class="whole">watch</code> on the variable</span><span class="fb" hidden>Yes. GDB stops where it is changed, in whatever function.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">backtrace</code> at the end of the program</span><span class="fb" hidden>This shows only where you are now.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Breakpoints watch the code, and watchpoints watch the data.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">int *p</code> points to 10 values. How do you see all of them?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">print p</code></span><span class="fb" hidden>This shows the address.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span><code class="whole">print *p</code></span><span class="fb" hidden>This shows only the first value.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span><code class="whole">print *p@10</code></span><span class="fb" hidden>Yes: beginning at <code class="whole">*p</code>, ten elements.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A pointer does not know how many elements there are. You have to say it.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">up</code> do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The program goes back to the caller</span><span class="fb" hidden>The program does not move.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>It shows you the variables of the calling function</span><span class="fb" hidden>Yes. Only the view changes. <code class="whole">finish</code> would let the program run up to there.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It goes one line up in the source text</span><span class="fb" hidden><code class="whole">list</code> shows other lines.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>All open functions still have their variables, and you can look at each of them.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You type <code class="whole">print count = 0</code> in GDB. What happens?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>GDB compares, and prints 0 or 1</span><span class="fb" hidden>This would be <code class="whole">==</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span><code class="whole">count</code> is changed to 0, and GDB prints 0</span><span class="fb" hidden>Yes. <code class="whole">print</code> carries out any expression, also an assignment.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>An error, because <code class="whole">print</code> may not change anything</span><span class="fb" hidden>It may.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>In GDB, <code class="whole">=</code> and <code class="whole">==</code> are just as easy to mix up as in C.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Your program hangs. What is the best first step?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span>End it, and start it again with many <code class="whole">printf</code></span><span class="fb" hidden>Then you have to wait until it hangs again.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span>Stop it with Ctrl+C in GDB, or attach with <code class="whole">gdb -p</code>, and look at <code class="whole">backtrace</code></span><span class="fb" hidden>Yes. The failure is there right now.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span>Wait a little longer</span><span class="fb" hidden>Perhaps. But you can look at it while it is waiting.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A hanging program tells you exactly where it is.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li><code class="whole">print</code> shows structures, expressions, and with <code class="whole">@</code> whole arrays. <code class="whole">x</code> shows raw memory.</li>
+<li><code class="whole">break PLACE if CONDITION</code> stops only when it matters.</li>
+<li><code class="whole">watch</code> finds out who changes a value. <code class="whole">watch -l</code> keeps the address.</li>
+<li><code class="whole">up</code>, <code class="whole">down</code> and <code class="whole">frame</code> move your view. <code class="whole">finish</code> and <code class="whole">until</code> move the program.</li>
+<li><code class="whole">set var</code> and <code class="whole">return</code> try out a repair.</li>
+<li><code class="whole">dprintf</code> and <code class="whole">commands</code> write a log without a new translation.</li>
+<li>Build with <code class="whole">-g -O0</code>, and always look at the <em>new</em> program.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Type this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>only one certain call</td>
+  <td><code>break take if count &gt; 200</code></td>
+</tr>
+<tr>
+  <td>compare a string</td>
+  <td><code>break take if $_streq(name, &quot;lock&quot;)</code></td>
+</tr>
+<tr>
+  <td>who changes it?</td>
+  <td><code class="whole">watch shelf[4].pieces</code>, <code class="whole">continue</code>, <code class="whole">backtrace</code></td>
+</tr>
+<tr>
+  <td>three elements</td>
+  <td><code class="whole">print *counts@3</code></td>
+</tr>
+<tr>
+  <td>all local variables</td>
+  <td><code class="whole">info locals</code></td>
+</tr>
+<tr>
+  <td>8 bytes of memory</td>
+  <td><code class="whole">x/8xb name</code></td>
+</tr>
+<tr>
+  <td>look at the variables of the caller</td>
+  <td><code class="whole">up</code></td>
+</tr>
+<tr>
+  <td>run on, to the end of this function</td>
+  <td><code class="whole">finish</code></td>
+</tr>
+<tr>
+  <td>a log line at each call</td>
+  <td><code>dprintf take,&quot;%s %d\n&quot;, name, count</code></td>
+</tr>
+<tr>
+  <td>commands from a file</td>
+  <td><code class="whole">gdb -x FILE ./program</code></td>
+</tr>
+<tr>
+  <td>a program that is running</td>
+  <td><code class="whole">gdb -p PID</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>For all of this, you must be there when it happens. But programs like to crash at night, at the customer's, or on the first day of your holiday. What is left then? More than one would think. A crashed program can leave behind its whole memory, and you can walk through it days later.</p>
+
+<label class="tick read"><input type="checkbox" data-read="12-02-gdb-in-depth"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="12-01-a-debugging-method.html"><small>Previous</small>A debugging method</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
