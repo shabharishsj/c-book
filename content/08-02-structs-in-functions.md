@@ -115,7 +115,7 @@ kitchen.minute | 0x7fffffffe544 | 30
 c | 0x7fffffffe528 | 0x7fffffffe540 -> main.kitchen.hour
 ```
 
-In the picture, `c` points to the first member. The address of a structure and that of its first member are the same.
+`c` points to the whole structure. The arrow in the picture ends at the first member, because the structure begins there: both have the same address.
 
 If you mix up the two, the compiler helps you:
 
@@ -262,7 +262,7 @@ Ada is now called Bob! The two ages are independent, but there is only *one* nam
 
 So as soon as a structure *owns* something on the heap, assigning is dangerous. Then write a function `bool person_copy(struct person *to, const struct person *from)`, which also copies the name (a **deep copy**), and one `void person_free(struct person *p)`.
 
-Comparing with `==` does not exist, and `memcmp` is not suitable, because there can be gaps between the members, with anything in them. Compare member by member, and decide yourself what "equal" means:
+Comparing with `==` does not exist, and `memcmp` (it compares [byte by byte](06-11-memory-functions.md)) is not suitable, because there can be gaps between the members, with anything in them. Compare member by member, and decide yourself what "equal" means:
 
 ```c
 bool same_clock(struct clock a, struct clock b)
@@ -338,11 +338,13 @@ int main(void)
 1 4 9 16 25 36
 ```
 
+In `int_list_free`, the line `*list = (struct int_list){0};` sets all three members at once: the pointer to `NULL`, and both numbers to 0. So the list is empty again, and could even be used again.
+
 Compare it with the old version: no `**` any more, one parameter in place of three, and nobody can hand over the count of one list together with the pointer of another one.
 
-This form is the most important pattern for larger C programs: **one structure, and a family of functions whose first parameter is a pointer to it.** All names begin with the same word. An empty list is simply `{0}`. In other languages, this is called a class with methods. In C, you build it yourself.
+This form is the most important pattern for larger C programs: **one structure, and a family of functions whose first parameter is a pointer to it.** All names begin with the same word. An empty list is simply `{0}`. (If you know another language: there, this is called a class with methods. In C, you build it yourself.)
 
-```flow alt="How do I hand over a structure? Should the function change it? Then a pointer. If not: is it small, up to about two pointers in size? Then a copy. Otherwise a pointer to const."
+```flow alt="How do I hand over a structure? Should the function change it? Then a pointer. If not: is it small, up to about 16 bytes? Then a copy. Otherwise a pointer to const."
 should the function change it? -yes-> struct thing *t
 should the function change it? -no-> is it small? -yes-> struct thing t
 is it small? -no-> const struct thing *t
@@ -430,7 +432,7 @@ no-target.c:10:19: note: ‘c’ was declared here
 
 Some shorter ones:
 
-- **`&p->hour`.** This is the address of the *member*, because `->` binds more tightly than `&`. Mostly, that is exactly what one wants, for example for `scanf`.
+- **Taking `&p->hour` for the address of `p`.** It is the address of the *member*, because `->` binds more tightly than `&`. For `scanf("%d", &p->hour)`, that is exactly right.
 - **`*p->name`.** The first letter of the name, and not the name of `*p`.
 - **`malloc(sizeof(struct clock *))`.** This is only 8 bytes. With `struct clock *c = malloc(sizeof *c);`, it is right by itself.
 - **Freeing only the structure.** First free what it owns, and then the structure itself.
@@ -569,7 +571,7 @@ int main(void)
 5 1
 ```
 
-Save it as `ex1.c`, and change only the line with `add_one`, so that the first line stays `1 5` and the second one is `6 2`.
+Save it as `ex1.c`, and change only the line with `add_one`, so that the first line becomes `1 5` and the second one `6 2`.
 
 ::: hint
 Does `turn` change its caller's variable?
@@ -928,7 +930,7 @@ Nearly every game uses this function to find out whether two things have hit eac
 ::: challenge 5 A list of persons
 Write a list that grows and *owns* its persons. Each person has a name of any length (on the heap) and an age.
 
-- `struct people` with `items`, `count` and `capacity`
+- `struct people` with `items`, `count` and `capacity`. `items` points to an array of `struct person`. So the name of person number `i` is `list->items[i].name`: first an arrow, because `list` is a pointer, and then a dot, because `items[i]` is a structure.
 - `bool people_add(struct people *list, const char *name, int age)` stores a copy of the name
 - `bool people_copy(struct people *to, const struct people *from)` makes a *deep* copy into an empty list
 - `void people_free(struct people *list)`

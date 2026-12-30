@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Review 08-02** (drafted, passes the check), then write 08-03.
+**Review 08-03 and 08-04** (drafted, both pass the check), then write 08-05.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
@@ -83,6 +83,10 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 08-07, Betrayed by a bitfield (GCC, IA-64, btrfs), 2012: lwn.net/Articles/479575, lore.kernel.org/lkml/4F2C0D8A.70103@redhat.com/T
+- 08-06, pahole and struct net_device (1664 to 1448 bytes), 2007: lkml.iu.edu/hypermail/linux/kernel/0704.0/0797.html
+- 08-05, the fast inverse square root of Quake III: en.wikipedia.org/wiki/Fast_inverse_square_root, games.slashdot.org/story/06/12/01/184205
+- 08-04, RFC 3514, the evil bit, 1 April 2003: rfc-editor.org/rfc/rfc3514, en.wikipedia.org/wiki/Evil_bit (removal the next day)
 - 08-03, randstruct in the Linux kernel, 2016-17: lore.kernel.org/all/20161007154008.GB15400@twin.jikos.cz/T, openwall.com/lists/kernel-hardening/2017/05/26/22
 - 08-02, structure assignment and K&R 1978: c-faq.com/struct/firstclass.html, tuhs.org/Usenet/comp.lang.c/1988-October/023213.html
 - 08-01, Baggerly and Coombes, the gene lists shifted by one line, 2009: arxiv.org/abs/1010.1092, bioinformatics.mdanderson.org/Supplements/ReproRsch-Chemo
@@ -541,7 +545,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 
 ### Part 8: Custom types
 - 08-01-structs | Structs | reviewed
-- 08-02-structs-in-functions | Structs in functions | todo
+- 08-02-structs-in-functions | Structs in functions | reviewed
 - 08-03-clean-initialising-and-names | Clean initialising and names | todo
 - 08-04-enums-and-flags | Enums and flags | todo
 - 08-05-unions | Unions | todo

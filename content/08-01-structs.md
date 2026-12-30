@@ -218,7 +218,7 @@ semicolon.c:8:1: error: expected ‘;’, identifier or ‘(’ before ‘int’
       | ^~~
 ```
 
-**What you see:** the message points to the innocent line with `main`, although the mistake is in the line before the empty one. (Newer versions of GCC point to the end of the structure.)
+**What you see:** the message points to the innocent line with `main`, although the mistake is in the line before the empty one. (Some other compilers, such as Clang, point to the end of the structure.)
 
 **Why:** the description of a type is a declaration, and it ends with a semicolon. (Between brace and semicolon, one could still name variables of this type.)
 
