@@ -1,5 +1,6 @@
 #include <stdio.h>
 
+/* How many pairs can you make of n things? Of 7 things: 3 pairs, and 1 is left. */
 int count_pairs(int n)
 {
     if (n == 0) {

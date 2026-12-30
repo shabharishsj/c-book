@@ -4,7 +4,7 @@ In 1883, a new toy appeared in French shops: three pegs, and on one of them eigh
 
 With the toy came a story. In a temple, there is the same puzzle with 64 golden discs. Priests move them day and night, and when they have finished, the world will end.
 
-Try to describe how to move *eight* discs. It is quite hard to do it step by step. But there is a description in three lines, and it works for any number of discs. It has only one strange property: it uses itself. At the end of this chapter, you will turn it into a function, and work out how much time the world has left.
+Try to describe how to move *eight* discs. It is quite hard to do it step by step. But there is a description in three lines, and it works for any number of discs. It has only one strange property: it uses itself. At the end of this chapter, you will turn it into a function, and you will know how much time the world has left.
 
 ::: goals
 - Read and write a function that calls itself
@@ -43,7 +43,7 @@ int main(void)
 10
 ```
 
-In line 8, the function calls itself. This is called **recursion**. There is nothing special about such a call. It works like any other: the arguments are worked out, the function begins with new variables, and at the end, it hands back a value.
+In line 8, the function calls itself. This is called **recursion**. Such a call works like any other. The arguments are worked out, and the function begins with new variables. At the end, it hands back a value.
 
 Every recursive function needs two parts:
 
@@ -52,7 +52,7 @@ Every recursive function needs two parts:
 | the **base case**: a case so simple that no further call is needed | `n == 0` gives 0 | otherwise it would never end |
 | the **recursive case**: the same problem, but *smaller* | `n + sum_up_to(n - 1)` | so that the base case is reached at some point |
 
-You know the second condition from [the last chapter of Part 3](03-08-loops-you-can-trust.md): something has to get smaller, and it cannot do so for ever.
+The second part follows a rule that you know from [the last chapter of Part 3](03-08-loops-you-can-trust.md): something has to get smaller, and it cannot do so for ever.
 
 ::: mental-model Asking down the line
 You stand in a long queue in the dark and want to know your position. You cannot see the front. So you ask the person in front of you: "What is your number?" They do not know either, so they ask the next one. This goes on until the first person says: "I am number 1." Then the answer comes back, and each one adds 1 to it.
@@ -68,11 +68,15 @@ Let us follow the program. While a call waits for the result of the next one, it
 
 ```step-through for=sum.c vars="n"
 5 | The first call. | n = 4
-5 | It needs the sum up to 3, so it calls and waits. | n = 3
-5 |  | n = 2
-5 |  | n = 1
+8 | It needs the sum up to 3. So it calls the function, and waits. | n = 4
+5 | The second call, with an `n` of its own. | n = 3
+8 | It needs the sum up to 2, and waits. | n = 3
+5 | The third call. | n = 2
+8 | It waits. | n = 2
+5 | The fourth call. | n = 1
+8 | It waits. | n = 1
 5 | The fifth call. Now the condition is true. | n = 0
-6 | The base case hands back 0. | n = 0
+6 | The base case hands back 0. From here on, the waiting calls go on, one after the other. | n = 0
 ```
 
 At this moment, five calls of the function exist at the same time, each with its own `n`: 4, 3, 2, 1 and 0. They lie on top of each other, like a stack of plates:
@@ -95,7 +99,7 @@ To understand a recursive function, you do *not* have to follow all calls in you
 1. Is the base case right?
 2. If the call with the smaller value gives the right result, is my result right as well?
 
-If both answers are yes, the function is right for all values. It is the invariant again: start, and keep.
+If both answers are yes, the function is right for 0, so also for 1, so also for 2, and for every larger value. (For -1, it is not: from there, the base case is never reached.) That is the same thinking as with the [invariant](03-08-loops-you-can-trust.md): it is right at the start, and each step keeps it right.
 
 ```quiz
 Q: `int f(int n) { if (n <= 1) { return 1; } return n * f(n - 1); }` What is `f(4)`?
@@ -181,7 +185,7 @@ int main(void)
 0 1 100 1001 10000 11001
 ```
 
-In words: to print a number in binary, first print its half in binary, and then its last bit. Here the base case has no `return` of its own. For 0 and 1, the `if` is simply skipped.
+In words: to print a number in binary, first print its half in binary, and then its last bit. Where is the base case? It is a number below 2, so 0 or 1. Then the `if` is skipped, no further call is made, and only the one digit is printed.
 
 ## Recursion or a loop? [Core]
 
@@ -189,15 +193,15 @@ Everything you can do with a loop, you can also do with recursion, and the other
 
 | | Loop | Recursion |
 |---|---|---|
-| Memory | the same few variables all the time | a new layer for each open call |
-| How deep? | as many iterations as you like | limited by the size of the stack |
-| Good for | counting, adding up, going through a list | problems that consist of smaller problems of the same kind |
+| Memory | the same few variables all the time | a new layer for each call that is still waiting |
+| How often? | as many iterations as you like | limited: each waiting call needs room on the stack |
+| Good for | counting, adding up, repeating the same step | problems that consist of smaller problems of the same kind |
 
 For a sum such as 4 + 3 + 2 + 1 or a product such as 4 * 3 * 2 * 1, a loop is better: it is just as short, and it needs hardly any memory. These examples are only for learning.
 
-Recursion shows its strength when a problem *branches*: when it falls into *several* smaller ones. A folder contains files and other folders, and those contain folders again. In Part 14, you will work with trees, where each branch is a small tree. There, a loop is complicated, and recursion is a few lines.
+Recursion shows its strength when a problem *branches*: when it falls into *several* smaller ones. A folder contains files and other folders, and those contain folders again. There, a loop is complicated, and recursion is a few lines. In Part 14, you will write such programs.
 
-But be careful. Here is a function that looks elegant and is terribly slow. In the Fibonacci numbers, 1, 1, 2, 3, 5, 8, each one is the sum of the two before it:
+But be careful. Here is a function that looks elegant and is terribly slow. The Fibonacci numbers are 1, 1, 2, 3, 5, 8 and so on. The first two are 1, and each later one is the sum of the two before it. `fibonacci(6)` is the sixth number in this list, so 8:
 
 ```c file=fibonacci.c
 #include <stdio.h>
@@ -230,10 +234,18 @@ fibonacci(20) = 6765 with 13529 calls
 fibonacci(30) = 832040 with 1664079 calls
 ```
 
-More than a million calls for a result that you can find with 28 additions on paper. The reason: the same values are worked out again and again. `fibonacci(30)` needs `fibonacci(28)` twice, `fibonacci(27)` three times, and so on. With a loop that remembers the last two values, it is done at once.
+More than a million calls for a result that you can find with 28 additions on paper. The reason: the same values are worked out again and again. You can see it with a small number, 5:
+
+```flow tree alt="fibonacci(5) calls fibonacci(4) and fibonacci(3). fibonacci(4) calls fibonacci(3) again, and fibonacci(2). Each fibonacci(3) calls fibonacci(2) and fibonacci(1). So fibonacci(3) is worked out twice, and fibonacci(2) three times."
+`fibonacci(5)` -> `fibonacci(4)` -> `fibonacci(3)`, with its calls for 2 and 1
+`fibonacci(4)` -> `fibonacci(2)`
+`fibonacci(5)` -> `fibonacci(3)` once more, again with its calls for 2 and 1
+```
+
+`fibonacci(3)` is worked out twice, and `fibonacci(2)` three times. For 30, this grows to more than a million calls. With a loop that remembers the last two values, it is done at once.
 
 ::: in-firmware Usually forbidden
-On a PC, the stack is normally about 8 million bytes in size, enough for many thousands of layers. On a small chip, it may be only about 1,000 bytes. If a function calls itself as often as the input demands, nobody can say in advance how much memory it needs. If the stack grows into other data, the device fails in strange ways. For this reason, many rules for safe firmware, such as MISRA C, forbid recursion altogether.
+On a PC, the stack is normally about 8 million bytes in size, enough for many thousands of layers. On a small chip, it may be only about 1,000 bytes. If a function calls itself as often as the input demands, nobody can say in advance how much memory it needs. If the stack grows into other data, the device fails in strange ways. For this reason, many rules for safe firmware forbid recursion altogether. The best-known collection of such rules, MISRA C, does so, too.
 :::
 
 ## The towers [Core]
@@ -276,11 +288,19 @@ disc 2: B -> C
 disc 1: A -> C
 ```
 
-Look at the arguments of the two inner calls. The parameters always mean "from here, to there, with this one as a spare". In the first inner call, the smaller tower has to go to the *spare* peg, so `spare` stands in the second place, and `to` becomes the spare one. For our three discs, the first call is `move_tower(3, 'A', 'C', 'B')`, and it calls `move_tower(2, 'A', 'B', 'C')`: two discs from A to B, with C as a help. In the second inner call, they go from there to C, and now A is the free one.
+The discs are numbered from 1, the smallest, to 3, the largest. So in a tower of 3 discs, the largest one has the number 3. That is why the `printf` can use `discs` as the number of the disc.
+
+Now look at the arguments. They always mean: how many discs, from which peg, to which peg, and which peg may be used as a help. The call `move_tower(3, 'A', 'C', 'B')` does this:
+
+| Step | In the code | With our values | Means |
+|---|---|---|---|
+| 1 | `move_tower(discs - 1, from, spare, to)` | `move_tower(2, 'A', 'B', 'C')` | 2 discs from A to B, with C as a help |
+| 2 | `printf(...)` | `disc 3: A -> C` | the largest disc goes to C |
+| 3 | `move_tower(discs - 1, spare, to, from)` | `move_tower(2, 'B', 'C', 'A')` | the 2 discs from B to C, with A as a help |
 
 Check it with three coins of different sizes. It works, and nobody had to think about more than one step.
 
-With each disc, the number of moves doubles, plus one: 1, 3, 7, 15. For `n` discs, that is 2 multiplied by itself `n` times, minus 1. For 64 discs, there are more than 18 billion billion moves. At one move per second, the priests need about 585 billion years. The universe is not even 14 billion years old. We have time.
+How many moves are that? For one disc more, you move the smaller tower twice, and the new disc once. So the number doubles, plus one: 1, 3, 7, 15. For 3 discs, that is 2 x 2 x 2 - 1 = 7, and for `n` discs, you multiply `n` twos and subtract 1. For 64 discs, there are more than 18 billion billion moves. At one move per second, the priests need about 585 billion years. The universe is not even 14 billion years old. We have time.
 
 ::: fun-fact A professor who never existed
 The box of the toy named "Professor N. Claus (of Siam)" as its inventor. In reality, it was the French mathematician Édouard Lucas. "N. Claus de Siam" has the same letters as "Lucas d'Amiens", and Amiens was the town he came from. The story of the priests was his invention as well.
@@ -316,9 +336,9 @@ no-base.c:5:16: note: recursive call
       |                ^~~~~~~~~~~~~~~~
 ```
 
-**What you see:** GCC warns you. If you run it anyway, it ends after a moment with `Segmentation fault`.
+**What you see:** GCC warns you. If you run it anyway, it ends after a moment with `Segmentation fault`. This is the message for "the program has touched memory that does not belong to it".
 
-**Why:** the calls never stop. After 0 come -1, -2 and so on. Each call puts a layer on the stack, until its memory is used up. This is called a **stack overflow**. The well-known website for programmers has its name from it.
+**Why:** the calls never stop. After 0 come -1, -2 and so on. Each call puts a layer on the stack, until its memory is used up. This is called a **stack overflow**. The well-known website Stack Overflow, where programmers ask questions, has its name from it.
 
 **Fixed:** `if (n == 0) { return 0; }` at the beginning.
 
@@ -329,6 +349,7 @@ no-base.c:5:16: note: recursive call
 ```c file=missed-base.c broken exit=SIGSEGV
 #include <stdio.h>
 
+/* How many pairs can you make of n things? Of 7 things: 3 pairs, and 1 is left. */
 int count_pairs(int n)
 {
     if (n == 0) {
@@ -359,12 +380,12 @@ AddressSanitizer:DEADLYSIGNAL
 
 **Fixed:** `if (n <= 1) { return 0; }`
 
-**How to avoid it:** use `<=` and not `==` in the base case, and test values that do not fit exactly. An `assert(n >= 0);` at the beginning also catches negative arguments.
+**How to avoid it:** use `<=` and not `==` in the base case, and test values that do not lead to 0 exactly, here the odd ones. An `assert(n >= 0);` at the beginning also catches negative arguments.
 :::
 
 Some shorter ones:
 
-- **Forgetting the `return` in front of the recursive call.** `sum_up_to(n - 1);` alone works out the value and throws it away.
+- **Forgetting the `return` in front of the recursive call.** `sum_up_to(n - 1);` alone works out the value and throws it away. Then the function hands back nothing useful, and GCC warns with `-Wall`: `control reaches end of non-void function`.
 - **Not getting smaller.** `return n + sum_up_to(n);` calls itself with the same value for ever.
 - **`sum_up_to(n--)`.** It hands over the *old* value of `n`, so nothing gets smaller. Write `n - 1`.
 - **Using a global variable for the result.** Each call should hand back its own part. That is the whole idea.
@@ -383,7 +404,7 @@ When you write a recursive function, do not follow the calls into the depth. Say
 
 ## When the call comes last [Deeper]
 
-In `down`, the recursive call is the very last thing that the function does. After it, there is nothing left to do, so the layer on the stack is no longer needed. This is called a *tail call*. A compiler may use the same layer again, and then the recursion becomes a loop.
+In `down`, the recursive call is the very last thing that the function does. After it, there is nothing left to do, so the layer on the stack is no longer needed. This is called a *tail call*. A compiler may use the same layer again for the next call. Then the machine code is the same as that of a loop: change the values, and jump back to the beginning.
 
 GCC does this with `-O2`, the option for faster programs, but the C standard does not require it. So do not rely on it: a program that works only with a certain option has a problem. In `sum_up_to`, the call is *not* the last step, because `n +` is still to be done.
 
@@ -417,9 +438,9 @@ One line, and it says exactly what Euclid said. (*gcd* stands for "greatest comm
 
 A layer on the call stack is called a *stack frame*. It contains the variables of the call, the place in the code to which the function has to return, and some values that the processor needs. The C standard does not mention a stack at all. It only says how long variables live. A stack is simply the usual way to do it.
 
-On Linux, you can ask for the size of the stack with `ulimit -s`. GCC tells you with `-fstack-usage` how many bytes each function needs. In firmware, one adds up these numbers along the deepest chain of calls. For that, there must be no recursion.
+On Linux, you can ask for the size of the stack with `ulimit -s`. The answer is in units of 1024 bytes. With `-fstack-usage`, GCC writes a small text file with the ending `.su`. It says how many bytes each function needs. In firmware, one adds up these numbers along the deepest chain of calls. For that, there must be no recursion.
 
-A stack overflow is not detected reliably. On a PC, there is a protected area behind the stack, and touching it ends the process. A function with very large variables can jump over this area. On a chip without such a protection, the stack simply overwrites other data.
+A stack overflow is not detected reliably. On a PC, there is a protected area next to the end of the stack, and touching it ends the program. But a function with very large variables can need so much memory at once that it lands on the other side of this area, without touching it. On a chip without such a protection, the stack simply overwrites other data.
 
 ## Exercises [Core]
 
@@ -457,7 +478,7 @@ int main(void)
 Save it as `ex1.c`, and change the function so that it prints `1 2 3 4 3 2 1`: up to 4, and the 4 only once.
 
 ::: hint
-Which call is the last one that prints something? It should print only once and make no further call.
+Which call prints the 4? This call should print only once, and make no further call.
 :::
 
 ::: hint
@@ -494,7 +515,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the digit sum
-The digit sum of 2047 is 7 plus the digit sum of 204. Save this program as `ex2.c`, and complete the function with a base case and a recursive case, without a loop.
+The digit sum is all digits added together. For 2047, that is 2 + 0 + 4 + 7 = 13. You can also say: it is 7 plus the digit sum of 204. Save this program as `ex2.c`, and complete the function with a base case and a recursive case, without a loop.
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -559,7 +580,7 @@ All tests passed.
 :::
 
 ::: exercise 3 Repair the power
-`power` should work out `base` to the power of `exponent`. It has three mistakes, and one of them makes it crash. Save it as `ex3.c`. Do not change `main`.
+`power` should work out `base` to the power of `exponent`: `exponent` tells how often `base` is multiplied. 2 to the power of 10 is ten times the 2, multiplied, so 1024. And any number to the power of 0 is 1. It has three mistakes, and one of them makes it crash. Save it as `ex3.c`. Do not change `main`.
 
 ```c file=ex3-starter.c starter
 #include <assert.h>
@@ -585,7 +606,7 @@ int main(void)
 ```
 
 ::: hint
-Check the two parts one after the other. What is a number to the power of 0?
+Check the two parts one after the other. What should come out for the exponent 0?
 :::
 
 ::: hint
@@ -623,14 +644,16 @@ All tests passed.
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that reads a number from 0 to 1,000,000 and prints it in *any* number system from 2 to 10. It uses a recursive function `void print_in_base(int number, int base)`:
+In [binary](01-06-binary-and-hex.md), the places of a number are worth 1, 2, 4, 8 and so on. The base is 2. With the base 7, they are worth 1, 7, 49 (7 x 7) and so on, and the digits go from 0 to 6.
+
+Write a program `ex4.c` that reads a number from 0 to 1,000,000 and then a base from 2 to 10. It prints the number in this base. It uses a recursive function `void print_in_base(int number, int base)`:
 
 ```
 Number and base: 100 7
 202
 ```
 
-(2 x 49 + 0 x 7 + 2 = 100.) For a wrong input, print `Wrong input.` and return 1.
+(2 x 49 + 0 x 7 + 2 x 1 = 100.) If the input is not two numbers, or if one of them is outside of its range, print `Wrong input.` and return 1.
 
 ::: hint
 `binary.c` does it for base 2. At which places does it contain a 2?
@@ -695,7 +718,7 @@ Wrong input.
 ::: challenge 5 How many ways up the stairs?
 You climb a staircase, and with each step you take either one stair or two. For 3 stairs, there are 3 ways: 1+1+1, 1+2 and 2+1. How many are there for 30?
 
-1. Write a recursive function `int ways(int stairs)`. Think about the *first* step: after it, how many stairs are left?
+1. Write a recursive function `int ways(int stairs)`. Think about the *first* step: after it, how many stairs are left? The base case is 0 stairs. For that, there is one way: do nothing.
 2. Write a second function, `int ways_fast(int stairs)`, that does the same with [a loop](03-06-counting-with-for.md).
 3. `main` first checks with `assert` that both give the same result for 1 to 20 stairs. Then it prints this:
 
@@ -808,8 +831,8 @@ why: Choose the form that fits the problem.
 |---|---|
 | base case first | `if (n == 0) { return 0; }` |
 | recursive case | `return n + sum_up_to(n - 1);` |
-| print in the right order | first the call, then the `printf` |
+| print on the way back, in the opposite order | first the call, then the `printf` |
 | protect yourself | `assert(n >= 0);` |
 :::
 
-You now know what there is to know about functions for a long time. From the next chapter on, this part goes back to the basics and looks at them more closely. It begins with the question that you have met several times: how large is an `int`, really?
+That is all you need to know about functions for a long time. The next chapters go back to the number types from Part 2 and look at them more closely. They begin with the question that you have met several times: how large is an `int`, really?
