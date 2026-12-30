@@ -163,11 +163,11 @@ Before finishing a chapter, check its text against its lines here and update the
 04-13 | reviewed | float and long double
 04-13 | reviewed | rounding errors
 04-13 | reviewed | comparing floating-point values
-04-14 | todo | infinity
-04-14 | todo | NaN
-04-14 | todo | subnormals
-04-14 | todo | hexadecimal floating literals
-04-14 | todo | float.h
+04-14 | reviewed | infinity
+04-14 | reviewed | NaN
+04-14 | reviewed | subnormals
+04-14 | reviewed | hexadecimal floating literals
+04-14 | reviewed | float.h
 04-15 | todo | the four storage durations
 04-15 | todo | initialisation rules (static starts at zero, automatic does not)
 04-15 | todo | static

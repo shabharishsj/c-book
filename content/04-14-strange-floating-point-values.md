@@ -187,6 +187,9 @@ int main(void)
     double total = 0.0;
     int count = 0;
 
+    assert(!is_plausible(NAN));
+    assert(!is_plausible(INFINITY));
+
     for (int i = 0; i < 4; i++) {
         double value = i == 2 ? NAN : 20.0 + i;
 
@@ -199,8 +202,6 @@ int main(void)
     }
 
     double average = count > 0 ? total / count : NAN;
-    assert(!is_plausible(NAN));
-    assert(!is_plausible(INFINITY));
 
     if (isfinite(average)) {
         printf("average: %.2f\n", average);
@@ -220,7 +221,7 @@ Look at `is_plausible`. It asks for what is *allowed*. So it answers "no" for Na
 
 `average` shows a second, useful side: a function can use NaN *on purpose* as an answer for "there is no result". Unlike -1 or 0, it can never be confused with a real value.
 
-```flow alt="A value comes in. Is it finite and plausible? If yes, calculate with it. If no, report it and leave it out."
+```flow alt="A value comes in. Is it inside the allowed range? If yes, calculate with it. If no, report it and leave it out. NaN and infinity are never inside."
 value -> inside the allowed range? -yes-> calculate
 inside the allowed range? -no-> report it, do not use it
 ```
@@ -265,7 +266,7 @@ step above 1.0:   float 1.192093e-07, double 2.220446e-16
 
 Two of these names mislead people. `DBL_MIN` is not the most negative number. (That is `-DBL_MAX`.) And `DBL_EPSILON` is not a general tolerance. It is the distance of the marks *near 1.0*. For values around 1000, it is much too small, and for values around 0.000001, much too large.
 
-But it is good for relative comparisons. One single rounding error is at most half of `DBL_EPSILON`, multiplied by the size of the number. After ten steps, allow about ten times as much.
+But it is good for relative comparisons. One single rounding error is at most half of `DBL_EPSILON`, multiplied by the size of the number. After ten steps, allow about ten times as much. If `larger` is the larger one of the two sizes, as in [the last chapter](04-13-how-floating-point-works.md), the test is `magnitude(a - b) <= larger * 10.0 * DBL_EPSILON`.
 
 ## Mistakes everyone makes [Core]
 
@@ -344,7 +345,7 @@ Some shorter ones:
 ::: wondering
 **Why does `printf` sometimes show `-nan`?** A NaN has a sign bit as well, but it means nothing. Which one you get depends on the processor. Treat both the same.
 
-**Is there also a negative zero?** Yes. `-0.0` and `0.0` are equal, but they are stored differently. It arises, for example, when a tiny negative number is rounded to 0. It is hardly ever important. If `printf` shows `-0.0`, this is the reason.
+**Is there also a negative zero?** Yes. `-0.0` and `0.0` are equal, but they are stored differently, and `1.0 / -0.0` is `-inf`. It arises, for example, when a tiny negative number is rounded to 0. It is hardly ever important. If `printf` shows `-0.0`, this is the reason.
 
 **Can the user type these values?** Yes! `scanf` with `%lf` accepts the words `nan` and `inf`. That is one more reason to ask for what is allowed.
 :::
@@ -363,7 +364,7 @@ In nearly all cases, the mistake is in your own program. But Nicely found the tr
 
 ## Subnormal numbers [Deeper]
 
-What comes between `DBL_MIN` and 0? If the exponent has reached its smallest value, the first digit can no longer always be a 1. The numbers then get zeros at the front. These are called **subnormal** numbers. They have fewer and fewer reliable digits, the closer they come to 0:
+What comes between `DBL_MIN` and 0? For a normal number, the point is moved until the first digit is a 1, and the exponent notes how far. But the exponent has a smallest value, and `DBL_MIN` has reached it. For anything smaller, the point cannot be moved any further. So the digits begin with zeros. These are called **subnormal** numbers. They have fewer and fewer reliable digits, the closer they come to 0:
 
 ```c file=subnormal.c
 #include <float.h>
@@ -389,15 +390,15 @@ int main(void)
 4.940656e-324
 ```
 
-The mantissa has 52 bits, so the 1 can move 52 places to the right before it falls off. The next halving gives 0. That is called *underflow*.
+The mantissa has 52 bits behind the point, and each halving moves the 1 one place to the right. After 52 halvings, it stands in the last place. The 53rd gives 0. The last line shows the smallest positive `double` of all. (4503599627370496 is 2 to the power of 52.) That is called *underflow*.
 
-Thanks to these numbers, `a - b` is 0 only if `a` and `b` are really equal. So the test `if (a != b)` protects the division `1.0 / (a - b)`. Without them, the difference of two tiny numbers could be rounded to 0.
+Thanks to these numbers, for two finite numbers, `a - b` is 0 only if `a` and `b` are really equal. So after the test `if (a != b)`, you can be sure that `1.0 / (a - b)` is not a division by zero. (The result may still be too large, and then it is `inf`.) Without them, the difference of two tiny numbers could be rounded to 0.
 
 On some processors, calculations with subnormal numbers are much slower. In programs for sound, one therefore sometimes switches them off, and the processor takes 0 in their place.
 
 ## Hexadecimal floating literals [Expert]
 
-In decimal, you can write 0.1 only approximately as it is stored. In hex, every value can be written exactly. C has a form for it, with a `p` for the exponent of 2:
+In decimal, you can write 0.1 only approximately as it is stored. In hex, every value can be written exactly. C has a form for it: first a hex number, which may have digits after the point, then a `p`, and then the exponent of 2, written in decimal. The first hex digit after the point counts sixteenths:
 
 ```c file=hexfloat.c
 #include <stdio.h>
@@ -419,11 +420,11 @@ int main(void)
 12.0
 ```
 
-`0x1.ap+2` means: the hex number 1.a, or 1 + 10/16, multiplied by 2 to the power of 2. That is 6.5. And in the third line, you can see the endless `1001` of 0.1, and how the last digit was rounded up to `a`.
+`0x1.ap+2` means: the hex number 1.a, or 1 + 10/16, multiplied by 2 to the power of 2. That is 1.625 x 4 = 6.5. In the same way, `0x1.8p3` is (1 + 8/16) x 8 = 12. And in the third line, you can see the endless `1001` of 0.1, and how the last digit was rounded up to `a`.
 
 `%a` and such literals are used where exactly the same bits must arrive: in tables of mathematical libraries, in tests, and for storing values as text without any loss. If you want to use decimal digits for that, you need 17 for a `double`. `float.h` calls this number `DBL_DECIMAL_DIG`.
 
-Whether a compiler follows IEEE 754 completely, it says with the macro `__STDC_IEC_559__`. The rules are in Annex F of the C standard. The header `fenv.h` allows you to ask whether a division by zero, an overflow or an inexact result has occurred since the last check. The processor keeps notes of that. It is in [Part 10](10-11-rare-numeric-headers.md).
+A compiler that promises to follow IEEE 754 completely defines the name `__STDC_IEC_559__`. The details are in an appendix of the C standard, Annex F. The header `fenv.h` allows you to ask whether a division by zero, an overflow or an inexact result has occurred since the last check. The processor keeps notes of that. It is in [Part 10](10-11-rare-numeric-headers.md).
 
 ## Exercises [Core]
 
@@ -785,14 +786,19 @@ double gap(double x)
     return step;
 }
 
+void show(double x)
+{
+    printf("at %g: %g\n", x, gap(x));
+}
+
 int main(void)
 {
     assert(gap(1.0) == DBL_EPSILON);
 
-    printf("at 1: %g\n", gap(1.0));
-    printf("at 1000: %g\n", gap(1000.0));
-    printf("at 1e+15: %g\n", gap(1e15));
-    printf("at 1e+16: %g\n", gap(1e16));
+    show(1.0);
+    show(1000.0);
+    show(1e15);
+    show(1e16);
     return 0;
 }
 ```
@@ -822,7 +828,7 @@ Q: How do you test whether `x` is a usable number?
 why: Ask for what is allowed, and use the ready-made names.
 
 Q: An average of 1000 measurements is `nan`. What happened?
-- [ ] The sum was too large :: That would give `inf`.
+- [ ] One of them was 0 :: Zero is a normal number, and it does no harm in a sum.
 - [ ] The rounding errors were too large :: Rounding errors never make a NaN out of normal numbers.
 - [x] At least one of them was not usable, or no value was counted at all :: Yes. A single NaN is enough.
 why: NaN passes itself on to every result.

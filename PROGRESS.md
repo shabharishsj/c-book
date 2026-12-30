@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 04-15** (Storage durations), after the newbie review of 04-14 (drafted, passes the check).
+**Write 04-99** (Part 4 wrap-up), after the newbie review of 04-15 (drafted, passes the check).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 The thermostat project of 04-99 starts from the solution of 03-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 04-15, Mars Polar Lander, 1999: cs.washington.edu/homes/leveson/accidents/mpl_report_1.pdf and mpiat_summary.pdf
 - 04-13, Vancouver index 1982-83: en.wikipedia.org/wiki/Vancouver_Stock_Exchange; Kahan and IEEE 754: drdobbs.com/architecture-and-design/184410314
 - 04-14, Pentium FDIV bug, 1994: righto.com/2024/12/this-die-photo-of-pentium-shows.html
 - 04-12, Voyager 2, one flipped bit, 2010: planetary.org/articles/2492, jpl.nasa.gov/news/engineers-diagnosing-voyager-2-data-system-update
@@ -316,7 +317,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 04-11-values-and-constants | Values and constants | reviewed
 - 04-12-bitwise-basics | Bitwise basics | reviewed
 - 04-13-how-floating-point-works | How floating point works | reviewed
-- 04-14-strange-floating-point-values | Strange floating point values | todo
+- 04-14-strange-floating-point-values | Strange floating point values | reviewed
 - 04-15-storage-durations | Storage durations | todo
   - Note: First look at linkage only; teach it in full with multiple files (09-09).
 - 04-99 Part 4 wrap-up - todo

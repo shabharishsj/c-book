@@ -16,13 +16,18 @@ double gap(double x)
     return step;
 }
 
+void show(double x)
+{
+    printf("at %g: %g\n", x, gap(x));
+}
+
 int main(void)
 {
     assert(gap(1.0) == DBL_EPSILON);
 
-    printf("at 1: %g\n", gap(1.0));
-    printf("at 1000: %g\n", gap(1000.0));
-    printf("at 1e+15: %g\n", gap(1e15));
-    printf("at 1e+16: %g\n", gap(1e16));
+    show(1.0);
+    show(1000.0);
+    show(1e15);
+    show(1e16);
     return 0;
 }

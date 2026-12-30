@@ -13,6 +13,9 @@ int main(void)
     double total = 0.0;
     int count = 0;
 
+    assert(!is_plausible(NAN));
+    assert(!is_plausible(INFINITY));
+
     for (int i = 0; i < 4; i++) {
         double value = i == 2 ? NAN : 20.0 + i;
 
@@ -25,8 +28,6 @@ int main(void)
     }
 
     double average = count > 0 ? total / count : NAN;
-    assert(!is_plausible(NAN));
-    assert(!is_plausible(INFINITY));
 
     if (isfinite(average)) {
         printf("average: %.2f\n", average);
