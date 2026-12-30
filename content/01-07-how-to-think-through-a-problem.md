@@ -1,16 +1,16 @@
 # How to think through a problem
 
-On 23 September 1999, a spacecraft reached Mars after a journey of more than nine months. It was meant to fly around the
-planet and study its weather. Instead it came far too low, and it was lost.
+On 23 September 1999, a spacecraft reached Mars after a journey of more than nine months. It was meant to circle the
+planet and study its weather. Instead it came far too close to the ground, and it was lost.
 
-What had happened? On the journey, the spacecraft fired its small engines from time to time. Each time, this pushed it a tiny
-bit to the side. People on Earth had to know how strong each push was, because they used it to calculate where the spacecraft was.
-Two programs on Earth worked together on this:
+What had happened? On the journey, the spacecraft often fired its small engines, to keep pointing in the right direction. Each time, this
+also pushed it a tiny bit off its path. People on Earth had to know how strong each push was. With it, they calculated where the spacecraft
+was, and how it had to be steered. Two programs on Earth worked together on this:
 
-1. The first program calculated the strength of each push, and wrote the number into a file. It used *pounds*, a unit that is
-   common in the USA.
-2. The second program read the number and calculated the path. It expected *newtons*, the unit that is used in science.
-   One pound is about 4.4 newtons.
+1. The first program calculated the strength of each push, and wrote the number into a file. It measured the strength in *pounds*. In the
+   USA, this unit is used for weights, and also for the strength of a push.
+2. The second program read the number and calculated the path. It expected *newtons*, the unit for the strength of a push that is used in
+   science. One pound is about 4.4 newtons.
 
 Suppose that the first program wrote the number 10:
 
@@ -20,7 +20,9 @@ Suppose that the first program wrote the number 10:
 | the second program reads 10 | 10 newtons | 10 |
 
 So the second program believed that every push was more than four times weaker than it really was. The mistakes added up for
-months. In the end, the spacecraft was not where everybody thought it was.
+months. In the end, the spacecraft was not where everybody thought it was, and so it was steered wrongly. It should have passed Mars at a
+height of about 226 kilometres. In truth, the height was only about 57 kilometres. That is too deep in the air of Mars for a spacecraft
+of this kind.
 
 Each program did what its authors wanted. But nobody had made sure that the authors wanted the same thing. No compiler can find such a
 mistake. It happened before the code, in the understanding of the problem. This chapter is about that part of the work.
@@ -45,7 +47,7 @@ Understand the problem -> Make examples -> Write the steps in words -> Trace the
 Is the result right? -no-> Write the steps in words
 ```
 
-Only the last of the five is typing. Beginners are often ashamed that they sit and think. That *is* the work.
+"Right" means that your steps give the same result as your examples. Only the last of the five steps is typing. Beginners are often ashamed that they sit and think. That *is* the work.
 
 ::: mental-model A drawing before the house
 Nobody builds a house by putting bricks on a field and waiting to see what it becomes. First there is a drawing. On paper,
@@ -80,7 +82,7 @@ code is.
 What you know at the start is called the **input**, and what should come out is the **output**. You have met these words already. They
 fit a problem on paper just as well as a program.
 
-Now make examples, and begin with the smallest one you can think of. Draw it. Here `|` is a post and `==` is two metres of
+Now make examples, and begin with a small one. Draw it. Here `|` is a post and `==` is two metres of
 fence:
 
 | Length | Drawing | Posts |
@@ -88,9 +90,11 @@ fence:
 | 2 m | `\|==\|` | 2 |
 | 4 m | `\|==\|==\|` | 3 |
 | 6 m | `\|==\|==\|==\|` | 4 |
+| 8 m | `\|==\|==\|==\|==\|` | 5 |
+| 10 m | `\|==\|==\|==\|==\|==\|` | 6 |
 
-Do you see it? Many people answer 5 to the first question, because 10 divided by 2 is 5. But 5 is the number of *gaps*. There is
-always one post more than there are gaps, so the answer is 6.
+So the answer is 6 posts. Did you write down 5? Many people do, because 10 divided by 2 is 5. But 5 is the number of *gaps*, the pieces of
+fence between two posts. There is always one post more than there are gaps, because the fence begins with a post and ends with one.
 
 An example that you worked out by hand does two jobs. It shows you how the problem behaves, and later it tells you whether your
 program is right. Always write it down *before* you see what the program says.
@@ -121,8 +125,11 @@ of posts" is not a step. It is the problem again.
 If a step is still too big, treat it as a small problem of its own, and split it in the same way. That is how large
 programs are made. Nobody can think about a whole browser at once, but people can think about one small part.
 
-Here is a second algorithm. It finds the highest number in a list, such as a list of temperatures. Each of these lines prints
-one step, and the lines have been mixed up:
+Here is a second algorithm. It finds the highest number in a list, such as a list of temperatures. The idea: go through the list from the
+beginning to the end, and always remember the highest number that you have seen so far. For the list 12, 19, 15, you remember first 12, then 19,
+and 19 stays.
+
+Each of these four lines prints one step, and the lines have been mixed up. Move them with the arrows:
 
 ```reorder for=highest.c lines=5-8
 Put the lines in order, so that the printed steps find the highest number in a list.
@@ -135,19 +142,19 @@ int main(void)
 {
     printf("Remember the first number.\n");
     printf("Go to the next number. None left? Stop.\n");
-    printf("If it is higher, remember it instead.\n");
+    printf("Higher than the remembered one? Remember this one.\n");
     printf("Go back to step 2.\n");
     return 0;
 }
 ```
 
-The finished program prints this. Step 2 is the way out: as soon as there is no next number, you do not go on to step 3, and
+In the right order, they print this. The second line is step 2, and it is the way out: as soon as there is no next number, you do not go on to step 3, and
 the number you remember is the answer.
 
 ```output for=highest.c
 Remember the first number.
 Go to the next number. None left? Stop.
-If it is higher, remember it instead.
+Higher than the remembered one? Remember this one.
 Go back to step 2.
 ```
 
@@ -171,15 +178,17 @@ Here is the trace for the fence of 10 metres:
 | 2, 3 | not at the end; walk and set | 10 m | 6 |
 | 2 | at the end: stop | 10 m | **6** |
 
+(Step 4 only says "go back to step 2". So after each step 3 comes step 2 again. To save space, the table shows the two together.)
+
 The result agrees with the drawing. The important word is *exactly*. Do what the step says, not what you meant. If you
-skip ahead because "it is clear what happens", you trace your wish and not your steps.
+skip ahead because "it is clear what happens", you find out what you wanted, and not what your steps really do.
 
 ### A trace that finds a mistake
 
 Somebody writes the steps for the highest number a little differently:
 
 1. Remember 0.
-2. Go to the next number. If there is none, the remembered one is the answer.
+2. Go to the next number of the list, the first time to the first one. If there is none, the remembered one is the answer.
 3. If it is higher than the one you remember, remember it.
 4. Go back to step 2.
 
@@ -192,7 +201,7 @@ They try it with the temperatures 12, 19 and 15:
 | 19 | 19 is higher than 12 | 19 |
 | 15 | no | **19** |
 
-That is right. Then winter comes, and the list is -5, -3 and -8. What does the trace give now? Do it yourself before you
+For this list, the result 19 is right. Then winter comes, and the list is -5, -3 and -8. What does the trace give now? Do it yourself before you
 read on.
 
 | Next number | Is it higher? | Remembered |
@@ -202,15 +211,16 @@ read on.
 | -3 | no | 0 |
 | -8 | no | **0** |
 
-The result is 0, and that number is not even in the list. The first example was too friendly to show the problem. The repair is
+The result is 0, and that number is not even in the list. The first example was too easy: all its numbers were above 0, so it did not show
+the problem. The repair is
 in the version you put in order above: start with the *first number of the list*, not with 0.
 
 So choose your examples with care. Try a normal case, and then try to break your steps:
 
-- the smallest case, such as a list with one number, or a fence of 0 metres
+- the smallest case, such as a list with one number, or a fence of 2 metres
 - negative numbers, zero, and very large numbers
 - all values the same
-- exactly at the edge, such as the last post
+- the edges, which means the beginning and the end: the first post and the last post, the first number and the last number
 
 ```quiz
 Q: You trace the *repaired* steps with a list that has only one number, 7. What is the result?
@@ -222,9 +232,9 @@ why: Follow the steps exactly: remember the first number, look for the next one,
 
 ## From steps to code [Core]
 
-Now, at last, the code. You translate your steps one at a time. There is a limit today: a program that counts has to remember a
-number, and you will learn that in the next part. So far you can only print. So we choose a task that needs no memory, and let the program
-*draw* the fence. The steps become:
+Now, at last, the code. You translate your steps one at a time. But the steps from above contain a count, which grows from 1 to 6. How a
+program remembers a number and changes it is the topic of Part 2. So far you can only print. So let us take a smaller task for today: the program
+does not count the posts, it only *draws* the fence. For that, the steps are:
 
 1. Draw the first post.
 2. Draw two metres of fence and a post, five times.
@@ -253,8 +263,8 @@ int main(void)
 ```
 
 The 6 in the last line was typed in by hand, so it proves nothing. The drawing does: count its posts, and compare them with your
-example. Five gaps, six posts. Notice that the first line of the program does step 1, the
-next five lines do step 2, and so on. When code follows the plan, you can check it against the plan.
+example. Five gaps, six posts. Now compare the code with the plan. Line 5 does step 1. Lines 6 to 10 do step 2, "five times". Line 11 does
+step 3. When code follows the plan, you can check it against the plan.
 
 Writing `printf("==|");` five times is boring, and your steps already said it better: "five times". In
 [Part 3](03-06-counting-with-for.md), you will learn to say that in C.
@@ -263,7 +273,7 @@ Writing `printf("==|");` five times is boring, and your steps already said it be
 
 Do not type the whole program and then compile it for the first time. Work like this:
 
-1. Write the frame: `#include`, `main`, the braces and `return 0;`. Compile.
+1. Write what every program needs: `#include`, `main`, the braces `{` and `}`, and `return 0;`. Compile.
 2. Add the first post. Compile and run.
 3. Add one gap with its post. Compile, run and look.
 4. Add the rest.
@@ -347,14 +357,15 @@ int main(void)
 ==|==|==|==|==|
 ```
 
-**What you see:** no error and no warning. The fence has five posts, and its left end hangs in the air.
+**What you see:** no error and no warning. But there is no post at the left end, and only five posts in total.
 
 **Why:** the writer thought "10 divided by 2 is 5" and forgot the first post. This mistake is so common that it has a name:
 the *off-by-one error*. Experienced programmers make it, too.
 
 **Fixed:** draw the first post before the five pieces, as in `fence.c`.
 
-**How to avoid it:** test with the smallest case. For a fence of 2 metres, the drawing shows two posts at once.
+**How to avoid it:** think of the smallest case first. For a fence of 2 metres, 2 divided by 2 is 1. But one post cannot hold a fence. You
+see that something is wrong before you have written any code.
 :::
 
 ::: mistake Testing only the friendly case
@@ -363,7 +374,7 @@ the *off-by-one error*. Experienced programmers make it, too.
 **Why:** you tested with the example that you had in mind while writing. The version with "Remember 0" was right for every
 summer day.
 
-**Fixed:** trace at least one normal case, one smallest case and one case that you find unpleasant.
+**Fixed:** trace at least one normal case, the smallest case, and one case that you would rather not think about, such as negative numbers.
 
 **How to avoid it:** write the examples down before the steps. Later you will be tempted to choose only those that work.
 :::
@@ -371,7 +382,7 @@ summer day.
 Some shorter ones:
 
 - **Typing at once.** If you do not know what the program should do for one example, you cannot write it. Go back to the paper.
-- **Planning for days.** If the plan does not get better any more, build a small piece of it. That will teach you more.
+- **Planning too long.** If the plan does not get better any more, build a small piece of it. That will teach you more.
 - **Solving a different problem.** When you have finished, read the task once more, slowly.
 
 ::: wondering
@@ -389,14 +400,14 @@ ask whether it could be simpler.
 
 There are two well-known ways to write down an algorithm.
 
-**Pseudocode** is a mixture of plain words and the form of a program. It has no fixed rules. You indent the
-steps that belong together:
+**Pseudocode** uses plain words, but is arranged like a program, with one step on each line. It has no fixed rules. Steps that belong
+together start further to the right. Here, the lines below "for each" are done again for every number:
 
 ```text file=highest.txt
 remember the first number
-while there is a next number:
-    if the next number is higher than the remembered one:
-        remember the next number
+for each other number in the list, one after the other:
+    if this number is higher than the remembered one:
+        remember this number
 the remembered number is the answer
 ```
 
@@ -411,7 +422,7 @@ Save your answers in `my-work/01-07/`, and check them from there with
 `python3 ../../tools/try.py 01-07 1`. Do the paper part each time. It is the real exercise.
 
 ::: exercise 1 Trace, then change
-Trace this program on paper, with a table like the one above. How many lines does it print, and what is on each? Then save it as
+Trace this program on paper, with a table like the one for `trace.c`. How many lines does it print, and what is on each? Then save it as
 `ex1.c` and run it.
 
 ```c file=ex1-start.c
@@ -436,7 +447,7 @@ a good day.
 Now change one of the four `printf` lines, so that it prints two lines: `Today` and `is a good day.`
 
 ::: hint
-Which `\n` cuts the sentence into pieces?
+Which `\n` stands in the middle of the sentence "is a good day."?
 :::
 
 ::: hint
@@ -518,9 +529,9 @@ Supports: 4
 :::
 
 ::: exercise 3 Repair the steps
-This program prints an algorithm for finding the **lowest** number in a list. Trace it with the list 4, 9, 2. It gives a
-wrong result. Two of the printed steps have to change. Find out which ones, and why. Save the program as `ex3.c` and correct
-them. Each repair replaces only one or two words, and you have seen all the words you need in this chapter.
+This program prints four steps. They should find the **lowest** number in a list. Trace the steps with the list 4, 9, 2. The
+result is wrong. Two of the steps have to change. Find out which ones, and why. Save the program as `ex3.c` and correct
+them. In one step, you replace a single word. In the other one, you replace the `0` by three words that you have seen in this chapter.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -540,8 +551,8 @@ What does the trace remember after 4, after 9 and after 2?
 :::
 
 ::: hint
-If you repair only step 3, trace again. No number in the list is lower than 0. For the script, step 1 should end with `the first
-number.`, and step 3 should say `lower`.
+If you repair only step 3, trace again. No number in the list is lower than 0. So step 1 must be `1. Remember the first number.`, and
+step 3 should say `lower`.
 :::
 
 ::: solution
@@ -571,13 +582,13 @@ the trace is 4, 4, 2.
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that draws a frame out of the character `#`. The frame is 6 characters wide and 4 lines high, and it is empty
-inside. After the frame, print how many `#` it has, in the form `10 signs`, but with the right number.
+Write a program `ex4.c` that draws the border of a rectangle with the character `#`. It is 6 characters wide and 4 lines high. Inside,
+there are only spaces. Below it, print how many `#` it has, in the form `10 signs`, but with the right number.
 
 Draw it on squared paper and count before you write any code.
 
 ::: hint
-There are only two different kinds of lines in the frame.
+There are only two different kinds of lines: `######`, and `#` with four spaces and another `#`.
 :::
 
 ::: hint
