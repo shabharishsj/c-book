@@ -86,9 +86,9 @@ Before finishing a chapter, check its text against its lines here and update the
 03-03 | reviewed | input with checked scanf
 03-03 | reviewed | what & means here (full story in 06-01)
 03-03 | reviewed | leftover input
-03-04 | todo | switch
-03-04 | todo | fall-through
-03-04 | todo | default
+03-04 | reviewed | switch
+03-04 | reviewed | fall-through
+03-04 | reviewed | default
 03-05 | todo | while
 03-05 | todo | do-while
 03-05 | todo | endless loops

@@ -83,7 +83,7 @@ Notice the layout: the `case` lines stand directly below `switch`, and the state
 
 ## Without break, it goes on [Core]
 
-This is the habit that surprises everybody. A `case` is only a place to *begin*. It is not an end. Here somebody forgot a `break`:
+This is the habit that surprises everybody. A `case` is only a **label**: a name for a place in the code to which the program can jump. It marks where to *begin*, and not where to end. Here somebody forgot a `break`:
 
 ```c file=forgot-break.c broken
 #include <stdio.h>
@@ -181,7 +181,7 @@ why: Find the label that fits, and then read down until the first `break`.
 `switch` is not as free as `if`. There are three limits:
 
 1. **The value must be a whole number.** `int` and `char` work, and `double` does not. A text does not work either.
-2. **After `case`, there must be a constant**, such as `4`, `'q'` or `2 + 3`. The compiler has to know it. A variable is not allowed.
+2. **After `case`, there must be a constant**: something that the compiler can work out while it translates, such as `4`, `'q'` or `2 + 3`. A variable is not allowed, not even if its value never changes.
 3. **Each value may appear only once.**
 
 And there is one thing that `switch` cannot do at all: ask for a range. There is no "case less than 10".
@@ -205,10 +205,24 @@ Three or more cases? -no-> if
 If both are possible, take the one that is easier to read. A `switch` tells the reader at once: "Here, everything depends on this one value."
 
 ::: bug-story What the break ended
-Back to the telephone network. In the published descriptions, the code looked roughly like this: a `switch`, in one of its cases an `if` with an `else`, and in there a `break`. The programmer seems to have thought that the `break` would end the *`if`*. But a `break` knows nothing about `if`. It ends the nearest `switch` (or, as you will soon see, the
+Back to the telephone network. In the published descriptions, the code had roughly this form:
+
+```c
+switch (message) {
+case INCOMING:
+    if (partner_is_ready) {
+        /* note it down */
+    } else {
+        break;
+    }
+    /* important work that is always needed */
+    break;
+}
+```
+ The programmer seems to have thought that the `break` would end the *`if`*. But a `break` knows nothing about `if`. It ends the nearest `switch` (or, as you will soon see, the
 nearest loop).
 
-So the program jumped too far. It left out an important step, and other data was overwritten. The switching computers noticed that something was wrong and started again, and this message set off the same mistake in the next one.
+So the program jumped too far. It left out the important work below, and other data was overwritten. The switching computers noticed that something was wrong and started again, and this message set off the same mistake in the next one.
 
 The code had been checked and tested before. But the mistake showed up only when two messages arrived within a very short time. So remember what a `break` does, and draw the way of the program on paper when `switch` and `if` are mixed.
 :::
@@ -304,7 +318,7 @@ Some shorter ones:
 - **`case 1, 2, 3:`.** This does not exist. Write three labels.
 - **`case x > 5:`.** This is an error if `x` is a variable, because only constants are allowed. Use `if`.
 - **The same value twice.** GCC reports `duplicate case value`. This often happens when you copy a case and forget to change the number.
-- **A misspelt `default`**, such as `defualt:`. C takes it for a different kind of label. With `-Wall`, GCC warns: `label defined but not used`.
+- **A misspelt `default`**, such as `defualt:`. In C, you may write a label with any name of your own in front of a statement. (You will see what for in [03-08](03-08-loops-you-can-trust.md).) So it compiles, but no value ever leads there. With `-Wall`, GCC warns: `label defined but not used`.
 
 ::: wondering
 **Does the order of the cases matter?** Only if one falls into the next. Otherwise the program jumps directly to the right one. Choose an order that is easy to read, and put `default` at the end.
@@ -395,13 +409,13 @@ int main(void)
 tea: 5
 ```
 
-C23 allows the declaration directly after the label. But even then, the block is a good idea. Without it, another case could jump past the line that gives the variable its value.
+C23 allows the declaration directly after the label. But even then, the block is a good idea. Without it, the variable would also exist in the cases below. If the program jumped directly to one of those, the line `int price = 5;` would never run, and `price` would have no value there.
 
 ## What a case label really is [Expert]
 
 A `case` is a label for a jump, and nothing more. The body of a `switch` does not even have to be a block with a neat list of cases. The labels may stand inside of other statements in there. There is a famous piece of code that uses this, Duff's device. You will find it in [the last chapter of this part](03-08-loops-you-can-trust.md).
 
-The value after `switch` goes through the *integer promotions* first, so a `char` becomes an `int`. The constants are converted to the same type. GCC also knows `case 1 ... 9:` for a range. It is an extension, so `-Wpedantic` warns about it.
+A `char` after `switch` is turned into an `int` before it is compared. This is a part of the *integer promotions*, a rule that you will learn in [Part 4](04-08-integer-conversions.md). GCC also knows `case 1 ... 9:` for a range. It is an extension, so `-Wpedantic` warns about it.
 
 If the variable is of an enumeration type, which you will meet in [Part 8](08-04-enums-and-flags.md), GCC can tell you if you forgot one of the possible values. This works only without a `default`. For that reason, some projects leave it out on purpose there.
 
@@ -684,7 +698,7 @@ Price: 0
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that reads a number from 1 to 7 and prints whether this day of the week is a working day or belongs to the weekend. 1 is Monday. Use a `switch` with as few `break`s as you can without a warning.
+Write a program `ex4.c` that reads a number from 1 to 7 and prints whether this day of the week is a working day or belongs to the weekend. 1 is Monday. Use a `switch` in which several labels share one text, so that you need each text only once.
 
 ```
 Day (1-7): 6
@@ -766,7 +780,7 @@ Calculation: 7.5 / 2
 = 3.75
 ```
 
-Print results with two digits after the point. For a division by zero, also with `%`, print `Division by zero.` For `7.5 % 2`, print `Whole numbers only.` For anything else that is wrong, print `I do not understand.` In all these cases, return 1. You may assume that the numbers are small enough for an `int`.
+Print results with two digits after the point. For a division by zero, also with `%`, print `Division by zero.` For `7.5 % 2`, print `Whole numbers only.` (Test this first, so that it also wins for `7.5 % 0`.) For anything else that is wrong, print `I do not understand.` In all these cases, return 1. You may assume that the numbers are small enough for an `int`.
 
 ::: hint
 `x == (int)x` is true if `x` is a whole number.

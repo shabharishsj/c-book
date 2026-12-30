@@ -83,11 +83,12 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 03-06, Roman leap years: penelope.uchicago.edu/encyclopaedia_Romana/calendar/romancalendar.html
 - 03-02, Excel and 1900: learn.microsoft.com/office/troubleshoot/excel/wrongly-assumes-1900-is-leap-year
 - 03-03, number plate NULL, 2019: ioactive.com (how-a-null-license-plate-landed-one-hacker-in-ticket-hell),
   schneier.com/blog/archives/2019/08/license_plate_n.html
-- 03-04 (planned), AT&T, 15 January 1990: users.csc.calpoly.edu/~jdalbey/SWE/Papers/att_collapse
-- 03-05 (planned), Zune, 31 December 2008: learn.microsoft.com/archive/blogs/asklar/hello-w0rld0
+- 03-04, AT&T, 15 January 1990: users.csc.calpoly.edu/~jdalbey/SWE/Papers/att_collapse
+- 03-05, Zune, 31 December 2008: learn.microsoft.com/archive/blogs/asklar/hello-w0rld0
 - 02-99, Gimli Glider, July 1983: faa.gov/lessonslearned/transportairplane/accidents/CGAUN, en.wikipedia.org/wiki/Gimli_Glider
 - 02-05, Patriot battery, Dhahran 1991: gao.gov/assets/imtec-92-26.pdf
 - 02-06, DEL and paper tape: en.wikipedia.org/wiki/Delete_character, history.computer.org/pioneers/bemer.html
@@ -257,7 +258,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 03-02-combining-conditions | Combining conditions | reviewed
 - 03-03-reading-input-with-scanf | Reading input with scanf | reviewed
   - Note: Teach checked scanf with `if`; fgets + strtol wait until after pointers (06-13).
-- 03-04-choosing-with-switch | Choosing with switch | todo
+- 03-04-choosing-with-switch | Choosing with switch | reviewed
 - 03-05-repeating-with-while | Repeating with while | todo
 - 03-06-counting-with-for | Counting with for | todo
 - 03-07-nested-loops-break-continue | Nested loops, break and continue | todo
