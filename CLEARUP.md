@@ -152,7 +152,7 @@ Part 10 has clear text already, and its missing diagrams are done. Go on with 11
 - [x] 08-04-enums-and-flags (1)
 - [x] 08-05-unions (2)
 - [x] 08-06-struct-layout (1)
-- [ ] 08-07-bit-fields (1)
+- [x] 08-07-bit-fields (1)
 - [ ] 08-08-hiding-the-details (3)
 - [ ] 08-09-flexible-members-and-container-of (2)
 - [ ] 08-10-memory-pools (2)

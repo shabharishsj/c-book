@@ -38,7 +38,7 @@ not-one.c:13:19: warning: comparison is always false due to limited range of dat
       |                   ^~
 ```
 
-The new thing is the `: 1` behind the member. It says: "give this member only *one bit*". What a nice idea: two yes-no answers in two bits, without `|=` and `&= ~`. But with one bit and a sign, one can represent only two numbers: 0 and -1.
+The new thing is the `: 1` behind the member. It says: "give this member only *one bit*". What a nice idea: two yes-no answers in two bits, without `|=` and `&= ~`. But look at the type: `int` has a sign. In [two's complement](04-07-how-integers-are-stored.md), the highest bit counts negative. With 8 bits, it counts -128, and with one single bit, it counts -1. So this member can only be 0 or -1. If you store a 1, the bit is set, and reading gives -1.
 
 This is typical for bit-fields. They are easy to write and pleasant to read, and every few lines there is a surprise. This chapter shows both.
 
@@ -82,7 +82,7 @@ Member | `day` | `month` | `year` | not used
 Width | 5 | 4 | 12 | 11
 ```
 
-It does the shifting and masking for you. You read and write the members as usual, with the dot.
+The compiler does the shifting and masking for you. You read and write the members as usual, with the dot.
 
 How many bits does one need? With `n` bits without a sign, you get the numbers from 0 to 2ⁿ − 1:
 
@@ -97,7 +97,7 @@ How many bits does one need? With `n` bits without a sign, you get the numbers f
 
 (In its warning above, GCC calls the member `signed char:1`. This is only its internal name for "a signed number with 1 bit".)
 
-**Always write `unsigned int` (or `bool`).** With `int`, one bit is used for the sign, and with a width of 1, only the 0 and the -1 from the beginning are left.
+**Always write a type without a sign: `unsigned int`, or `bool` for yes and no.** With `int`, one bit is used for the sign, and with a width of 1, only the 0 and the -1 from the beginning are left.
 
 If a value is too large, the upper bits are cut off:
 
@@ -175,20 +175,20 @@ no-address.c:12:21: error: cannot take address of bit-field ‘hour’
 
 So read into a normal variable, check the value, and assign it after that. For the same reason, there is no `offsetof` and no `sizeof` for a bit-field, and there are no arrays of bit-fields.
 
-**No fixed arrangement.** *Where* the bits lie is not fixed by the standard. More about it in the next section. So a bit-field is something for the inside of your program, and nothing for files, networks or registers.
+**No fixed arrangement.** *Where* the bits lie is not fixed by the standard. More about it in the next section. So a bit-field is something for the inside of your program. It is not suitable for data that come from outside or go there, such as files.
 
-**Not always faster.** For each access, the compiler has to shift and mask. This saves memory and costs some instructions. With three such structures in the program, you gain nothing at all.
+**Not faster.** For each access, the program has to shift and mask. This saves memory, but it costs some instructions. With three such structures in the program, you gain nothing at all.
 
 ## What is not fixed [Core]
 
 C is quite generous to the makers of compilers here. All of this is **implementation-defined**, so a compiler can decide it as it likes, but must document it:
 
 - **The order:** does the first member lie in the lowest or in the highest bits? GCC on the PC begins at the bottom. For other processors, GCC begins at the top.
-- **Across a border:** if a member no longer fits completely into the rest of the unit, does it begin in the next one, or is it cut in two?
-- **Which types are allowed:** only `int`, `unsigned int` and `bool` are certain. Nearly all compilers also accept `uint8_t` and the like. This is useful if the unit is to be only one byte. In this chapter, you will see it a few times. It works with GCC and Clang, but the standard does not promise it.
+- **At the end of a unit:** if a member no longer fits completely into the bits that are left in a unit, does it begin in the next unit, or is it cut in two?
+- **Which types are allowed:** only `int`, `unsigned int` and `bool` are certain. Nearly all compilers also accept `uint8_t` and the like. With `uint8_t`, the unit has only one byte, which is useful for very small structures. Some programs in this chapter use this. It works with GCC and Clang, but the standard does not promise it.
 - **Whether a plain `int` has a sign here.** This is a peculiarity of bit-fields. With GCC, it has one. Another compiler can treat `int x : 3` as unsigned.
 
-And one more thing is even **unspecified**: how large the unit is into which the compiler packs the bits.
+And how large the unit is into which the compiler packs the bits is even **unspecified**: the compiler can choose it, and need not document it.
 
 Here you can see what GCC does on the PC:
 
@@ -218,7 +218,7 @@ int main(void)
 21 34
 ```
 
-`a` was written first and lies in the *lower* half of the first byte. On a different processor, it could be `12 34`.
+`a` is the first member in the declaration, and it lies in the *lower* half of the first byte. On a different processor, it could be `12 34`.
 
 ## Bit-fields or flags? [Core]
 
@@ -242,9 +242,9 @@ Are there very many of them, or is there very little memory? -no-> Normal member
 And the last answer in the picture is the most common one: a few `bool` members are simple, fast and completely sufficient.
 
 ::: in-firmware The tempting register
-A register of a chip is a number in which groups of bits have different meanings: bit 0 switches on, bits 4 to 6 choose the speed. That looks as though bit-fields had been invented for it. And indeed, some manufacturers offer such structures: `TIMER->CTRL.speed = 5;`.
+The parts of a chip are controlled through *registers*, special places in memory. Each one contains a number in which groups of bits have different meanings. For example, bit 0 switches a clock on, and bits 4 to 6 choose its speed. That looks as though bit-fields had been invented for it. And indeed, some manufacturers offer such structures. Then one can write something like `clock->control.speed = 5;`.
 
-But consider what happens behind the scenes: the processor reads the whole register, changes three bits and writes everything back. In some registers, reading or writing other bits has an effect of its own. And which bit lies where is decided by the compiler. That is why many firmware teams forbid bit-fields for registers, and use masks. You will see it in detail in [Part 16](16-04-register-hazards.md).
+But consider what really happens: the processor reads the whole register, changes three bits and writes everything back. So the other bits are written as well, and in some registers, this alone has an effect. For example, writing a 1 to a certain bit can mean "delete this message". And which bit lies where is decided by the compiler. That is why many teams forbid bit-fields for registers, and use masks. You will see it in detail in [Part 16](16-04-register-hazards.md).
 :::
 
 ## Mistakes everyone makes [Core]
@@ -281,10 +281,10 @@ red
 
 **Fixed:** `unsigned int colour : 3;`
 
-**How to avoid it:** secure it with the count at the end of the enum: `_Static_assert(COLOUR_COUNT <= 4, "colour needs more bits");`.
+**How to avoid it:** let the compiler check it. Put a `COLOUR_COUNT` at the end of the enum, as in [Enums and flags](08-04-enums-and-flags.md). It is the number of colours. With 3 bits, there is room for 8, so write below it: `_Static_assert(COLOUR_COUNT <= 8, "colour needs more bits");`. When somebody adds the ninth colour, the program can no longer be compiled.
 :::
 
-::: mistake Reading old bytes with a bit-field
+::: mistake Reading bytes from outside with a bit-field
 ```c file=foreign-bytes.c broken
 #include <stdint.h>
 #include <stdio.h>
@@ -317,15 +317,15 @@ version 5, length 4
 
 **Fixed:** do without the structure, and use two normal variables: `int version = received >> 4;` and `int length = received & 0x0f;`
 
-**How to avoid it:** read formats from outside with shifts and masks. This is only two lines, and it is right with every compiler. (`0x45` is, by the way, the first byte of nearly every packet on the internet: version 4, length 5.)
+**How to avoid it:** read formats from outside with shifts and masks. This is only two lines, and it is right with every compiler. (The number was not chosen by accident. Everything on the internet travels in small packets, and most of them begin with exactly this byte.)
 :::
 
 Some shorter ones:
 
 - **`int flag : 1`**, as at the beginning. Take `unsigned int` or `bool`.
 - **A bit-field wider than its type**: `unsigned int x : 40;` is an error.
-- **Counting on the saving.** Three bit-fields and one normal `int` need 8 bytes: 4 for the unit, and 4 for the `int`. Often, this is no less than with small normal members such as `uint8_t`. Look at `sizeof`.
-- **Changing two neighbouring bit-fields at the same time**, from two parts of a program that run in parallel. Each of them reads the whole unit, changes its bits and writes everything back. One of the changes is lost. You will see a real case in the story below.
+- **Counting on the saving.** Three small bit-fields and one normal `int` need 8 bytes: 4 for the unit, and 4 for the `int`. With three normal `uint8_t` members in place of the bit-fields, it is also 8: three bytes, one of padding, and 4 for the `int`. So look at `sizeof`.
+- **Changing two neighbouring bit-fields at the same time.** Large programs can have several parts that really run at the same time ([Part 13](13-11-threads.md)). Suppose that two of them change two different bit-fields in the same unit. Each one reads the whole unit, changes its bits and writes everything back. The one that writes last also writes the old value of the other bit-field, and that change is lost. The story below is about a relative of this mistake.
 
 ::: wondering
 **Can I leave out bits?** Yes, with a member without a name: `unsigned int : 3;` skips three bits. And `unsigned int : 0;` begins a new unit.
@@ -340,16 +340,18 @@ Before you take bit-fields, multiply: how many of these structures will there be
 :::
 
 ::: bug-story Betrayed by a bit-field
-At the beginning of 2012, Linux developers were looking for a fault in the file system btrfs. It only appeared on certain large computers with Itanium processors. A *lock* in memory was damaged. (A lock is a variable with which several parts of a program agree on who may work at the moment.) But no line in the source code had changed the lock at this time.
+A processor today consists of several *cores*, and each of them can run a part of the program at the same time. If two of them want to change the same data, they need a *lock*. This is a variable that says "free" or "somebody is working". Whoever finds it free sets it to "somebody is working", does the work, and sets it to free again.
+
+At the beginning of 2012, Linux developers were looking for a mistake in the part of the kernel that stores files on the disk. It only appeared on certain large computers with a processor named Itanium. Such a lock had a wrong value. But no line in the source code had changed it at this time.
 
 The solution was in its neighbourhood. In the structure, directly beside the lock, was a bit-field of one single bit. This is what happened:
 
-1. One part of the program wanted to change this single bit. The compiler for this processor made the following of it: fetch *eight* bytes, change one bit, and write all eight back.
+1. One core wanted to change this single bit. A single bit cannot be written, only whole bytes. This processor works fastest with 8 bytes at once, and so the compiler had made this out of it: fetch *eight* bytes, change one bit, and write all eight back.
 2. Four of these eight bytes were the lock!
-3. Between fetching and writing back, another processor core took the lock. So the lock changed in memory.
-4. Then the first part wrote its eight bytes back, with the *old* state of the lock in them. The lock was free again, although somebody was working.
+3. Between fetching and writing back, another core found the lock free, and set it to "somebody is working".
+4. Then the first core wrote its eight bytes back, with the *old* state of the lock in them. The lock was free again, although somebody was working.
 
-The website LWN called its report "Betrayed by a bitfield". There was a long discussion about who was to blame. The C standard of that time hardly mentioned several things running at the same time. The new one, C11, had just been published, and it forbids exactly this: whoever writes to a member must not touch its neighbour. With one exception: *neighbouring bit-fields* still count as one single place.
+The website LWN called its report "Betrayed by a bitfield". There was a long discussion about who was to blame. The C standard on which the compiler was based said nothing about several things running at the same time. So some people said that the compiler had not broken any rule. But the new standard, C11, had just been published, and it forbids a compiler to do this: if a program changes a bit-field, the *normal* member beside it must not be touched. With a compiler that follows this standard, the lock is safe. Only for two *bit-fields* next to each other, there is still no protection.
 :::
 
 ## Borders and units [Deeper]
@@ -405,16 +407,16 @@ With GCC on Linux:
 - 20 + 20 do not fit. GCC does not cut `b` in two, but begins with the next unit: 8 bytes. So 24 bits are wasted.
 - With `uint8_t`, the unit has 8 bits. 5 + 5 do not fit: 2 bytes.
 - `: 0` closes the unit: 8 bytes, although only 6 bits are used.
-- Different types can share a unit with GCC. With Microsoft's compiler, that is only so if the types have the same size. Otherwise, a new unit begins.
+- In `struct mixed`, there are two `bool` with 1 bit each and a `uint8_t` with 6 bits. Together, these are 8 bits, and GCC puts them into one byte, although the types are different. `name_length` is the second byte. (With Microsoft's compiler, different types share a unit only if they have the same size. Otherwise, a new unit begins.)
 
 ## The exact rules [Expert]
 
 - Allowed types: `_Bool`, `signed int`, `unsigned int`, and others that the implementation offers. The width must be a constant expression, not negative, and not larger than the width of the type.
-- In expressions, a bit-field is promoted to `int` if `int` can represent all its values, otherwise to `unsigned int`. So `h.a - h.b` with two unsigned 4-bit fields can be negative, unlike with two `unsigned int`.
+- When you calculate with a bit-field, it is first converted to `int` if all its values fit into an `int`, and otherwise to `unsigned int`. So if `x.a` is 2 and `x.b` is 5, both with 4 bits and without a sign, `x.a - x.b` is -3. With two normal `unsigned int`, it would be a gigantic number.
 - If a value that does not fit is assigned to a *signed* bit-field, the result is implementation-defined, as with every conversion into a signed type.
 - `&`, `sizeof`, `_Alignof` and `offsetof` are not allowed on bit-fields. A bit-field may not be an array and may not have `_Alignas`.
-- In C11 and later, a sequence of neighbouring bit-fields is *one* memory location. Two parts of a program that run at the same time (threads) must not write to two of them without a lock. A member of the width 0, or a normal member between them, separates them.
-- In a union, a bit-field structure can lie on top of a `uint32_t`. This is popular in the headers of chip manufacturers. Reading is allowed in this way, but the arrangement remains implementation-defined.
+- Since C11, the standard says exactly what two parts of a program may change at the same time without a lock: two different normal members, yes. Two bit-fields that follow each other directly, no, because they count as one place. A normal member between them, or a `: 0`, separates them.
+- One can put a structure with bit-fields into a union with a `uint32_t`, write the whole number, and read the single fields. The files that manufacturers deliver for their chips often do this. It is allowed, but which bit belongs to which field is still up to the compiler.
 
 ## Exercises [Core]
 
@@ -450,7 +452,7 @@ int main(void)
 4
 ```
 
-Save it as `ex1.c`. Change two numbers so that the output is `4 4` and `20`.
+Save it as `ex1.c`. Change only the two widths, so that the output is `4 4` and `20`.
 
 ::: hint
 What is the largest value with 2 bits, and with 4 bits?
@@ -490,7 +492,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the time stamp
-Complete the structure so that it has exactly 4 bytes: a day (1 to 31), an hour, a minute, a second, and the flag `summer`. And complete the function that only stores valid values. Save the program as `ex2.c`.
+Complete the structure so that it has exactly 4 bytes: `day` (1 to 31), `hour` (0 to 23), `minute` and `second` (0 to 59 each), and the flag `summer`. And complete the function: it stores the values only if all of them are valid. Save the program as `ex2.c`.
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -528,7 +530,7 @@ int main(void)
 :::
 
 ::: hint
-Check the `int` values *before* you assign them. Afterwards, it is too late: 32 has become 0. After that, `s->day = (unsigned int)day;` is enough. (The solution writes `(unsigned int)day & 31u`. This changes nothing, but it also satisfies the stricter option `-Wconversion`.)
+Check the `int` values *before* you assign them. Afterwards, it is too late: 32 has become 0. After that, `s->day = (unsigned int)day;` is enough. (The solution writes `(unsigned int)day & 31u`. The result is the same. But GCC has an option `-Wconversion`, which warns when a value may be too large for its target. The mask shows it that the value certainly fits.)
 :::
 
 ::: solution
@@ -720,7 +722,11 @@ With a bit-field, it would be shorter. But a display understands only this one a
 :::
 
 ::: challenge 5 A chessboard in little space
-A chess program remembers millions of positions. Each of the 64 squares contains a piece: nothing, pawn, knight, bishop, rook, queen or king, and one of two colours. Write the type `struct board` that stores a whole board in 32 bytes, so 4 bits per square, and:
+A chess program remembers millions of positions. Each of the 64 squares contains a piece: nothing, pawn, knight, bishop, rook, queen or king, and one of two colours. Take this type for the pieces:
+
+`enum piece { EMPTY, PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING, PIECE_COUNT };`
+
+Write the type `struct board` that stores a whole board in 32 bytes, so 4 bits per square, and:
 
 - `void board_set(struct board *b, int square, enum piece piece, bool white)`
 - `enum piece board_piece(const struct board *b, int square)`
@@ -749,7 +755,7 @@ R N B Q K B N R
 :::
 
 ::: hint
-Letters: `".PNBRQK"[piece]`, and `tolower` for black.
+Letters: `".PNBRQK"[piece]` takes the letter with this index out of the text. For black, `tolower` from `ctype.h` makes a small letter out of it.
 :::
 
 ::: solution
@@ -885,7 +891,7 @@ why: Much memory saved, and the arrangement does not matter to anybody.
 - Without a sign, `n` bits can hold 0 to 2ⁿ − 1. Too large values are cut off, without a message.
 - Never `int` with a width of 1. Take `unsigned int` or `bool`.
 - Bit-fields have no address, no `sizeof` and no `offsetof`.
-- The order of the bits, the borders and the sign of a plain `int` are implementation-defined.
+- The order of the bits, what happens at the end of a unit, and the sign of a plain `int` are implementation-defined.
 - For files, networks and registers: shifts and masks. For a few yes-no answers: normal `bool` members.
 
 | To do this | Write this |
