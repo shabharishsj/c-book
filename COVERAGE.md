@@ -212,11 +212,11 @@ Before finishing a chapter, check its text against its lines here and update the
 06-02 | reviewed | the swap example and why the first attempt fails
 06-02 | reviewed | pointer parameters
 06-02 | reviewed | returning several results
-06-03 | todo | pointer arithmetic
-06-03 | todo | one-past-the-end
-06-03 | todo | valid comparisons
-06-03 | todo | pointer subtraction
-06-03 | todo | ptrdiff_t
+06-03 | reviewed | pointer arithmetic
+06-03 | reviewed | one-past-the-end
+06-03 | reviewed | valid comparisons
+06-03 | reviewed | pointer subtraction
+06-03 | reviewed | ptrdiff_t
 06-04 | todo | arrays vs pointers
 06-04 | todo | array-to-pointer decay in full
 06-04 | todo | passing arrays

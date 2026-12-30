@@ -483,7 +483,7 @@ Many programmers put the out parameters at the end of the list and give them spe
 :::
 
 ::: fun-fact The instruction that does nothing
-Swapping is so common that the processors in most PCs have an instruction for it, `xchg`. It exchanges two [registers](01-04-how-computers-run-programs.md), the small storage places in the processor itself, at one stroke, without a third place. And there is an instruction that does nothing at all, `nop`. It is used to fill gaps.
+Swapping is so common that the processors in most PCs have an instruction for it, `xchg`. It exchanges two registers, the small storage places in the processor itself, at one stroke, without a third place. And there is an instruction that does nothing at all, `nop`. It is used to fill gaps.
 
 If you look into the machine code of such a processor in its older 32-bit form, you find that they are the *same thing*. The byte 90 (hex) means "exchange register A with register A". So one of the most frequent instructions of all, the one for "do nothing", is a swap that changes nothing, like our first attempt. But this time it is on purpose.
 :::

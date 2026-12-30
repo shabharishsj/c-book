@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 06-04** (Arrays versus pointers), after the newbie review of 06-03 (drafted, passes the check).
+**Write 06-05** (Const correctness), after the newbie review of 06-04 (drafted, passes the check).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 06-99 is a word counter (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 06-04, sizeof of an array parameter in the Linux kernel, September 2015: lkml.org/lkml/2015/9/3/428, lore.kernel.org/netdev/1441369488.1971.1.camel@sipsolutions.net/T
 - 06-03, Cloudbleed, February 2017: en.wikipedia.org/wiki/Cloudbleed, theregister.com/2017/02/24/cloudbleed_buffer_overflow_bug_spaffs_personal_data
 - 06-02, xchg and nop: checked with as and objdump on 2026-12-30
 - 06-01, Tony Hoare, null reference 1965, talk 2009: infoq.com/presentations/Null-References-The-Billion-Dollar-Mistake-Tony-Hoare
@@ -410,7 +411,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 06-01-addresses-and-pointers | Addresses and pointers | reviewed
 - 06-02-the-swap-example | The swap example | reviewed
   - Note: Made from the pilot of step 3b, with a new challenge, a tip and a fun box.
-- 06-03-pointer-arithmetic | Pointer arithmetic | todo
+- 06-03-pointer-arithmetic | Pointer arithmetic | reviewed
 - 06-04-arrays-versus-pointers | Arrays versus pointers | todo
 - 06-05-const-correctness | Const correctness | todo
 - 06-06-pointers-to-pointers | Pointers to pointers | todo

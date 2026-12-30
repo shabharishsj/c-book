@@ -125,7 +125,7 @@ Three things in it are important:
 - `end` is **not** the last element, but the place *directly behind it*. In an array with 5 elements, that is `a + 5`.
 - The loop runs as long as `p` is before `end`. So the last element is still included.
 
-This is the same idea as in `for (i = 0; i < 5; i++)`: the end itself does not belong to it. The number of elements is `end - first`, without any plus or minus 1. And the empty range is simply `first == end`, as in the third call.
+This is the same idea as in `for (i = 0; i < 5; i++)`: the end itself does not belong to it. The number of elements is `end - first`, without any plus or minus 1. (Subtracting two pointers gives the number of elements between them. More about it below.) And the empty range is simply `first == end`, as in the third call.
 
 ### The place behind the end
 
@@ -145,7 +145,7 @@ So there is exactly one place behind the end, and none in front of the beginning
 Q: `double d[10]; double *p = d + 10;` What about this?
 - [ ] An error, since `d[10]` does not exist :: The address behind the end may be formed. Only following it is forbidden.
 - [ ] `p` points 10 bytes behind the start :: It is 10 *elements*, so 80 bytes.
-- [x] It is allowed, as long as nobody writes `*p` :: Yes. `p` marks the end.
+- [x] It is allowed, as long as nobody follows `p` with a star, not even for reading :: Yes. `p` marks the end.
 why: The place directly behind the last element is a valid address, but there is nothing to read.
 ```
 
@@ -234,11 +234,10 @@ What makes sense, and what does not?
 
 And one condition holds for `-`, `<`, `>`, `<=` and `>=`: both must belong to **the same array** (the place behind the end counts as well). For pointers to different variables, these operations are undefined. Only `==` and `!=` are allowed for all.
 
-```flow alt="May I calculate with this pointer? Does it point into an array? Does the result stay between the first element and the place behind the end? Then the address is allowed. Is it also not the place behind the end? Then the star is allowed."
-new address = p + n -> between the first element and the end mark? -yes-> the address is allowed -> before the end mark?
-between the first element and the end mark? -no-> undefined behaviour
-before the end mark? -yes-> the star is allowed
-before the end mark? -no-> only comparing, no star
+```flow alt="May I calculate with this pointer? The new address must lie between the first element and the place behind the last one. Then the address is allowed. If it is not the place behind the last one, the star is allowed as well."
+new address p + n -> outside of the array? -yes, by more than one place-> undefined, even without a star
+outside of the array? -directly behind the last element-> compare only, no star
+outside of the array? -no-> the star is allowed
 ```
 
 ::: in-firmware Walking over the registers
@@ -271,9 +270,9 @@ int main(void)
 Emergency stop
 ```
 
-**What you see:** without the emergency stop, the loop would go on and on.
+**What you see:** the loop does not stop at the end. The emergency stop had to end it. (The program has left the array long before that, so its behaviour is undefined. On another computer, something else may happen.)
 
-**Why:** `p` takes the places 0, 2, 4 and 6. The place 5 is jumped over, so `!=` never becomes false. That is exactly the mistake from the beginning of this chapter. By the way, even forming `a + 6` is undefined.
+**Why:** `p` takes the places 0, 2, 4 and 6. The place 5 is jumped over, so `!=` never becomes false. That is exactly the mistake from the beginning of this chapter. 
 
 **Fixed:** with an index: `for (int i = 0; i < 5; i += 2)`. An index may be too large without any harm, as long as you do not use it.
 
@@ -319,7 +318,7 @@ Some shorter ones:
 ::: wondering
 **Is walking with a pointer faster than an index?** It once was. Today, compilers make the same machine code out of both. So choose what is easier to read. For arrays with a known length, that is mostly the index. For strings, it is often the pointer.
 
-**What does `*p++` mean?** Take the value at `p`, and then move `p` on by one. It is short for two steps, and it is very common in C code: `while (n-- > 0) { *to++ = *from++; }` copies `n` elements. Learn to read it. In your own code, two lines are fine.
+**What does `*p++` mean?** Take the value at `p`, and then move `p` on by one. The `++` belongs to `p`, because `++` binds more tightly than the star. It is short for two steps, and it is very common in C code: `while (n-- > 0) { *to++ = *from++; }` copies `n` elements. Learn to read it. In your own code, two lines are fine.
 
 **Why does C allow the place behind the end, but not the one in front of the start?** Because walking forward ends there with each normal loop. For the front, the makers of the standard saw no comparable need. On some old machines, the address before the start could not even be formed.
 :::
@@ -345,7 +344,7 @@ A pointer to a *whole row* is also possible: `int (*row)[4] = g;`. Here, `row + 
 - For pointer arithmetic, a single variable counts as an array with one element. So for `int n;`, the address `&n + 1` may be formed, but not followed.
 - The operation `p + n` is undefined as soon as the *result* lies outside, even if you go back again at once. `p + 10 - 10` can be undefined, although "nothing remains of it". The sanitizer `undefined` finds a part of these cases.
 - Because of that, a test such as `if (p + n < p)` for an overflow is useless: the compiler may remove it. Compare lengths instead: `if (n > end - p)`.
-- `ptrdiff_t` could be too small for the difference in an array of more than half the address space. Then the subtraction is undefined. GCC does not allow objects that large.
+- `ptrdiff_t` could be too small for the difference in an array that takes more than half of all possible addresses. Then the subtraction is undefined. GCC does not allow objects that large.
 - Adding 0 to a null pointer is undefined in C17, although it is harmless on all common machines. C++ allows it, and there are plans to allow it in C as well.
 - Pointers to different arrays can only be compared with `==` and `!=`. And even there is a trap: the address behind the end of one array can be equal to the start of another one, if they happen to lie next to each other.
 
@@ -389,7 +388,7 @@ Save it as `ex1.c`, and change only the line `int *p = a + 1;`, so that the seco
 :::
 
 ::: hint
-But then `p += 3` goes beyond the end. How far may it go at most? If `p` begins at `a + 3`, `p += 3` leads exactly to the place behind the end, and that is just allowed.
+So `p` must begin at `a + 3`. After that, `p += 3` leads exactly to the place behind the end, and that is just allowed.
 :::
 
 ::: solution
@@ -491,7 +490,7 @@ The library has this function as `strchr`.
 :::
 
 ::: exercise 3 Repair the mirror
-`reverse` should turn an array round with two pointers that move towards each other. The program should print `5 4 3 2 1`. One mistake shows at once. Two others are hidden: the name `end` promises something that is not true here, and with 4 elements, the program would never end. Repair all three. Save it as `ex3.c`.
+`reverse` should turn an array round with two pointers that move towards each other. The program should print `5 4 3 2 1`. An empty array does not have to work here. One mistake shows at once. Two others are hidden: the name `end` promises something that is not true here, and with 4 elements, the program would never end. Repair all three. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
