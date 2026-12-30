@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 13-12 (Threads working together)**. Draft exists; story: Dijkstra 1965 and the philosophers (read: en.wikipedia.org/wiki/Dining_philosophers_problem).
+**Write 13-13 (Atomics)**. Draft exists.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). Its content file is made by tools/tmp/p12/99/gen.py from tmpl.md and 11-99.
@@ -119,6 +119,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 13-12, Dijkstra's exam exercise and the philosophers, 1965 (read): en.wikipedia.org/wiki/Dining_philosophers_problem
 - 13-11, the blackout of 14 August 2003 and the race in the alarm software XA/21 (read): theregister.com/2004/04/08/blackout_bug_report, en.wikipedia.org/wiki/Northeast_blackout_of_2003
 - 13-10, the comment above PG_TRY in PostgreSQL (read): raw.githubusercontent.com/postgres/postgres/master/src/include/utils/elog.h. That Lua uses longjmp: lua.org/manual/5.4/manual.html, section 4.4.
 - 13-09, regreSSHion, CVE-2024-6387, 1 July 2024 (read): qualys.com/regresshion-cve-2024-6387, en.wikipedia.org/wiki/RegreSSHion, openssh.org/txt/release-9.8
@@ -468,6 +469,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | signal | a tap on the shoulder while you are writing a sentence | a program cannot say "one moment, please" | 13-09 |
 | setjmp | a bookmark in a book | a reader notices if the page has been torn out | 13-10 |
 | threads | two people in one kitchen, each with their own board | threads see nothing of each other | 13-11 |
+| condition variable | the waiting room of a doctor | a call that nobody hears is gone | 13-12 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -618,6 +620,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-09 | signal, handler, `SIGINT`, `SIGTERM`, `raise`, `SIG_IGN`, `SIG_DFL`, `volatile sig_atomic_t`, async-signal-safe, `signal` resets with -std=c17, race (first look), [Deeper] `pause` |
 | 13-10 | `setjmp`, `longjmp`, `jmp_buf`, which variables survive, the permitted forms, `#line`, [Deeper] a chain of marks |
 | 13-11 | thread, `thrd_create`, `thrd_join`, data race, mutex, critical section, `-fsanitize=thread` with a header for GCC, check then act, merge sort with threads, [Deeper] false sharing, [Expert] happens before |
+| 13-12 | deadlock, order of locks, condition variable, `cnd_wait` in a `while`, producer and consumer, `call_once`, `_Thread_local`, `mtx_trylock`, [Deeper] `cnd_timedwait`, [Expert] spurious wakeup, starvation |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -765,6 +768,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-09 | the handler only makes a note, `main` does the work | printf in a handler works | program with an experiment |
 | 13-10 | changed after setjmp and needed after the jump: `volatile`; nothing is tidied up on the way | the jump turns back time | program with two results |
 | 13-11 | share nothing, or all take the same lock | a right result means no race | true story |
+| 13-12 | the same order of locks everywhere; the truth is in the variable, the call is only a hint | `if` is enough before cnd_wait | program that stands still |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -978,7 +982,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 13-09-signals | Signals | reviewed
 - 13-10-long-jumps | Long jumps | reviewed
 - 13-11-threads | Threads | reviewed
-- 13-12-threads-working-together | Threads working together | todo
+- 13-12-threads-working-together | Threads working together | reviewed
 - 13-13-atomics | Atomics | todo
 - 13-14-memory-ordering | Memory ordering | todo
 - 13-15-reading-assembly | Reading assembly | todo

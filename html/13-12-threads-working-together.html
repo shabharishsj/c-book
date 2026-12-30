@@ -1,0 +1,1046 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Threads working together - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="13-12" data-slug="13-12-threads-working-together">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 13: Advanced C <i>/</i> <b>Threads working together</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 13-12</p>
+<h1>Threads working together</h1>
+<p>Two friends send each other money. Ada transfers 10 to Ben, and at the same moment, Ben transfers 20 to Ada. Each account has its own lock, just as you have learned it. Both accounts are locked during a transfer, so nothing can be lost.</p>
+
+<figure class="code"><figcaption><span class="file">stuck.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> account {
+</span><span class="ln" data-n="5">    mtx_t lock;                 <span class="t-com">/* protects balance */</span>
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> balance;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">struct</span> account ada = {.balance = <span class="t-num">100</span>};
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">struct</span> account ben = {.balance = <span class="t-num">100</span>};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">transfer</span>(<span class="t-key">struct</span> account *from, <span class="t-key">struct</span> account *to, <span class="t-key">int</span> amount)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-fn">mtx_lock</span>(&amp;from-&gt;lock);
+</span><span class="ln" data-n="15">    <span class="t-fn">thrd_sleep</span>(&amp;(<span class="t-key">struct</span> timespec){.tv_nsec = <span class="t-num">10000000</span>}, NULL);  <span class="t-com">/* 10 ms */</span>
+</span><span class="ln" data-n="16">    <span class="t-fn">mtx_lock</span>(&amp;to-&gt;lock);
+</span><span class="ln" data-n="17">    from-&gt;balance -= amount;
+</span><span class="ln" data-n="18">    to-&gt;balance += amount;
+</span><span class="ln" data-n="19">    <span class="t-fn">mtx_unlock</span>(&amp;to-&gt;lock);
+</span><span class="ln" data-n="20">    <span class="t-fn">mtx_unlock</span>(&amp;from-&gt;lock);
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">ada_pays</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    (<span class="t-key">void</span>)argument;
+</span><span class="ln" data-n="26">    <span class="t-fn">transfer</span>(&amp;ada, &amp;ben, <span class="t-num">10</span>);
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">ben_pays</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    (<span class="t-key">void</span>)argument;
+</span><span class="ln" data-n="33">    <span class="t-fn">transfer</span>(&amp;ben, &amp;ada, <span class="t-num">20</span>);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    thrd_t a;
+</span><span class="ln" data-n="40">    thrd_t b;
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-fn">mtx_init</span>(&amp;ada.lock, mtx_plain);
+</span><span class="ln" data-n="43">    <span class="t-fn">mtx_init</span>(&amp;ben.lock, mtx_plain);
+</span><span class="ln" data-n="44">    <span class="t-fn">thrd_create</span>(&amp;a, ada_pays, NULL);
+</span><span class="ln" data-n="45">    <span class="t-fn">thrd_create</span>(&amp;b, ben_pays, NULL);
+</span><span class="ln" data-n="46">    <span class="t-fn">thrd_join</span>(a, NULL);
+</span><span class="ln" data-n="47">    <span class="t-fn">thrd_join</span>(b, NULL);
+</span><span class="ln" data-n="48">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Ada %d, Ben %d\n&quot;</span>, ada.balance, ben.balance);
+</span><span class="ln" data-n="49">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="50">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -Wall -Wextra stuck.c -o stuck</kbd>
+<kbd>$ timeout 2 ./stuck; echo &quot;exit status $?&quot;</kbd>
+exit status 124</samp></pre></figure>
+<p>After two seconds, <code class="whole">timeout</code> had to end the program (124). It would have waited for ever. It does not crash, needs no computing time, and says nothing. Can you see why?</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Explain how a deadlock arises, and avoid it with a fixed order</li>
+<li>Let a thread wait until something has <em>happened</em>, without wasting time</li>
+<li>Build a queue between two threads</li>
+<li>Prepare something exactly once, and give each thread a variable of its own</li>
+</ul>
+</section>
+
+<h2 id="deadlock">Deadlock</h2>
+<p>Let us go through it step by step:</p>
+
+<figure class="diagram flow" role="img" aria-label="Thread a locks the account of Ada. Thread b locks the account of Ben. Thread a wants the lock of Ben, and waits. Thread b wants the lock of Ada, and waits. Nobody can go on: a deadlock."><div aria-hidden="true"><div class="chart"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>Thread a locks Ada's account</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node "><span>Thread b locks Ben's account</span></span></div><div class="down" style="grid-area:4/1/5/2"></div><div class="at" style="grid-area:5/1/6/2"><span class="node "><span>Thread a wants Ben's lock, and waits for b</span></span></div><div class="down" style="grid-area:6/1/7/2"></div><div class="at" style="grid-area:7/1/8/2"><span class="node "><span>Thread b wants Ada's lock, and waits for a</span></span></div><div class="down" style="grid-area:8/1/9/2"></div><div class="at" style="grid-area:9/1/10/2"><span class="node bad"><span>Each one waits for the other, for ever</span></span></div></div></div></figure>
+<p>This is a <strong>deadlock</strong>. It can only arise if four things come together:</p>
+<ol>
+<li>Each lock belongs to only one thread at a time.</li>
+<li>A thread keeps one lock while it waits for another.</li>
+<li>Nobody can take a lock away from a thread.</li>
+<li>The waiting goes round in a <em>circle</em>.</li>
+</ol>
+<p>It is enough to make one of these four impossible. The usual way is to prevent the circle: <strong>all threads take the locks in the same order.</strong> Which order this is does not matter, as long as everybody keeps to it. For the accounts, we add a member <code class="whole">int number;</code> to the structure, and give each account a different one:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* Always lock the account with the smaller number first. */</span>
+</span><span class="ln" data-n="2"><span class="t-key">struct</span> account *first = from-&gt;number &lt; to-&gt;number ? from : to;
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> account *second = first == from ? to : from;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-fn">mtx_lock</span>(&amp;first-&gt;lock);
+</span><span class="ln" data-n="6"><span class="t-fn">mtx_lock</span>(&amp;second-&gt;lock);
+</span></code></pre></figure>
+<p>Now both threads want Ada's lock first. One of them gets it, and the other one waits <em>without holding anything</em>. So the first one can finish its work.</p>
+<p>In real programs, the two locks often lie in different files, and nobody sees the circle. The deadlock happens once a month. ThreadSanitizer can find it all the same: it notes the order in which locks are taken, and reports a contradiction, <em>even if nobody has got stuck</em>. For this, both orders must really occur during the test, but not at the same time. In <code class="whole">one-by-one.c</code>, a copy of <code class="whole">stuck.c</code>, the second thread is started only after the first one has ended. So this program runs to its end:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g -fsanitize=thread -I tsan one-by-one.c -o watched</kbd>
+<kbd>$ ./watched 2&gt;&amp;1 | grep -E &#x27;WARNING|Cycle|Ada&#x27;</kbd>
+WARNING: ThreadSanitizer: lock-order-inversion (potential deadlock) (pid=1102)
+  Cycle in lock order graph: M0 (0x559c11c0b020) =&gt; M1 (0x559c11c0b060) =&gt; M0
+Ada 110, Ben 90</samp></pre></figure>
+
+
+<p><code class="whole">M0</code> and <code class="whole">M1</code> are the two locks, and the arrow means &quot;was held, while the next one was taken&quot;. (The header in the folder <code class="whole">tsan</code> is the one from <a href="13-11-threads.html">Threads</a>, with a few more functions. It is in <code>code/13-12-threads-working-together/</code>.)</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">Five philosophers and an exam</span></p><p>In 1965, Edsger Dijkstra needed an exercise for an examination. Several computers want to use several devices (drives for magnetic tapes, the storage of that time), and each one needs two of them at the same time. How does one prevent them from blocking each other?</p>
+<p>Tony Hoare soon gave the exercise the form in which it is known today. Five philosophers are sitting at a round table. In front of each one there is a plate of spaghetti, and between every two plates there is <em>one</em> fork. For spaghetti, one needs two forks. Each philosopher thinks for a while, becomes hungry, takes the left fork, then the right one, eats, and puts both back.</p>
+<p>If all five become hungry at the same moment, each one takes the left fork. Then there is no fork left on the table, and all of them wait politely for the right one, until they starve.</p>
+<p>One solution is that of our accounts: number the forks, and always take the one with the smaller number first. Then the last philosopher reaches to the <em>right</em> first, and the circle is broken. You build that in the challenge.</p>
+</section>
+
+<h2 id="waiting-until-something-happens">Waiting until something happens</h2>
+<p>A mutex answers the question &quot;is it free?&quot;. Often, the question is another one: &quot;is there something to do?&quot; One thread produces something, and another one uses it. How does the second one find out that something is there?</p>
+<p>One could look again and again, in a loop:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">while</span> (!full) {                 <span class="t-com">/* wrong: a data race, and 100 % computing time */</span>
+</span><span class="ln" data-n="2">}
+</span></code></pre></figure>
+<p>For this, there is the <strong>condition variable</strong>. A thread can sleep on it, and be woken up by another one. It always comes together with a mutex and an ordinary variable that says <em>what</em> one is waiting for:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">box.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> mtx_t lock;              <span class="t-com">/* protects full and content */</span>
+</span><span class="ln" data-n="6"><span class="t-key">static</span> cnd_t changed;           <span class="t-com">/* &quot;something has changed in the box&quot; */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">bool</span> full = <span class="t-key">false</span>;
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> content = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">put</span>(<span class="t-key">int</span> value)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-fn">mtx_lock</span>(&amp;lock);
+</span><span class="ln" data-n="13">    <span class="t-key">while</span> (full) {
+</span><span class="ln" data-n="14">        <span class="t-fn">cnd_wait</span>(&amp;changed, &amp;lock);      <span class="t-com">/* sleep until there is room */</span>
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    content = value;
+</span><span class="ln" data-n="17">    full = <span class="t-key">true</span>;
+</span><span class="ln" data-n="18">    <span class="t-fn">cnd_broadcast</span>(&amp;changed);            <span class="t-com">/* wake everybody who is waiting */</span>
+</span><span class="ln" data-n="19">    <span class="t-fn">mtx_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">take</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-fn">mtx_lock</span>(&amp;lock);
+</span><span class="ln" data-n="25">    <span class="t-key">while</span> (!full) {
+</span><span class="ln" data-n="26">        <span class="t-fn">cnd_wait</span>(&amp;changed, &amp;lock);      <span class="t-com">/* sleep until there is something */</span>
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">int</span> value = content;
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    full = <span class="t-key">false</span>;
+</span><span class="ln" data-n="32">    <span class="t-fn">cnd_broadcast</span>(&amp;changed);
+</span><span class="ln" data-n="33">    <span class="t-fn">mtx_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> value;
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">producer</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    (<span class="t-key">void</span>)argument;
+</span><span class="ln" data-n="40">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt;= <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="41">        <span class="t-fn">put</span>(i * <span class="t-num">10</span>);
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="47">{
+</span><span class="ln" data-n="48">    thrd_t helper;
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">    <span class="t-key">if</span> (<span class="t-fn">mtx_init</span>(&amp;lock, mtx_plain) != thrd_success
+</span><span class="ln" data-n="51">        || <span class="t-fn">cnd_init</span>(&amp;changed) != thrd_success
+</span><span class="ln" data-n="52">        || <span class="t-fn">thrd_create</span>(&amp;helper, producer, NULL) != thrd_success) {
+</span><span class="ln" data-n="53">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="56">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">take</span>());
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">    <span class="t-fn">thrd_join</span>(helper, NULL);
+</span><span class="ln" data-n="59">    <span class="t-fn">cnd_destroy</span>(&amp;changed);
+</span><span class="ln" data-n="60">    <span class="t-fn">mtx_destroy</span>(&amp;lock);
+</span><span class="ln" data-n="61">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="62">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion box.c -o box</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion box.c -o box">Copy</button></div><div class="cmd"><code>./box</code><button type="button" class="copy" data-copy="./box">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>10
+20
+30</samp></pre></figure></div></div></div>
+<p>The most important line is <strong><code>cnd_wait(&amp;changed, &amp;lock)</code></strong>. It does three things:</p>
+<ol>
+<li>It gives back the lock and falls asleep, <em>in one step</em>. Whoever wants to change <code class="whole">full</code> needs the lock. So they cannot do it in the gap between checking and falling asleep. (With <code class="whole">pause</code> in <a href="13-09-signals.html">Signals</a>, there was the same kind of gap, and no lock to close it.)</li>
+<li>It sleeps until somebody wakes it up. This costs no computing time.</li>
+<li>Before it returns, it takes the lock again.</li>
+</ol>
+<p>Why <code class="whole">while</code>, and not <code class="whole">if</code>? For two reasons. Between waking up and getting the lock, a <em>third</em> thread could have been faster, and emptied the box. And the standard allows a thread to wake up without any reason. So: <strong>after waking up, always check again.</strong></p>
+<p><code class="whole">cnd_signal</code> wakes only one of the waiting threads, and <code class="whole">cnd_broadcast</code> wakes all. If you are not certain, take <code class="whole">cnd_broadcast</code>. Those who have been woken for nothing check their condition, and go back to sleep.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The doctor's waiting room</span></p><p>You go to the doctor. In the consulting room, there is room for only one patient (the mutex). If it is not your turn yet, you do not stand in the door and block it. You sit down in the waiting room, and read (<code class="whole">cnd_wait</code> gives the lock back).</p>
+<p>When the door opens, the assistant calls: &quot;The next, please!&quot; (<code class="whole">cnd_broadcast</code>). Everybody looks up. But you do not simply walk in. You check whether it is <em>really</em> your turn (the <code class="whole">while</code>). If somebody else was faster, you sit down again.</p>
+<p><strong>Where this breaks down:</strong> in a waiting room, the call can still be heard by somebody who comes in a second later. With a condition variable, it is gone. Whoever is not yet asleep does not hear it. That is why there is the variable <code class="whole">full</code>: the call is only a hint, and the truth is in the variable.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A thread calls <code class="whole">cnd_signal</code>, but nobody is waiting at this moment. What happens to the signal?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It is kept for the next one who waits</span><span class="fb" hidden>There is no memory for it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>It is lost</span><span class="fb" hidden>Yes. This does no harm if everybody checks the variable <em>before</em> waiting.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The thread waits until somebody comes</span><span class="fb" hidden><code class="whole">cnd_signal</code> never waits.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The state is in the ordinary variable, and not in the condition variable.</p></details></fieldset>
+
+<h2 id="a-queue">A queue</h2>
+<p>A box with only one place forces both to keep the same pace. With a <em>queue</em>, each one can work ahead a little. You know the ring from the history of the thermostat:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">enum</span> { SIZE = <span class="t-num">8</span> };
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> queue {
+</span><span class="ln" data-n="4">    mtx_t lock;                 <span class="t-com">/* protects everything in here */</span>
+</span><span class="ln" data-n="5">    cnd_t changed;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> items[SIZE];
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> count;                  <span class="t-com">/* how many are in it */</span>
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> first;                  <span class="t-com">/* the place of the oldest one */</span>
+</span><span class="ln" data-n="9">};
+</span></code></pre></figure>
+<p><code class="whole">put</code> waits while <code class="whole">count == SIZE</code>, and <code class="whole">take</code> waits while <code class="whole">count == 0</code>. You write both in exercise 2.</p>
+<p>This pattern is called <strong>producer and consumer</strong>, and it is the most important one of all. Threads that only talk through queues share <em>nothing else</em>. All locks are inside of the queue, in two functions that one can test. Many large programs, and nearly all firmware with an operating system, are built from tasks and queues.</p>
+<p><strong>How does it end?</strong> The consumer has to find out that nothing more will come. There are two usual ways:</p>
+<ul>
+<li><strong>A special value</strong> such as -1, which means &quot;end&quot;. Each consumer needs one of its own, because whoever takes it out ends, and the others do not see it.</li>
+<li><strong>A member <code class="whole">closed</code> in the queue.</strong> The producer sets it at the end, with the lock, and wakes everybody. <code class="whole">take</code> waits with <code>while (q-&gt;count == 0 &amp;&amp; !q-&gt;closed)</code>, and reports &quot;nothing more&quot; if the queue is empty after that.</li>
+</ul>
+
+<h2 id="once-and-each-for-itself">Once, and each for itself</h2>
+<p>There are two smaller tools for threads that work together.</p>
+<p><strong>Prepare something exactly once.</strong> Several threads need the same table, and whoever comes first should fill it. With <code>if (!ready) { fill(); ready = true; }</code>, there would be a race. <code>call_once(&amp;flag, function)</code> does it right. The variable <code class="whole">flag</code>, of the type <code class="whole">once_flag</code>, remembers whether the function was already called. The first thread that comes calls it, and all others wait until it has finished.</p>
+<p><strong>Each thread gets a variable of its own.</strong> With <code class="whole">_Thread_local</code>, a global variable exists once <em>per thread</em>. It lives as long as the thread:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">own.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> once_flag prepared = ONCE_FLAG_INIT;
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> factor = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">_Thread_local</span> <span class="t-key">int</span> calls = <span class="t-num">0</span>;     <span class="t-com">/* one for each thread */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">prepare</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;prepared\n&quot;</span>);
+</span><span class="ln" data-n="11">    factor = <span class="t-num">3</span>;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">times_factor</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-fn">call_once</span>(&amp;prepared, prepare);
+</span><span class="ln" data-n="17">    calls++;
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> x * factor;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">work</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">const</span> <span class="t-key">int</span> *rounds = argument;
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; *rounds; i++) {
+</span><span class="ln" data-n="26">        <span class="t-fn">times_factor</span>(i);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> calls;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">int</span> rounds[<span class="t-num">2</span>] = {<span class="t-num">5</span>, <span class="t-num">8</span>};
+</span><span class="ln" data-n="34">    thrd_t threads[<span class="t-num">2</span>];
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="37">        <span class="t-key">if</span> (<span class="t-fn">thrd_create</span>(&amp;threads[i], work, &amp;rounds[i]) != thrd_success) {
+</span><span class="ln" data-n="38">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="39">        }
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="42">        <span class="t-key">int</span> result = <span class="t-num">0</span>;
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">        <span class="t-fn">thrd_join</span>(threads[i], &amp;result);
+</span><span class="ln" data-n="45">        <span class="t-fn">printf</span>(<span class="t-str">&quot;thread %d: %d calls\n&quot;</span>, i, result);
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-fn">printf</span>(<span class="t-str">&quot;main: %d calls\n&quot;</span>, calls);
+</span><span class="ln" data-n="48">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="49">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion own.c -o own</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion own.c -o own">Copy</button></div><div class="cmd"><code>./own</code><button type="button" class="copy" data-copy="./own">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>prepared
+thread 0: 5 calls
+thread 1: 8 calls
+main: 0 calls</samp></pre></figure></div></div></div>
+<p>You have already been using such a variable for a long time: <strong><code class="whole">errno</code></strong>. Each thread has its own. Otherwise, one thread could read the error of another one.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">First without sharing, then with a queue, and only then with locks</span></p><p>If you design a program with several threads, go through these steps:</p>
+<ol>
+<li>Can each one work on its own data, and are the results collected at the end?</li>
+<li>Can they talk through a queue?</li>
+<li>Only if both do not fit: common data with a lock. Then write next to it <em>which</em> lock, and in which order.</li>
+</ol>
+<p>The further down you are in this list, the more difficult the mistakes will be.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">An interrupt fills, a task empties</span></p><p>In firmware, the producer is often an interrupt: a character has arrived, and must be fetched at once. The consumer is a task that puts together whole messages at its leisure. Between them lies a queue.</p>
+<p>But an interrupt must never wait. So for it, there is a second version of <code class="whole">put</code>. If the queue is full, it does not wait, but says so: &quot;no room&quot;. What to do then has to be decided when the program is being designed: throw away the new one, or the oldest one? In FreeRTOS, these functions have <code class="whole">FromISR</code> at the end of their names.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">if in place of while</span></p><figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-fn">mtx_lock</span>(&amp;lock);
+</span><span class="ln" data-n="2"><span class="t-key">if</span> (count == <span class="t-num">0</span>) {                       <span class="t-com">/* wrong: must be while */</span>
+</span><span class="ln" data-n="3">    <span class="t-fn">cnd_wait</span>(&amp;changed, &amp;lock);
+</span><span class="ln" data-n="4">}
+</span><span class="ln" data-n="5">item = items[first];
+</span><span class="ln" data-n="6">count--;
+</span><span class="ln" data-n="7"><span class="t-fn">mtx_unlock</span>(&amp;lock);
+</span></code></pre></figure>
+<p><strong>What you see:</strong> with one consumer, it nearly always works. With two, something is taken out of an empty queue once in a while, and <code class="whole">count</code> becomes -1.</p>
+<p><strong>Why:</strong> both were asleep, and both were woken up. The first one takes the only item. The second one gets the lock after that, and does not look again.</p>
+<p><strong>How to avoid it:</strong> <code class="whole">cnd_wait</code> always stands in a <code class="whole">while</code>, without any exception.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Changing the variable without the lock</span></p><figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">stop = <span class="t-key">true</span>;                            <span class="t-com">/* no lock */</span>
+</span><span class="ln" data-n="2"><span class="t-fn">cnd_broadcast</span>(&amp;changed);
+</span></code></pre></figure>
+<p><strong>What you see:</strong> the program usually ends. Once in a while, it hangs at the end.</p>
+<p>Here, another thread waits with <code>while (!stop) { cnd_wait(&amp;changed, &amp;lock); }</code>.</p>
+<p><strong>Why:</strong> this thread holds the lock, has just seen that <code class="whole">stop</code> is false, and is about to fall asleep. In exactly this moment, <code class="whole">stop</code> is set, and the call comes. The thread does not hear it, because it is not yet asleep. Then it sleeps, for ever. If <code class="whole">main</code> had to take the lock first, it could only do so when the other one is already asleep. (In addition, it is a data race.)</p>
+<p><strong>How to avoid it:</strong> change the variable that one is waiting for only while holding the lock.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>Calling a foreign function while holding a lock.</strong> You do not know which locks it takes. This is how circles arise that nobody sees.</li>
+<li><strong>A long piece of work while holding a lock.</strong> Fetch the item, unlock, and only then work.</li>
+<li><strong><code class="whole">thrd_sleep</code> in place of waiting.</strong> &quot;After 100 ms, the other one will surely have finished.&quot; Not on a computer that is busy.</li>
+<li><strong>Destroying a mutex or a condition variable while somebody is still waiting on it.</strong> First <code class="whole">join</code>, then <code class="whole">destroy</code>.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>What can I do if a program hangs?</strong> Attach GDB to it, or run it in GDB from the beginning, and press Ctrl+C. <code>thread apply all backtrace</code> shows for each thread where it is. If two of them are standing in <code class="whole">mtx_lock</code>, you have found your deadlock.</p>
+<p><strong>Is there a lock that many may use for reading at the same time?</strong> Not in C11. POSIX has one: <code class="whole">pthread_rwlock_t</code>. It pays only if there is much reading, and hardly any writing.</p>
+<p><strong>What is <code class="whole">mtx_trylock</code>?</strong> It takes the lock if it is free, and otherwise returns <code class="whole">thrd_busy</code> at once. With it, one can break circles: if the second lock is not free, one gives the first one back, and begins again.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="waiting-but-not-for-ever">Waiting, but not for ever</h2><span class="tag">Deeper</span></summary><p><code class="whole">cnd_timedwait</code> waits until a certain <em>moment</em>, and not for a certain time. So one takes the present time, and adds something:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">timed.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;time.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    mtx_t lock;
+</span><span class="ln" data-n="8">    cnd_t never;
+</span><span class="ln" data-n="9">    <span class="t-key">struct</span> timespec until;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> result = thrd_success;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (<span class="t-fn">mtx_init</span>(&amp;lock, mtx_plain) != thrd_success || <span class="t-fn">cnd_init</span>(&amp;never) != thrd_success) {
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-fn">timespec_get</span>(&amp;until, TIME_UTC);
+</span><span class="ln" data-n="16">    until.tv_sec += <span class="t-num">1</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-fn">mtx_lock</span>(&amp;lock);
+</span><span class="ln" data-n="19">    <span class="t-key">while</span> (result == thrd_success) {            <span class="t-com">/* nobody ever calls */</span>
+</span><span class="ln" data-n="20">        result = <span class="t-fn">cnd_timedwait</span>(&amp;never, &amp;lock, &amp;until);
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-fn">mtx_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, result == thrd_timedout ? <span class="t-str">&quot;nobody came&quot;</span> : <span class="t-str">&quot;error&quot;</span>);
+</span><span class="ln" data-n="24">    <span class="t-fn">cnd_destroy</span>(&amp;never);
+</span><span class="ln" data-n="25">    <span class="t-fn">mtx_destroy</span>(&amp;lock);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion timed.c -o timed</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion timed.c -o timed">Copy</button></div><div class="cmd"><code>./timed</code><button type="button" class="copy" data-copy="./timed">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>nobody came</samp></pre></figure></div></div></div>
+<p>A moment has an advantage: if one wakes up without a reason and goes back to sleep, the end does not move. A disadvantage: it is the time of the calendar. If somebody sets the clock, the waiting becomes longer or shorter. (POSIX can also use a clock that is never set.)</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li><code class="whole">cnd_wait</code> must be called while holding the mutex. All threads that wait on the same condition variable at the same time must use the same mutex.</li>
+<li>&quot;Waking up without a reason&quot; is called <em>spurious wakeup</em>. It is allowed so that condition variables can be built efficiently.</li>
+<li><code class="whole">call_once</code> creates an order, as <code class="whole">thrd_join</code> does: whoever comes back from <code class="whole">call_once</code> may use everything that the function has prepared, without a race.</li>
+<li>Variables with <code class="whole">_Thread_local</code> must be <code class="whole">static</code> or <code class="whole">extern</code> if they stand in a block. They are initialised when their thread starts, with a constant expression. C23 also writes <code class="whole">thread_local</code>.</li>
+<li>Since C11, the standard says explicitly that <code class="whole">errno</code> exists once per thread.</li>
+<li>Which waiting thread gets a mutex first is not defined. It need not be fair: a thread may, in theory, come too late again and again, while the others go on. This is called <em>starvation</em>. (In a deadlock, on the other hand, <em>nobody</em> goes on.)</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/13-12/</code>, and check them from there with
+<code>python3 ../../tools/try.py 13-12 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then count together</span></h3><p>What does this program print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">_Thread_local</span> <span class="t-key">int</span> own = <span class="t-num">1</span>;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">work</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">const</span> <span class="t-key">int</span> *amount = argument;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    own += *amount;
+</span><span class="ln" data-n="11">    own += *amount;
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> own;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> amounts[<span class="t-num">2</span>] = {<span class="t-num">10</span>, <span class="t-num">100</span>};
+</span><span class="ln" data-n="18">    thrd_t threads[<span class="t-num">2</span>];
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    own = <span class="t-num">5</span>;
+</span><span class="ln" data-n="21">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="22">        <span class="t-key">if</span> (<span class="t-fn">thrd_create</span>(&amp;threads[i], work, &amp;amounts[i]) != thrd_success) {
+</span><span class="ln" data-n="23">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="24">        }
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="27">        <span class="t-key">int</span> result = <span class="t-num">0</span>;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">        <span class="t-fn">thrd_join</span>(threads[i], &amp;result);
+</span><span class="ln" data-n="30">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, result);
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, own);
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>21
+201
+5</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>, and extend it: there should be an additional global variable <code class="whole">all</code>, to which each thread adds its <code class="whole">own</code> at the end, protected by a mutex. After the three lines, the program prints <code class="whole">all</code>. It should be 222.</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">own</code> stays as it is. <code class="whole">work</code> gets a critical section with one line, and <code class="whole">main</code> prepares the mutex and prints one more line.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">_Thread_local</span> <span class="t-key">int</span> own = <span class="t-num">1</span>;
+</span><span class="ln" data-n="5"><span class="t-key">static</span> mtx_t lock;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> all = <span class="t-num">0</span>;             <span class="t-com">/* only while holding lock */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">work</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">const</span> <span class="t-key">int</span> *amount = argument;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    own += *amount;
+</span><span class="ln" data-n="13">    own += *amount;
+</span><span class="ln" data-n="14">    <span class="t-fn">mtx_lock</span>(&amp;lock);
+</span><span class="ln" data-n="15">    all += own;
+</span><span class="ln" data-n="16">    <span class="t-fn">mtx_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> own;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> amounts[<span class="t-num">2</span>] = {<span class="t-num">10</span>, <span class="t-num">100</span>};
+</span><span class="ln" data-n="23">    thrd_t threads[<span class="t-num">2</span>];
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    own = <span class="t-num">5</span>;
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (<span class="t-fn">mtx_init</span>(&amp;lock, mtx_plain) != thrd_success) {
+</span><span class="ln" data-n="27">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="30">        <span class="t-key">if</span> (<span class="t-fn">thrd_create</span>(&amp;threads[i], work, &amp;amounts[i]) != thrd_success) {
+</span><span class="ln" data-n="31">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="32">        }
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="35">        <span class="t-key">int</span> result = <span class="t-num">0</span>;
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">        <span class="t-fn">thrd_join</span>(threads[i], &amp;result);
+</span><span class="ln" data-n="38">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, result);
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, own);
+</span><span class="ln" data-n="41">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, all);
+</span><span class="ln" data-n="42">    <span class="t-fn">mtx_destroy</span>(&amp;lock);
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>21
+201
+5
+222</samp></pre></figure></div></div></div>
+<p>Each new thread begins with <code class="whole">own == 1</code>, whatever <code class="whole">main</code> has done with <em>its</em> <code class="whole">own</code>. In the last line, <code class="whole">main</code> needs no lock: after the <code class="whole">join</code>, nobody else is there any more.</p>
+</details><p>Save your program as <code>my-work/13-12/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-12 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-12 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-12#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the queue</span></h3><p>Complete <code class="whole">queue_put</code> and <code class="whole">queue_take</code>. <code class="whole">queue_put</code> waits while the queue is full, and <code class="whole">queue_take</code> waits while it is empty. Two consumers fetch numbers and add them up, until a 0 comes. Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { SIZE = <span class="t-num">4</span>, LAST = <span class="t-num">1000</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> queue {
+</span><span class="ln" data-n="7">    mtx_t lock;                 <span class="t-com">/* protects everything in here */</span>
+</span><span class="ln" data-n="8">    cnd_t changed;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> items[SIZE];
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> count;                  <span class="t-com">/* how many are in it */</span>
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> first;                  <span class="t-com">/* the place of the oldest one */</span>
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">struct</span> queue queue;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">queue_put</span>(<span class="t-key">struct</span> queue *q, <span class="t-key">int</span> item)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="19">    (<span class="t-key">void</span>)q;
+</span><span class="ln" data-n="20">    (<span class="t-key">void</span>)item;
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">queue_take</span>(<span class="t-key">struct</span> queue *q)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="26">    (<span class="t-key">void</span>)q;
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">consumer</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">int</span> *sum = argument;
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">    <span class="t-key">for</span> (<span class="t-key">int</span> n = <span class="t-fn">queue_take</span>(&amp;queue); n != <span class="t-num">0</span>; n = <span class="t-fn">queue_take</span>(&amp;queue)) {
+</span><span class="ln" data-n="35">        *sum += n;
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    <span class="t-key">int</span> sums[<span class="t-num">2</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="43">    thrd_t threads[<span class="t-num">2</span>];
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45">    <span class="t-key">if</span> (<span class="t-fn">mtx_init</span>(&amp;queue.lock, mtx_plain) != thrd_success
+</span><span class="ln" data-n="46">        || <span class="t-fn">cnd_init</span>(&amp;queue.changed) != thrd_success) {
+</span><span class="ln" data-n="47">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="50">        <span class="t-key">if</span> (<span class="t-fn">thrd_create</span>(&amp;threads[i], consumer, &amp;sums[i]) != thrd_success) {
+</span><span class="ln" data-n="51">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="52">        }
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54">    <span class="t-key">for</span> (<span class="t-key">int</span> n = <span class="t-num">1</span>; n &lt;= LAST; n++) {
+</span><span class="ln" data-n="55">        <span class="t-fn">queue_put</span>(&amp;queue, n);
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">    <span class="t-fn">queue_put</span>(&amp;queue, <span class="t-num">0</span>);               <span class="t-com">/* one end sign for each consumer */</span>
+</span><span class="ln" data-n="58">    <span class="t-fn">queue_put</span>(&amp;queue, <span class="t-num">0</span>);
+</span><span class="ln" data-n="59">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="60">        <span class="t-fn">thrd_join</span>(threads[i], NULL);
+</span><span class="ln" data-n="61">    }
+</span><span class="ln" data-n="62">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, sums[<span class="t-num">0</span>] + sums[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="63">    <span class="t-fn">cnd_destroy</span>(&amp;queue.changed);
+</span><span class="ln" data-n="64">    <span class="t-fn">mtx_destroy</span>(&amp;queue.lock);
+</span><span class="ln" data-n="65">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="66">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>It should print 500500.</p>
+
+<details class="hint"><summary>Hint</summary><p>The new item belongs to the place <code class="whole">(first + count) % SIZE</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Who has to be woken up after <code class="whole">put</code>, and who after <code class="whole">take</code>? With <code class="whole">cnd_broadcast</code>, you need not think about it.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { SIZE = <span class="t-num">4</span>, LAST = <span class="t-num">1000</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> queue {
+</span><span class="ln" data-n="7">    mtx_t lock;                 <span class="t-com">/* protects everything in here */</span>
+</span><span class="ln" data-n="8">    cnd_t changed;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> items[SIZE];
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> count;                  <span class="t-com">/* how many are in it */</span>
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> first;                  <span class="t-com">/* the place of the oldest one */</span>
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">struct</span> queue queue;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">queue_put</span>(<span class="t-key">struct</span> queue *q, <span class="t-key">int</span> item)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-fn">mtx_lock</span>(&amp;q-&gt;lock);
+</span><span class="ln" data-n="19">    <span class="t-key">while</span> (q-&gt;count == SIZE) {
+</span><span class="ln" data-n="20">        <span class="t-fn">cnd_wait</span>(&amp;q-&gt;changed, &amp;q-&gt;lock);
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    q-&gt;items[(q-&gt;first + q-&gt;count) % SIZE] = item;
+</span><span class="ln" data-n="23">    q-&gt;count++;
+</span><span class="ln" data-n="24">    <span class="t-fn">cnd_broadcast</span>(&amp;q-&gt;changed);
+</span><span class="ln" data-n="25">    <span class="t-fn">mtx_unlock</span>(&amp;q-&gt;lock);
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">queue_take</span>(<span class="t-key">struct</span> queue *q)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-fn">mtx_lock</span>(&amp;q-&gt;lock);
+</span><span class="ln" data-n="31">    <span class="t-key">while</span> (q-&gt;count == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="32">        <span class="t-fn">cnd_wait</span>(&amp;q-&gt;changed, &amp;q-&gt;lock);
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-key">int</span> item = q-&gt;items[q-&gt;first];
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    q-&gt;first = (q-&gt;first + <span class="t-num">1</span>) % SIZE;
+</span><span class="ln" data-n="38">    q-&gt;count--;
+</span><span class="ln" data-n="39">    <span class="t-fn">cnd_broadcast</span>(&amp;q-&gt;changed);
+</span><span class="ln" data-n="40">    <span class="t-fn">mtx_unlock</span>(&amp;q-&gt;lock);
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> item;
+</span><span class="ln" data-n="42">}
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">consumer</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="45">{
+</span><span class="ln" data-n="46">    <span class="t-key">int</span> *sum = argument;
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48">    <span class="t-key">for</span> (<span class="t-key">int</span> n = <span class="t-fn">queue_take</span>(&amp;queue); n != <span class="t-num">0</span>; n = <span class="t-fn">queue_take</span>(&amp;queue)) {
+</span><span class="ln" data-n="49">        *sum += n;
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="52">}
+</span><span class="ln" data-n="53"> 
+</span><span class="ln" data-n="54"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="55">{
+</span><span class="ln" data-n="56">    <span class="t-key">int</span> sums[<span class="t-num">2</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="57">    thrd_t threads[<span class="t-num">2</span>];
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59">    <span class="t-key">if</span> (<span class="t-fn">mtx_init</span>(&amp;queue.lock, mtx_plain) != thrd_success
+</span><span class="ln" data-n="60">        || <span class="t-fn">cnd_init</span>(&amp;queue.changed) != thrd_success) {
+</span><span class="ln" data-n="61">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="62">    }
+</span><span class="ln" data-n="63">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="64">        <span class="t-key">if</span> (<span class="t-fn">thrd_create</span>(&amp;threads[i], consumer, &amp;sums[i]) != thrd_success) {
+</span><span class="ln" data-n="65">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="66">        }
+</span><span class="ln" data-n="67">    }
+</span><span class="ln" data-n="68">    <span class="t-key">for</span> (<span class="t-key">int</span> n = <span class="t-num">1</span>; n &lt;= LAST; n++) {
+</span><span class="ln" data-n="69">        <span class="t-fn">queue_put</span>(&amp;queue, n);
+</span><span class="ln" data-n="70">    }
+</span><span class="ln" data-n="71">    <span class="t-fn">queue_put</span>(&amp;queue, <span class="t-num">0</span>);               <span class="t-com">/* one end sign for each consumer */</span>
+</span><span class="ln" data-n="72">    <span class="t-fn">queue_put</span>(&amp;queue, <span class="t-num">0</span>);
+</span><span class="ln" data-n="73">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="74">        <span class="t-fn">thrd_join</span>(threads[i], NULL);
+</span><span class="ln" data-n="75">    }
+</span><span class="ln" data-n="76">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, sums[<span class="t-num">0</span>] + sums[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="77">    <span class="t-fn">cnd_destroy</span>(&amp;queue.changed);
+</span><span class="ln" data-n="78">    <span class="t-fn">mtx_destroy</span>(&amp;queue.lock);
+</span><span class="ln" data-n="79">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="80">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>500500</samp></pre></figure></div></div></div>
+<p>Why two zeros? Each consumer ends after its <em>first</em> 0. With only one, the second consumer would wait for ever. How the numbers are divided between the two is different each time. The sum of both is always right.</p>
+</details><p>Save your program as <code>my-work/13-12/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-12 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-12 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-12#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The friends</span></h3><p>Repair the program from the beginning so that it can never get stuck, however often the two transfer something. Do not remove the <code class="whole">thrd_sleep</code>: it shows that your solution does not depend on luck. Both locks must be held during a transfer. Save the program as <code class="whole">ex3.c</code>. It should print <code class="whole">Ada 110, Ben 90</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> account {
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> number;
+</span><span class="ln" data-n="6">    mtx_t lock;                 <span class="t-com">/* protects balance */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> balance;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">struct</span> account ada = {.number = <span class="t-num">1</span>, .balance = <span class="t-num">100</span>};
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">struct</span> account ben = {.number = <span class="t-num">2</span>, .balance = <span class="t-num">100</span>};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">transfer</span>(<span class="t-key">struct</span> account *from, <span class="t-key">struct</span> account *to, <span class="t-key">int</span> amount)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">mtx_lock</span>(&amp;from-&gt;lock);
+</span><span class="ln" data-n="16">    <span class="t-fn">thrd_sleep</span>(&amp;(<span class="t-key">struct</span> timespec){.tv_nsec = <span class="t-num">10000000</span>}, NULL);  <span class="t-com">/* 10 ms */</span>
+</span><span class="ln" data-n="17">    <span class="t-fn">mtx_lock</span>(&amp;to-&gt;lock);
+</span><span class="ln" data-n="18">    from-&gt;balance -= amount;
+</span><span class="ln" data-n="19">    to-&gt;balance += amount;
+</span><span class="ln" data-n="20">    <span class="t-fn">mtx_unlock</span>(&amp;to-&gt;lock);
+</span><span class="ln" data-n="21">    <span class="t-fn">mtx_unlock</span>(&amp;from-&gt;lock);
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">ada_pays</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    (<span class="t-key">void</span>)argument;
+</span><span class="ln" data-n="27">    <span class="t-fn">transfer</span>(&amp;ada, &amp;ben, <span class="t-num">10</span>);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">ben_pays</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    (<span class="t-key">void</span>)argument;
+</span><span class="ln" data-n="34">    <span class="t-fn">transfer</span>(&amp;ben, &amp;ada, <span class="t-num">20</span>);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    thrd_t a;
+</span><span class="ln" data-n="41">    thrd_t b;
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">    <span class="t-fn">mtx_init</span>(&amp;ada.lock, mtx_plain);
+</span><span class="ln" data-n="44">    <span class="t-fn">mtx_init</span>(&amp;ben.lock, mtx_plain);
+</span><span class="ln" data-n="45">    <span class="t-fn">thrd_create</span>(&amp;a, ada_pays, NULL);
+</span><span class="ln" data-n="46">    <span class="t-fn">thrd_create</span>(&amp;b, ben_pays, NULL);
+</span><span class="ln" data-n="47">    <span class="t-fn">thrd_join</span>(a, NULL);
+</span><span class="ln" data-n="48">    <span class="t-fn">thrd_join</span>(b, NULL);
+</span><span class="ln" data-n="49">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Ada %d, Ben %d\n&quot;</span>, ada.balance, ben.balance);
+</span><span class="ln" data-n="50">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="51">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>The order of the locks must not depend on who pays.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>A thread that locks an ordinary mutex twice waits for itself, for ever. When could this happen in <code class="whole">transfer</code>?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> account {
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> number;
+</span><span class="ln" data-n="6">    mtx_t lock;                 <span class="t-com">/* protects balance */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> balance;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">struct</span> account ada = {.number = <span class="t-num">1</span>, .balance = <span class="t-num">100</span>};
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">struct</span> account ben = {.number = <span class="t-num">2</span>, .balance = <span class="t-num">100</span>};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* Always locks the account with the smaller number first. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">transfer</span>(<span class="t-key">struct</span> account *from, <span class="t-key">struct</span> account *to, <span class="t-key">int</span> amount)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">struct</span> account *first = from-&gt;number &lt; to-&gt;number ? from : to;
+</span><span class="ln" data-n="17">    <span class="t-key">struct</span> account *second = first == from ? to : from;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (from == to) {
+</span><span class="ln" data-n="20">        <span class="t-key">return</span>;                 <span class="t-com">/* the same lock twice would never end */</span>
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-fn">mtx_lock</span>(&amp;first-&gt;lock);
+</span><span class="ln" data-n="23">    <span class="t-fn">thrd_sleep</span>(&amp;(<span class="t-key">struct</span> timespec){.tv_nsec = <span class="t-num">10000000</span>}, NULL);  <span class="t-com">/* 10 ms */</span>
+</span><span class="ln" data-n="24">    <span class="t-fn">mtx_lock</span>(&amp;second-&gt;lock);
+</span><span class="ln" data-n="25">    from-&gt;balance -= amount;
+</span><span class="ln" data-n="26">    to-&gt;balance += amount;
+</span><span class="ln" data-n="27">    <span class="t-fn">mtx_unlock</span>(&amp;second-&gt;lock);
+</span><span class="ln" data-n="28">    <span class="t-fn">mtx_unlock</span>(&amp;first-&gt;lock);
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">ada_pays</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    (<span class="t-key">void</span>)argument;
+</span><span class="ln" data-n="34">    <span class="t-fn">transfer</span>(&amp;ada, &amp;ben, <span class="t-num">10</span>);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">ben_pays</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    (<span class="t-key">void</span>)argument;
+</span><span class="ln" data-n="41">    <span class="t-fn">transfer</span>(&amp;ben, &amp;ada, <span class="t-num">20</span>);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    thrd_t a;
+</span><span class="ln" data-n="48">    thrd_t b;
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">    <span class="t-fn">mtx_init</span>(&amp;ada.lock, mtx_plain);
+</span><span class="ln" data-n="51">    <span class="t-fn">mtx_init</span>(&amp;ben.lock, mtx_plain);
+</span><span class="ln" data-n="52">    <span class="t-fn">thrd_create</span>(&amp;a, ada_pays, NULL);
+</span><span class="ln" data-n="53">    <span class="t-fn">thrd_create</span>(&amp;b, ben_pays, NULL);
+</span><span class="ln" data-n="54">    <span class="t-fn">thrd_join</span>(a, NULL);
+</span><span class="ln" data-n="55">    <span class="t-fn">thrd_join</span>(b, NULL);
+</span><span class="ln" data-n="56">    <span class="t-fn">printf</span>(<span class="t-str">&quot;Ada %d, Ben %d\n&quot;</span>, ada.balance, ben.balance);
+</span><span class="ln" data-n="57">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="58">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Ada 110, Ben 90</samp></pre></figure></div></div></div>
+<p>The order of <em>unlocking</em> does not matter: nobody waits there. A transfer to the same account would be a deadlock with only one thread, because an ordinary mutex cannot be taken twice.</p>
+</details><p>Save your program as <code>my-work/13-12/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-12 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-12 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-12#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Two threads play table tennis. One of them prints <code class="whole">ping</code>, and the other one <code class="whole">pong</code>, always in turns. Write <code class="whole">ex4.c</code>. It reads the number of rounds from the standard input (1 to 1000). For 2, it prints:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">ping
+</span><span class="ln" data-n="2">pong
+</span><span class="ln" data-n="3">ping
+</span><span class="ln" data-n="4">pong
+</span></code></pre></figure>
+<ul>
+<li><code class="whole">ping</code> is always first.</li>
+<li>Both threads use the <em>same</em> function, and get different data.</li>
+<li>No <code class="whole">thrd_sleep</code>, and no waiting loop without a condition variable.</li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p>A common variable says whose turn it is: 0 or 1. Each player waits until it contains their own number.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> player {
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> number;                 <span class="t-com">/* 0 or 1 */</span>
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> rounds;
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">char</span> *word;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> mtx_t lock;              <span class="t-com">/* protects turn */</span>
+</span><span class="ln" data-n="11"><span class="t-key">static</span> cnd_t changed;
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">int</span> turn = <span class="t-num">0</span>;            <span class="t-com">/* the number of the player who is next */</span>
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">play</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> <span class="t-key">struct</span> player *p = argument;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; p-&gt;rounds; i++) {
+</span><span class="ln" data-n="19">        <span class="t-fn">mtx_lock</span>(&amp;lock);
+</span><span class="ln" data-n="20">        <span class="t-key">while</span> (turn != p-&gt;number) {
+</span><span class="ln" data-n="21">            <span class="t-fn">cnd_wait</span>(&amp;changed, &amp;lock);
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, p-&gt;word);
+</span><span class="ln" data-n="24">        turn = <span class="t-num">1</span> - turn;
+</span><span class="ln" data-n="25">        <span class="t-fn">cnd_broadcast</span>(&amp;changed);
+</span><span class="ln" data-n="26">        <span class="t-fn">mtx_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">int</span> rounds = <span class="t-num">0</span>;
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-key">if</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%d&quot;</span>, &amp;rounds) != <span class="t-num">1</span> || rounds &lt; <span class="t-num">1</span> || rounds &gt; <span class="t-num">1000</span>) {
+</span><span class="ln" data-n="36">        <span class="t-fn">printf</span>(<span class="t-str">&quot;1 to 1000, please\n&quot;</span>);
+</span><span class="ln" data-n="37">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-key">struct</span> player players[<span class="t-num">2</span>] = {{<span class="t-num">0</span>, rounds, <span class="t-str">&quot;ping&quot;</span>}, {<span class="t-num">1</span>, rounds, <span class="t-str">&quot;pong&quot;</span>}};
+</span><span class="ln" data-n="41">    thrd_t threads[<span class="t-num">2</span>];
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">    <span class="t-key">if</span> (<span class="t-fn">mtx_init</span>(&amp;lock, mtx_plain) != thrd_success
+</span><span class="ln" data-n="44">        || <span class="t-fn">cnd_init</span>(&amp;changed) != thrd_success) {
+</span><span class="ln" data-n="45">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="48">        <span class="t-key">if</span> (<span class="t-fn">thrd_create</span>(&amp;threads[i], play, &amp;players[i]) != thrd_success) {
+</span><span class="ln" data-n="49">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="50">        }
+</span><span class="ln" data-n="51">    }
+</span><span class="ln" data-n="52">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="53">        <span class="t-fn">thrd_join</span>(threads[i], NULL);
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-fn">cnd_destroy</span>(&amp;changed);
+</span><span class="ln" data-n="56">    <span class="t-fn">mtx_destroy</span>(&amp;lock);
+</span><span class="ln" data-n="57">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="58">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2
+ping
+pong
+ping
+pong</samp></pre></figure></div></div></div>
+<p>Here, the <code class="whole">printf</code> has to be inside of the critical section, although this is slow: the <em>order</em> of the lines is what matters. Strictly speaking, two threads that always wait for each other are of no use. But this is the simplest exercise for understanding a condition variable.</p>
+</details><p>Save your program as <code>my-work/13-12/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-12 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-12 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-12#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The philosophers</span></h3><p>Write <code class="whole">ex5.c</code>. It reads the number of philosophers P (2 to 20) and the number of meals M (1 to 10000). Each philosopher is a thread, and each fork is a mutex. Philosopher <code class="whole">i</code> sits between the forks <code class="whole">i</code> and <code class="whole">(i + 1) % P</code>. For a meal, they need both. Each one eats M times.</p>
+<p>In addition, the program checks itself. If your locks are right, a fork can never be in two hands. To test that, write the number of the user into the fork after locking it, and delete it before unlocking. If somebody has locked a fork and finds a user in it, the program prints <code class="whole">two hands on fork N</code>. At the end, it prints how many meals there were altogether, for <code class="whole">5 1000</code>:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">5000 meals, 0 mistakes
+</span></code></pre></figure>
+<p>It must never get stuck.</p>
+
+<details class="hint"><summary>Hint</summary><p>The forks are numbered already. Which one does the last philosopher have to take first?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Count meals and mistakes in each thread for itself, and add them up at the end.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { MAX_PHILOSOPHERS = <span class="t-num">20</span>, NOBODY = -<span class="t-num">1</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> fork {
+</span><span class="ln" data-n="7">    mtx_t lock;                 <span class="t-com">/* protects user */</span>
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> user;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">struct</span> philosopher {
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> number;
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> first;                  <span class="t-com">/* the fork with the smaller number */</span>
+</span><span class="ln" data-n="14">    <span class="t-key">int</span> second;
+</span><span class="ln" data-n="15">    <span class="t-key">int</span> meals_wanted;
+</span><span class="ln" data-n="16">    <span class="t-key">int</span> meals;
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> mistakes;
+</span><span class="ln" data-n="18">};
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">struct</span> fork forks[MAX_PHILOSOPHERS];
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">take_fork</span>(<span class="t-key">struct</span> philosopher *p, <span class="t-key">int</span> number)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">struct</span> fork *f = &amp;forks[number];
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-fn">mtx_lock</span>(&amp;f-&gt;lock);
+</span><span class="ln" data-n="27">    <span class="t-key">if</span> (f-&gt;user != NOBODY) {
+</span><span class="ln" data-n="28">        <span class="t-fn">printf</span>(<span class="t-str">&quot;two hands on fork %d\n&quot;</span>, number);
+</span><span class="ln" data-n="29">        p-&gt;mistakes++;
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    f-&gt;user = p-&gt;number;
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">put_back</span>(<span class="t-key">int</span> number)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">struct</span> fork *f = &amp;forks[number];
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    f-&gt;user = NOBODY;
+</span><span class="ln" data-n="39">    <span class="t-fn">mtx_unlock</span>(&amp;f-&gt;lock);
+</span><span class="ln" data-n="40">}
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">live</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="43">{
+</span><span class="ln" data-n="44">    <span class="t-key">struct</span> philosopher *p = argument;
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; p-&gt;meals_wanted; i++) {
+</span><span class="ln" data-n="47">        <span class="t-fn">take_fork</span>(p, p-&gt;first);
+</span><span class="ln" data-n="48">        <span class="t-fn">take_fork</span>(p, p-&gt;second);
+</span><span class="ln" data-n="49">        p-&gt;meals++;
+</span><span class="ln" data-n="50">        <span class="t-fn">put_back</span>(p-&gt;second);
+</span><span class="ln" data-n="51">        <span class="t-fn">put_back</span>(p-&gt;first);
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="54">}
+</span><span class="ln" data-n="55"> 
+</span><span class="ln" data-n="56"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="57">{
+</span><span class="ln" data-n="58">    <span class="t-key">struct</span> philosopher people[MAX_PHILOSOPHERS] = {{<span class="t-num">0</span>}};
+</span><span class="ln" data-n="59">    thrd_t threads[MAX_PHILOSOPHERS];
+</span><span class="ln" data-n="60">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="61">    <span class="t-key">int</span> wanted = <span class="t-num">0</span>;
+</span><span class="ln" data-n="62">    <span class="t-key">int</span> meals = <span class="t-num">0</span>;
+</span><span class="ln" data-n="63">    <span class="t-key">int</span> mistakes = <span class="t-num">0</span>;
+</span><span class="ln" data-n="64"> 
+</span><span class="ln" data-n="65">    <span class="t-key">if</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%d %d&quot;</span>, &amp;count, &amp;wanted) != <span class="t-num">2</span> || count &lt; <span class="t-num">2</span>
+</span><span class="ln" data-n="66">        || count &gt; MAX_PHILOSOPHERS || wanted &lt; <span class="t-num">1</span> || wanted &gt; <span class="t-num">10000</span>) {
+</span><span class="ln" data-n="67">        <span class="t-fn">printf</span>(<span class="t-str">&quot;P (2 to 20) and M (1 to 10000), please\n&quot;</span>);
+</span><span class="ln" data-n="68">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="69">    }
+</span><span class="ln" data-n="70">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="71">        forks[i].user = NOBODY;
+</span><span class="ln" data-n="72">        <span class="t-key">if</span> (<span class="t-fn">mtx_init</span>(&amp;forks[i].lock, mtx_plain) != thrd_success) {
+</span><span class="ln" data-n="73">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="74">        }
+</span><span class="ln" data-n="75">    }
+</span><span class="ln" data-n="76">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="77">        <span class="t-key">int</span> left = i;
+</span><span class="ln" data-n="78">        <span class="t-key">int</span> right = (i + <span class="t-num">1</span>) % count;
+</span><span class="ln" data-n="79"> 
+</span><span class="ln" data-n="80">        people[i].number = i;
+</span><span class="ln" data-n="81">        people[i].first = left &lt; right ? left : right;
+</span><span class="ln" data-n="82">        people[i].second = left &lt; right ? right : left;
+</span><span class="ln" data-n="83">        people[i].meals_wanted = wanted;
+</span><span class="ln" data-n="84">        <span class="t-key">if</span> (<span class="t-fn">thrd_create</span>(&amp;threads[i], live, &amp;people[i]) != thrd_success) {
+</span><span class="ln" data-n="85">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="86">        }
+</span><span class="ln" data-n="87">    }
+</span><span class="ln" data-n="88">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="89">        <span class="t-fn">thrd_join</span>(threads[i], NULL);
+</span><span class="ln" data-n="90">        meals += people[i].meals;
+</span><span class="ln" data-n="91">        mistakes += people[i].mistakes;
+</span><span class="ln" data-n="92">    }
+</span><span class="ln" data-n="93">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d meals, %d mistakes\n&quot;</span>, meals, mistakes);
+</span><span class="ln" data-n="94">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="95">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5 1000
+5000 meals, 0 mistakes</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2 10000
+20000 meals, 0 mistakes</samp></pre></figure></div></div></div>
+<p>With <code class="whole">first = left</code> for everybody, the program would get stuck once in a while. Try it with <code class="whole">2 10000</code>. The last philosopher is the only one for whom the right fork has the smaller number. This one exception is enough.</p>
+</details><p>Save your program as <code>my-work/13-12/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-12 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-12 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-12#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Function f takes lock A, and then lock B. Function g takes B, and then A. When is this a mistake?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>only if both are called by the same thread</span><span class="fb" hidden>One thread carries them out one after the other. This works.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>always, if two threads can call them at the same time</span><span class="fb" hidden>Yes. Then each one can hold what the other one needs.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>never, since each lock is given back</span><span class="fb" hidden>They never get as far as giving back.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A different order means a possible circle.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">cnd_wait</code> do with the mutex?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Nothing, it only needs it for checking</span><span class="fb" hidden>Then nobody else could change the variable.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>It gives it back while sleeping, and has it again when it returns</span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It destroys it, and makes a new one</span><span class="fb" hidden>The mutex stays the same.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Sleeping with the lock in hand would block everybody.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does the condition variable need an ordinary variable such as <code class="whole">full</code>?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q5"> <span>Because a call that nobody hears is lost</span><span class="fb" hidden>Yes. Whoever comes later sees in the variable that something is already there.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Because <code class="whole">cnd_t</code> can store only numbers up to 255</span><span class="fb" hidden>It stores nothing at all for you.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Because the compiler demands it</span><span class="fb" hidden>It is translated without it as well, and is wrong.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The variable is the truth, and the call is only a hint to look.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>static _Thread_local int depth;</code> How many of them are there in a program with <code class="whole">main</code> and three helpers?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>one</span><span class="fb" hidden>This would be so without <code class="whole">_Thread_local</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>three</span><span class="fb" hidden><code class="whole">main</code> has one, too.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>four</span><span class="fb" hidden>Yes. One for each thread.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">main</code> runs in a thread as well.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Two threads should talk to each other. What is usually the best beginning?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span>global variables, and a lock for each</span><span class="fb" hidden>Many locks mean many possible circles.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span>a queue between them</span><span class="fb" hidden>Yes. Then the locks are only in there, in two functions.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span><code class="whole">thrd_sleep</code>, until the other one is certainly ready</span><span class="fb" hidden>&quot;Certainly&quot; does not exist with times.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Share as little as possible, and in one place.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Deadlock: several threads wait for each other in a circle. A fixed order of the locks prevents it.</li>
+<li>A condition variable lets a thread sleep until something has happened. It belongs together with a mutex and an ordinary variable.</li>
+<li><code class="whole">cnd_wait</code> always stands in a <code class="whole">while</code>. The variable is changed only while holding the lock.</li>
+<li>Producer, queue, consumer: threads that only talk through queues need no other locks.</li>
+<li><code class="whole">call_once</code> prepares something once. <code class="whole">_Thread_local</code> gives each thread a variable of its own.</li>
+<li>ThreadSanitizer also reports contradictions in the order of locks.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>wait for something</td>
+  <td><code>while (!full) { cnd_wait(&amp;changed, &amp;lock); }</code></td>
+</tr>
+<tr>
+  <td>report a change</td>
+  <td><code>full = true; cnd_broadcast(&amp;changed);</code>, with the lock</td>
+</tr>
+<tr>
+  <td>wait at most until a moment</td>
+  <td><code>cnd_timedwait(&amp;changed, &amp;lock, &amp;until)</code></td>
+</tr>
+<tr>
+  <td>exactly once</td>
+  <td><code>once_flag f = ONCE_FLAG_INIT;</code>, <code class="whole">call_once(&amp;f, prepare);</code></td>
+</tr>
+<tr>
+  <td>one variable per thread</td>
+  <td><code>static _Thread_local int depth;</code></td>
+</tr>
+<tr>
+  <td>take a lock only if it is free</td>
+  <td><code>mtx_trylock(&amp;lock) == thrd_success</code></td>
+</tr>
+<tr>
+  <td>where does each thread stand?</td>
+  <td>in GDB: <code>thread apply all backtrace</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>For a single counter, a mutex is a lot of effort: lock, add 1, unlock. Processors can do that in <em>one</em> instruction that nobody can interrupt. In the next chapter, you learn how to use it, with the word <code class="whole">_Atomic</code>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="13-12-threads-working-together"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="13-11-threads.html"><small>Previous</small>Threads</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

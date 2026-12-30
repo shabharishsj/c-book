@@ -585,10 +585,10 @@ Before finishing a chapter, check its text against its lines here and update the
 13-11 | reviewed | data races
 13-11 | reviewed | mutexes
 13-11 | reviewed | ThreadSanitizer
-13-12 | todo | condition variables
-13-12 | todo | call_once
-13-12 | todo | _Thread_local
-13-12 | todo | deadlock
+13-12 | reviewed | condition variables
+13-12 | reviewed | call_once
+13-12 | reviewed | _Thread_local
+13-12 | reviewed | deadlock
 13-13 | todo | atomics
 13-13 | todo | compare-exchange
 13-14 | todo | fences
