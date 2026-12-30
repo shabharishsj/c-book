@@ -589,8 +589,8 @@ Before finishing a chapter, check its text against its lines here and update the
 13-12 | reviewed | call_once
 13-12 | reviewed | _Thread_local
 13-12 | reviewed | deadlock
-13-13 | todo | atomics
-13-13 | todo | compare-exchange
+13-13 | reviewed | atomics
+13-13 | reviewed | compare-exchange
 13-14 | todo | fences
 13-14 | todo | memory ordering basics
 13-15 | todo | calling conventions and ABI

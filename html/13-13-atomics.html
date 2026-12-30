@@ -1,0 +1,927 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atomics - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="13-13" data-slug="13-13-atomics">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 13: Advanced C <i>/</i> <b>Atomics</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 13-13</p>
+<h1>Atomics</h1>
+<p>Two threads count visitors in the same variable. In <a href="13-11-threads.html">Threads</a>, hundreds of thousands of them were lost. Here is the same program again, with a single changed word:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">visitors.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdatomic.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { EACH = <span class="t-num">1000000</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> atomic_int visitors = <span class="t-num">0</span>;         <span class="t-com">/* was: static int */</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">count</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    (<span class="t-key">void</span>)argument;
+</span><span class="ln" data-n="12">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; EACH; i++) {
+</span><span class="ln" data-n="13">        visitors++;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    thrd_t a;
+</span><span class="ln" data-n="21">    thrd_t b;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (<span class="t-fn">thrd_create</span>(&amp;a, count, NULL) != thrd_success
+</span><span class="ln" data-n="24">        || <span class="t-fn">thrd_create</span>(&amp;b, count, NULL) != thrd_success) {
+</span><span class="ln" data-n="25">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-fn">thrd_join</span>(a, NULL);
+</span><span class="ln" data-n="28">    <span class="t-fn">thrd_join</span>(b, NULL);
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, visitors);
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion visitors.c -o visitors</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion visitors.c -o visitors">Copy</button></div><div class="cmd"><code>./visitors</code><button type="button" class="copy" data-copy="./visitors">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2000000</samp></pre></figure></div></div></div>
+<p>No mutex, no waiting, and not one visitor is missing. (Wherever the name of an atomic variable stands in an expression, as in the <code class="whole">printf</code>, it is read, and the result is an ordinary <code class="whole">int</code>.) What does this word do, and why does one not simply write it everywhere?</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Declare atomic variables, and say which operations on them cannot be interrupted</li>
+<li>Recognise when an atomic variable is enough, and when only a mutex helps</li>
+<li>Use compare-and-exchange, and understand the loop around it</li>
+<li>Read what the processor does for it</li>
+</ul>
+</section>
+
+<h2 id="indivisible">Indivisible</h2>
+<p>An operation is called <strong>atomic</strong> if nobody can see it half-finished, or come in between. (The word is Greek, and means &quot;indivisible&quot;.) For the other threads, it either has happened completely, or not at all.</p>
+<p><code class="whole">atomic_int</code> from <code class="whole">&lt;stdatomic.h&gt;</code> is an <code class="whole">int</code> with this property. In the machine code, the difference is small:</p>
+
+<figure class="code"><figcaption><span class="file">both.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdatomic.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3">atomic_int atomic_counter;
+</span><span class="ln" data-n="4"><span class="t-key">int</span> plain_counter;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">void</span> <span class="t-fn">atomic_up</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    atomic_counter++;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">void</span> <span class="t-fn">plain_up</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    plain_counter++;
+</span><span class="ln" data-n="14">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O2 -S -masm=intel -fno-asynchronous-unwind-tables -o - both.c | grep -E &#x27;^(atomic|plain)_up:|add&#x27;</kbd>
+atomic_up:
+	lock add	DWORD PTR atomic_counter[rip], 1
+plain_up:
+	add	DWORD PTR plain_counter[rip], 1</samp></pre></figure>
+<p>The word <code class="whole">lock</code> in front of <code class="whole">add</code> has nothing to do with a mutex. It tells the processor: &quot;During this instruction, no other core may touch this place.&quot; This costs more time than an ordinary addition, because the cores have to come to an agreement. But it is much less effort than a mutex.</p>
+<p>You can write <code class="whole">_Atomic int</code> or <code class="whole">atomic_int</code>. Both are the same. There is such a name for each usual type: <code class="whole">atomic_bool</code>, <code class="whole">atomic_uint</code>, <code class="whole">atomic_long</code>, <code class="whole">atomic_size_t</code> and so on.</p>
+
+<h3 id="which-operations-are-atomic">Which operations are atomic?</h3>
+<table>
+<thead>
+<tr>
+  <th>You write</th>
+  <th>Atomic?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">x = 5;</code> and <code class="whole">int y = x;</code></td>
+  <td>yes, each by itself</td>
+</tr>
+<tr>
+  <td><code class="whole">x++;</code>, <code class="whole">x--;</code>, <code class="whole">x += 3;</code>, <code class="whole">x |= 4;</code></td>
+  <td>yes, reading and writing in one go</td>
+</tr>
+<tr>
+  <td><code class="whole">x = x + 3;</code></td>
+  <td><strong>no</strong>: reading and writing are two operations</td>
+</tr>
+<tr>
+  <td><code class="whole">if (x &gt; 0) x--;</code></td>
+  <td><strong>no</strong>: asking and changing are two operations</td>
+</tr>
+</tbody>
+</table>
+<p>The third line is the most frequent trap. <code class="whole">x += 3</code> and <code class="whole">x = x + 3</code> have been the same since Part 2, but not here. For the last one, there is a solution, which we see in a moment.</p>
+<p>Beside the operators, there are functions. They say more clearly what happens, and they return the <em>old</em> value:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> before = <span class="t-fn">atomic_fetch_add</span>(&amp;visitors, <span class="t-num">1</span>);    <span class="t-com">/* like visitors++, and tells the old value */</span>
+</span><span class="ln" data-n="2"><span class="t-key">int</span> now = <span class="t-fn">atomic_load</span>(&amp;visitors);               <span class="t-com">/* read */</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-fn">atomic_store</span>(&amp;visitors, <span class="t-num">0</span>);                     <span class="t-com">/* write */</span>
+</span><span class="ln" data-n="5"><span class="t-key">int</span> last = <span class="t-fn">atomic_exchange</span>(&amp;visitors, <span class="t-num">0</span>);       <span class="t-com">/* write, and fetch the old value */</span>
+</span></code></pre></figure>
+<p><code class="whole">atomic_exchange</code> is useful for &quot;fetch, and begin again at 0&quot;. With two separate operations, the visitors who come in between would be lost.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The ticket machine</span></p><p>At an office, there is a machine that gives out numbers. You press the button, and get the 57. The next person gets the 58. The machine does two things at once: it <em>reads</em> its counter, and <em>moves it on</em>. Nobody can press between the two. So no number is given out twice, even if a hundred people crowd round it.</p>
+<p>This is <code class="whole">atomic_fetch_add</code>. There is no queue in front of the machine, and no key. It is simply built so that it does the two things in one.</p>
+<p><strong>Where this breaks down:</strong> a real machine gives you a number, and <em>afterwards</em>, everything has its order. Atomics protect only this one number. If something else has to fit the number, for example a list, you still need a lock.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">atomic_int stock = 1;</code> Two threads carry out <code>if (stock &gt; 0) { stock--; }</code>. What can happen?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>Nothing bad, <code class="whole">stock</code> is atomic</span><span class="fb" hidden>Each of the two operations is atomic, but not both together.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span><code class="whole">stock</code> becomes -1</span><span class="fb" hidden>Yes. Both see the 1, and both subtract.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It is a data race</span><span class="fb" hidden>No, because each access is atomic. All the same, the program is wrong.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>No data race does not mean no mistake.</p></details></fieldset>
+
+<h2 id="compare-and-exchange">Compare, and exchange</h2>
+<p>&quot;Subtract 1, but only if there is something left&quot; is not in the table. For everything that is not there, one uses the most important operation of all, <strong>compare-and-exchange</strong> (often called CAS, &quot;compare and swap&quot;):</p>
+<blockquote>
+<p>If the variable still contains the value that I expect, then store the new one. Otherwise, do nothing, and tell me what is in it now.</p>
+</blockquote>
+<p>All of this in one single, indivisible step. The function returns <code class="whole">true</code> if it has exchanged, and otherwise <code class="whole">false</code>. The expected value is handed over with its <em>address</em>, <code class="whole">&amp;seen</code>: if the exchange fails, the function stores the present value there. With it, one builds a loop:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">take.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdatomic.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* Takes one if there is something left. Never goes below 0. */</span>
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">take_one</span>(atomic_int *stock)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> seen = <span class="t-fn">atomic_load</span>(stock);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">while</span> (seen &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="11">        <span class="t-key">if</span> (<span class="t-fn">atomic_compare_exchange_weak</span>(stock, &amp;seen, seen - <span class="t-num">1</span>)) {
+</span><span class="ln" data-n="12">            <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="13">        }
+</span><span class="ln" data-n="14">        <span class="t-com">/* somebody was faster. seen now contains the present value */</span>
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    atomic_int stock = <span class="t-num">2</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="24">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">take_one</span>(&amp;stock) ? <span class="t-str">&quot;taken&quot;</span> : <span class="t-str">&quot;nothing left&quot;</span>);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">atomic_load</span>(&amp;stock));
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion take.c -o take</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion take.c -o take">Copy</button></div><div class="cmd"><code>./take</code><button type="button" class="copy" data-copy="./take">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>taken
+taken
+nothing left
+0</samp></pre></figure></div></div></div>
+<p>Read the loop slowly:</p>
+<ol>
+<li>Look: how many are there? (<code class="whole">seen</code>)</li>
+<li>Calculate what should be in it afterwards. (<code class="whole">seen - 1</code>)</li>
+<li>Try: &quot;If there is still <code class="whole">seen</code> in it, then store <code class="whole">seen - 1</code>.&quot;</li>
+<li>If it did not work, somebody else has been there. <code class="whole">seen</code> now contains the present value. Begin again.</li>
+</ol>
+
+<figure class="diagram flow" role="img" aria-label="Read the present value. Calculate the new one. Exchange, if the old value is still there. Did it work? Yes: done. No: somebody was faster. The present value has been fetched. Calculate again."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>Read the present value</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node "><span>Calculate the new one from it</span></span></div><div class="down" style="grid-area:4/1/5/2"></div><div class="at" style="grid-area:5/1/6/2"><span class="node "><span>Exchange, <em>if</em> the old one is still there</span></span></div><div class="down" style="grid-area:6/1/7/2"></div><div class="at" style="grid-area:7/1/8/2"><span class="node ask"><span>Did it work?</span></span></div><div class="at" style="grid-area:7/3/8/4"><span class="node good"><span>Done</span></span></div><div class="right" style="grid-area:7/2/8/3"><b>yes</b></div><div class="down" style="grid-area:8/1/9/2"><b>no</b></div><div class="at" style="grid-area:9/1/10/2"><span class="node still"><span>Somebody was faster. Take the present value, and calculate again</span></span></div></div></div></figure>
+<p>In this form, every calculation with <em>one</em> variable can be made atomic: a maximum, a multiplication, a limit. A thread may have to try several times. But each time it fails, another one has succeeded, so the work as a whole goes on. If a thread is stopped in the middle of the loop, the others are not disturbed. With a mutex, they would have to wait until it goes on.</p>
+<p>There are two versions. <code>atomic_compare_exchange_strong</code> fails only if the value is really different. <code>atomic_compare_exchange_weak</code> may fail without a reason, and is a little faster on some processors. In a loop, take <code class="whole">weak</code>, because it tries again anyway. Outside of loops, take <code class="whole">strong</code>.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">An instruction with initials</span></p><p>At the end of the 1960s, people at the Cambridge Scientific Center of IBM were working on CP-67, an operating system that several users could use at the same time, on computers with more than one processor. For this, they needed many small locks, and the instruction that the machines had could only set a single mark (&quot;taken&quot;), and not change a number or a pointer.</p>
+<p>One of them, Charlie Salisbury, thought of a better one: compare a value, and exchange it only if it is still the same. His colleague Lynn Wheeler has told what happened next: they looked for a name whose first letters would be Charlie's initials, C. A. S. The result was <em>compare and swap</em>.</p>
+<p>This is how those who were there tell it, and nobody has a document that proves it. What is certain is that the instruction came into the machines of the series System/370 in the early 1970s. Today, nearly every processor has it, or something that does the same. On your PC, it is called <code class="whole">cmpxchg</code>, and everybody who writes about it says &quot;CAS&quot;.</p>
+</section>
+
+<h2 id="when-is-an-atomic-variable-enough">When is an atomic variable enough?</h2>
+<table>
+<thead>
+<tr>
+  <th>Situation</th>
+  <th>Suitable</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>one counter, one flag, one maximum</td>
+  <td>atomic variable</td>
+</tr>
+<tr>
+  <td>several variables that must fit together</td>
+  <td>mutex</td>
+</tr>
+<tr>
+  <td>waiting until something happens</td>
+  <td>condition variable</td>
+</tr>
+<tr>
+  <td>data between two threads</td>
+  <td>queue</td>
+</tr>
+</tbody>
+</table>
+<p>The second line is decisive. An example: a program keeps <code class="whole">total</code> and <code class="whole">count</code>, both atomic, and calculates the average. Each one by itself is always right. But whoever reads between the two changes gets a sum that does not fit the number. Atomics protect <em>single</em> variables, and not the <em>relation</em> between them.</p>
+<p>A flag is the simplest useful case. Here, a thread works until <code class="whole">main</code> asks it to stop:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">flag.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdatomic.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> atomic_bool stop = <span class="t-key">false</span>;
+</span><span class="ln" data-n="7"><span class="t-key">static</span> atomic_long rounds = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">work</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    (<span class="t-key">void</span>)argument;
+</span><span class="ln" data-n="12">    <span class="t-key">while</span> (!stop) {
+</span><span class="ln" data-n="13">        rounds++;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    thrd_t helper;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (<span class="t-fn">thrd_create</span>(&amp;helper, work, NULL) != thrd_success) {
+</span><span class="ln" data-n="23">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-fn">thrd_sleep</span>(&amp;(<span class="t-key">struct</span> timespec){.tv_nsec = <span class="t-num">20000000</span>}, NULL);  <span class="t-com">/* 20 ms */</span>
+</span><span class="ln" data-n="26">    stop = <span class="t-key">true</span>;
+</span><span class="ln" data-n="27">    <span class="t-fn">thrd_join</span>(helper, NULL);
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, rounds &gt; <span class="t-num">0</span> ? <span class="t-str">&quot;it has worked&quot;</span> : <span class="t-str">&quot;it never got a turn&quot;</span>);
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion flag.c -o flag</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion flag.c -o flag">Copy</button></div><div class="cmd"><code>./flag</code><button type="button" class="copy" data-copy="./flag">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>it has worked</samp></pre></figure></div></div></div>
+<p>With an ordinary <code class="whole">bool</code>, this would be a data race, and the loop could run for ever, as with the signal handler. <code class="whole">volatile</code> would not help either. <code class="whole">atomic_bool</code> is the right word here.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">First the mutex, then measure</span></p><p>Programs with atomics are short, and hard to understand. If you are not certain that one variable is enough, take a mutex. If nobody else holds it, locking and unlocking takes far less than a microsecond. Only if you have measured that this is too much is it worth thinking about anything else.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Which chip can do that?</span></p><p>On a Cortex-M3 or M4, there are two special instructions: <code class="whole">ldrex</code> loads a value and marks the place. <code class="whole">strex</code> stores only if nobody has been there in the meantime, and otherwise reports a failure. This is a compare-and-exchange in two parts, and the compiler builds the loop around it.</p>
+<p>The smallest ones, Cortex-M0, do not have these instructions. There, a simple read or a simple write of 32 bits is atomic as well, but <code class="whole">visitors++</code> is not. For it, the compiler calls a helper function that you may have to write yourself. Such a function usually switches off the interrupts for a moment.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Two atomic steps are not one</span></p><figure class="code"><figcaption><span class="file">two-steps.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdatomic.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> atomic_int total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">add</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    (<span class="t-key">void</span>)argument;
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">1000000</span>; i++) {
+</span><span class="ln" data-n="11">        total = total + <span class="t-num">1</span>;              <span class="t-com">/* one load, and then one store */</span>
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    thrd_t a;
+</span><span class="ln" data-n="19">    thrd_t b;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-fn">thrd_create</span>(&amp;a, add, NULL);
+</span><span class="ln" data-n="22">    <span class="t-fn">thrd_create</span>(&amp;b, add, NULL);
+</span><span class="ln" data-n="23">    <span class="t-fn">thrd_join</span>(a, NULL);
+</span><span class="ln" data-n="24">    <span class="t-fn">thrd_join</span>(b, NULL);
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, total);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -Wall -Wextra two-steps.c -o two-steps &amp;&amp; ./two-steps</kbd>
+1709506</samp></pre></figure>
+<p><strong>What you see:</strong> less than 2,000,000. And ThreadSanitizer reports <em>nothing</em>, because there is no data race: each access is atomic.</p>
+<p><strong>Why:</strong> between the load and the store, the other thread can come in.</p>
+<p><strong>Fixed:</strong> <code class="whole">total += 1;</code> or <code>atomic_fetch_add(&amp;total, 1);</code></p>
+<p><strong>How to avoid it:</strong> in one line, an atomic variable should appear only <em>once</em>.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Reading twice</span></p><figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">if</span> (<span class="t-fn">atomic_load</span>(&amp;current) != NULL) {
+</span><span class="ln" data-n="2">    <span class="t-fn">use</span>(<span class="t-fn">atomic_load</span>(&amp;current));         <span class="t-com">/* may be NULL by now */</span>
+</span><span class="ln" data-n="3">}
+</span></code></pre></figure>
+<p><strong>What you see:</strong> a crash, once a week.</p>
+<p><strong>Why:</strong> between the two reads, another thread has set <code class="whole">current</code> to <code class="whole">NULL</code>.</p>
+<p><strong>How to avoid it:</strong> the same rule as with <code class="whole">volatile</code>: copy once into a local variable, and then work only with the copy. (Whether the memory that it points to still exists is another question. For this, one usually does need a mutex.)</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>Counting first, and reading afterwards.</strong> <code class="whole">x++; printf(&quot;%d\n&quot;, x);</code> can print the number of somebody else. <code class="whole">int mine = x++;</code> is right: the operation itself returns the old value.</li>
+<li><strong>A large <code class="whole">_Atomic struct</code>.</strong> This is allowed, but the library then uses a hidden lock. (<code class="whole">atomic_is_lock_free(&amp;x)</code> says whether it is so.) Then you can just as well take a mutex.</li>
+<li><strong>No start value.</strong> A local atomic variable without one must not be used. Write <code class="whole">atomic_int x = 0;</code>. (Global and <code class="whole">static</code> ones begin with 0, also in arrays: <code>static atomic_int counts[26];</code>.)</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Is <code class="whole">volatile</code> not enough for a flag?</strong> No. It does not create an order between threads, and the access remains a data race. In C, the two words have nothing to do with each other.</p>
+<p><strong>What does &quot;lock-free&quot; mean?</strong> That a thread that is stopped can never block the others. This is important in a signal handler, for example: a mutex could be held by just the thread that the handler has interrupted, and then nobody could ever go on. That is why handlers may use lock-free atomic variables, besides <code class="whole">volatile sig_atomic_t</code>.</p>
+<p><strong>Can I write a whole list or queue without locks?</strong> It is possible, and there are books about it. It is among the most difficult things in programming. Use a finished library.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="a-lock-of-your-own">A lock of your own</h2><span class="tag">Deeper</span></summary><p>With an atomic variable, one can build a simple lock. For this, there is <code class="whole">atomic_flag</code>. It has only two states, set and clear, and <code class="whole">ATOMIC_FLAG_INIT</code> means clear. It is the only atomic type of which the standard guarantees that the library does not use a hidden mutex for it:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">spin.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdatomic.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> atomic_flag busy = ATOMIC_FLAG_INIT;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> visitors = <span class="t-num">0</span>;                <span class="t-com">/* only while busy is ours */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">enter</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">while</span> (<span class="t-fn">atomic_flag_test_and_set</span>(&amp;busy)) {
+</span><span class="ln" data-n="11">        <span class="t-fn">thrd_yield</span>();                   <span class="t-com">/* somebody else is in there */</span>
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">leave</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-fn">atomic_flag_clear</span>(&amp;busy);
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">count</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    (<span class="t-key">void</span>)argument;
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">100000</span>; i++) {
+</span><span class="ln" data-n="24">        <span class="t-fn">enter</span>();
+</span><span class="ln" data-n="25">        visitors++;
+</span><span class="ln" data-n="26">        <span class="t-fn">leave</span>();
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    thrd_t a;
+</span><span class="ln" data-n="34">    thrd_t b;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-key">if</span> (<span class="t-fn">thrd_create</span>(&amp;a, count, NULL) != thrd_success
+</span><span class="ln" data-n="37">        || <span class="t-fn">thrd_create</span>(&amp;b, count, NULL) != thrd_success) {
+</span><span class="ln" data-n="38">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-fn">thrd_join</span>(a, NULL);
+</span><span class="ln" data-n="41">    <span class="t-fn">thrd_join</span>(b, NULL);
+</span><span class="ln" data-n="42">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, visitors);
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion spin.c -o spin</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion spin.c -o spin">Copy</button></div><div class="cmd"><code>./spin</code><button type="button" class="copy" data-copy="./spin">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>200000</samp></pre></figure></div></div></div>
+<p><code class="whole">atomic_flag_test_and_set</code> sets the flag, and returns what was there before. If it was already set, somebody else is inside, and one tries again. This is called a <strong>spinlock</strong>, because the thread &quot;spins&quot; in a circle. While doing so, it uses computing time. It pays only if the lock is held for a few instructions, and if the other thread is really running on another core at this moment. A mutex is cleverer: it tries for a short time, and then goes to sleep.</p>
+<p>Notice that <code class="whole">visitors</code> is an ordinary variable here, and there is still no data race. The atomic flag not only protects itself. It also creates an <em>order</em> for everything around it. How that works is the subject of the next chapter.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li>Operators such as <code class="whole">++</code> and <code class="whole">+=</code> on atomic types are <em>read-modify-write</em> operations with the strictest order (<code class="whole">memory_order_seq_cst</code>, see the next chapter). An assignment and a simple read are one atomic access each.</li>
+<li><code>atomic_compare_exchange_weak</code> may fail <em>spuriously</em>. The reason is just the pair <code class="whole">ldrex</code> and <code class="whole">strex</code>: <code class="whole">strex</code> can also fail because of an interrupt.</li>
+<li>Integer atomics wrap around when they overflow, also those with a sign: <code class="whole">atomic_fetch_add</code> with an <code class="whole">atomic_int</code> has no undefined behaviour there.</li>
+<li><code class="whole">_Atomic</code> as a qualifier and <code class="whole">_Atomic(T)</code> as a type specifier are both possible. The size and the alignment of an atomic type may differ from those of the ordinary one. So do not cast an <code class="whole">int *</code> into an <code class="whole">atomic_int *</code>.</li>
+<li><code class="whole">&lt;stdatomic.h&gt;</code> is optional: if the macro <code class="whole">__STDC_NO_ATOMICS__</code> is defined, it is missing.</li>
+<li><strong>ABA problem:</strong> a compare-and-exchange only sees the <em>value</em>. If it was A, became B, and then A again, the exchange succeeds, although a lot has happened in between. With pointers into a list whose elements are used again, this destroys the list. One remedy is a counter that is stored and exchanged together with the pointer.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/13-13/</code>, and check them from there with
+<code>python3 ../../tools/try.py 13-13 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then give out numbers</span></h3><p>Only one thread is running here. What does the program print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdatomic.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    atomic_int x = <span class="t-num">10</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> expected = <span class="t-num">10</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">atomic_fetch_add</span>(&amp;x, <span class="t-num">5</span>));
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">atomic_exchange</span>(&amp;x, <span class="t-num">7</span>));
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">atomic_compare_exchange_strong</span>(&amp;x, &amp;expected, <span class="t-num">99</span>));
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, <span class="t-fn">atomic_load</span>(&amp;x), expected);
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>10
+15
+0
+7 7</samp></pre></figure></details></section></div></div></div>
+<p>Now write a ticket machine as <code class="whole">ex1.c</code>: <code>static int next_ticket(void)</code> returns 1, 2, 3 ... and never the same number twice, also with several threads. Four threads fetch 1000 tickets each, and add up their numbers. <code class="whole">main</code> prints the sum of all. It must be 8002000, the sum from 1 to 4000.</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">atomic_fetch_add</code> returns the value from <em>before</em>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdatomic.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { THREADS = <span class="t-num">4</span>, EACH = <span class="t-num">1000</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">next_ticket</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">static</span> atomic_int last = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-fn">atomic_fetch_add</span>(&amp;last, <span class="t-num">1</span>) + <span class="t-num">1</span>;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">customer</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">long</span> *sum = argument;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; EACH; i++) {
+</span><span class="ln" data-n="19">        *sum += <span class="t-fn">next_ticket</span>();
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    thrd_t threads[THREADS];
+</span><span class="ln" data-n="27">    <span class="t-key">long</span> sums[THREADS] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="28">    <span class="t-key">long</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; THREADS; i++) {
+</span><span class="ln" data-n="31">        <span class="t-key">if</span> (<span class="t-fn">thrd_create</span>(&amp;threads[i], customer, &amp;sums[i]) != thrd_success) {
+</span><span class="ln" data-n="32">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="33">        }
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; THREADS; i++) {
+</span><span class="ln" data-n="36">        <span class="t-fn">thrd_join</span>(threads[i], NULL);
+</span><span class="ln" data-n="37">        total += sums[i];
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld\n&quot;</span>, total);
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="41">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>8002000</samp></pre></figure></div></div></div>
+<p>If a number had been given out twice, another one would have been missing, and the sum would be wrong. In the first program, the comparison fails: 7 is in it, and not 10. After that, <code class="whole">expected</code> contains the 7.</p>
+</details><p>Save your program as <code>my-work/13-13/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-13 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-13 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-13#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the record</span></h3><p>Several threads measure temperatures. A common variable should contain the largest value of all. Complete <code class="whole">keep_largest</code>, with compare-and-exchange and without a mutex. Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdatomic.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { THREADS = <span class="t-num">4</span>, EACH = <span class="t-num">50000</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> atomic_int largest = INT_MIN;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">keep_largest</span>(atomic_int *record, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="13">    (<span class="t-key">void</span>)record;
+</span><span class="ln" data-n="14">    (<span class="t-key">void</span>)value;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">measure</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">const</span> <span class="t-key">int</span> *number = argument;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; EACH; i++) {
+</span><span class="ln" data-n="22">        <span class="t-fn">keep_largest</span>(&amp;largest, (<span class="t-key">int</span>)((i * <span class="t-num">7919LL</span> + *number) % <span class="t-num">100003</span>) - <span class="t-num">60000</span>);
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    thrd_t threads[THREADS];
+</span><span class="ln" data-n="30">    <span class="t-key">int</span> numbers[THREADS] = {<span class="t-num">0</span>, <span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>};
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; THREADS; i++) {
+</span><span class="ln" data-n="33">        <span class="t-key">if</span> (<span class="t-fn">thrd_create</span>(&amp;threads[i], measure, &amp;numbers[i]) != thrd_success) {
+</span><span class="ln" data-n="34">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="35">        }
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; THREADS; i++) {
+</span><span class="ln" data-n="38">        <span class="t-fn">thrd_join</span>(threads[i], NULL);
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">atomic_load</span>(&amp;largest));
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="42">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>If the value is not larger than the present record, there is nothing to do. This also ends the loop when somebody else was faster with a larger one.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdatomic.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { THREADS = <span class="t-num">4</span>, EACH = <span class="t-num">50000</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> atomic_int largest = INT_MIN;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">keep_largest</span>(atomic_int *record, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> seen = <span class="t-fn">atomic_load</span>(record);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">while</span> (value &gt; seen
+</span><span class="ln" data-n="15">           &amp;&amp; !<span class="t-fn">atomic_compare_exchange_weak</span>(record, &amp;seen, value)) {
+</span><span class="ln" data-n="16">        <span class="t-com">/* seen is up to date now: check again */</span>
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">measure</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">const</span> <span class="t-key">int</span> *number = argument;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; EACH; i++) {
+</span><span class="ln" data-n="25">        <span class="t-fn">keep_largest</span>(&amp;largest, (<span class="t-key">int</span>)((i * <span class="t-num">7919LL</span> + *number) % <span class="t-num">100003</span>) - <span class="t-num">60000</span>);
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    thrd_t threads[THREADS];
+</span><span class="ln" data-n="33">    <span class="t-key">int</span> numbers[THREADS] = {<span class="t-num">0</span>, <span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>};
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; THREADS; i++) {
+</span><span class="ln" data-n="36">        <span class="t-key">if</span> (<span class="t-fn">thrd_create</span>(&amp;threads[i], measure, &amp;numbers[i]) != thrd_success) {
+</span><span class="ln" data-n="37">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="38">        }
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; THREADS; i++) {
+</span><span class="ln" data-n="41">        <span class="t-fn">thrd_join</span>(threads[i], NULL);
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">atomic_load</span>(&amp;largest));
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>40002</samp></pre></figure></div></div></div>
+<p><code>if (value &gt; record) record = value;</code> would be wrong: between the two, somebody could store a larger record, and it would be overwritten by the smaller one.</p>
+</details><p>Save your program as <code>my-work/13-13/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-13 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-13 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-13#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Sold out</span></h3><p>A concert hall has 1000 seats, and four ticket offices sell them at the same time. The variable is atomic, but too many tickets are sold. Repair <code class="whole">sell</code>, without a mutex, and save the program as <code class="whole">ex3.c</code>. It should print <code class="whole">1000 sold, 0 left</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdatomic.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { OFFICES = <span class="t-num">4</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> atomic_int seats = <span class="t-num">1000</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">sell</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (seats &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="13">        <span class="t-fn">thrd_yield</span>();
+</span><span class="ln" data-n="14">        seats = seats - <span class="t-num">1</span>;
+</span><span class="ln" data-n="15">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">office</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> *sold = argument;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">while</span> (<span class="t-fn">sell</span>()) {
+</span><span class="ln" data-n="25">        (*sold)++;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    thrd_t threads[OFFICES];
+</span><span class="ln" data-n="33">    <span class="t-key">int</span> sold[OFFICES] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="34">    <span class="t-key">int</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; OFFICES; i++) {
+</span><span class="ln" data-n="37">        <span class="t-fn">thrd_create</span>(&amp;threads[i], office, &amp;sold[i]);
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; OFFICES; i++) {
+</span><span class="ln" data-n="40">        <span class="t-fn">thrd_join</span>(threads[i], NULL);
+</span><span class="ln" data-n="41">        total += sold[i];
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d sold, %d left\n&quot;</span>, total, seats);
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>There are <em>two</em> gaps in <code class="whole">sell</code>. Where are they?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdatomic.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { OFFICES = <span class="t-num">4</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> atomic_int seats = <span class="t-num">1000</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">sell</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> seen = <span class="t-fn">atomic_load</span>(&amp;seats);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">while</span> (seen &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="15">        <span class="t-key">if</span> (<span class="t-fn">atomic_compare_exchange_weak</span>(&amp;seats, &amp;seen, seen - <span class="t-num">1</span>)) {
+</span><span class="ln" data-n="16">            <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">office</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">int</span> *sold = argument;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">while</span> (<span class="t-fn">sell</span>()) {
+</span><span class="ln" data-n="27">        (*sold)++;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    thrd_t threads[OFFICES];
+</span><span class="ln" data-n="35">    <span class="t-key">int</span> sold[OFFICES] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="36">    <span class="t-key">int</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; OFFICES; i++) {
+</span><span class="ln" data-n="39">        <span class="t-fn">thrd_create</span>(&amp;threads[i], office, &amp;sold[i]);
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; OFFICES; i++) {
+</span><span class="ln" data-n="42">        <span class="t-fn">thrd_join</span>(threads[i], NULL);
+</span><span class="ln" data-n="43">        total += sold[i];
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d sold, %d left\n&quot;</span>, total, <span class="t-fn">atomic_load</span>(&amp;seats));
+</span><span class="ln" data-n="46">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="47">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1000 sold, 0 left</samp></pre></figure></div></div></div>
+<p>The first gap lies between asking and subtracting, and the second one in <code class="whole">seats = seats - 1</code>. With <code class="whole">seats--</code> alone, only the second one would be closed: then a few seats too many would still be sold at the end.</p>
+</details><p>Save your program as <code>my-work/13-13/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-13 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-13 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-13#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Several threads count how often each letter occurs in a text. Write <code class="whole">ex4.c</code>. It reads the whole standard input (at most 100000 characters), and four threads share the work: whoever has nothing to do fetches the next piece of 1000 characters, until there are no more. (The last piece may be shorter.) All of them count directly into <em>one</em> common array with 26 atomic counters. Capital and small letters count as the same, and everything else is ignored.</p>
+<p>In the end, the program prints each letter that occurs, in the order of the alphabet, with its number: for <code class="whole">Hello, world</code>, it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">d 1
+</span><span class="ln" data-n="2">e 1
+</span><span class="ln" data-n="3">h 1
+</span><span class="ln" data-n="4">l 3
+</span><span class="ln" data-n="5">o 2
+</span><span class="ln" data-n="6">r 1
+</span><span class="ln" data-n="7">w 1
+</span></code></pre></figure>
+<ul>
+<li>No mutex. The beginning of the next piece comes from an atomic variable as well.</li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p><code>int first = atomic_fetch_add(&amp;next, PIECE);</code> gives each thread a different beginning.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code>tolower((unsigned char)c) - 'a'</code> is the index, if the letters lie next to each other, as in ASCII.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdatomic.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { THREADS = <span class="t-num">4</span>, PIECE = <span class="t-num">1000</span>, MAX = <span class="t-num">100000</span>, LETTERS = <span class="t-num">26</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">char</span> text[MAX];
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> length = <span class="t-num">0</span>;                  <span class="t-com">/* not changed after the start */</span>
+</span><span class="ln" data-n="10"><span class="t-key">static</span> atomic_int next = <span class="t-num">0</span>;             <span class="t-com">/* the beginning of the next piece */</span>
+</span><span class="ln" data-n="11"><span class="t-key">static</span> atomic_int counts[LETTERS];
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">worker</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    (<span class="t-key">void</span>)argument;
+</span><span class="ln" data-n="16">    <span class="t-key">for</span> (<span class="t-key">int</span> first = <span class="t-fn">atomic_fetch_add</span>(&amp;next, PIECE); first &lt; length;
+</span><span class="ln" data-n="17">         first = <span class="t-fn">atomic_fetch_add</span>(&amp;next, PIECE)) {
+</span><span class="ln" data-n="18">        <span class="t-key">for</span> (<span class="t-key">int</span> i = first; i &lt; first + PIECE &amp;&amp; i &lt; length; i++) {
+</span><span class="ln" data-n="19">            <span class="t-key">int</span> letter = <span class="t-fn">tolower</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)text[i]) - <span class="t-str">&#x27;a&#x27;</span>;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">            <span class="t-key">if</span> (letter &gt;= <span class="t-num">0</span> &amp;&amp; letter &lt; LETTERS) {
+</span><span class="ln" data-n="22">                <span class="t-fn">atomic_fetch_add</span>(&amp;counts[letter], <span class="t-num">1</span>);
+</span><span class="ln" data-n="23">            }
+</span><span class="ln" data-n="24">        }
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    thrd_t threads[THREADS];
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    length = (<span class="t-key">int</span>)<span class="t-fn">fread</span>(text, <span class="t-num">1</span>, <span class="t-key">sizeof</span> text, stdin);
+</span><span class="ln" data-n="34">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; THREADS; i++) {
+</span><span class="ln" data-n="35">        <span class="t-key">if</span> (<span class="t-fn">thrd_create</span>(&amp;threads[i], worker, NULL) != thrd_success) {
+</span><span class="ln" data-n="36">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;cannot start a thread\n&quot;</span>);
+</span><span class="ln" data-n="37">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="38">        }
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; THREADS; i++) {
+</span><span class="ln" data-n="41">        <span class="t-fn">thrd_join</span>(threads[i], NULL);
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; LETTERS; i++) {
+</span><span class="ln" data-n="44">        <span class="t-key">int</span> count = <span class="t-fn">atomic_load</span>(&amp;counts[i]);
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">        <span class="t-key">if</span> (count &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="47">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%c %d\n&quot;</span>, <span class="t-str">&#x27;a&#x27;</span> + i, count);
+</span><span class="ln" data-n="48">        }
+</span><span class="ln" data-n="49">    }
+</span><span class="ln" data-n="50">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="51">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Hello, world
+d 1
+e 1
+h 1
+l 3
+o 2
+r 1
+w 1</samp></pre></figure></div></div></div>
+<p>It works, but it is not especially fast: all threads keep writing to the same few places, and the cores take the memory away from each other. It would be better if each one counted in 26 variables of its own, and added them to the common ones only at the end. This is so in general: the best atomic operation is the one that one does not need.</p>
+</details><p>Save your program as <code>my-work/13-13/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-13 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-13 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-13#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A pile without a lock</span></h3><p>Write <code class="whole">ex5.c</code>, a pile (the last one in is the first one out) for several threads, without a mutex. For this, there is an array of <code class="whole">N</code> places. In place of pointers, we use numbers: each place contains the number of the place below it.</p>
+<ul>
+<li><code>static void push(int place)</code> puts a place onto the pile, and <code class="whole">static int pop(void)</code> takes the uppermost one, or returns -1 if the pile is empty. Both work with compare-and-exchange on <em>one</em> atomic variable <code class="whole">top</code>.</li>
+<li>To avoid the ABA problem, <code class="whole">top</code> is an <code class="whole">atomic_ulong</code> (64 bits on Linux) that contains two things: in the lower 32 bits, the number of the uppermost place plus 1 (0 means empty), and in the upper 32 bits, a counter that becomes larger by 1 with each change.</li>
+<li>The program first puts the places 0 to 99 onto the pile. Then four threads take a place and put it back, 20000 times each. At the end, <code class="whole">main</code> takes everything off, and checks that each place is there exactly once. It prints <code>100 places, all different</code>, or <code class="whole">the pile is damaged</code>.</li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p>Two numbers in one: <code class="whole">(counter &lt;&lt; 32) | number</code>, and back again with <code class="whole">word &gt;&gt; 32</code> and <code class="whole">word &amp; 0xFFFFFFFF</code>. <code class="whole">push</code>: store the number from <code class="whole">top</code> in <code class="whole">below[place]</code>, and then exchange <code class="whole">top</code>. If the exchange fails, <code class="whole">below[place]</code> has to be set again.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>In <code class="whole">pop</code>, a thread may read <code class="whole">below[...]</code> of a place that somebody else has just taken. The value is then useless, but the exchange fails because of the counter. So that this is not a data race, the elements of <code class="whole">below</code> must be atomic as well.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdatomic.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;threads.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { PLACES = <span class="t-num">100</span>, THREADS = <span class="t-num">4</span>, ROUNDS = <span class="t-num">20000</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">_Static_assert</span>(<span class="t-key">sizeof</span>(<span class="t-key">unsigned</span> <span class="t-key">long</span>) == <span class="t-num">8</span>, <span class="t-str">&quot;top needs 64 bits&quot;</span>);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> atomic_ulong top = <span class="t-num">0</span>;            <span class="t-com">/* counter above, place + 1 below */</span>
+</span><span class="ln" data-n="11"><span class="t-key">static</span> atomic_int below[PLACES];        <span class="t-com">/* place + 1 of the one below, or 0 */</span>
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">place_of</span>(<span class="t-key">unsigned</span> <span class="t-key">long</span> word)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> (<span class="t-key">int</span>)(word &amp; <span class="t-num">0xFFFFFFFFUL</span>) - <span class="t-num">1</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-com">/* A new word for top, with the counter one larger than in old. */</span>
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">long</span> <span class="t-fn">next_word</span>(<span class="t-key">unsigned</span> <span class="t-key">long</span> old, <span class="t-key">int</span> place)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> ((old &gt;&gt; <span class="t-num">32</span>) + <span class="t-num">1</span>) &lt;&lt; <span class="t-num">32</span> | (<span class="t-key">unsigned</span> <span class="t-key">long</span>)(place + <span class="t-num">1</span>);
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">push</span>(<span class="t-key">int</span> place)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">unsigned</span> <span class="t-key">long</span> seen = <span class="t-fn">atomic_load</span>(&amp;top);
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">do</span> {
+</span><span class="ln" data-n="29">        <span class="t-fn">atomic_store</span>(&amp;below[place], <span class="t-fn">place_of</span>(seen) + <span class="t-num">1</span>);
+</span><span class="ln" data-n="30">    } <span class="t-key">while</span> (!<span class="t-fn">atomic_compare_exchange_weak</span>(&amp;top, &amp;seen, <span class="t-fn">next_word</span>(seen, place)));
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-com">/* -1 if the pile is empty. */</span>
+</span><span class="ln" data-n="34"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">pop</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">unsigned</span> <span class="t-key">long</span> seen = <span class="t-fn">atomic_load</span>(&amp;top);
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-key">while</span> (<span class="t-fn">place_of</span>(seen) &gt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="39">        <span class="t-key">int</span> place = <span class="t-fn">place_of</span>(seen);
+</span><span class="ln" data-n="40">        <span class="t-key">int</span> under = <span class="t-fn">atomic_load</span>(&amp;below[place]) - <span class="t-num">1</span>;
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">        <span class="t-key">if</span> (<span class="t-fn">atomic_compare_exchange_weak</span>(&amp;top, &amp;seen, <span class="t-fn">next_word</span>(seen, under))) {
+</span><span class="ln" data-n="43">            <span class="t-key">return</span> place;
+</span><span class="ln" data-n="44">        }
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="47">}
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">worker</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="50">{
+</span><span class="ln" data-n="51">    (<span class="t-key">void</span>)argument;
+</span><span class="ln" data-n="52">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; ROUNDS; i++) {
+</span><span class="ln" data-n="53">        <span class="t-key">int</span> place = <span class="t-fn">pop</span>();
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55">        <span class="t-key">if</span> (place &gt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="56">            <span class="t-fn">push</span>(place);
+</span><span class="ln" data-n="57">        }
+</span><span class="ln" data-n="58">    }
+</span><span class="ln" data-n="59">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="60">}
+</span><span class="ln" data-n="61"> 
+</span><span class="ln" data-n="62"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="63">{
+</span><span class="ln" data-n="64">    thrd_t threads[THREADS];
+</span><span class="ln" data-n="65">    <span class="t-key">bool</span> seen[PLACES] = {<span class="t-key">false</span>};
+</span><span class="ln" data-n="66">    <span class="t-key">bool</span> good = <span class="t-key">true</span>;
+</span><span class="ln" data-n="67">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="68"> 
+</span><span class="ln" data-n="69">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; PLACES; i++) {
+</span><span class="ln" data-n="70">        <span class="t-fn">push</span>(i);
+</span><span class="ln" data-n="71">    }
+</span><span class="ln" data-n="72">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; THREADS; i++) {
+</span><span class="ln" data-n="73">        <span class="t-key">if</span> (<span class="t-fn">thrd_create</span>(&amp;threads[i], worker, NULL) != thrd_success) {
+</span><span class="ln" data-n="74">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="75">        }
+</span><span class="ln" data-n="76">    }
+</span><span class="ln" data-n="77">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; THREADS; i++) {
+</span><span class="ln" data-n="78">        <span class="t-fn">thrd_join</span>(threads[i], NULL);
+</span><span class="ln" data-n="79">    }
+</span><span class="ln" data-n="80">    <span class="t-key">for</span> (<span class="t-key">int</span> place = <span class="t-fn">pop</span>(); place &gt;= <span class="t-num">0</span> &amp;&amp; good; place = <span class="t-fn">pop</span>()) {
+</span><span class="ln" data-n="81">        good = !seen[place];
+</span><span class="ln" data-n="82">        seen[place] = <span class="t-key">true</span>;
+</span><span class="ln" data-n="83">        count++;
+</span><span class="ln" data-n="84">    }
+</span><span class="ln" data-n="85">    <span class="t-key">if</span> (good &amp;&amp; count == PLACES) {
+</span><span class="ln" data-n="86">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d places, all different\n&quot;</span>, count);
+</span><span class="ln" data-n="87">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="88">        <span class="t-fn">printf</span>(<span class="t-str">&quot;the pile is damaged\n&quot;</span>);
+</span><span class="ln" data-n="89">    }
+</span><span class="ln" data-n="90">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="91">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>100 places, all different</samp></pre></figure></div></div></div>
+<p>This is the usual form of a <em>lock-free</em> list of free places, as memory managers use it. Leave out the counter for a try (<code class="whole">next_word</code> then returns only <code class="whole">place + 1</code>). On the computer on which this book was written, the pile was damaged in each of 20 runs. This is the ABA problem in reality.</p>
+</details><p>Save your program as <code>my-work/13-13/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-13 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-13 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-13#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">atomic_int x</code>. Which line can lose a change of another thread?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">x += 2;</code></span><span class="fb" hidden>This is one single operation.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">atomic_fetch_sub(&amp;x, 1);</code></span><span class="fb" hidden>This one as well.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span><code class="whole">x = x * 2;</code></span><span class="fb" hidden>Yes. First a read, then a write, and a gap in between.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>An atomic variable should appear only once in a line.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code>atomic_compare_exchange_weak(&amp;x, &amp;seen, 5)</code> do if <code class="whole">x</code> does not contain the value of <code class="whole">seen</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It waits until it does</span><span class="fb" hidden>It never waits.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>It leaves <code class="whole">x</code> alone, stores its present value in <code class="whole">seen</code>, and returns <code class="whole">false</code></span><span class="fb" hidden>Yes. So the loop can go on at once.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It stores the 5 all the same</span><span class="fb" hidden>Then the comparison would be of no use.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Failing also means: here is the news.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program changes <code class="whole">total</code> and <code class="whole">count</code>, which must fit together. Both are atomic. Is this enough?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Yes, both are protected</span><span class="fb" hidden>Each by itself, but not their relation.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>No, one needs a mutex around both</span><span class="fb" hidden>Yes. Otherwise, somebody sees the one without the other.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Yes, if one always changes <code class="whole">count</code> first</span><span class="fb" hidden>Then somebody else sees just this state.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Atomics are for one variable.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>ThreadSanitizer reports nothing. Is the program with <code class="whole">total = total + 1</code> (atomic) right?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Yes, otherwise there would be a report</span><span class="fb" hidden>TSan looks for data races. There is none here.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>No. It has no data race, but a mistake in its logic</span><span class="fb" hidden>Yes. Changes are lost.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>It cannot be translated</span><span class="fb" hidden>It is valid C.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>&quot;No race&quot; is necessary, but not enough.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>When is a spinlock sensible?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span>always, because it needs no operating system</span><span class="fb" hidden>While waiting, it uses a whole core.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span>if one has to wait for user input</span><span class="fb" hidden>This would be the worst case.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span>if the lock is held for only a few instructions</span><span class="fb" hidden>Yes. Then going to sleep would take longer than waiting.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Whoever waits for long should sleep.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Atomic means: nobody sees the operation half-finished, and nobody comes in between.</li>
+<li>With atomic variables, <code class="whole">x++</code> and <code class="whole">x += n</code> are one operation. <code class="whole">x = x + 1</code> consists of two.</li>
+<li>Compare-and-exchange in a loop makes each calculation with <em>one</em> variable atomic.</li>
+<li>If several variables must fit together, take a mutex.</li>
+<li><code class="whole">volatile</code> has nothing to do with it.</li>
+<li>First think about how to share less. Then take a mutex. Only then atomics.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>declare</td>
+  <td><code>static atomic_int count = 0;</code></td>
+</tr>
+<tr>
+  <td>count, and get the old value</td>
+  <td><code>atomic_fetch_add(&amp;count, 1)</code></td>
+</tr>
+<tr>
+  <td>read, write</td>
+  <td><code class="whole">atomic_load(&amp;count)</code>, <code class="whole">atomic_store(&amp;count, 0)</code></td>
+</tr>
+<tr>
+  <td>fetch, and set anew</td>
+  <td><code>atomic_exchange(&amp;count, 0)</code></td>
+</tr>
+<tr>
+  <td>&quot;only if still unchanged&quot;</td>
+  <td><code>atomic_compare_exchange_weak(&amp;x, &amp;seen, new_value)</code></td>
+</tr>
+<tr>
+  <td>a flag for stopping</td>
+  <td><code>static atomic_bool stop = false;</code></td>
+</tr>
+<tr>
+  <td>without a hidden lock?</td>
+  <td><code class="whole">atomic_is_lock_free(&amp;x)</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>With the spinlock, an ordinary variable was suddenly safe, only because there was an atomic one beside it. Why? And why does this not work with every kind of atomic access? The next chapter is about the order in which threads see each other's work. It is the most difficult one in this part.</p>
+
+<label class="tick read"><input type="checkbox" data-read="13-13-atomics"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="13-12-threads-working-together.html"><small>Previous</small>Threads working together</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
