@@ -79,14 +79,15 @@ Go through it piece by piece:
 Notice the layout: the `case` lines stand directly below `switch`, and the statements move four spaces to the right. Some projects also indent the `case` lines.
 
 ::: mental-model A lift with labelled floors
-`switch` is a lift. The value tells it on which floor to stop, and there you get out. From then on, you walk *down the stairs*, floor by floor, past everything that comes. `break` is the exit door on each floor. If there is no door, you simply go on to the next floor.
+Think of the page as a tall building. The first `case` is the top floor, and each further one is a floor below it. `switch` is the lift. The value tells it on which floor to stop, and there you get out. From then on, you walk *down the stairs*, floor by floor, past everything that comes. `break` is the door to the street. If there is no door on a floor, you go on
+to the next one.
 
-**Where this breaks down:** in a real building, you know when you reach another floor. The program does not. For it, the `case` lines below are only labels, and it walks past them without looking.
+**Where this breaks down:** in a real building, you would notice that you have come to another floor, and you would stop. The program does not look at the `case` lines on its way down. It walks past them.
 :::
 
 ## Without break, it goes on [Core]
 
-This is the habit that surprises everybody. A `case` is only a **label**: a name for a place in the code to which the program can jump. It marks where to *begin*, and not where to end. Here somebody forgot a `break`:
+This is the habit that surprises everybody. `case 1:` and `default:` are only **labels**: they mark a place in the code to which the program can jump. A label says where to *begin*, and not where to end. Here somebody forgot a `break`:
 
 ```c file=forgot-break.c broken
 #include <stdio.h>
@@ -190,7 +191,7 @@ why: Find the label that fits, and then read down until the first `break`.
 `switch` is not as free as `if`. There are three limits:
 
 1. **The value must be a whole number.** `int` and `char` work, and `double` does not. A text does not work either.
-2. **After `case`, there must be a constant**: something that the compiler can work out while it translates, such as `4`, `'q'` or `2 + 3`. A variable is not allowed, not even if its value never changes.
+2. **After `case`, there must be a constant**: something that the compiler can work out while it translates, such as `4`, `'q'` or `2 + 3`. A variable is not allowed, not even if its value never changes. (In the programs of others, you will see names in capital letters there, such as `case START:`. They are names for constants, and you will make some yourself in Part 4.)
 3. **Each value may appear only once.**
 
 And there is one thing that `switch` cannot do at all: ask for a range. There is no "case less than 10".
@@ -214,13 +215,13 @@ Three or more cases? -yes-> `switch`
 If both are possible, take the one that is easier to read. A `switch` tells the reader at once: "Here, everything depends on this one value."
 
 ::: bug-story What the break ended
-Back to the telephone network. This is the part of the program that dealt with an incoming message. In the published descriptions, it had roughly this form:
+Back to the telephone network. This is the part of the program that dealt with a message from a neighbour. The original code was not published. According to the descriptions, it had roughly this form. (The names are invented.)
 
 ```c
 switch (message) {
-case INCOMING:
-    if (partner_is_ready) {
-        /* note it down */
+case FROM_NEIGHBOUR:
+    if (there_is_room_for_the_message) {
+        /* store the message */
     } else {
         break;
     }
@@ -234,11 +235,11 @@ nearest loop). So the program jumped to the end of the whole `switch`:
 
 | | The programmer wanted | What really happened |
 |---|---|---|
-| the partner is not ready | leave the `if`, then do the important work | leave the `switch`, and leave out the important work |
+| there is no room | leave the `if`, then do the important work | leave the `switch`, and leave out the important work |
 
 Because the important work was missing, some data in the computer was wrong. The computer noticed that and started again, to repair itself. Then it sent its message "I am back", and the same thing happened in the next one.
 
-The code had been checked and tested before. But the mistake showed up only when a second message arrived very soon after the first one. So remember what a `break` does, and draw the way of the program on paper when `switch` and `if` are mixed.
+The code had been checked and tested before. But there was usually room for a message. It was missing only if a second message arrived very soon after the first one, while the computer was still busy with that. In the tests, this had not happened. So remember what a `break` does, and draw the way of the program on paper when `switch` and `if` are mixed.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -330,7 +331,7 @@ Some shorter ones:
 
 - **A semicolon after `case 1`.** It must be a colon. GCC reports `expected ‘:’`.
 - **`case 1, 2, 3:`.** This does not exist. Write three labels.
-- **`case x > 5:`.** This is an error if `x` is a variable, because only constants are allowed. Use `if`.
+- **`case x > 5:`.** GCC reports an error, because `x` is a variable, and only constants are allowed. A `switch` cannot ask "is it larger than 5?" Use `if`.
 - **The same value twice.** GCC reports `duplicate case value`. This often happens when you copy a case and forget to change the number.
 - **A misspelt `default`**, such as `defualt:`. In C, you may write a label with any name of your own in front of a statement. (You will see what for in [03-08](03-08-loops-you-can-trust.md).) So it compiles, but no value ever leads there. With `-Wall`, GCC warns: `label defined but not used`.
 
@@ -347,13 +348,13 @@ If you believe that `default` can never be reached, let it print a message, such
 :::
 
 ::: in-firmware The heart of many devices
-A washing machine is always in one state: waiting, filling, washing, spinning. A `switch` with one case for each state is a very common way to write such a device in C. In every round, the program looks at the state, does the work for it, and decides whether to go on to the next state. This is called a *state machine*, and
-[Part 18](18-06-state-machines.md) is about it. Your thermostat will become one, too.
+A washing machine is always in one state: waiting, filling, washing, spinning. A `switch` with one case for each state is a very common way to write such a device in C. The program does the same thing again and again: it looks at the state, does the work for it, and decides whether to go on to the next state. (How a program repeats something is the topic of the next chapter.) This is called a *state machine*, and
+[Part 18](18-06-state-machines.md) is about it. The thermostat that you will build at the end of this part will become one later, too.
 :::
 
 ## Fall-through that is really wanted [Deeper]
 
-Rarely, one case should do its own work and then *also* that of the next one. Then you need a fall-through with statements in between. To show that it is not a mistake, write a comment, and GCC is silent:
+Rarely, one case should do its own work and then *also* that of the next one. Then you need a fall-through with statements in between. To show that it is not a mistake, write the comment `/* fall through */`, and GCC is silent. It must contain these two words:
 
 ```c file=on-purpose.c
 #include <stdio.h>
@@ -423,7 +424,7 @@ int main(void)
 tea: 5
 ```
 
-C23 allows the declaration directly after the label. But even then, the block is a good idea. Without it, the variable would also exist in the cases below. If the program jumped directly to one of those, the line `int price = 5;` would never run, and `price` would have no value there.
+C23 allows the declaration directly after the label. But even then, the block is a good idea. Without it, the variable would also exist in the cases below. If the program jumped directly to one of those, the line `int price = 5;` would never run. There would be memory for `price`, but nobody would have put a value into it.
 
 ## What a case label really is [Expert]
 
@@ -431,7 +432,7 @@ A `case` is a label for a jump, and nothing more. The body of a `switch` does no
 
 A `char` after `switch` is turned into an `int` before it is compared. This is a part of the *integer promotions*, a rule that you will learn in [Part 4](04-08-integer-conversions.md). GCC also knows `case 1 ... 9:` for a range. It is an extension, so `-Wpedantic` warns about it.
 
-If the variable is of an enumeration type, which you will meet in [Part 8](08-04-enums-and-flags.md), GCC can tell you if you forgot one of the possible values. This works only without a `default`. For that reason, some projects leave it out on purpose there.
+If the variable is of an enumeration type, which you will meet in [Part 8](08-04-enums-and-flags.md), GCC warns you, with `-Wall`, if you forgot one of the possible values. But it does so only if there is no `default`, because `default` catches the forgotten value. For that reason, some projects leave out `default` in this special case.
 
 ## Exercises [Core]
 
@@ -474,7 +475,7 @@ good
 stars: 3
 ```
 
-Save it as `ex1.c`, and let it read the number with `Stars: ` as the question, as in [the last chapter](03-03-reading-input-with-scanf.md). For a wrong input, it returns 1 without a message. The rest stays as it is.
+Now change it: save it as `ex1.c`, and let it read the number with `Stars: ` as the question, as in [the last chapter](03-03-reading-input-with-scanf.md). If the user types something that is not a number, it returns 1 without a message. The rest stays as it is.
 
 ::: hint
 You need a `printf` for the question and a checked `scanf`. Where do they have to stand?
@@ -617,7 +618,7 @@ The light is broken. Be careful.
 :::
 
 ::: exercise 3 Repair the ticket machine
-Children (`c`) pay 5, students (`s`) pay 8, and adults (`a`) pay 12. An unknown letter costs nothing and prints `Unknown.` first. The program has four mistakes, and GCC reports only some of them. Save it as `ex3.c`.
+Children (`c`) pay 5, students (`s`) pay 8, and adults (`a`) pay 12. For an unknown letter, the program prints `Unknown.`, and after that a price of 0. The program has four mistakes. GCC does not show all of them at once: repair the first one, and compile again. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter input="c\n"
 #include <stdio.h>
@@ -712,14 +713,14 @@ Price: 0
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that reads a number from 1 to 7 and prints whether this day of the week is a working day or belongs to the weekend. 1 is Monday. Use a `switch` in which several labels share one text, so that you need each text only once.
+Write a program `ex4.c` that reads a number from 1 to 7 and prints whether this day of the week is a working day or belongs to the weekend. 1 is Monday. Use a `switch` in which several labels share one text, so that `working day` and `weekend` each stand in the program only once.
 
 ```
 Day (1-7): 6
 weekend
 ```
 
-For 1 to 5, it prints `working day`. For any other number, it prints `There is no such day.` and returns 1. If the input is not a number, it does the same.
+For 1 to 5, it prints `working day`. For any other number, it prints `There is no such day.` and returns 1. If the input is not a number, it does the same. (For this text, you need a second `printf`, after the check of `scanf`.)
 
 ::: hint
 Which days share the same text? Put their labels below each other.
@@ -786,7 +787,7 @@ There is no such day.
 :::
 
 ::: challenge 5 The calculator with a menu
-Take your calculator from [the last chapter](03-03-reading-input-with-scanf.md), or its solution, and write it again with a `switch`. This time it works with `double`, and it has one more sign: `%` gives the remainder, but only for whole numbers. To find out whether both numbers are whole, compare each with its value
+In the last exercise of [the last chapter](03-03-reading-input-with-scanf.md), you wrote a calculator that reads a number, a sign such as `+`, and another number. Write it again with a `switch`, for the signs `+`, `-`, `*` and `/`. This time it works with `double`, and it has one more sign: `%` gives the remainder, but only for whole numbers. To find out whether both numbers are whole, compare each with its value
 after a [cast to `int`](02-05-numbers-with-a-decimal-point.md).
 
 ```
@@ -794,7 +795,7 @@ Calculation: 7.5 / 2
 = 3.75
 ```
 
-Print results with two digits after the point. For a division by zero, also with `%`, print `Division by zero.` For `7.5 % 2`, print `Whole numbers only.` (Test this first, so that it also wins for `7.5 % 0`.) For anything else that is wrong, print `I do not understand.` In all these cases, return 1. You may assume that the numbers are small enough for an `int`.
+Print results with two digits after the point. For a division by zero, also with `%`, print `Division by zero.` For `7.5 % 2`, print `Whole numbers only.` (For `7.5 % 0`, print this message, too, and not the one about zero. So test for whole numbers first.) For anything else that is wrong, print `I do not understand.` In all these cases, return 1. You may assume that the numbers are small enough for an `int`.
 
 ::: hint
 `x == (int)x` is true if `x` is a whole number.

@@ -87,7 +87,15 @@ int main(void)
 7
 ```
 
-The result is 7, on every computer. That is guaranteed by the precedence. But the order in the first line is only what GCC did here. Another compiler could print `[2] [3] [1]`, or any other order. As you know from [Part 2](02-08-when-c-makes-no-promise.md), this is *unspecified*.
+The precedence decides what belongs to what:
+
+```flow tree alt="The plus has two sides: number(1), and the product. The times has two sides: number(2) and number(3)."
+`+` adds its two sides -> `number(1)`
+`+` adds its two sides -> `*` multiplies its two sides -> `number(2)`
+`*` multiplies its two sides -> `number(3)`
+```
+
+So the result is 7, on every computer. For the sum, both sides must be known, and for the product, too. But the picture does not say which of the three calls at the ends comes first. But the order in the first line is only what GCC did here. Another compiler could print `[2] [3] [1]`, or any other order. As you know from [Part 2](02-08-when-c-makes-no-promise.md), this is *unspecified*.
 
 | Question | Decided by | Fixed? |
 |---|---|---|
@@ -172,8 +180,10 @@ At some places, C does guarantee that everything before them is finished before 
 | a function call | all arguments are finished before the body begins |
 | the comma operator `a, b` | first `a`, then `b` |
 
-```flow alt="All side effects before the sequence point are finished. Then comes the sequence point. Only then does what stands after it begin."
-everything before it -> sequence point -> everything after it
+For `n++ == 1 && n == 2`, with 1 in `n` at the start, it looks like this:
+
+```flow alt="n is 1. First the left side: n++ gives the old value 1, and 1 equals 1 is true. n becomes 2. Then the sequence point of the and operator: everything on the left is finished. Then the right side: n is 2, so n equals 2 is true."
+`n` is 1 -> Left side: `n++` gives the old value, `1 == 1` is true, and `n` becomes 2 -> `&&`, a sequence point: everything on the left is finished -> Right side: `n` is 2, so `n == 2` is true
 ```
 
 That is why you could write `i-- > 0` as the condition of a loop in [the last chapter](04-09-safe-conversions.md). The change of `i` is finished before the body begins.
@@ -203,7 +213,13 @@ Between the two parts of the `&&`, there is a sequence point. So `n++` is comple
 ::: bug-story An apology after twenty years
 In the table, the operator `&` stands *below* `==`. That is unfortunate, as you will see in [04-12](04-12-bitwise-basics.md): `flags & 4 == 4` means `flags & (4 == 4)`, and hardly anybody wants that.
 
-Dennis Ritchie, who made C, told in 1993 how this happened. In the older language B, `&` was also used for "and" in conditions. When C got its own `&&`, he wanted the old programs to keep working, and left the `&` where it was. Later, he wrote, it would have been better to change it. But by then, too much code existed already.
+Dennis Ritchie, who made C, told in 1993 how this happened:
+
+1. In the older language B, there was only one "and", the `&`. People also used it in conditions, such as `a == b & c == d`. For that, `&` must stand below `==`.
+2. When B became C, the language got a second "and", the `&&`, for conditions. Now `&` was only needed for bits, and there it would have been better above `==`.
+3. But there were already programs with the old form. If he had moved the `&`, they would have changed their meaning. So he left it where it was.
+
+Later, he wrote that it would have been better to move it. But by then, far too many programs existed.
 
 Since then, every C programmer has had to write an extra pair of brackets, for more than fifty years.
 :::
