@@ -62,7 +62,7 @@ These are the functions:
 | `int read_minutes(void)` | asks, and hands back 0 if the input is not possible | input |
 | `void skip_line(void)` | throws away the rest of the line | input |
 
-The first three are the brain, and from here on, they are simply called the decisions. They read nothing and print nothing. The same arguments always give the same result. That is why you can test them in a millisecond, without anybody typing.
+The first three are the brain of the program. From here on, they are simply called the *decisions*, although two of them only calculate. They read nothing and print nothing. The same arguments always give the same result. That is why you can test them in a millisecond, without anybody typing.
 
 ```layers alt="The program has three layers. At the top, main with the menu and the state. Below it, input and output. At the bottom, the decisions, which know nothing of the others."
 main | the menu | room, target, heating, minutes
@@ -84,7 +84,13 @@ Room, target, heating and minutes must survive from one command to the next. You
 - **`static` variables in a function.** But the room is needed by several functions, so that does not fit.
 - **Global variables.** Then every function could change everything, and a test would have to set them first.
 
-There is one difficulty. In each minute, *two* things change, the room and the heating, and a function hands back only one value. That is why the loop over the minutes stays in `main`, and calls `decide` and then `next_room`. In [Part 6](06-02-the-swap-example.md), you will learn how a function can change several variables of its caller.
+There is one difficulty. In each minute, *two* things change, the room and the heating, and a function hands back only one value. That is why the loop over the minutes stays in `main`. This is one round of it:
+
+```flow alt="One minute. main calls decide with room, target and heating and gets the wanted state. Is it different from the state so far? If yes, print the message, heating on or off. Then main stores the new state, and calls next_room, which hands back the new temperature."
+`main` calls `decide(room, target, heating)`, and stores the answer in `wanted` -> Is `wanted` different from `heating`? -no-> `heating = wanted;` -> `room = next_room(room, heating);`
+Is `wanted` different from `heating`? -yes-> Print the message: "heating on" or "heating off" -> `heating = wanted;`
+```
+In [Part 6](06-02-the-swap-example.md), you will learn how a function can change several variables of its caller.
 
 ### Step by step
 
@@ -410,7 +416,12 @@ The last point is the most important one. Input and output are different on ever
 ::: bug-story The flag that was counted up
 Between 1985 and 1987, six people in North America got massive overdoses from a machine for radiation therapy, the Therac-25. Several of them died. The investigation found more than one fault in the software. One of them consists only of things that you know.
 
-A variable was to say: "the position of the machine must still be checked." 0 meant no, and everything else yes. But the program did not set it to 1. It *added* 1, in each round. The variable had one byte. So in every 256th round, it was 0 again, and the check was left out. If the operator pressed the key at just this moment, the machine started without it.
+Before each treatment, the machine had to be in the right position. A variable was to say: "the position must still be checked." 0 meant "no check needed", and everything else "check it". This is what went wrong:
+
+1. The program did not set the variable to 1. While it was waiting, it *added* 1 in each round of a loop.
+2. The variable had one byte. So its value went 1, 2, 3 and so on, up to 255. And then?
+3. 255 + 1 goes round to 0. In every 256th round, the variable said for a moment: "no check needed".
+4. If the operator pressed the key at just this moment, the machine started without the check. Most of the time, everything went well. That is why the mistake was so hard to find.
 
 `flag = 1` in place of `flag++` would have been right, and that is how it was repaired. The investigators stressed something else, though: the older models had also had mechanical locks, which stopped the beam even if the software was wrong. In the new model, they had been left out, out of trust in the software.
 :::
@@ -520,7 +531,7 @@ The five mistakes: `add` changed only its copy, `int16_t` ends at 32,767, the av
 ::: mistake Refactoring and improving at the same time
 You move some lines into a function, and on the way, you see that a message could be nicer. You change that as well. Now the output is different, and you cannot tell any more whether you have broken something.
 
-**How to avoid it:** two hats. With one, you change the *shape*, and the output must stay the same. With the other one, you change what the program *does*. Never wear both at the same time.
+**How to avoid it:** do one thing at a time. Either you change the *shape* of the program, and then the output must stay the same. Or you change what the program *does*, and then the shape stays the same.
 :::
 
 ## Mixed quiz [Core]

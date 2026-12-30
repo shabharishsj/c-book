@@ -28,14 +28,14 @@ Visitor number 1
 Visitor number 1
 ```
 
-Everyone is the first one. You know why: a local variable is created anew with every call, and at the end, it is gone. The function forgets everything.
+Each visitor is counted as number 1. You know why: a local variable is created anew with every call, and at the end, it is gone. The function forgets everything.
 
 A global variable would solve this, but then the whole program could change the number. There is something better, and it is one single word. To use it well, you have to know which answers C has to the question: *how long does a variable live?*
 
 ::: goals
 - Name the four storage durations, and say which variables have which one
 - Let a function remember something with `static`, and know what that costs
-- Say which variables start at 0, and which ones contain anything
+- Say which variables start at 0, and which ones contain a random value
 - Read `extern`, `register` and `auto` when you meet them
 :::
 
@@ -92,7 +92,7 @@ Step through it, and watch that the value survives between the calls:
 ::: mental-model A notebook in the drawer
 A normal local variable is a slip of paper. For each call, the function takes a new one, and throws it away at the end. A `static` variable is a notebook in a locked drawer of this function. It writes something into it, closes the drawer, and at the next call, the note is still there. Nobody else has a key.
 
-**Where this breaks down:** there is only *one* notebook, even if the function is called for two different things. Two turnstiles that use the same function share one counter. A person at the turnstile would simply get a second notebook.
+**Where this breaks down:** there is only *one* notebook, even if the function is called for two different things. Two turnstiles that use the same function share one counter. Two people who count visitors at two doors would simply use two notebooks.
 :::
 
 ## The four storage durations [Core]
@@ -101,8 +101,8 @@ The standard calls the kind of lifetime the **storage duration**. There are four
 
 | Storage duration | Which ones? | Lives | Starts with |
 |---|---|---|---|
-| **automatic** | parameters and normal local variables | until its block ends | anything at all, if you give no value |
-| **static** | global variables, and local ones with `static` | the whole program | 0, if you give no value |
+| **automatic** | parameters and normal local variables | until its block ends | a random value, if you give none |
+| **static** | all global variables (they need no extra word for it), and local ones with `static` | the whole program | 0, if you give no value |
 | **allocated** | memory that you ask for while the program runs | until you give it back | see [Part 7](07-02-dynamic-memory.md) |
 | **thread** | for programs that do several things at once: one copy for each of these *threads* | as long as its thread | see [Part 13](13-11-threads.md) |
 
@@ -117,7 +117,7 @@ variable in function | 2-4 call 1, 6-8 call 2, 10-12 call 3
 
 ## What do they start with? [Core]
 
-This difference in the last column is important:
+Look at the last column of the table once more. If you give no value, static variables start at 0:
 
 ```c file=start-values.c
 #include <stdio.h>
@@ -182,7 +182,7 @@ why: An initialisation gives a new variable its first value. A static variable i
 
 `static` in a function is practical, but it has a price. A function that remembers something gives *different answers to the same question*. That makes it harder to test, because each test depends on the ones before. And you cannot reset it from the outside.
 
-So use it for things that belong only to this function and to the whole program: a counter for messages, "have I already warned?", a number that must be different each time.
+So use it only if two things are true: no other function needs the value, and there can be only one of it in the whole program. Examples are a counter for messages, "have I already warned?", a number that must be different each time.
 
 ```c file=warn-once.c
 #include <stdbool.h>
@@ -211,7 +211,7 @@ int main(void)
 Warning: battery low
 ```
 
-If the caller should be able to have several of these, or to start again from zero, let the *caller* keep the number. It hands the old number in and gets the new one back: `count = count_up(count);`. Such a function has no memory of its own, and a test for it is one line. You will see an example under the mistakes below.
+But suppose that there are two batteries, or that the counting should start again tomorrow. Then let the *caller* keep the number. It hands the old number in and gets the new one back: `count = count_up(count);`. Such a function has no memory of its own, and a test for it is one line: `assert(count_up(4) == 5);`. You will see a whole example under the mistakes below.
 
 ## static and extern outside of functions [Core]
 
@@ -222,13 +222,13 @@ static int calls = 0;            /* only this file knows it */
 static int add_tax(int cents);   /* only this file can call it */
 ```
 
-As long as your program consists of one file, you notice nothing of it. When it has several, two files can each have a helper of the same name without getting in each other's way. This property of names is called **linkage**:
+As long as your program consists of one file, you notice nothing of it. When it has several, two files can each have a small function of the same name, such as `add_tax`, without getting in each other's way. This property of names is called **linkage**:
 
 | Linkage | Meaning | Which names? |
 |---|---|---|
 | **external** | the same thing in all files | functions and global variables |
 | **internal** | the same thing within one file | the same, with `static` |
-| **none** | each declaration makes a new, separate thing | local variables and parameters |
+| **none** | the name means something only in its block | local variables (also with `static`) and parameters |
 
 And how does one file get at a global variable in another one? With `extern`. It says: "this variable exists, but it is made somewhere else."
 
@@ -260,7 +260,7 @@ int total = 0;       /* the definition: here it is */
 Here, "somewhere else" is only further down in the same file. But it could be another file. The difference is the same as with [functions and their prototypes](04-01-writing-functions.md): the declaration announces something, and the definition creates it. All of this follows properly in [Part 9](09-09-sharing-names-between-files.md), as soon as you have programs with several files.
 
 ::: in-firmware Where the variables end up
-On a chip, the storage duration decides *where* in memory something lies. Static variables get a fixed place in the RAM, and the tools print the sum of them after compiling. So you know before the first run how much is used. Automatic ones share the *stack*, whose size changes while the program runs.
+On a chip, the storage duration decides *where* in memory something lies. A small chip has only little memory for variables, called *RAM*. Static variables get a fixed place in it, and after compiling, a tool prints how many bytes they need together. So you know before the first run how much is used. Automatic ones share the *stack*, whose size changes while the program runs.
 
 And who sets the static variables to 0? On a PC, the operating system does it. A small chip has no operating system. A small piece of startup code does it before `main`. In Part 16, you will write it yourself.
 :::
@@ -371,15 +371,15 @@ together: 3
 
 Some shorter ones:
 
-- **Forgetting the old state.** A static "maximum" of the first series of measurements is still there in the second one.
+- **Forgetting that the old value is still there.** A function remembers the largest measurement of Monday in a static variable. On Tuesday, Monday's value is still in it. If you need a new start, let the caller keep the value.
 - **`static` on everything "to be safe".** Then nothing can be called for two things any more, and the memory is used all the time.
 - **Relying on a local variable being 0.** In your test, it may be 0 by chance. GCC warns with `-Wall`, but not in every case.
-- **`extern int total = 0;`.** With a value, it is a definition after all. GCC warns. Leave out one of the two.
+- **`extern int total = 0;`.** With a value, it is a definition after all. GCC warns. To announce a variable of another file, leave out the `= 0`. To create it here, leave out the `extern`.
 
 ::: wondering
 **Is a static variable slower or faster?** You will not notice any difference. Choose by meaning.
 
-**Why does the same word have two meanings?** Probably to save a keyword. It helps to think of both as "it stays here": inside a function, the *value* stays, and outside, the *name* stays in the file.
+**Why does the same word have two meanings?** Probably because the makers of C did not want to add one more word to the language. It helps to think of both as "it stays here": inside a function, the *value* stays, and outside, the *name* stays in the file.
 
 **Should I write `= 0`, if it is 0 anyway?** Yes, if the 0 is important for understanding. It costs nothing, and the reader sees that it is on purpose.
 :::
@@ -389,12 +389,12 @@ Some shorter ones:
 :::
 
 ::: bug-story A note that was too old
-In December 1999, a spacecraft called Mars Polar Lander was on its way down to the surface of Mars. Engines slowed it down. In its legs, there were sensors that feel the ground. The plan: in the last 40 metres, the program looks at these sensors, and as soon as one of them reports "touchdown", it switches the engines off.
+In December 1999, a spacecraft called Mars Polar Lander was on its way down to the surface of Mars. Engines slowed it down. In its legs, there were sensors that feel the ground. The program read these sensors many times a second, already high above the ground, and remembered in a variable whether there had been a touchdown. But only in the last 40 metres was it allowed to act on it: if the variable says "touchdown", switch the engines off.
 
-Then the contact was lost, and nothing was ever heard from it again. The investigators could not look at the wreck. But in tests on Earth, they found what had most probably happened:
+It was never heard from again. Nobody could go to Mars and look. But in tests on Earth, the investigators found what had most probably happened:
 
-```flow alt="High above the ground, the legs folded out. They shook so much that a sensor reported touchdown for a moment. The program stored this in a variable. Nobody set the variable back. The last 40 metres began, and the program looked at the variable: touchdown. It switched the engines off, 40 metres above the ground."
-High above the ground, the legs fold out -> They shake, and a sensor reports "touchdown" for a moment -> The program stores this in a variable -> Nobody sets the variable back -> The last 40 metres begin. The program looks: "touchdown" -> Engines off, 40 metres above the ground [bad]
+```flow alt="High above the ground, the legs folded out. They shook so much that a sensor reported touchdown for a moment. The program stored this in a variable. Nobody set the variable back. The last 40 metres began, and the program looked at the variable: touchdown. It switched the engines off, 40 metres above the ground, and the spacecraft fell and broke."
+High above the ground, the legs fold out -> They shake, and a sensor reports "touchdown" for a moment -> The program stores this in a variable -> Nobody sets the variable back -> The last 40 metres begin. The program looks: "touchdown" -> Engines off, 40 metres above the ground. The spacecraft falls and breaks [bad]
 ```
 
 A program that remembers something needs an answer to two questions: when does the note become valid, and *when is it wiped out?*
@@ -404,9 +404,9 @@ A program that remembers something needs an answer to two questions: when does t
 
 Two more words belong to this family. You will hardly ever write them, but you will read them.
 
-**`auto`** in front of a local variable says "automatic storage duration". It has that anyway, so in C17, the word is superfluous. In C23, it got a second meaning, which C++ has had since 2011: in `auto x = 1.5;`, the compiler chooses the type of `x` from the value. In C17, our GCC reports an error for it.
+**`auto`** in front of a local variable says "automatic storage duration". It has that anyway, so in C17, the word is superfluous. C23 has given it a second meaning: in `auto x = 1.5;`, the compiler chooses the type of `x` from the value. (C++ has had this since 2011.) In C17, our GCC reports an error for it.
 
-**`register`** is a wish: "please keep this variable in a register of the processor, because I need it often." In the 1970s, that made programs faster. Today, compilers decide better themselves, and they ignore the wish. One effect remains: you cannot ask for the address of such a variable, not even with `scanf`:
+**`register`** is a wish: "please keep this variable in the processor itself and not in memory, because I need it often." (A processor has a few very fast places for values. They are called registers, too.) In the 1970s, that made programs faster. Today, compilers decide better themselves, and they ignore the wish. One effect remains: `&` is not allowed in front of such a variable. `&n` means "the place of `n` in memory", its *address*, and a variable in the processor has none. So you cannot use it with `scanf`:
 
 ```c file=register.c should-fail
 #include <stdio.h>
@@ -433,14 +433,16 @@ register.c:7:5: error: address of register variable ‘n’ requested
 ## Temporary lifetime [Expert]
 
 ::: fun-fact Objects without a name
-There are values in memory that live even more briefly than automatic variables: only until the end of the expression in which they arise. Suppose that a function hands back a structure that contains an array. (You will meet both in Parts 5 and 8.) In `f().data[0]`, the result of `f()` is stored nowhere by you, but the array must lie somewhere for the moment. The standard gives it a *temporary lifetime*. It ends with the expression. Reading it is allowed, changing it is undefined behaviour, and so is keeping its address for later.
+This box is for later, when you know arrays and structures from Parts 5 and 8. Skip it now if you like.
+
+There are values in memory that live even more briefly than automatic variables: only until the end of the expression in which they arise. Suppose that a function hands back a structure that contains an array. In `f().data[0]`, the result of `f()` is stored nowhere by you, but the array must lie somewhere for the moment. The standard calls this a *temporary lifetime*. It is a special case of automatic storage. It ends with the expression. Reading it is allowed, changing it is undefined behaviour, and so is keeping its address for later.
 :::
 
 Some precise rules, for looking up:
 
-- The lifetime of an automatic variable begins when its *block* is entered, not at its declaration. But until the declaration is reached, it has no value that you may read. If you jump past the declaration with `goto` or into a `switch`, it exists, but without a start value.
-- Reading an automatic variable that never got a value is undefined behaviour, at least if you never use `&` on it. If you do use `&`, the standard is a little milder, but the value is still worthless. In practice: never do it.
-- `int total;` outside of functions, without a value, is called a *tentative definition*. If no other one follows, it counts as `int total = 0;`. Since version 10, GCC reports an error if two files do that with the same name. Before, it silently joined them.
+- The lifetime of an automatic variable begins when its *block* is entered, not at its declaration. But until the declaration is reached, it has no value that you may read. If the program jumps over the declaration, for example in a `switch` with a declaration in front of the first `case`, the variable exists, but without a start value.
+- Reading an automatic variable that never got a value is undefined behaviour, if you never use `&` on it. If you do use `&` somewhere, the standard says only that the value is *indeterminate*: it can be anything. In practice, the rule is the same for both: never do it.
+- `int total;` outside of functions, without a value, is called a *tentative definition*. If the file contains no definition with a value, it counts as `int total = 0;`. Since version 10, GCC reports an error if two files do that with the same name. Older versions silently made *one* variable out of the two.
 
 ## Exercises [Core]
 
@@ -663,9 +665,9 @@ int main(void)
 :::
 
 ::: exercise 4 From an empty file
-A button in a device should be reported only when it is *pressed*, and not for as long as it is held down. Write a program `ex4.c` with a function `bool just_pressed(bool down)`. It is called again and again with the present state. It hands back `true` only if the button is down now and was not down at the last call.
+A button in a device should be reported only when it is *pressed*, and not for as long as it is held down. Write a program `ex4.c` with a function `bool just_pressed(bool down)`. It is called again and again with the present state: `true` if the button is down at this moment. It hands back `true` only if the button is down now and was not down at the last call. Before the first call, the button counts as not down.
 
-Test it in `main` with `assert` and the series: not down, down, down, not down, down. Then print `All tests passed.`
+Test it in `main` with `assert` and the series: not down, down, down, not down, down. The right answers are: no, yes, no, no, yes. Then print `All tests passed.`
 
 ::: hint
 The function must remember one thing: how the button was at the last call.
@@ -805,7 +807,7 @@ why: A declaration announces a name, and a definition creates the thing itself.
 ::: summary
 - Storage duration says how long a variable lives. There are four: automatic, static, allocated and thread.
 - `static` in a function: one variable for all calls, which keeps its value.
-- Static variables start at 0. Automatic ones contain anything until you give them a value.
+- Static variables start at 0. Automatic ones contain a random value until you give them one.
 - `static` outside of functions: the name belongs to this file only. `extern`: it is defined somewhere else.
 - A function with a memory is harder to test. Ask when the memory must be wiped out.
 
@@ -813,7 +815,7 @@ why: A declaration announces a name, and a definition creates the thing itself.
 |---|---|
 | remember something between calls | `static int count = 0;` |
 | do something only once | `static bool done = false;` |
-| hide a helper in its file | `static int helper(int x)` |
+| hide a function in its file | `static int add_tax(int cents)` |
 | announce a variable of another file | `extern int total;` |
 | find most missing start values | compile with `-Wall` |
 :::
