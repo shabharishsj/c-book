@@ -15,6 +15,7 @@ import struct
 import subprocess
 import tempfile
 import termios
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -471,6 +472,20 @@ class Result:
 
 OUTPUT_LIMIT = 200_000
 
+# A new process briefly inherits every file that is open here. If another thread is just
+# copying a program, Linux then refuses to run the copy: "Text file busy". So never do both.
+START_OR_COPY = threading.Lock()
+
+
+def start_process(argv, **options):
+    with START_OR_COPY:                                         # returns after the exec
+        return subprocess.Popen(argv, start_new_session=True, **options)
+
+
+def copy_folder(source, target):
+    with START_OR_COPY:
+        shutil.copytree(source, target)
+
 
 def set_limits():
     """Inherited by every program we start. Memory is not limited: ASan needs a lot."""
@@ -528,9 +543,8 @@ def run_terminal(argv, cwd, env, typed="", limit=5.0, stdin=True):
     to_type = [line + "\n" for line in typed.removesuffix("\n").split("\n")] if typed else []
     data, trouble = bytearray(), ""
     try:
-        proc = subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=True,
-                                stdin=slave if stdin else subprocess.DEVNULL,
-                                stdout=slave, stderr=slave)
+        proc = start_process(argv, cwd=cwd, env=env, stdout=slave, stderr=slave,
+                             stdin=slave if stdin else subprocess.DEVNULL)
         deadline = time.monotonic() + limit
         while True:
             ended = proc.poll() is not None
@@ -560,8 +574,7 @@ def run_plain(argv, cwd, env, typed="", limit=60.0):
             tempfile.TemporaryFile() as inp:
         inp.write(typed.encode())
         inp.seek(0)
-        proc = subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=True,
-                                stdin=inp, stdout=out, stderr=err)
+        proc = start_process(argv, cwd=cwd, env=env, stdin=inp, stdout=out, stderr=err)
         trouble = ""
         try:
             proc.wait(limit)

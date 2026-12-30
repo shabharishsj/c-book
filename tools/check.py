@@ -187,7 +187,7 @@ class Checker:
     @staticmethod
     def again(folder):
         new = Path(tempfile.mkdtemp(dir=folder.parent)) / folder.name
-        shutil.copytree(folder, new)
+        lib.copy_folder(folder, new)
         return new
 
     def show(self, text, folder):

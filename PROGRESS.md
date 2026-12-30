@@ -66,6 +66,9 @@ The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10
 
 - 2026-12-30: step-through falls back to walking line by line with GDB's Python when a breakpoint misses
   a stop, because GDB stops only once at the condition of a loop.
+- 2026-12-30: check.py now and then stopped with "Text file busy" (about 1 start in 7000). Copying a
+  program and starting another one at the same moment are now kept apart by a lock in booklib.py.
+  Several checks may run side by side: all 119 chapters, four at a time, take about 2 minutes.
 
 ## Tool versions (checked 2026-12-30)
 Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is missing.
@@ -226,8 +229,6 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 
 - Browser checks of Parts 1 to 10, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
   mode and phone width were fine in the built-in browser.
-- tools/check.py can stop with "Text file busy" (OSError 26) when several checks run at the same time.
-  Seen once, on 10-04; alone, it passed. Not fixed yet: run the chapter again.
 - 10-09: `localedef` needs the package `locales`. The book checks its own locales in de, en_IN and tr.
 - 06-14: line endings and encodings on Windows and the MSVC option /utf-8 are described, not run.
 - 01-08: Clang and MSVC are described, not run (not installed).

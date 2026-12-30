@@ -9,9 +9,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 import booklib as lib
 
@@ -89,6 +92,26 @@ class Tools(unittest.TestCase):
         for secret in ("[x]", "why:", "i <= n", "line 13:", "file=ex1.c"):
             self.assertNotIn(secret, view)
         self.assertIn("(Predict the output of this program.)", view)
+
+    def test_no_program_starts_during_a_copy(self):
+        """Otherwise, about 1 start in 7000 failed with "Text file busy" (see booklib.py)."""
+        events, copying = [], threading.Event()
+
+        def slow_copy(source, target):
+            copying.set()
+            time.sleep(0.3)
+            events.append("copied")
+
+        def start():
+            copying.wait()
+            lib.run_plain(["true"], "/", lib.clean_env("/"))
+            events.append("started")
+        fake = mock.Mock(copytree=slow_copy)            # only for booklib: tests run side by side
+        with mock.patch.object(lib, "shutil", fake), ThreadPoolExecutor(2) as pool:
+            jobs = [pool.submit(lib.copy_folder, "a", "b"), pool.submit(start)]
+            for job in jobs:
+                job.result()
+        self.assertEqual(events, ["copied", "started"])
 
     def test_try_script(self):
         """Use a copy of the book, so that my-work/ is never touched."""
