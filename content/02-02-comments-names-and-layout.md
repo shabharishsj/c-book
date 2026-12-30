@@ -3,8 +3,9 @@
 In February 2014, Apple repaired a mistake that had been in iPhones and Macs for more than a year. A part of the
 system checks whether a website is really the one it claims to be. In that part, one line stood in the file twice.
 
-The second copy was indented, so it looked as if it belonged to the line above it, which was a condition. But it did not. It
-ran every time, and it jumped over the rest of the check. Whoever read the code saw what the layout suggested. The compiler
+The line above them said, in effect, "only if something went wrong, do the next line". The next line said "stop checking". The second copy of
+it stood neatly below the first, moved to the right in the same way, so it looked as if the "only if" was meant for both. But it covers just one line. The copy
+ran every time, and the rest of the check was never done. Whoever read the code saw what the layout suggested. The compiler
 saw what was really there.
 
 You read your code with your eyes, and the compiler reads it by its own rules. This chapter is about keeping the two together.
@@ -169,14 +170,14 @@ You choose the names of your variables. C calls a name an **identifier**, and it
 - Capital and small letters are different: `Total` and `total` are two variables.
 - It must not be one of the words that C uses itself.
 
-Those special words are called **keywords**. You know `int`, `void` and `return`. C17 has 44 of them. Here are the ones that you could easily choose by
+Those special words are called **keywords**. You know `int`, `void` and `return`. C17 has 44 of them. These 34 are ordinary words, so you could choose one by
 accident:
 
 `auto`, `break`, `case`, `char`, `const`, `continue`, `default`, `do`, `double`, `else`, `enum`, `extern`, `float`, `for`, `goto`, `if`, `inline`, `int`, `long`,
 `register`, `restrict`, `return`, `short`, `signed`, `sizeof`, `static`, `struct`, `switch`, `typedef`, `union`, `unsigned`, `void`, `volatile`, `while`
 
 You do not have to learn the list. The editor shows keywords in another colour, so you notice at once when you hit one. The remaining ten begin with an underscore and a capital
-letter, such as `_Bool`, and nobody picks those by accident.
+letter, such as `_Bool`, and nobody picks those by accident. That is the complete list for C17.
 
 Here is what happens if you do it anyway:
 
@@ -202,8 +203,8 @@ keyword.c:5:9: error: expected identifier or ‘(’ before ‘default’
 
 "Expected identifier" means: "a name should come here, and `default` is not one".
 
-`main` and `printf` are not keywords. They are names of functions. Do not use them for your variables either. It would confuse everybody, and in some places it is not
-allowed.
+`main` and `printf` are not keywords. They are names of functions. Do not use them for your variables either. A variable called `printf` would
+hide the function, and you could not print any more.
 
 ### Good names
 
@@ -233,9 +234,9 @@ why: Only letters, digits and `_`, and no digit at the beginning.
 ```
 
 ::: in-firmware Numbers that come from a document
-Firmware is full of numbers that come from the data sheet of a chip. A line such as `delay = 72;` is a riddle a year later. Compare:
+Firmware is full of numbers that come from the *data sheet* of a chip, the document in which its maker describes it. A line such as `delay = 72;` is a riddle a year later. Compare:
 
-`delay_ticks = 72;    /* 1 ms at 72 kHz, data sheet section 8.3 */`
+`delay_ticks = 72;    /* 1 ms: the clock ticks 72,000 times a second, data sheet 8.3 */`
 
 When the chip is replaced by a faster one, the first programmer has to search for days. The second one knows at once what to change.
 :::
@@ -327,13 +328,15 @@ Linux.
 Some names are reserved, although they are not keywords. The compiler and the library use them for their own purposes. If you use one, your program may break in strange ways, or it may work today
 and break with the next version.
 
-These are the rules, in short:
+This rule matters now:
 
 - **Do not begin a name with an underscore.** Names such as `__count` and `_Count` are always reserved. The rules for `_count` are more complicated, so leave that out as well.
-- **Do not reuse names from the standard library**, such as `printf`, `time` or `floor`, for functions of your own.
-- **Do not begin the names of functions with `str`, `mem` or `is` and a small letter.** The library may get new functions with such names.
+The other two rules are about functions of your own, which you will write from Part 4 on:
 
-For variables inside `main`, the last two rules are not strict. In the previous chapter you had a variable called `floor`, and it was allowed. But outside of functions, they matter.
+- **Do not reuse names from the standard library**, such as `printf`, `time` or `floor`.
+- **Do not begin their names with `str`, `mem` or `is` and a small letter.** The library may get new functions with such names.
+
+For variables inside `main`, the last two rules do not apply. In the previous chapter you had a variable called `floor`, and that was allowed.
 
 GCC does not warn you about most of this. You simply have to know it.
 
@@ -367,7 +370,7 @@ backslash.c:7:5: warning: multi-line comment [-Wcomment]
 1
 ```
 
-A backslash at the very end of a line means "this line continues below". C joins the two lines before it looks at the comments. So the addition disappeared. With `-Wall`, GCC warns you, and that is one more
+A backslash at the very end of a line means "this line continues below". C joins the two lines before it looks at the comments. So the addition disappeared. The option `-Wall`, which you always use, makes GCC warn you. That is one more
 reason to read warnings.
 
 ## Other spellings of C [Expert]
@@ -393,7 +396,7 @@ Who needs braces? <%
 
 Unlike trigraphs, they do not change the text between quotes. (The `%%` in the text prints one `%`. The [next chapter](02-03-printing-with-printf.md) explains why.)
 
-**`iso646.h`** is a small header that gives words to some operators: `and` for `&&`, `or` for `||`, `not` for `!`, and a few more. You will learn those operators in [Part 3](03-02-combining-conditions.md).
+**`iso646.h`** is a file of the standard library, like `stdio.h`. It gives words to some signs that C uses in conditions: `and` for `&&`, `or` for `||`, `not` for `!`, and a few more. You will learn those signs in [Part 3](03-02-combining-conditions.md).
 
 You will hardly ever see any of these. If you do, now you know that it is not a printing error.
 
@@ -528,7 +531,7 @@ int main(void)
 ```
 
 ::: hint
-Which of the four names break a rule? One breaks the rule about digits, one contains a space, and one is a keyword.
+Three of the four names break a rule: one begins with a digit, one contains a space, and one is a keyword.
 :::
 
 ::: hint
@@ -602,8 +605,8 @@ int main(void)
 :::
 
 ::: challenge 5 A program about comments
-Write a program that prints this text exactly and then returns the number of comment forms in C, using a variable called `forms`. You can see the number with `echo $?`, as in
-[the terminal chapter](01-03-the-terminal.md).
+Write a program that prints this text exactly. A variable called `forms` holds the number of comment forms in C, 2. Print it with the text, and also let `main` return it as
+the exit status. You can see that with `echo $?`, as in [the terminal chapter](01-03-the-terminal.md).
 
 ```
 /* This is not a comment. */
@@ -657,7 +660,7 @@ Q: Does a long variable name make the program slower?
 - [x] No. The finished program normally contains no names of variables :: Yes. The names are for you and the compiler.
 - [ ] Yes, because the processor has to read it each time :: The processor sees places in memory, not names.
 - [ ] Only if it is longer than 31 characters :: Speed has nothing to do with the length.
-why: After the translation, a variable is a place in memory.
+why: A name is a label for people. After the translation, a variable is only a place in memory.
 
 Q: Your program has the wrong indentation, but it compiles without a message. What is true?
 - [ ] It will do something wrong :: The compiler ignores the indentation, so it changes nothing about what the program does.

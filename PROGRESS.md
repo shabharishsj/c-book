@@ -212,7 +212,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 ### Part 2: Basics (first pass)
 - 02-01-variables-and-int | Variables and int | reviewed
   - Note: Parts 2-4 run in two passes. Pass 1 covers int, double, char, printf, arithmetic, comparison, if, loops and simple functions. Before `if`, use fixed values, not input.
-- 02-02-comments-names-and-layout | Comments, names and layout | todo
+- 02-02-comments-names-and-layout | Comments, names and layout | reviewed
 - 02-03-printing-with-printf | Printing with printf | todo
 - 02-04-arithmetic | Arithmetic | todo
 - 02-05-numbers-with-a-decimal-point | Numbers with a decimal point | todo

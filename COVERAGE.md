@@ -40,12 +40,12 @@ Before finishing a chapter, check its text against its lines here and update the
 02-01 | reviewed | int
 02-01 | reviewed | initialisation and assignment
 02-01 | reviewed | reading an uninitialised variable
-02-02 | todo | comments
-02-02 | todo | code layout
-02-02 | todo | keywords
-02-02 | todo | identifiers
-02-02 | todo | reserved names
-02-02 | todo | box: digraphs, trigraphs, iso646.h
+02-02 | reviewed | comments
+02-02 | reviewed | code layout
+02-02 | reviewed | keywords
+02-02 | reviewed | identifiers
+02-02 | reviewed | reserved names
+02-02 | reviewed | box: digraphs, trigraphs, iso646.h
 02-03 | todo | output with printf
 02-03 | todo | format specifiers
 02-03 | todo | width and precision in printf
