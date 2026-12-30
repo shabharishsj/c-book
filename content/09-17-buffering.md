@@ -1,6 +1,6 @@
 # Buffering
 
-The program prints two lines, and then it crashes. The first line has long been printed at that moment. Here it is on the screen:
+This program prints two texts, and then it crashes. (The function `abort` from `stdlib.h` ends a program at once, like a crash.) What appears on the screen?
 
 ```c file=lost.c broken exit=SIGABRT
 #include <stdio.h>
@@ -18,7 +18,7 @@ int main(void)
 step 1 done
 ```
 
-And now the same program, only with its output going into a file:
+The second text is missing. And now the same program, only with its output going into a file:
 
 ```console varying-output
 $ gcc -std=c17 lost.c -o lost
@@ -28,9 +28,9 @@ $ wc -c output.txt
 0 output.txt
 ```
 
-0 bytes. Not even "step 1 done" has arrived! And on the screen, too, "step 2 begins ..." was missing. Whoever looks for a crash with `printf` is led astray by this for hours: "It crashes before step 1!" No. It only *looks* like that.
+0 bytes. Now, not even "step 1 done" has arrived! Suppose that you are looking for the crash, and you only see this empty file. You would believe that the program crashes before step 1, and you would look in the wrong place.
 
-Both `printf` calls were executed. But they have not written anything to the disk. They have only put it into a waiting room.
+But both `printf` calls were executed. They have only not written their text into the file. They have put it into a waiting room in memory, and with the crash, this memory was gone.
 
 ::: goals
 - Know where your output is before it arrives
@@ -41,13 +41,13 @@ Both `printf` calls were executed. But they have not written anything to the dis
 
 ## The waiting room [Core]
 
-Every access to a file costs a call of the operating system, as you have seen in [Loading a program](09-05-loading-a-program.md) with `strace`. Such a call takes perhaps a hundred times as long as putting a character into memory. If `fputc` did this for each single character, a program that writes a million of them would be terribly slow.
+To write something into a file or onto the screen, a program must call the operating system, as you have seen in [Loading a program](09-05-loading-a-program.md) with `strace`. Such a call takes perhaps a hundred times as long as putting a character into memory. If `fputc` did this for each single character, a program that writes a million of them would be terribly slow.
 
 So each stream has a **buffer**, a piece of memory in the C library. `printf` and its relatives only write *there*. When the buffer is full, everything is handed over at once, with a single call. This is called **flushing**.
 
 When reading, it is the same the other way round: the first `fgetc` fetches a few thousand characters at once, and the next ones come out of the buffer.
 
-How much this brings, you can count. The program writes 100,000 characters, one by one. If it is called with any argument, it switches off its buffer. `strace` then lists each call of `write`, the call with which data is handed over to the operating system, and `grep -c` counts them:
+How much this brings, you can count. The program writes 100,000 characters, one by one. If it is called with any argument, it switches off its buffer. `strace` then lists each call of `write`, the call with which data is handed over to the operating system, and `grep -c` counts them. (The list of `strace` comes on `stderr`. `2>&1 >/dev/null` sends this list into the pipe, and throws the many `x` away. `/dev/null` is a special file in which everything disappears.)
 
 ```c file=many.c part
 #include <stdio.h>
@@ -183,7 +183,14 @@ for (int c = getchar(); c != '\n' && c != EOF; c = getchar()) {
 
 ## Setting the buffer yourself [Core]
 
-`setvbuf` changes the kind and the size. It must be called directly after `fopen`, before the first reading or writing:
+`setvbuf(stream, memory, kind, size)` changes the kind and the size of the buffer:
+
+- **stream**: which stream? One that you have just opened, or `stdout`.
+- **memory**: an array of your own as the buffer. With `NULL`, the library gets the memory itself. That is nearly always right.
+- **kind**: `_IOFBF` for fully buffered, `_IOLBF` for line buffered, and `_IONBF` for not buffered at all.
+- **size**: how many bytes? `BUFSIZ` from `stdio.h` is a sensible size. Without a buffer, the size does not matter, and one writes 0.
+
+It returns 0 if it worked. It must be called before the first reading or writing on this stream, so directly after `fopen`, or for `stdout` at the beginning of `main`:
 
 ```c file=setvbuf.c
 #include <stdio.h>
@@ -212,7 +219,7 @@ int main(void)
 ok
 ```
 
-`_IOFBF` means fully buffered, `_IOLBF` line buffered, and `_IONBF` not buffered at all. With `NULL`, the library gets the memory itself.
+(You cannot see the difference here. In exercise 1, you look into such a file while it is being written.)
 
 For log files, "line by line" is a good compromise: each finished line is handed over at once, and yet it is not one call per character.
 
@@ -231,12 +238,12 @@ Disk | | safe
 So there are two different kinds of "safe":
 
 - **After `fflush`**, the data survives a crash of your *program*. The operating system has it.
-- **After `fsync`** (POSIX), it also survives a crash of the *computer* or a power failure.
+- **After `fsync`** (POSIX, in `unistd.h`), it also survives a crash of the *computer* or a power failure. One writes `if (fflush(f) != 0 || fsync(fileno(f)) != 0)` and reports an error. (`fileno(f)` gives the number under which the operating system knows the file.)
 
 For most programs, the first one is enough. Whoever writes a database, or stores money, needs the second one. It is expensive: it can take several thousandths of a second each time.
 
 ::: in-firmware The log that must survive
-A device restarts by itself, once a week, and nobody knows why. So one writes a log. But the interesting lines are always the *last* ones before the crash, and exactly those are in the waiting room. For this, there are two tricks. The first: a small area in the RAM that is *not* set to zero at the start. The last messages are put there, and after the restart, they are read out and stored. The second one: the message is sent character by character over the serial cable, without any buffer, and the program waits until it is out. That is slow. But what has been sent has been sent.
+A device restarts by itself, once a week, and nobody knows why. So one writes a log. But the interesting lines are always the *last* ones before the crash, and exactly those are in the waiting room. For this, there are two tricks. The first: a restart does not erase the memory by itself. The variables are set to 0 by a small piece of code at the start of the program. So one can keep one small area out of this. The last messages are put there, and after the restart, the program reads them and stores them. The second trick: the message is sent character by character over a cable to a PC, without any buffer, and the program waits until each one is out. That is slow. But what has been sent has been sent.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -296,38 +303,42 @@ Some shorter ones:
 - **`fflush(stdin)`.** Undefined. Read the rest of the line.
 - **Mixing `printf` and `write`** on the same output. `write` (POSIX) goes directly to the operating system, past the waiting room. Then the order is wrong.
 - **`setvbuf` after the first `printf`.** Too late. The behaviour is undefined.
-- **Handing over a local array as a buffer** to `setvbuf`, and closing the stream only after the function has ended. The buffer is then gone earlier than the stream.
-- **`sleep` with a progress bar without `fflush`.** Nothing appears, and then everything at once.
+- **Giving `setvbuf` a local array as the buffer.** When the function ends, the array is gone. If the stream is still open then, it writes into memory that no longer belongs to it.
+- **A progress bar without `fflush`.** Nothing appears for a long time, and then everything at once.
 
 ::: wondering
 **Why does `scanf` make the question appear, although there is no `fflush`?** Many libraries empty `stdout` when they read from the keyboard, if both are a terminal. The standard recommends this, but does not guarantee it. Write the `fflush`, and you are on the safe side.
 
-**How large is the buffer?** `BUFSIZ` in `stdio.h` is the usual size, often 8192. For files, glibc takes the size of a block of the disk, mostly 4096.
+**How large is the buffer?** `BUFSIZ` is the usual size, often 8192 bytes. For files, the C library of Linux mostly takes 4096 bytes, because the disk is also divided into pieces of this size.
 
 **Does the buffer cost memory for every open file?** Yes, it is created at the first access. With a thousand open files, that is several megabytes.
 :::
 
 ::: tip Watch it live
-`tail -f run.log` shows a file, and waits for new lines. With it, you see immediately whether your program really writes line by line, or whether nothing comes for a long time, and then a whole block. The tool `stdbuf -oL ./program` changes the kind of buffering from outside, without the program being translated again.
+Open a second terminal. There, `tail -f run.log` shows a file, and waits for new lines, until you press Ctrl+C. With it, you see immediately whether your program really writes line by line, or whether nothing comes for a long time, and then a whole block. The command `stdbuf -oL ./program` starts a program with a line-buffered `stdout` (`-o` for output, `L` for line), without compiling it again.
 :::
 
 ::: bug-story Twenty years of asking wrongly
 PostgreSQL is one of the most careful databases in the world. When it says "stored", it has called `fsync` before that, and waited until the operating system has confirmed: everything is on the disk.
 
-In 2018, Craig Ringer examined a case in which data had been lost all the same. What if the disk reports an error while writing? Then `fsync` says so. PostgreSQL reacted sensibly, as it seemed: it tried again. The second `fsync` reported success. So everything was all right?
+In 2018, Craig Ringer, one of its developers, reported a case in which data had been lost all the same. It went like this:
 
-No. Linux had thrown away the data after the first error, and regarded the matter as settled. The second call truthfully answered: "There is nothing left to write." The first message was the *only* one, and whoever did not take it seriously had lost the data for ever.
+1. The database wrote its data. As you know, it was then in the buffer of the operating system.
+2. The database called `fsync`. While writing to the disk, there was an error, and `fsync` reported it.
+3. The database tried again. That seems sensible. The second `fsync` reported success. So the database believed that everything was on the disk.
 
-The database had relied on something that nobody had ever promised. According to a later study, it had done so for about twenty years. The discussion went down in history as "fsyncgate". Since then, PostgreSQL has not tried again. It stops at once, and restores everything from its log.
+But it was not. After the first error, Linux no longer regarded this data as "still to be written". So the second call had nothing to do, and nothing went wrong. The data never reached the disk, and nobody was told a second time.
+
+The database had believed that one may simply repeat `fsync` after an error. Nobody had ever promised this. It had been like this for many years, and other programs had the same mistake. The discussion about it is known as "fsyncgate". Today, PostgreSQL does not try again. It stops at once. Before each change, it writes into a second file, its log, what it is going to do. So at the next start, it can repeat the last changes from this log.
 
 So the last buffer of all can fail, too. And sometimes, a return value tells the truth only once.
 :::
 
 ## What happens at the end of the program [Deeper]
 
-The order at a normal end is fixed: first the functions that were registered with `atexit`, the last one first. Then all streams are emptied and closed. Then the files from `tmpfile` are deleted. Only after that does the operating system take over.
+The order at a normal end is fixed: first the functions that were registered with `atexit`, the last one first. Then all streams are emptied and closed. Then the temporary files are deleted that the program has created with the function `tmpfile`. Only after that does the operating system take over.
 
-There are several ways to end a program, and they differ exactly in this:
+There are several ways to end a program, and they differ exactly in this. (`_Exit` and `quick_exit` end it at once, nearly without clearing up. One hardly ever needs them.)
 
 | Way | `atexit` functions | Buffers are emptied |
 |---|---|---|
@@ -340,12 +351,12 @@ For `abort`, the standard leaves it to the implementation whether the buffers ar
 
 ## The exact rules [Expert]
 
-- `stderr` is not fully buffered at the start. (So line by line would be allowed as well. In practice, it has no buffer.) `stdin` and `stdout` are fully buffered if and only if they can be determined *not* to refer to an interactive device.
-- What "line buffered" means in detail is implementation-defined.
+- For `stderr`, the standard only demands that it is not fully buffered. (In practice, it has no buffer.) `stdin` and `stdout` may be fully buffered only if it is certain that they do not lead to a terminal or something similar.
+- What "line buffered" means in detail can be different in each C library (implementation-defined).
 - A memory area handed over to `setvbuf` must live until the stream has been closed. Its content must not be touched by you.
-- `setbuf(stream, buffer)` is an older, simpler form: with `NULL`, it switches off the buffer.
-- After an output, `fflush` or a positioning is needed before reading from the same stream.
-- A stream has an *orientation*: it is either byte-oriented or wide-oriented (for `wchar_t`). The first operation decides, for example `printf` or `wprintf`. After that, functions of the other kind must not be used. `fwide(stream, 0)` asks for it. `freopen` sets it back.
+- `setbuf(stream, buffer)` is an older, simpler form. With `NULL`, it switches off the buffer. Otherwise, the array must have `BUFSIZ` bytes.
+- After writing, `fflush`, `rewind` or `fseek` is needed before you read from the same stream.
+- For texts of `wchar_t`, there are functions of their own, for example `wprintf`. The first call decides whether a stream is for normal characters or for wide ones. After that, functions of the other kind must not be used. `fwide(stream, 0)` tells you which kind it is, and `freopen` opens the stream anew without a decision.
 - `fsync(fileno(file))` needs a `fflush(file)` before it. Otherwise, the data is still in the first buffer.
 
 ## Exercises [Core]
@@ -354,7 +365,7 @@ Save your answers in `my-work/09-17/`, and check them from there with
 `python3 ../../tools/try.py 09-17 1`.
 
 ::: exercise 1 Predict, then change
-The program writes to a file, and looks at it from outside in between. What does it print?
+The program writes to a file. In between, it opens the same file a second time for reading, and counts the bytes that have really arrived. What does it print?
 
 ```c file=ex1-start.c
 #include <stdio.h>
@@ -584,7 +595,9 @@ This is the core of every `stdio` library, and exactly what one writes for the s
 :::
 
 ::: exercise 3 Repair the log
-The program writes a log, and ends "suddenly" with `_Exit`, which does not empty any buffer (this stands for a crash). After that, the log should contain all three lines. (`show` prints it, and so makes it visible.) The program should also show the question before the answer. There are three mistakes. Save it as `ex3.c`.
+The program writes three lines into a log file. Then `show` reads this file and prints what has really arrived in it: all three lines should be there. The question `Ready? ` should appear before the answer. At the end, the program stops with `_Exit(0)`, which does not empty any buffer. This stands for a crash.
+
+There are three mistakes. The third one only shows if the output goes into a file. So test it with `./ex3 > all.txt 2>&1`, and look at the result with `cat all.txt`. Save the program as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -699,7 +712,7 @@ answered
 crash
 ```
 
-The three: no `fflush` in `log_line`, `stdin` in place of `stdout`, and no `fflush` before `_Exit`. On a terminal, the last one does not show. But try `./ex3 > file.txt` without it.
+The three: no `fflush` in `log_line`, `stdin` in place of `stdout`, and no `fflush` before `_Exit`. On a terminal, the last one does not show, because every line ends with `\n`.
 :::
 :::
 
