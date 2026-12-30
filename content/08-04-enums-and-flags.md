@@ -1,6 +1,6 @@
 # Enums and flags
 
-Every file on Linux has nine yes-no answers: may the owner read it, write it, execute it? May the group do so, and may all others? One could store them in nine variables. Look at what the system does:
+Every file on Linux has nine yes-no answers: may its owner read it, write it, and run it as a program? May the users of a certain group do so? And may all others? One could store them in nine variables. Look at what the system does. (`touch` creates an empty file, `stat` shows here the rights of the file in two forms, and `chmod` changes them.)
 
 ```console setup="umask 022"
 $ touch report.txt
@@ -11,7 +11,7 @@ $ stat -c '%A %a' report.txt
 -rwxr-x--- 750
 ```
 
-Nine answers, *one* small number. 750 is not seven hundred and fifty here, but octal: each digit stands for three bits.
+Nine answers, *one* small number. (The very first `-` is not one of the nine. It only says that this is a normal file and not a folder.) 750 is not seven hundred and fifty here. It is written in **octal**, the number system with the digits 0 to 7. Each digit stands for exactly three bits: reading counts 4, writing 2 and executing 1. So 7 is 4 + 2 + 1, all three, and 5 is 4 + 1, reading and executing.
 
 ```layers alt="The nine answers. The owner has the bits 1 1 1, which is the digit 7: read, write and execute. The group has 1 0 1, the digit 5: read and execute. All others have 0 0 0, the digit 0: nothing."
 Who | owner | group | all others
@@ -74,9 +74,9 @@ int main(void)
 0 2 1 0
 ```
 
-`enum light` is a type, just like `struct point`. The names in the braces are its constants. They count up from 0: `LIGHT_RED` is 0, `LIGHT_YELLOW` is 1 and `LIGHT_GREEN` is 2.
+`enum light` is a type, just like `struct point`, and `enum light light` declares a variable with the name `light` of this type. (The tag and the variable may have the same name, as with structures.) Printed with `%d`, it shows its number. The names in the braces are its constants. They count up from 0: `LIGHT_RED` is 0, `LIGHT_YELLOW` is 1 and `LIGHT_GREEN` is 2.
 
-You can also choose the numbers yourself: `enum status { OK = 200, NOT_FOUND = 404 };`. After a chosen number, it continues with one more each time.
+You can also choose the numbers yourself: `enum status { OK = 200, NOT_FOUND = 404 };`. A constant without a number gets one more than the one before it. So in `enum { A = 10, B, C };`, `B` is 11 and `C` is 12.
 
 What is it good for? Compare these two lines:
 
@@ -87,7 +87,7 @@ if (state == LIGHT_GREEN) { ... }
 
 The first one can only be read by somebody who has the list in their head. In the debugger, too, you see `LIGHT_GREEN` and not `2`.
 
-The constants do *not* live in a room of their own, as members of a structure do. They are visible everywhere in the file. Two enums with a constant `RED` would be an error. That is why one puts the name of the type in front: `LIGHT_RED`, `WINE_RED`.
+Two structures may both have a member `x`. With the constants of an enum, that is different: they are visible everywhere in the file, like the names of variables. So two enums with a constant `RED` would be an error. That is why one puts the name of the type in front: `LIGHT_RED`, `WINE_RED`.
 
 ## The forgotten case [Core]
 
@@ -196,9 +196,9 @@ red yellow green ?
 
 `light_name` protects itself against two things. A number that is not in the table: the cast to `unsigned int` turns a negative number into a very large one, so one comparison is enough. And a possibility that somebody has forgotten in the table: then the entry is `NULL`. (In the loop, an `int` is handed over where an `enum light` is expected. C allows this, because both are numbers.)
 
-`LIGHT_COUNT` at the end is a common trick: since counting begins at 0, the last constant is automatically the number of the others. If you insert something in front of it, it grows by itself.
+`LIGHT_COUNT` at the end is a common trick. Counting begins at 0, so the number of the last constant says how many constants stand before it. If you insert a new possibility before `LIGHT_COUNT`, its value becomes one larger by itself.
 
-It has a price, though: `LIGHT_COUNT` is itself one of the possibilities now. So in every `switch` over this enum, GCC warns until you also write a `case LIGHT_COUNT:`. If you mostly use tables, take the count. If you mostly use `switch`, leave it out.
+It has a price, though: `LIGHT_COUNT` is itself one of the possibilities now. So in every `switch` over this enum, GCC warns until you also write a `case LIGHT_COUNT:` with a `break;`. If you mostly use tables, write such a `..._COUNT` into your enum. If you mostly use `switch`, leave it out.
 
 ## Several answers in one number [Core]
 
@@ -248,7 +248,7 @@ toggle   14  italic underline strike
 toggle    6  italic underline
 ```
 
-Such a bit is called a **flag**: a small flag that is up or down. `1u << 2` is the number with only bit 2 set, so 4. You know the operators from [Bitwise basics](04-12-bitwise-basics.md). There are four sentences that you should know by heart:
+Such a bit is called a **flag**: a small flag that is up or down. `1u << 2` is the number with only bit 2 set, so 4. You know the operators from [Bitwise basics](04-12-bitwise-basics.md). There are four patterns that you should know by heart:
 
 | To do this | Write this | Remember |
 |---|---|---|
@@ -259,22 +259,22 @@ Such a bit is called a **flag**: a small flag that is up or down. `1u << 2` is t
 
 And `x & (A | B)` is true if *at least one* of them is set. If *both* have to be set, write `(x & (A | B)) == (A | B)`.
 
-The variable is an `unsigned int` here, and not an `enum style`. Because `STYLE_BOLD | STYLE_UNDERLINE` is 5, and that is none of the four possibilities. The enum only gives the names.
+The variable is an `unsigned int` here, and not an `enum style`. C would allow both. But `enum style` would tell the reader "it is one of these four", and that is not true: `STYLE_BOLD | STYLE_UNDERLINE` is 5, and none of the four has this value. The enum only gives the names for the bits.
 
 ::: mental-model A switch with positions, and a row of light switches
 An ordinary enum is a rotary switch, as on an oven: it stands at *one* position. When you turn it, the old one is gone.
 
 Flags are a row of light switches in the hall. Each one is on or off, independently of the others. `|=` presses one down, `&= ~` presses it up, and `^=` presses it without looking.
 
-**Where this breaks down:** with real light switches, you cannot accidentally press all others with one movement. With `x = FLAG` in place of `x |= FLAG`, you can.
+**Where this breaks down:** with real light switches, switching one on cannot switch off all the others. In C, it can: if you write `x = FLAG` by mistake in place of `x |= FLAG`, only this one flag is set, and all others are off.
 :::
 
 This is how you decide:
 
 ```flow alt="Can several be true at the same time? If no, an enum that counts 0, 1, 2. If yes: does one often pass them to functions or store them all together? Then flags, one bit each. Otherwise separate bool variables."
 Can several of them be true at the same time? -no-> A normal `enum`: 0, 1, 2, 3
-Can several of them be true at the same time? -yes-> Do you often hand them over or store them all together? -yes-> Flags: one bit each
-Do you often hand them over or store them all together? -no-> Separate `bool` variables
+Can several of them be true at the same time? -yes-> Do you often need them all together, for example as a parameter? -yes-> Flags: one bit each
+Do you often need them all together, for example as a parameter? -no-> Separate `bool` variables
 ```
 
 Flags are practical as parameters. Which call do you understand without looking it up?
@@ -285,7 +285,7 @@ open_window(400, 300, WINDOW_BORDER | WINDOW_RESIZABLE | WINDOW_VISIBLE);
 ```
 
 ::: in-firmware States and flags everywhere
-Firmware uses both forms all the time. The *state* of a device is an enum: `STATE_IDLE`, `STATE_HEATING`, `STATE_ERROR`. A `switch` over it is the heart of the program, and the warning about forgotten cases is worth its weight in gold there. The *messages* of the hardware, on the other hand, are flags: a serial connection has a register in which one bit means "a character has arrived", the next one "ready to send", and the next one "error". So `if (status & FLAG_RECEIVED)` is probably the most frequently written condition of all.
+Programs for devices use both forms all the time. The *state* of a device is an enum: `STATE_IDLE`, `STATE_HEATING`, `STATE_ERROR`. A `switch` over it is the heart of the program, and the warning about forgotten cases is especially valuable there. The *messages* of the hardware, on the other hand, are flags. For example, the part of a chip that receives characters over a cable has a certain address. If the program reads the number there, one bit means "a character has arrived", the next one "ready to send", and the next one "error". So `if (status & FLAG_RECEIVED)` is probably the most frequently written condition of all.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -318,7 +318,7 @@ All files deleted.
 
 **What you see:** somebody who may read and write is suddenly allowed to delete.
 
-**Why:** the names count 1, 2, 3, 4. But 3 is `1 | 2` in binary. So `RIGHT_DELETE` is not a bit of its own, but the combination of the other two.
+**Why:** the names count 1, 2, 3, 4. But 3 is `11` in binary, so it consists of the bits of 1 and of 2. So `RIGHT_DELETE` is not a bit of its own, but the combination of the other two.
 
 **Fixed:** `RIGHT_READ = 1u << 0`, `RIGHT_WRITE = 1u << 1`, `RIGHT_DELETE = 1u << 2`, ...
 
@@ -363,9 +363,9 @@ Everything is quiet.
 
 Some shorter ones:
 
-- **`x & FLAG == 0`.** `==` binds more tightly than `&`. Write `(x & FLAG) == 0`. GCC warns with `-Wall`.
+- **`x & FLAG == 0`.** The `==` comes before the `&`. So this first asks whether `FLAG` is 0. The answer is no, so 0, and `x & 0` is always 0. The condition is never true. Write `(x & FLAG) == 0`. GCC warns with `-Wall`.
 - **`x |= ~FLAG`** in order to clear. This sets all *others*. Clearing is `&= ~`.
-- **A warning with `-Wconversion` when clearing.** Enum constants are of type `int`, so `~STYLE_BOLD` is a negative number. The result is right all the same. If the warning disturbs you, write `~(unsigned int)STYLE_BOLD`.
+- **A warning with `-Wconversion` when clearing.** Enum constants are of type `int`. `~` turns all bits over, also the one for the sign, so `~STYLE_BOLD` is a negative number. For the `&` with an `unsigned int`, it is converted, and its bits stay the same. So the result is right. If the warning disturbs you, write `~(unsigned int)STYLE_BOLD`.
 - **`&&` in place of `&`.** `flags && FLAG` is true as soon as *any* flag is set.
 - **Moving constants around in the middle.** If the number has been stored in a file, then `LIGHT_GREEN` in the old file suddenly means something else. For stored values, write down the numbers explicitly.
 
@@ -382,16 +382,16 @@ Begin a normal enum with a value for "unknown" or "none": `STATE_NONE`. Then a s
 :::
 
 ::: fun-fact The evil bit
-In the head of every data packet on the internet, there are several flags. One single bit in it is not used for anything. On 1 April 2003, Steven Bellovin, a well-known expert in network security, published an official-looking document with a use for it: RFC 3514, "The Security Flag in the IPv4 Header".
+Everything that is sent over the internet travels in small *packets*. At the beginning of each packet stand the address of the receiver and several flags. One single bit there is not used for anything. On 1 April 2003, Steven Bellovin, a well-known expert in network security, published a proposal for using it. It looked exactly like the official documents in which the rules of the internet are written down, and it has the number RFC 3514. But look at the date.
 
-The proposal: attackers have to set this bit in their packets, and all others leave it at 0. Then a firewall only needs to look at one flag, and throws away everything that is evil. Problem solved.
+The proposal: whoever attacks somebody must set this bit in their packets. Everybody else leaves it at 0. Then a computer only needs to look at this one flag, and it can throw away everything that is evil. The joke is, of course, that no attacker would ever set it.
 
-On the same day, a developer built the "evil bit" into the operating system FreeBSD, with everything that belongs to it. According to reports, it was taken out again the next day. Besides the joke, there is something serious in it: a flag says only what the sender has *claimed*. This is true of every value that comes from outside.
+On the same day, a developer played along and built the "evil bit" into the operating system FreeBSD. According to reports, it was taken out again the next day. Besides the joke, there is something serious in it: a flag says only what the sender has *claimed*. This is true of every value that comes from outside.
 :::
 
 ## A state machine [Deeper]
 
-A frequent pattern in programs is a state, an event, and a rule for which state comes next. With two enums and a table, this is short and easy to check:
+Think of a door. It is in one of three *states*: closed, open or locked. Three things can happen to it, the *events*: somebody pushes it, pulls it, or turns the key. And there are rules for which state comes next. For example, a closed door is open after pulling, but a locked one stays locked. This pattern, a **state machine**, is very common in programs. With two enums and a table, it is short and easy to check. The row is the present state, the column is the event, and there stands the next state:
 
 ```c file=machine.c
 #include <stdio.h>
@@ -441,7 +441,7 @@ All the rules of the door are in the table. "What happens if one pulls at a lock
 ## The exact rules [Expert]
 
 - The constants of an enum have the type `int` in C17, and their values must fit into an `int`. (So `1u << 31` as an enum constant is not allowed there. GCC accepts it as an extension.) C23 allows larger ones.
-- Which integer type the *variable* has is implementation-defined. It must be able to hold all constants. With GCC on the PC, it is `unsigned int` if none is negative. That is why a check such as `light >= 0` can always be true, even after a negative number was assigned.
+- Which integer type the *variable* has is implementation-defined. It must be able to hold all constants. With GCC on the PC, it is `unsigned int` if none is negative. That is why a check such as `light >= 0` can always be true: a negative number that is assigned becomes a very large positive one.
 - GCC's option `-fshort-enums` chooses the smallest type. It is switched on by default for many ARM targets. If one file of a program is compiled with it and another one without, both have a different idea of the size of the same variable, and read the wrong bytes.
 - C23 lets you fix the type: `enum light : unsigned char { ... };`.
 - Two constants may have the same value: `LIGHT_FIRST = LIGHT_RED`. In a `switch`, only one of them may appear.
@@ -492,7 +492,7 @@ Which bits are set after the first line of `main`?
 :::
 
 ::: hint
-Changing the line with `^=` is not enough, because the next one sets `FLAG_C` again. So change the line with `|=`. Before it, `flags` is 4.
+Changing the line with `^=` is not enough, because the next one sets `FLAG_C` again. So change the line with `|=`. Before it, `flags` is 4, and afterwards, it should be 1. You may assign a new value, or turn over two flags at once.
 :::
 
 ::: solution
@@ -526,7 +526,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the file rights
-As in `ls -l`, the program should turn a number into nine characters. Complete the function. Save it as `ex2.c`.
+As at the beginning of the chapter, the program should turn a number with nine rights into nine characters. (In C, a number that begins with 0 is octal. So `0644` in the program means the same as `644` in the terminal.) Complete the function. Save it as `ex2.c`.
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -644,7 +644,7 @@ Write down the four values in binary. Which one has no bit at all?
 :::
 
 ::: hint
-Then: test, set and clear, one after the other, with the table of the four sentences beside it.
+Then: test, set and clear, one after the other, with the table of the four patterns beside it.
 :::
 
 ::: solution
@@ -718,7 +718,7 @@ Read with `char pair[3]` and `scanf("%2s", pair) == 1`. If only one letter comes
 :::
 
 ::: hint
-With the order rock 0, paper 1, scissors 2: each move beats the one before it. `(ada - bob + 3) % 3` is 0 for a draw, 1 if Ada wins, and 2 if Bob wins. Those are exactly the numbers of `enum result`. You may calculate with enum values as with an `int`. For safety, convert them first: `(int)ada - (int)bob`.
+With the order rock 0, paper 1, scissors 2: each move beats the one before it, and rock beats scissors, as if they stood in a circle. `(ada - bob + 3) % 3` is 0 for a draw, 1 if Ada wins, and 2 if Bob wins. Those are exactly the numbers of `enum result`. You may calculate with enum values as with an `int`. But convert them first, `(int)ada - (int)bob`. With GCC, an enum variable can be unsigned, and then the difference could not become negative.
 :::
 
 ::: solution
@@ -808,7 +808,7 @@ An alarm clock rings on certain days of the week. Store them as flags in a `uint
 - `int days_count(uint8_t days)`
 - `int next_day(uint8_t days, int today)`: how many days until the next ringing, beginning with tomorrow? 1 to 7, and 0 if it never rings.
 
-The program gets the text and today's number (0 = Monday to 6 = Sunday) as arguments:
+The program gets the text and today's number (0 = Monday to 6 = Sunday) as arguments, so in `argv[1]` and `argv[2]`:
 
 ```
 $ ./ex5 MTWTF-- 4
@@ -950,7 +950,7 @@ why: An enum is a number with names, and not a fence.
 - A `switch` over an enum without a `default`: then the compiler reports forgotten cases.
 - Names do not exist in the finished program. For texts, use a table with designated initialisers.
 - Flags are single bits that can be combined. Define them with `1u << n`, and keep them in an unsigned variable.
-- One of several: compare with `==`. One of many flags: test with `&`.
+- If a variable holds exactly one of several possibilities, compare with `==`. If it holds several flags at once, test each one with `&`.
 
 | To do this | Write this |
 |---|---|
