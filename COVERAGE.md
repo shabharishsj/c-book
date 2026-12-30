@@ -576,9 +576,9 @@ Before finishing a chapter, check its text against its lines here and update the
 13-07 | reviewed | what volatile does not do
 13-08 | reviewed | restrict in full
 13-08 | reviewed | inline linkage rules
-13-09 | todo | signals
-13-09 | todo | sig_atomic_t
-13-09 | todo | what a handler may do
+13-09 | reviewed | signals
+13-09 | reviewed | sig_atomic_t
+13-09 | reviewed | what a handler may do
 13-10 | todo | setjmp/longjmp
 13-10 | todo | which variables survive
 13-11 | todo | C11 threads
