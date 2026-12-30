@@ -17,6 +17,6 @@ int main(void)
 {
     log_line("INFO", "started");
     log_line("WARN", "battery at %d%%", 8);
-    log_line("ERROR", "%s: %.1f degrees is too hot", "kitchen", 61.25);
+    log_line("ERROR", "%s: %.1f degrees is too hot", "kitchen", 61.5);
     return 0;
 }

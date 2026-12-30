@@ -27,9 +27,11 @@ missing.c:5:28: warning: format ‘%d’ expects a matching ‘int’ argument [
 
 Three apples, that is right. But where does the number of the pears come from? Nobody has written it down anywhere. If you start the program again, it can be a different one.
 
-`printf` has read a second argument that does not exist. It could not notice this, because C does not tell a function how many arguments it was given. `printf` only believes what the text says. That GCC warns here is a special service: it knows `printf` by name.
+The format contains `%d` twice. So `printf` looks for two numbers, but only one was handed over, the 3. For the second one, it took whatever happened to be in the place where the next argument would have been.
 
-A function with a changing number of arguments is called **variadic**. In this chapter, you write some of your own. The most useful one is a function for messages, which can do everything that `printf` can. You will also see how this belief has already been used to break into computers.
+`printf` could not notice this, because C does not tell a function how many arguments it was given. `printf` relies completely on the format. GCC warns here only because it knows the function `printf`, and reads the format itself while compiling.
+
+A function with a changing number of arguments is called **variadic**. In this chapter, you write some of your own. The most useful one is a function for messages, which can do everything that `printf` can. You will also see how attackers have used this blind trust in the format to break into computers.
 
 ::: goals
 - Write a function that takes any number of arguments
@@ -41,7 +43,7 @@ A function with a changing number of arguments is called **variadic**. In this c
 
 ## Three dots [Core]
 
-The header `stdarg.h` has one type and three macros that belong together. Here is a sum of as many numbers as you like:
+The header `stdarg.h` has one type and three macros that you always need together. (There is a fourth macro, `va_copy`, for a special case at the end of the chapter.) Here is a sum of as many numbers as you like:
 
 ```c file=sum.c
 #include <stdarg.h>
@@ -83,15 +85,14 @@ int main(void)
 | `va_list args;` | a variable that remembers where you are in the list |
 | `va_start(args, count);` | begin directly after `count`. The second argument is always the *last named parameter* |
 | `va_arg(args, int)` | fetch the next one. **You** say which type it has |
-| `va_end(args);` | finished. It must stand in the same function as `va_start` |
+| `va_end(args);` | finished. With this, `args` can tidy up, if it needs to. On a PC, there is nothing to do, but the standard demands the call. It must stand in the same function as `va_start` |
 
-Follow the first call:
+Follow the first call, `sum(2, 10, 20)`. The `count` is 2, so the loop has two turns:
 
-```step-through for=sum.c vars="i, value, total"
-13 | the first number has been fetched | i = 0 ; value = 10 ; total = 0
-10 | on to the next turn | i = -138002061 ; value = - ; total = 0
-13 | va_arg moves on by itself: now it is the second one | i = 0 ; value = 1 ; total = 0
-16 | count turns are over, nobody fetches a third one | i = - ; value = - ; total = 15
+```step-through for=sum.c vars="value, total"
+13 | in the first turn, 10 has been fetched. It is not added yet | value = 10 ; total = 0
+13 | in the second turn, va_arg has moved on by itself, and fetched the 20 | value = 20 ; total = 10
+16 | both numbers are added, and the function hands back the total | value = - ; total = 30
 ```
 
 ::: mental-model A conveyor belt with parcels
@@ -110,7 +111,7 @@ It must learn it from its arguments. There are three usual ways:
 |---|---|---|
 | a number in front | `sum(3, 10, 20, 30)` | the number is wrong |
 | a text that describes the list | `printf("%d %s\n", n, name)` | text and list do not match |
-| a special value at the end | `join(out, "a", "b", (char *)NULL)` | the end is forgotten |
+| a special value at the end | `largest(4, 9, 2, 0)`, where 0 means "the list ends here" | the end is forgotten |
 
 In all three cases, the *caller* is responsible. If they make a mistake, the behaviour is undefined, and the compiler usually sees nothing.
 
@@ -124,7 +125,7 @@ For the arguments in the place of the dots, there is no prototype that names a t
 | `float` | `double` | `va_arg(args, double)` |
 | `int`, `long`, `double`, pointers | unchanged | `va_arg(args, long)` and so on |
 
-Now you also know why `%f` in `printf` stands for `float` *and* `double`: a `float` never arrives there. For `scanf`, this does not help, because it gets addresses, and an address of a `float` is not promoted. That is why it needs `%f` and `%lf`.
+This explains something that you have perhaps wondered about. In `printf`, you write `%f` for a `float` *and* for a `double`. The reason: a `float` never arrives in `printf`. It has already become a `double` on the way. In `scanf`, you must write `%f` for a `float`, and `%lf` for a `double`. `scanf` gets *addresses*, and nothing is converted there. So it has to be told how large the variable at the address is.
 
 ```quiz
 Q: `sum(3, 1, 2)` is called with the function from above. What happens?
@@ -136,16 +137,18 @@ why: The function believes the number in front.
 
 ## A printf of your own [Core]
 
-Messages of a program should all look the same: first the name, then the severity, then the text. It would be nice to write `log_line("WARN", "battery at %d%%", 8)`. But how do you hand the dots on to `printf`? `printf(format, ...)` does not work.
+The messages of a program should all look the same: first how important the message is, in square brackets, and then the text. You want to write `log_line("WARN", "battery at %d%%", 8)`, and the screen should show `[WARN ] battery at 8%`.
 
-For this, each function of the `printf` family has a sister with a `v` in front. It takes a finished `va_list` in place of the dots:
+Inside `log_line`, `printf` should do the real work. But how does `printf` get the 8? In `log_line`, it is somewhere in the dots, and has no name. You cannot write `printf(format, ...)`: three dots are allowed only in the *definition* of a function, not in a call. And `printf(format, args)` would be wrong, too. Then `printf` would take the `va_list` itself for the first number.
+
+For this, each function of the `printf` family has a sister with a `v` in front. It expects a `va_list` in place of the dots, and fetches the arguments out of it:
 
 | With dots | With `va_list` |
 |---|---|
 | `printf(format, ...)` | `vprintf(format, args)` |
 | `fprintf(stream, format, ...)` | `vfprintf(stream, format, args)` |
 | `snprintf(out, size, format, ...)` | `vsnprintf(out, size, format, args)` |
-| `scanf`, `fscanf`, `sscanf` | `vscanf`, `vfscanf`, `vsscanf` |
+| `sscanf(text, format, ...)`, also `scanf` and `fscanf` | `vsscanf(text, format, args)`, also `vscanf` and `vfscanf` |
 
 ```c file=log.c
 #include <stdarg.h>
@@ -167,7 +170,7 @@ int main(void)
 {
     log_line("INFO", "started");
     log_line("WARN", "battery at %d%%", 8);
-    log_line("ERROR", "%s: %.1f degrees is too hot", "kitchen", 61.25);
+    log_line("ERROR", "%s: %.1f degrees is too hot", "kitchen", 61.5);
     return 0;
 }
 ```
@@ -175,22 +178,26 @@ int main(void)
 ```output for=log.c
 [INFO ] started
 [WARN ] battery at 8%
-[ERROR] kitchen: 61.2 degrees is too hot
+[ERROR] kitchen: 61.5 degrees is too hot
 ```
+
+(The line that begins with `__attribute__` is explained in the next section.)
 
 ```flow alt="The call log_line with dots. va_start makes a va_list out of the dots. vprintf takes the format and the va_list and prints."
 log_line(level, format, ...) -> va_start: the dots become a va_list -> vprintf(format, args) -> va_end
 ```
 
-You can use everything that `printf` can do, and have not programmed any of it. The pattern always stays the same: your own beginning, then `va_start`, the `v` function, `va_end`, your own end.
+Your function can now do everything that `printf` can do, and you did not have to program any of it. The pattern always stays the same: your own beginning, then `va_start`, the `v` function, `va_end`, your own end.
 
 ### Let the compiler check it
 
-In front of the function stands a line that you do not know yet:
+In front of `log_line` stands a line that you do not know yet:
 
 `__attribute__((format(printf, 2, 3)))`
 
-An **attribute** gives the compiler additional information about a function. This one says: "parameter 2 is a format as for `printf`, and the arguments for it begin with number 3." From now on, GCC checks each call of `log_line` as strictly as one of `printf`:
+An **attribute** gives the compiler additional information about a function. The word `__attribute__` is always followed by two pairs of round brackets. Inside, it says here: "This function has a format of the same kind as `printf`. It is parameter number 2, and the arguments that belong to it begin with number 3." Count in the parameter list of `log_line`: `level` is number 1, `format` is number 2, and the dots are number 3.
+
+Nothing changes in the program itself. But from now on, GCC checks each call of `log_line` as strictly as one of `printf`:
 
 ```c file=checked.c broken varying-output
 #include <stdarg.h>
@@ -227,15 +234,25 @@ checked.c:16:11: warning: format ‘%d’ expects argument of type ‘int’, bu
 818158168 degrees
 ```
 
-The line is an extension of GCC, and Clang knows it, too. It is not in the C standard. Other compilers may not understand it. In portable projects, it is therefore put into a macro, which is empty for them, as you know it from [Conditional compilation](09-12-conditional-compilation.md).
+The format says `%d`, but a `double` was handed over. The number that was printed is nonsense, and in the next run, it can be a different one. Without the attribute, there would be no warning.
+
+The line is an extension of GCC, and Clang knows it, too. It is not in the C standard, so another compiler may not understand it. If your program should also run there, use a macro, as in [Conditional compilation](09-12-conditional-compilation.md). For other compilers, it is empty:
+
+```c
+#ifdef __GNUC__                         /* defined by GCC and Clang */
+#define PRINTF_LIKE(f, a) __attribute__((format(printf, f, a)))
+#else
+#define PRINTF_LIKE(f, a)
+#endif
+```
 
 ::: tip Always write this line
-A variadic function without this attribute is a function without type checking. Write the line directly when you create such a function, not later. If you have miscounted, and the numbers in `format(printf, 2, 3)` do not fit your parameters, GCC usually tells you at once.
+This is about functions with a *format*, such as `log_line`. (For `sum`, there is no such help.) Without the attribute, nobody checks whether the format and the arguments match. So write the line directly when you create such a function, not later. If you have miscounted, and the numbers in `format(printf, 2, 3)` do not fit your parameters, GCC usually tells you at once.
 :::
 
 ### Building text with vsnprintf
 
-In the same way, you make a function that writes into an array. What it hands back, it takes over from `vsnprintf`: the length that the text would have had.
+In the same way, you make a function that writes its text into an array. `vsnprintf` hands back the same as `snprintf`: how long the complete text would have been. If this is less than the size of the array, everything did fit. So `build` can hand back `true` or `false`:
 
 ```c file=build.c
 #include <stdarg.h>
@@ -284,7 +301,7 @@ printf(text);           /* BROKEN - do not copy */
 printf("%s", text);
 ```
 
-As long as the user types `hello`, both do the same. But in the first line, the text is the *format*. What if there is a percent sign in it?
+As long as the user types `hello`, both do the same. But in the first line, the text is the *format*. What if there is a percent sign in it? In this example, the program gets the text `%x %x %x` as its argument:
 
 ```c file=foreign.c broken varying-output args="'%x %x %x'"
 #include <stdio.h>
@@ -310,13 +327,22 @@ foreign.c:6:9: warning: format not a string literal and no format arguments [-Wf
       |         ^~~~~~
 ```
 
-The user has not typed any numbers. `printf` has fetched three arguments that do not exist, and has printed what was lying there: contents of registers and of the stack. There could just as well have been a password.
+The user has typed only `%x %x %x`, and no numbers at all. But for `printf`, each `%x` is an order: "fetch the next argument, and print it in hexadecimal." So it fetched three arguments that do not exist, and printed what was lying in memory in their place. This time, it was meaningless. It could just as well have been a piece of a password.
 
-It gets worse. There is a specifier that does not print, but *writes*: `%n` stores the number of characters printed so far at an address that it takes from the list. The typed text often lies on the stack itself. With enough `%x` in front, `printf` gets as far as this text, and takes its next "address" from there. So the attacker can even choose where to write.
+GCC has warned about this line: "format not a string literal". On Ubuntu, this warning is always switched on. On other systems, you need the option `-Wformat=2`.
 
-(On Ubuntu, GCC warns without your having to ask. On other systems, you need the option `-Wformat=2`.)
+It gets worse. There is a specifier that does not print anything, but *writes*. `%n` means: "take the next argument, which is the address of an `int`, and store there how many characters have been printed so far."
 
-::: bug-story Seven years in the open
+An attacker uses this in the following way:
+
+1. They send a text that begins with a few special bytes. These bytes are the address of the place that they want to change.
+2. The program stores the text in a local array. So the text, with this address in it, now lies on the stack.
+3. In the text, there are many `%x`. With each one, `printf` goes one step further on the stack, in search of the next argument.
+4. At some point, `printf` arrives at the text itself. Exactly there, the text contains a `%n`. `printf` takes the special bytes for the address, and writes a number to this place.
+
+The attacker decides about the place with the bytes, and about the number with how many characters are printed before. So they can change any number in the memory of the program.
+
+::: bug-story From 1993 to 2000 in the source code
 FTP is an old way of offering files on the internet. In the year 2000, one of the most widely used programs for this was WU-FTPD. It ran on servers all over the world. On many of them, everybody could log in without a password, in order to download files.
 
 The user sent commands to the server as lines of text. For one of these commands, the server answered by sending the same text back, as a confirmation. For sending answers, WU-FTPD had a function like your `log_line`: first a format, then the arguments. And in one place, the programmer had written the short form:
@@ -326,9 +352,9 @@ reply(text);            /* what it was */
 reply("%s", text);      /* what it should have been */
 ```
 
-(The names are simplified here.) So the text of the user was used as the *format*. If somebody sent `hello`, this made no difference. But an attacker could send a text full of `%` signs, with `%n` in it. With it, they could write into the memory of the server, and in the end, run their own commands there, with the highest rights.
+(The names are simplified here.) So the text of the user was used as the *format*. If somebody sent `hello`, this made no difference. But in June 2000, a program was published on the internet that sent a specially made text, with many `%` signs and `%n`. With it, it changed numbers in the memory of the server. In attacks of this kind, one usually changes a *return address*: the place at which the program goes on when a function is finished. The attacker lets it lead to commands of their own. WU-FTPD ran with the highest rights on the server, because it had to be able to log in every user. So the attacker's commands had these rights as well.
 
-According to CERT, a centre for computer security in the United States, the mistake had probably been in the program since 1993. The source code was public, so everybody could have seen it for seven years. But hardly anybody knew that such a line is dangerous. After this case, people searched, and found the same mistake in many other programs.
+According to CERT, a centre for computer security in the United States, the mistake had probably been in the program since 1993. The source code was public, so everybody could have seen it for seven years. But hardly anybody knew that such a line is dangerous. After these attacks, people searched for lines of this kind, and found them in many other programs.
 
 The repair was five characters long: `"%s",` in front of the text.
 :::
@@ -344,7 +370,7 @@ why: `puts(name)` and `fputs(name, stdout)` are also safe. They know no format.
 ```
 
 ::: in-firmware A printf that fits
-A complete `printf` needs several kilobytes, and a good deal of stack. That is why many firmware projects have a small version of their own, with only `%d`, `%u`, `%x`, `%s` and `%c`, which sends each character to the serial interface. You will write one in the challenge: about sixty lines.
+A complete `printf` needs several kilobytes, and a good deal of stack. That is why many firmware projects have a small version of their own, with only `%d`, `%u`, `%x`, `%s` and `%c`, which sends each character to the serial interface. You will write one in the challenge.
 
 Some rules for safe firmware, such as MISRA C, forbid variadic functions altogether, because the compiler cannot check the types without help. If you use them only for messages while developing, and with the attribute `format`, you get most of the benefit with little of the risk.
 :::
@@ -386,7 +412,7 @@ float.c:11:31: note: (so you should pass ‘double’ not ‘float’ to ‘va_a
 float.c:11:31: note: if this code is reached, the program will abort
 ```
 
-**What you see:** GCC warns, and says itself that the program will end if this line is reached.
+**What you see:** GCC warns, and says itself that the program will end if this line is reached. (The first line of the message only says that `va_arg` is a macro from an included header. The mistake is in line 11 of our file.)
 
 **Why:** a `float` becomes a `double` on the way. So there can never be a `float` on the belt.
 
@@ -435,9 +461,9 @@ int main(void)
 
 Some shorter ones:
 
-- **Forgetting `va_end`.** With GCC on a PC, nothing happens. Undefined behaviour it is all the same.
+- **Forgetting `va_end`.** With GCC on a PC, you will not notice anything. But the behaviour is undefined, and on another system, it can cause trouble.
 - **`NULL` as the end mark.** `NULL` may be a simple `0`, and that is an `int`, not a pointer. Write `(char *)NULL`.
-- **Using a `va_list` twice.** After `vprintf(format, args)`, its content is used up. For a second time, you need `va_copy`.
+- **Using a `va_list` twice.** After `vprintf(format, args)`, its content is used up. To go through the arguments again, either call `va_end` and then `va_start` once more, or make a copy before, with `va_copy`.
 - **`size_t` with `%d`.** It has a different size on the belt. Then the arguments after it are wrong, too.
 
 ::: wondering
@@ -450,7 +476,7 @@ Some shorter ones:
 
 ## Twice through the list: va_copy [Deeper]
 
-How long must an array be so that a text fits exactly? `vsnprintf` with size 0 tells you. But after this first call, the `va_list` is used up. `va_copy` makes a second one beforehand:
+How long must an array be so that a text fits exactly? `vsnprintf` with size 0 tells you. But after this first call, the `va_list` is used up, and the text has not been written yet. So before the first call, the function makes a copy of the list. `va_copy(again, args)` copies `args` into `again`, in the same order as with `=`. The first call uses `args`, and the second one uses `again`:
 
 ```c file=new-text.c
 #include <stdarg.h>
@@ -495,7 +521,7 @@ int main(void)
 [Ada has 12 messages]
 ```
 
-Each `va_list` needs a `va_end` of its own, also the copied one. The GNU library has exactly this function under the name `asprintf`.
+Each `va_list` needs a `va_end` of its own, also the copied one. glibc has a function that does the same: `asprintf(&text, format, ...)`. It stores the address of the new text in `text`, and hands back the length, or -1.
 
 ### Which file, which line?
 
@@ -534,11 +560,11 @@ where.c:21: x = 3, y = 4
 
 ## The exact rules [Expert]
 
-- If `va_arg` names a type that is not compatible with the real one (after the promotions), the behaviour is undefined. There are two exceptions: signed and unsigned versions of the same type, if the value fits into both, and `void *` with a pointer to a character type.
-- The last named parameter must not be an array or a function, and not of a type that is changed by the promotions. So `static void f(char c, ...)` is wrong.
+- If `va_arg` names a type that is not compatible with the real one (after the promotions), the behaviour is undefined. Two differences are allowed. You may fetch an `unsigned` where an `int` was handed over, or the other way round, if the value fits into both. And you may fetch a `char *` where a `void *` was handed over, or the other way round. A pointer to `const char` has the same form in memory as one to `char`, so exercise 2 works everywhere in practice, although the text of the standard does not say it so clearly.
+- The last parameter before the dots must not have a type that is changed by the promotions. So `static void f(char c, ...)` is wrong, and `f(int c, ...)` is right. It must not be written as an array, either.
 - A variadic function must have a prototype that is visible at the call. Otherwise, the behaviour is undefined.
-- If you hand a `va_list` to a function that uses `va_arg` on it, nobody knows afterwards how far it has got. The only thing allowed is `va_end`. If you hand over its *address*, you may go on using it.
-- On x86-64 under Linux, the first arguments are in registers, and the rest on the stack. `va_start` therefore creates a small structure that keeps track of both. The caller also hands over, in a register, how many floating-point registers it has used. A normal call does not do this. So calling a variadic function without its prototype can go wrong in surprising ways.
+- Suppose you hand a `va_list` to another function, and it fetches some arguments. May you go on fetching afterwards? No. The standard leaves open whether your list has moved on as well. The only thing allowed is `va_end`. If you want to go on, hand over the *address* of the list, `&args`. Then both functions work with the same list.
+- On a normal PC with Linux, the first arguments of a call are handed over in registers, and only the rest on the stack. So a `va_list` there is a small structure that remembers how far it has got in both places.
 - In C23, `va_start(args)` needs only one argument, and `void f(...)` without a named parameter is allowed.
 - GCC also has `__attribute__((sentinel))`: it warns if a list does not end with a null pointer.
 - The `%n` specifier is switched off or restricted in some libraries, for example in Microsoft's.
@@ -626,7 +652,7 @@ In the second call, the 7 is never read, because the 0 before it already ends th
 :::
 
 ::: exercise 2 Complete the joiner
-`join` should join any number of strings into one, with a separator between them. The list ends with `(char *)NULL`. If there is not enough room, it hands back `false`. Complete it, and save the program as `ex2.c`.
+`join` should join any number of strings into one, with a separator between them. The list ends with `(char *)NULL`. If there is not enough room, it hands back `false`, and it does not matter what is in `out` then. Complete it, and save the program as `ex2.c`. (The two lines in `join` are only there so that the program can be compiled. Replace them.)
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -740,7 +766,7 @@ All tests passed.
 :::
 
 ::: exercise 3 Repair the average
-The program should print `2.5` and `0.0`. It has five mistakes. Not all of them are in the function. Save it as `ex3.c`.
+The program should print `2.5` and `0.0`. It has several mistakes. Not all of them are in the function. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdarg.h>
@@ -772,7 +798,7 @@ How often does the loop fetch something? And what is missing at the end of the f
 :::
 
 ::: hint
-Look at the first call. Which of the three numbers are `double`s? And what is 0 divided by 0?
+Look at the first call. Which of the three numbers are `double`s? And in the second call, `count` is 0. What does the last line of the function calculate then?
 :::
 
 ::: solution
@@ -810,7 +836,7 @@ int main(void)
 0.0
 ```
 
-The five: `<=` fetches one too many; no `va_end`; the call with `1` and `4`, which are `int`s; the division by 0 without any numbers; and `total` as an `int`, which cut off each number.
+The mistakes: `<=` fetches one too many; no `va_end`; the call with `1` and `4`, which are `int`s; the division by 0 without any numbers; and `total` as an `int`, which cut off each number.
 :::
 :::
 
@@ -932,11 +958,11 @@ This way of handling errors is very pleasant for the caller: they write ten call
 :::
 
 ::: challenge 5 A tiny printf
-Write `tiny_printf` for a chip that has only one function for output: `static void put(char c)`. (Here, it calls `putchar`.) No other function from `stdio.h` is allowed in it.
+Write `tiny_printf` for a chip that has only one function for output: `static void put(char c)`. (Here, it calls `putchar`.) `tiny_printf` itself may print only with `put`.
 
-It knows `%d` (`int`), `%u` (`unsigned`), `%x` (`unsigned`, hexadecimal with small letters), `%c`, `%s` and `%%`. For anything else after a `%`, it prints the `%` and the character itself. A single `%` at the very end is printed as it is.
+It knows `%d` (`int`), `%u` (`unsigned`), `%x` (`unsigned`, hexadecimal with small letters), `%c`, `%s` and `%%`. For anything else after a `%`, it prints the `%` and the character itself. If the format ends directly after a `%`, this `%` is printed as it is.
 
-Test it with this `main`:
+Test it with this `main` (you need `limits.h` for `INT_MIN`):
 
 ```
 int main(void)
@@ -954,7 +980,7 @@ A helper for numbers without a sign: `put_unsigned(unsigned n, unsigned base)`. 
 :::
 
 ::: hint
-For `INT_MIN`, `-n` is an overflow. Convert first, and then turn the sign round: `0u - (unsigned)n`.
+For a negative number, print the `-` first, and then the number without its sign. But for `INT_MIN`, -2147483648, `-n` would be an overflow, because 2147483648 does not fit into an `int`. It does fit into an `unsigned`. So calculate there: `0u - (unsigned)n`. For -42, this gives 42, because unsigned numbers wrap round: 0 - (4294967296 - 42) is 42.
 :::
 
 ::: hint
