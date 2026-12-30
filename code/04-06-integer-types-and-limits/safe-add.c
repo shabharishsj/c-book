@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 
-/* Can a and b be added without an overflow? Both must not be negative. */
+/* Can a and b be added without an overflow? Both must be 0 or larger. */
 bool can_add(int a, int b)
 {
     return a <= INT_MAX - b;
