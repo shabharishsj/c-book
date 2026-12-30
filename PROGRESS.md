@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 12-04 (Assertions and logging)**: written and checked, the newbie review is next.
+**Write 12-05 (Unit testing)**: written and checked, the newbie review is next.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 The next thermostat (v8, 12-99: unit tests, logging, a planted-bug hunt) starts from the solution of 11-99 (libraries control and data, app, tests).
@@ -118,6 +118,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 12-04, Twitter, passwords in an internal log, 3 May 2018 (read): krebsonsecurity.com/2018/05/twitter-to-all-users-change-your-password-now
 - 12-03, Raymond Chen, impossible crashes and overclocking, 12 April 2005 (read): devblogs.microsoft.com/oldnewthing/20050412-47/?p=35923
 - 12-02, Dave Baggett and the memory card of Crash Bandicoot, 1996 (read): gamedeveloper.com/programming/my-hardest-bug-ever
 - 12-01, the case of the 500-mile e-mail, Trey Harris, about 1994 to 1997 (read, with its FAQ): ibiblio.org/harris/500milemail.html
@@ -431,6 +432,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | debugging | a doctor who asks, guesses and tests before treating | a program can be tried a hundred times, a patient cannot | 12-01 |
 | debugger, second time | a stage with frozen actors, and a guard beside the vase | the rest of the world does not stand still | 12-02 |
 | core dump | the black box of an aeroplane | it holds one single moment, not the last hours | 12-03 |
+| assertion | a fuse in the cellar: the damage stays small and early | nobody wants a fuse that switches off a pacemaker | 12-04 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -564,6 +566,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 12-01 | done, expected, got; a check script; making the input small; bisecting input, code and history; `git bisect run`; guess and prediction; Heisenbug; [Deeper] delta debugging, `cvise` |
 | 12-02 | short forms, `print` with `/x`, `/t` and `@`, `x/8xb`, `ptype`, `info locals`, conditional breakpoint, `tbreak`, `ignore`, `watch`, `watch -l`, `rwatch`, hardware watchpoint, `up`, `down`, `finish`, `until`, `set var`, `dprintf`, `commands`, `-x`, `gdb -p`, debug probe, [Deeper] `record`, `reverse-continue`, `catch` |
 | 12-03 | reading a backtrace, frames that are still open, core dump, `ulimit -c`, `core_pattern`, `gcore`, `backtrace()`, `signal(SIGSEGV, ...)` (first use), `addr2line`, system call, `strace -e trace=`, `-p`, `-c`, fault handler (named), [Deeper] `strace -k`, `inject` |
+| 12-04 | precondition, postcondition, invariant, `assert(x && "text")`, `assert(!"text")`, log, log level, `log.h` with `log_warn` and others, `LOG_BUILD_LEVEL`, exchangeable clock, `unreachable()` (named), flight recorder |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -694,6 +697,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 12-01 | make it small first; a guess must explain everything, and predict something new | read the code until you see it; it works now, so it is repaired | true story |
 | 12-02 | say when to stop, not only where; watch the data | a debugger means stepping line by line | question |
 | 12-03 | follow the wrong value, and repair the cause | number 0 is the culprit; a dump fits to any build of the program | scenario |
+| 12-04 | who can know it, and when: compiler, `assert` or `if` | `assert` checks the input of users; a deleted `printf` is a log | question |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -887,7 +891,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 12-01-a-debugging-method | A debugging method | reviewed
 - 12-02-gdb-in-depth | GDB in depth | reviewed
 - 12-03-after-the-crash | After the crash | reviewed
-- 12-04-assertions-and-logging | Assertions and logging | todo
+- 12-04-assertions-and-logging | Assertions and logging | reviewed
 - 12-05-unit-testing | Unit testing | todo
 - 12-06-coverage-and-fuzzing | Coverage and fuzzing | todo
 - 12-07-static-analysis | Static analysis | todo

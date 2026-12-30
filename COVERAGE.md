@@ -534,9 +534,9 @@ Before finishing a chapter, check its text against its lines here and update the
 12-03 | reviewed | backtraces
 12-03 | reviewed | core dumps
 12-03 | reviewed | strace
-12-04 | todo | runtime vs static assertions
-12-04 | todo | logging
-12-04 | todo | log levels
+12-04 | reviewed | runtime vs static assertions
+12-04 | reviewed | logging
+12-04 | reviewed | log levels
 12-05 | todo | unit testing
 12-05 | todo | a tiny test runner
 12-05 | todo | testing edge cases

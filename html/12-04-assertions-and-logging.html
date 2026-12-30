@@ -1,0 +1,1046 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assertions and logging - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="12-04" data-slug="12-04-assertions-and-logging">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 12: Debugging, testing and analysis <i>/</i> <b>Assertions and logging</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 12-04</p>
+<h1>Assertions and logging</h1>
+<p>A weather station on a mountain sends its measurements to the valley every hour. One day, they are wrong: 200 degrees. The station is an hour's walk away, and up there, everything looks normal. When did it begin? What happened before? The program knows it. It was there the whole time. But it has not told anybody.</p>
+<p>A program can speak in two ways. It can say: &quot;This must never happen, and it has happened. I stop here.&quot; That is an <strong>assertion</strong>. And it can keep a diary: &quot;09:00 sensor read, 12.5 degrees. 10:00 sensor did not answer, trying again.&quot; That is a <strong>log</strong>.</p>
+<p>This is how a good log looks. Read it like a story:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ./station</kbd>
+WARN  station.c:23: sensor did not answer, attempt 1 of 3
+WARN  station.c:23: sensor did not answer, attempt 2 of 3
+WARN  station.c:23: sensor did not answer, attempt 3 of 3
+ERROR station.c:25: no answer, using raw value 2000
+sent: 200.0 degrees</samp></pre></figure>
+<p>(On the mountain, these lines are sent to the valley together with the measurements. The last one is the measurement itself.) Four lines, and one knows nearly everything: the sensor was disturbed, the program tried three times, then took the raw value 2000 for a temperature. The place is there as well, <code class="whole">station.c</code>, with a line number. Nobody has to walk up the mountain.</p>
+<p>In this chapter, you build a small log module that you can use in all your programs. And before that, you learn to use assertions where they help, and not where they do harm.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Decide whether something is a case for <code class="whole">assert</code>, for <code class="whole">_Static_assert</code> or for normal error handling</li>
+<li>Write assertions that say what was expected</li>
+<li>Build a log with levels, that shows the place in the source text</li>
+<li>Choose what belongs into a log, and what must never get into it</li>
+</ul>
+</section>
+
+<h2 id="three-kinds-of-checks">Three kinds of checks</h2>
+<p>You know all three of them already. What matters is to choose the right one. Two questions lead there: how early can one know it? And whose fault is it, the program's or the world's?</p>
+
+<figure class="diagram flow" role="img" aria-label="Can the compiler know it already? Yes: _Static_assert. No: can it happen although the program is correct? Yes: normal error handling. No: assert."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node ask"><span>Can the compiler already know it?</span></span></div><div class="at" style="grid-area:1/3/2/4"><span class="node still"><span><code class="whole">_Static_assert</code>: the program is not even built</span></span></div><div class="right" style="grid-area:1/2/2/3"><b>yes</b></div><div class="down" style="grid-area:2/1/3/2"><b>no</b></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Can it happen although the program is <em>correct</em>?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node still"><span>Handle it: <code class="whole">if</code>, a message, an error value</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>yes</b></div><div class="down" style="grid-area:4/1/5/2"><b>no</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node still"><span><code class="whole">assert</code>: stop at once</span></span></div></div></div></figure>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th>Example</th>
+  <th>If it fails</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">_Static_assert</code></td>
+  <td>&quot;the table has as many names as the <code class="whole">enum</code> has values&quot;</td>
+  <td>the compiler refuses</td>
+</tr>
+<tr>
+  <td><code class="whole">assert</code></td>
+  <td>&quot;nobody calls this function with an empty list&quot;</td>
+  <td>the program is wrong, and stops with a message</td>
+</tr>
+<tr>
+  <td><code class="whole">if</code></td>
+  <td>&quot;the file exists&quot;, &quot;the user has typed a number&quot;</td>
+  <td>the <em>world</em> is not as one hoped. The program must go on, or end politely.</td>
+</tr>
+</tbody>
+</table>
+<p>The borderline case is the most important one. A file that is missing is <em>not</em> a case for <code class="whole">assert</code>, even if you are sure that it is there. Somebody can delete it. And with <code class="whole">NDEBUG</code>, in the release build, the check would be gone.</p>
+
+<h3 id="what-the-compiler-can-check">What the compiler can check</h3>
+<p><code>_Static_assert(condition, &quot;text&quot;)</code> costs nothing while the program is running. So use it wherever you rely on something that is decided when translating:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">modes.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> mode { MODE_AUTO, MODE_FROST, MODE_OFF, MODE_COUNT };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> names[] = {<span class="t-str">&quot;auto&quot;</span>, <span class="t-str">&quot;frost&quot;</span>, <span class="t-str">&quot;off&quot;</span>};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">_Static_assert</span>(<span class="t-key">sizeof</span> names / <span class="t-key">sizeof</span> names[<span class="t-num">0</span>] == MODE_COUNT,
+</span><span class="ln" data-n="9">               <span class="t-str">&quot;each mode needs a name&quot;</span>);
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* A line of the file format. Its size must never change. */</span>
+</span><span class="ln" data-n="12"><span class="t-key">struct</span> record {
+</span><span class="ln" data-n="13">    uint32_t time;
+</span><span class="ln" data-n="14">    int16_t room;
+</span><span class="ln" data-n="15">    uint8_t minutes_on;
+</span><span class="ln" data-n="16">    uint8_t mode;
+</span><span class="ln" data-n="17">};
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">_Static_assert</span>(<span class="t-key">sizeof</span>(<span class="t-key">struct</span> record) == <span class="t-num">8</span>, <span class="t-str">&quot;the file format has 8 bytes&quot;</span>);
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; MODE_COUNT; i++) {
+</span><span class="ln" data-n="24">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %s\n&quot;</span>, i, names[i]);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic modes.c -o modes</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic modes.c -o modes">Copy</button></div><div class="cmd"><code>./modes</code><button type="button" class="copy" data-copy="./modes">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0 auto
+1 frost
+2 off</samp></pre></figure></div></div></div>
+<p>Somebody adds <code class="whole">MODE_HOLIDAY</code> to the <code class="whole">enum</code> next year, and forgets the name. Without this line, <code class="whole">names[3]</code> would be read behind the end of the array, perhaps only weeks later. With it, they find out in the same second:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ sed &#x27;s/MODE_OFF, /MODE_OFF, MODE_HOLIDAY, /&#x27; modes.c &gt; modes2.c</kbd>
+<kbd>$ gcc -std=c17 modes2.c -o modes 2&gt;&amp;1 | grep error</kbd>
+modes2.c:8:1: error: static assertion failed: &quot;each mode needs a name&quot;</samp></pre></figure>
+
+<h3 id="what-only-the-running-program-can-check">What only the running program can check</h3>
+<p><code class="whole">assert</code> is for things that are always true if your program has no mistake. Good candidates are:</p>
+<ul>
+<li><strong>What a function demands</strong> from its caller (<em>precondition</em>): the pointer is not <code class="whole">NULL</code>, the list is not empty, the index is in the array.</li>
+<li><strong>What a function promises</strong> (<em>postcondition</em>): the result is between 0 and 100.</li>
+<li><strong>What always holds in between</strong> (<em>invariant</em>): <code class="whole">count &lt;= capacity</code>. The list is sorted.</li>
+<li><strong>Places that nobody can reach</strong>, such as the <code class="whole">default</code> of a <code class="whole">switch</code> that knows all values: <code class="whole">assert(!&quot;unknown mode&quot;);</code>. A text is always true, so <code class="whole">!</code> makes it false, and the assertion fails in any case.</li>
+</ul>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">percent.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* How many percent of the size is this? size must be more than 0. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">percent</span>(<span class="t-key">int</span> part, <span class="t-key">int</span> size)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-fn">assert</span>(size &gt; <span class="t-num">0</span> &amp;&amp; <span class="t-str">&quot;size comes from the settings, and is checked there&quot;</span>);
+</span><span class="ln" data-n="8">    <span class="t-fn">assert</span>(part &gt;= <span class="t-num">0</span> &amp;&amp; part &lt;= size);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> result = (<span class="t-key">int</span>)((<span class="t-key">long</span> <span class="t-key">long</span>)part * <span class="t-num">100</span> / size);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-fn">assert</span>(result &gt;= <span class="t-num">0</span> &amp;&amp; result &lt;= <span class="t-num">100</span>);
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">percent</span>(<span class="t-num">5</span>, <span class="t-num">20</span>));
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">percent</span>(<span class="t-num">30</span>, <span class="t-num">20</span>));
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic percent.c -o percent</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic percent.c -o percent">Copy</button></div><div class="cmd"><code>./percent</code><button type="button" class="copy" data-copy="./percent">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status SIGABRT)</span></figcaption><pre tabindex="0"><samp>25
+prog: percent.c:8: percent: Assertion `part &gt;= 0 &amp;&amp; part &lt;= size&#x27; failed.</samp></pre></figure></div></div></div>
+<p>Some things to notice:</p>
+<ul>
+<li>The message begins with the name of the running program, here <code class="whole">prog</code>, and then come the file, the line and the function.</li>
+<li><code class="whole">assert(x &amp;&amp; &quot;text&quot;)</code> is a trick for a message. A string literal is an address, and never 0. So it does not change the condition, but it stands in the output.</li>
+<li>Two conditions that belong to different mistakes get two lines. Otherwise, you do not know which one it was.</li>
+<li>The assertions are also <strong>documentation</strong>, and a kind that cannot become outdated. Whoever reads the function knows at once what it demands.</li>
+</ul>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The fuse in the cellar</span></p><p>If there is a short circuit in the kitchen, a fuse in the cellar blows, and it becomes dark. That is annoying. But without the fuse, the cable in the wall would become hot, and hours later, the house would burn.</p>
+<p>An <code class="whole">assert</code> is such a fuse. It does not repair anything. It makes the damage <em>small and early</em>, close to its cause, in place of large and late, somewhere else.</p>
+<p><strong>Where this breaks down:</strong> nobody wants a fuse that switches off a pacemaker. In some devices, stopping is the worst of all answers. There, the program must go into a safe state. More about it in the firmware box.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A user types the name of a file, and it does not exist. Which check is right?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">assert(file != NULL)</code></span><span class="fb" hidden>The program is correct, and the file is missing all the same. And in the release build, the check would disappear.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span><code>if (file == NULL) { ... }</code> with a message</span><span class="fb" hidden>Yes. This is a perfectly normal event.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">_Static_assert</code></span><span class="fb" hidden>The compiler cannot know which files there will be.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Can it happen although the program is correct? Then handle it.</p></details></fieldset>
+
+<h2 id="a-log-module">A log module</h2>
+<p>Many programs begin like this: a <code class="whole">printf</code> here, a <code class="whole">printf</code> there. Before the delivery, one deletes them, and at the next mistake, one puts them in again. A log module does this better. The messages stay in the program, and one <em>switches</em> them.</p>
+<p>For this, each message gets a <strong>level</strong>, which says how important it is:</p>
+<table>
+<thead>
+<tr>
+  <th>Level</th>
+  <th>Meaning</th>
+  <th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">error</code> (0)</td>
+  <td>something did not work, and somebody must take care of it</td>
+  <td>&quot;journal not written: no space left&quot;</td>
+</tr>
+<tr>
+  <td><code class="whole">warn</code> (1)</td>
+  <td>strange, but the program can go on</td>
+  <td>&quot;sensor did not answer, trying again&quot;</td>
+</tr>
+<tr>
+  <td><code class="whole">info</code> (2)</td>
+  <td>the important steps in normal operation</td>
+  <td>&quot;started, version 7.0.0&quot;</td>
+</tr>
+<tr>
+  <td><code class="whole">debug</code> (3)</td>
+  <td>details for searching mistakes</td>
+  <td>&quot;raw value 2000, calculated 12.5&quot;</td>
+</tr>
+</tbody>
+</table>
+<p>The smaller the number, the more important the message. The program has a present level, and shows all messages up to this number. In normal operation, it is <code class="whole">info</code>: then <code class="whole">error</code>, <code class="whole">warn</code> and <code class="whole">info</code> appear. If something is wrong, one chooses <code class="whole">debug</code>. A real program reads the level from its command line or from its settings, so that nobody has to build it anew. (You write the function for that in exercise 2.)</p>
+<p>Our module has a small header. You know everything in it from <a href="09-11-clever-macros.html">Clever macros</a> and <a href="10-10-variadic-functions.html">Variadic functions</a>:</p>
+
+<figure class="code"><figcaption><span class="file">log.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> LOG_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> LOG_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> log_level { LOG_ERROR, LOG_WARN, LOG_INFO, LOG_DEBUG, LOG_LEVELS };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* Messages with a larger number than this are not even built into the</span>
+</span><span class="ln" data-n="9"><span class="t-com">   program. This is independent of the level while running. */</span>
+</span><span class="ln" data-n="10"><span class="t-pre">#ifndef</span> LOG_BUILD_LEVEL
+</span><span class="ln" data-n="11"><span class="t-pre">#define</span> LOG_BUILD_LEVEL LOG_DEBUG
+</span><span class="ln" data-n="12"><span class="t-pre">#endif</span>
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-com">/* At the start: LOG_INFO, to stderr. */</span>
+</span><span class="ln" data-n="15"><span class="t-key">void</span> <span class="t-fn">log_set_level</span>(<span class="t-key">enum</span> log_level level);
+</span><span class="ln" data-n="16"><span class="t-key">void</span> <span class="t-fn">log_set_output</span>(FILE *out);
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-com">/* Do not call this one yourself, but the macros below. */</span>
+</span><span class="ln" data-n="19"><span class="t-fn">__attribute__</span>((<span class="t-fn">format</span>(printf, <span class="t-num">4</span>, <span class="t-num">5</span>)))
+</span><span class="ln" data-n="20"><span class="t-key">void</span> <span class="t-fn">log_write</span>(<span class="t-key">enum</span> log_level level, <span class="t-key">const</span> <span class="t-key">char</span> *file, <span class="t-key">int</span> line,
+</span><span class="ln" data-n="21">               <span class="t-key">const</span> <span class="t-key">char</span> *format, ...);
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-pre">#define</span> <span class="t-fn">LOG_AT</span>(level, ...) \
+</span><span class="ln" data-n="24">    <span class="t-key">do</span> { \
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> ((level) &lt;= LOG_BUILD_LEVEL) { \
+</span><span class="ln" data-n="26">            <span class="t-fn">log_write</span>((level), __FILE__, __LINE__, __VA_ARGS__); \
+</span><span class="ln" data-n="27">        } \
+</span><span class="ln" data-n="28">    } <span class="t-key">while</span> (<span class="t-num">0</span>)
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-pre">#define</span> <span class="t-fn">log_error</span>(...) <span class="t-fn">LOG_AT</span>(LOG_ERROR, __VA_ARGS__)
+</span><span class="ln" data-n="31"><span class="t-pre">#define</span> <span class="t-fn">log_warn</span>(...)  <span class="t-fn">LOG_AT</span>(LOG_WARN, __VA_ARGS__)
+</span><span class="ln" data-n="32"><span class="t-pre">#define</span> <span class="t-fn">log_info</span>(...)  <span class="t-fn">LOG_AT</span>(LOG_INFO, __VA_ARGS__)
+</span><span class="ln" data-n="33"><span class="t-pre">#define</span> <span class="t-fn">log_debug</span>(...) <span class="t-fn">LOG_AT</span>(LOG_DEBUG, __VA_ARGS__)
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<ul>
+<li><strong>Why macros?</strong> Because of <code class="whole">__FILE__</code> and <code class="whole">__LINE__</code>. In a function, they would always name the line in <code class="whole">log.c</code>. In a macro, they name the place at which <em>you</em> have written <code class="whole">log_warn</code>.</li>
+<li><strong><code>__attribute__((format(printf, 4, 5)))</code></strong> lets GCC check the format, as with <code class="whole">printf</code>: the format is parameter 4, and the values begin at 5.</li>
+<li><strong><code class="whole">LOG_BUILD_LEVEL</code></strong> is a second switch, at translation time. With <code>-DLOG_BUILD_LEVEL=LOG_INFO</code>, the condition in <code class="whole">log_debug</code> is always false. The compiler then removes the whole message, with its text. But before that, it still checks the line like all others. If you rename a variable and forget it in a <code class="whole">log_debug</code>, you get an error at once.</li>
+</ul>
+<p>And the other file:</p>
+
+<figure class="code"><figcaption><span class="file">log.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;log.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdarg.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">enum</span> log_level current = LOG_INFO;
+</span><span class="ln" data-n="8"><span class="t-key">static</span> FILE *output = NULL;             <span class="t-com">/* NULL: stderr */</span>
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">void</span> <span class="t-fn">log_set_level</span>(<span class="t-key">enum</span> log_level level)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-fn">assert</span>(level &lt; LOG_LEVELS);
+</span><span class="ln" data-n="13">    current = level;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">void</span> <span class="t-fn">log_set_output</span>(FILE *out)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    output = out;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">void</span> <span class="t-fn">log_write</span>(<span class="t-key">enum</span> log_level level, <span class="t-key">const</span> <span class="t-key">char</span> *file, <span class="t-key">int</span> line,
+</span><span class="ln" data-n="22">               <span class="t-key">const</span> <span class="t-key">char</span> *format, ...)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> names[] = {<span class="t-str">&quot;ERROR&quot;</span>, <span class="t-str">&quot;WARN &quot;</span>, <span class="t-str">&quot;INFO &quot;</span>, <span class="t-str">&quot;DEBUG&quot;</span>};
+</span><span class="ln" data-n="25">    <span class="t-key">_Static_assert</span>(<span class="t-key">sizeof</span> names / <span class="t-key">sizeof</span> names[<span class="t-num">0</span>] == LOG_LEVELS,
+</span><span class="ln" data-n="26">                   <span class="t-str">&quot;each level needs a name&quot;</span>);
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">if</span> (level &gt; current) {
+</span><span class="ln" data-n="29">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    FILE *out = output == NULL ? stderr : output;
+</span><span class="ln" data-n="33">    <span class="t-key">const</span> <span class="t-key">char</span> *slash = <span class="t-fn">strrchr</span>(file, <span class="t-str">&#x27;/&#x27;</span>);
+</span><span class="ln" data-n="34">    va_list args;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-fn">fprintf</span>(out, <span class="t-str">&quot;%s %s:%d: &quot;</span>, names[level], slash == NULL ? file : slash + <span class="t-num">1</span>, line);
+</span><span class="ln" data-n="37">    <span class="t-fn">va_start</span>(args, format);
+</span><span class="ln" data-n="38">    <span class="t-fn">vfprintf</span>(out, format, args);
+</span><span class="ln" data-n="39">    <span class="t-fn">va_end</span>(args);
+</span><span class="ln" data-n="40">    <span class="t-fn">fputc</span>(<span class="t-str">&#x27;\n&#x27;</span>, out);
+</span><span class="ln" data-n="41">    <span class="t-fn">fflush</span>(out);
+</span><span class="ln" data-n="42">}
+</span></code></pre></figure>
+<p>The <code class="whole">fflush</code> at the end is important: if the program crashes directly afterwards, the last line must already be out. It is usually the most interesting one.</p>
+<p>Now the station from the beginning. In this program, the sensor is only played, and fails three times:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">station.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;log.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { TRIES = <span class="t-num">3</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* Plays a sensor that is disturbed. */</span>
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">read_sensor</span>(<span class="t-key">int</span> *raw)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    *raw = <span class="t-num">2000</span>;
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">double</span> <span class="t-fn">measure</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> raw = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt;= TRIES; i++) {
+</span><span class="ln" data-n="20">        <span class="t-key">if</span> (<span class="t-fn">read_sensor</span>(&amp;raw)) {
+</span><span class="ln" data-n="21">            <span class="t-key">return</span> raw / <span class="t-num">10.0</span>;
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">        <span class="t-fn">log_warn</span>(<span class="t-str">&quot;sensor did not answer, attempt %d of %d&quot;</span>, i, TRIES);
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-fn">log_error</span>(<span class="t-str">&quot;no answer, using raw value %d&quot;</span>, raw);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> raw / <span class="t-num">10.0</span>;
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-fn">log_set_output</span>(stdout);
+</span><span class="ln" data-n="32">    <span class="t-fn">log_debug</span>(<span class="t-str">&quot;not shown, because the level is LOG_INFO at the start&quot;</span>);
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;sent: %.1f degrees\n&quot;</span>, <span class="t-fn">measure</span>());
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic station.c log.c -o station</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic station.c log.c -o station">Copy</button></div><div class="cmd"><code>./station</code><button type="button" class="copy" data-copy="./station">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>WARN  station.c:23: sensor did not answer, attempt 1 of 3
+WARN  station.c:23: sensor did not answer, attempt 2 of 3
+WARN  station.c:23: sensor did not answer, attempt 3 of 3
+ERROR station.c:25: no answer, using raw value 2000
+sent: 200.0 degrees</samp></pre></figure></div></div></div>
+<p>(The sensor delivers tenths of a degree, so <code class="whole">raw / 10.0</code> are degrees.) The log has led you directly to line 25, and there you see the real mistake: after three failures, the program must not send any number at all, but &quot;no measurement&quot;. To write a line into the log is not enough.</p>
+
+<h3 id="what-belongs-into-a-line">What belongs into a line</h3>
+<p>A log line is read by somebody who does not know your program, at three o'clock in the morning. Compare:</p>
+<table>
+<thead>
+<tr>
+  <th>Bad</th>
+  <th>Good</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">error!</code></td>
+  <td><code>ERROR storage.c:88: thermostat.conf not saved: No space left on device</code></td>
+</tr>
+<tr>
+  <td><code class="whole">value wrong</code></td>
+  <td><code>WARN journal.c:52: line 17: minutes 11, allowed are 0 to 10</code></td>
+</tr>
+<tr>
+  <td><code class="whole">here 3</code></td>
+  <td><code>DEBUG device.c:40: room 19.4, target 20.0: heating on</code></td>
+</tr>
+</tbody>
+</table>
+<p>So write down <strong>what</strong> happened, <strong>with which values</strong>, and what the program does <strong>now</strong>. Three more rules:</p>
+<ul>
+<li><strong>One event, one line.</strong> Then one can search with <code class="whole">grep</code>, count with <code class="whole">wc -l</code>, and compare with <code class="whole">diff</code>.</li>
+<li><strong>Log an error only once</strong>, where it is <em>handled</em>, and not at each level that passes it on. Otherwise, one missing file gives five lines of errors.</li>
+<li><strong>Not too much.</strong> If something happens a thousand times per second, log the first case, and then a count. A log with a million lines is like none.</li>
+</ul>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">The passwords in the diary</span></p><p>A careful website never stores your password. It calculates a long number from it, a <em>hash</em>, and stores only this. When you log in, it calculates again, and compares. From the number, nobody can calculate the password back.</p>
+<p>Twitter did that, too. But on 3 May 2018, the company had to ask all its users, more than 300 million, to change their password. What had happened? Before the hash was calculated, a piece of the program wrote the password into an internal log. Nobody had planned that. So the safe hashes lay in the database, and the readable passwords in an ordinary diary for developers.</p>
+<p>Twitter found the mistake by itself, deleted the lines, and saw no sign that anybody had misused them. But it could not be certain, and hence the request.</p>
+<p>Logs are copied, sent by e-mail, and kept for years. Many people may read them. So <strong>no passwords, no keys, no names of customers, no complete input</strong> belongs into them. If you need to tell two users apart, write a number.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Try your log before you need it</span></p><p>Once, bring about an error on purpose: rename a file, pull out a cable. Then read only the log, and not the source text. Would you know what happened, where, and with which values? If not, improve the message now. At three o'clock in the morning, it will be too late.</p>
+</section>
+
+<h2 id="with-the-time">With the time</h2>
+<p>In a real log, the time is in front of each line. You know from <a href="10-07-time.html">Time</a> how to write it: in UTC, in the order year, month, day. Then the lines can be sorted and compared, also between two computers.</p>
+<p>For testing, a time that changes with each run is a nuisance. So one gives the log a <em>clock</em>, a function that says what time it is, and that can be exchanged. This small program shows the idea by itself. In <code class="whole">log.c</code>, you would do the same: a variable with the present clock, a function <code class="whole">log_set_clock</code>, and the stamp in front of each line in <code class="whole">log_write</code>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">clock-demo.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;time.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">typedef</span> time_t <span class="t-fn">clock_function</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> time_t <span class="t-fn">real_clock</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-fn">time</span>(NULL);
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> clock_function *current_clock = real_clock;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_line</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">char</span> stamp[<span class="t-num">32</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="16">    time_t now = <span class="t-fn">current_clock</span>();
+</span><span class="ln" data-n="17">    <span class="t-key">const</span> <span class="t-key">struct</span> tm *utc = <span class="t-fn">gmtime</span>(&amp;now);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (utc != NULL) {
+</span><span class="ln" data-n="20">        <span class="t-fn">strftime</span>(stamp, <span class="t-key">sizeof</span> stamp, <span class="t-str">&quot;%Y-%m-%dT%H:%M:%SZ&quot;</span>, utc);
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s %s\n&quot;</span>, stamp, text);
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-com">/* For the test: 21 June 2027, noon. */</span>
+</span><span class="ln" data-n="26"><span class="t-key">static</span> time_t <span class="t-fn">test_clock</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">1813579200</span>;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    current_clock = test_clock;
+</span><span class="ln" data-n="34">    <span class="t-fn">print_line</span>(<span class="t-str">&quot;started&quot;</span>);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic clock-demo.c -o clock-demo</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic clock-demo.c -o clock-demo">Copy</button></div><div class="cmd"><code>./clock-demo</code><button type="button" class="copy" data-copy="./clock-demo">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2027-06-21T12:00:00Z started</samp></pre></figure></div></div></div>
+<p>The real program leaves <code class="whole">real_clock</code> in place. The test puts in another one. This trick, a pointer to a function as an exchangeable part, will meet you again in the next chapter.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Asserting without a screen</span></p><p>On a chip, there is no <code class="whole">stderr</code>, and nobody reads a message. So firmware has an <code class="whole">assert</code> of its own. It often needs only a line like this:</p>
+<p><code>#define FW_ASSERT(x) ((x) ? (void)0 : assert_failed(__LINE__))</code></p>
+<p><code class="whole">assert_failed</code> does three things, always in this order. First, it brings the device into a <strong>safe state</strong>: motor off, heating off. Then it saves the line in a memory that survives a restart. (There are ways to find out the calling function as well.) And then it restarts the chip. After the start, the program finds the note, and reports it.</p>
+<p>For logs, there is a problem with room and time. Texts such as &quot;sensor did not answer&quot; fill the flash, and sending them takes milliseconds. Modern firmware sends only a <em>number</em> for each message, together with the raw values. The texts stay in a table on your PC, which puts both together again.</p>
+<p>And should the assertions stay in the delivered device? In firmware, most people say yes. A device that restarts in a controlled way is better than one that goes on with wrong data.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Work inside of an assertion</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">work-inside.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> used = <span class="t-num">0</span>;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">reserve</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    used++;
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> used;
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-fn">assert</span>(<span class="t-fn">reserve</span>() == <span class="t-num">1</span>);
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d in use\n&quot;</span>, used);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -DNDEBUG work-inside.c -o work-inside</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -DNDEBUG work-inside.c -o work-inside">Copy</button></div><div class="cmd"><code>./work-inside</code><button type="button" class="copy" data-copy="./work-inside">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0 in use</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> in the debug build, <code class="whole">1 in use</code>. In the release build, 0. (Here, the program was translated with <code class="whole">-DNDEBUG</code>, as in a release.)</p>
+<p><strong>Why:</strong> <code class="whole">NDEBUG</code> removes the <em>whole</em> <code class="whole">assert</code>, with the call in it.</p>
+<p><strong>Fixed:</strong> <code>int number = reserve(); assert(number == 1);</code>, and <code class="whole">(void)number;</code> against the warning in the release build.</p>
+<p><strong>How to avoid it:</strong> an assertion may only <em>look</em>. If you deleted it, the program must do exactly the same.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">A log that changes the program</span></p><figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-fn">log_debug</span>(<span class="t-str">&quot;next: %d&quot;</span>, <span class="t-fn">next_number</span>());
+</span></code></pre></figure>
+<p><strong>What you see:</strong> during development, everything works. In the version for the users, which is built with <code>-DLOG_BUILD_LEVEL=LOG_INFO</code>, one number too few is used up, and all following ones are different.</p>
+<p><strong>Why:</strong> <code class="whole">next_number()</code> stands in the message. If the compiler removes the message, it also removes this call.</p>
+<p><strong>Fixed:</strong> <code>int n = next_number(); log_debug(&quot;next: %d&quot;, n);</code></p>
+<p><strong>How to avoid it:</strong> the same rule as for <code class="whole">assert</code>: only look.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code class="whole">log_info(text)</code></strong> with a text from outside. It is a format! Always <code class="whole">log_info(&quot;%s&quot;, text)</code>. GCC warns with <code class="whole">-Wformat=2</code>.</li>
+<li><strong>An assertion for something that is only unlikely.</strong> <code class="whole">malloc</code> can hand back <code class="whole">NULL</code>. This is a case for <code class="whole">if</code>.</li>
+<li><strong>Logging to <code class="whole">stdout</code>.</strong> There, it gets mixed up with the results. <code class="whole">stderr</code> is right, or a file.</li>
+<li><strong>Levels that nobody can tell apart.</strong> If everything is an <code class="whole">error</code>, nobody looks any more.</li>
+<li><strong>A log file that grows for ever.</strong> At some point, the disk is full, and then the program fails because of its own diary. Begin a new file each day, and delete old ones. On Linux, <code class="whole">logrotate</code> does this.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Should I leave assertions switched on for the users?</strong> Many good programs do. They cost hardly any time, and a program that stops with a clear message is better than one that saves wrong data. The mistake box above only says that your program must work <em>without</em> them, too. A usual compromise: the cheap ones stay, and the expensive ones (&quot;the whole list is sorted&quot;) exist only in the debug build.</p>
+<p><strong>Debugger, log or assertion?</strong> An assertion finds a mistake that you have thought of. A log explains what happened when you were not there. The debugger answers questions that only come up while you are searching.</p>
+<p><strong>Are there ready-made log libraries for C?</strong> Yes, many. On Linux, there is also <code class="whole">syslog</code>, which hands the messages to the system. But a module of 40 lines like ours is enough for a long time, and you understand every line of it.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="assertions-that-say-more">Assertions that say more</h2><span class="tag">Deeper</span></summary><p><code>assert(count &lt;= capacity)</code> tells you <em>that</em> it failed, but not with which values. You can write a macro of your own that prints both:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">check-values.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> <span class="t-fn">ASSERT_LE</span>(a, b) \
+</span><span class="ln" data-n="5">    <span class="t-key">do</span> { \
+</span><span class="ln" data-n="6">        <span class="t-key">long</span> <span class="t-key">long</span> left_ = (a); \
+</span><span class="ln" data-n="7">        <span class="t-key">long</span> <span class="t-key">long</span> right_ = (b); \
+</span><span class="ln" data-n="8">        <span class="t-key">if</span> (left_ &gt; right_) { \
+</span><span class="ln" data-n="9">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;%s:%d: %s &lt;= %s failed: %lld &gt; %lld\n&quot;</span>, \
+</span><span class="ln" data-n="10">                    __FILE__, __LINE__, #a, #b, left_, right_); \
+</span><span class="ln" data-n="11">            <span class="t-fn">abort</span>(); \
+</span><span class="ln" data-n="12">        } \
+</span><span class="ln" data-n="13">    } <span class="t-key">while</span> (<span class="t-num">0</span>)
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> count = <span class="t-num">9</span>;
+</span><span class="ln" data-n="18">    <span class="t-key">int</span> capacity = <span class="t-num">8</span>;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-fn">ASSERT_LE</span>(count, capacity);
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;fine\n&quot;</span>);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic check-values.c -o check-values</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic check-values.c -o check-values">Copy</button></div><div class="cmd"><code>./check-values</code><button type="button" class="copy" data-copy="./check-values">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status SIGABRT)</span></figcaption><pre tabindex="0"><samp>check-values.c:20: count &lt;= capacity failed: 9 &gt; 8</samp></pre></figure></div></div></div>
+<p><code class="whole">#a</code> turns the argument into text, as you know from <a href="09-11-clever-macros.html">Clever macros</a>. <code class="whole">a</code> and <code class="whole">b</code> are used exactly once, so also <code class="whole">ASSERT_LE(next(), 5)</code> would be all right. You will meet such macros again in the test frameworks.</p>
+<p><strong>Assumptions for the compiler.</strong> In C23, there is <code class="whole">unreachable()</code> from <code class="whole">stddef.h</code>. It says: &quot;I promise that this place is never reached.&quot; The compiler may then leave out everything that would be needed for this case, and the program becomes a little faster. If the place <em>is</em> reached after all, the behaviour is undefined. So it is the opposite of an <code class="whole">assert</code>: that one checks, and this one promises.</p>
+<p><strong>Switching levels while running.</strong> A program that runs for months cannot simply be restarted with another level. Many read it from a file again every minute. An environment variable, such as <code class="whole">STATION_LOG=debug</code>, is good enough for most.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li><code class="whole">assert</code> is a macro in <code class="whole">assert.h</code>. If <code class="whole">NDEBUG</code> is defined at the moment when this header is included, <code class="whole">assert(x)</code> becomes <code class="whole">((void)0)</code>. The header may be included several times, and each time, the present state counts.</li>
+<li>The message of a failed <code class="whole">assert</code> contains, since C99, the condition, the file, the line and the function. Its exact form is implementation-defined. Then <code class="whole">abort</code> is called.</li>
+<li><code class="whole">_Static_assert</code> is a declaration. It may stand wherever a declaration may stand, also in a structure. In C23, it is called <code class="whole">static_assert</code>, and the text may be left out. In C11 and C17, <code class="whole">assert.h</code> defines the macro <code class="whole">static_assert</code>.</li>
+<li>The condition of <code class="whole">_Static_assert</code> must be an integer constant expression. <code class="whole">const</code> variables are not allowed there in C17.</li>
+<li>Names that begin with <code class="whole">LOG_</code> are used by <code class="whole">syslog.h</code> with other meanings (<code class="whole">LOG_INFO</code>, <code class="whole">LOG_DEBUG</code>). Do not include both.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/12-04/</code>, and check them from there with
+<code>python3 ../../tools/try.py 12-04 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>Which of these messages appear?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> level { ERROR, WARN, INFO, DEBUG };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">enum</span> level current = WARN;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">message</span>(<span class="t-key">enum</span> level level, <span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (level &lt;= current) {
+</span><span class="ln" data-n="10">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %s\n&quot;</span>, level, text);
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-fn">message</span>(INFO, <span class="t-str">&quot;started&quot;</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">message</span>(WARN, <span class="t-str">&quot;disk is nearly full&quot;</span>);
+</span><span class="ln" data-n="18">    current = INFO;
+</span><span class="ln" data-n="19">    <span class="t-fn">message</span>(DEBUG, <span class="t-str">&quot;17 files left&quot;</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">message</span>(INFO, <span class="t-str">&quot;cleaning up&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">message</span>(ERROR, <span class="t-str">&quot;cannot delete old.log&quot;</span>);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 disk is nearly full
+2 cleaning up
+0 cannot delete old.log</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>. Print the name of the level in place of the number, and check with <code class="whole">_Static_assert</code> that each level has a name. Also count what was <em>not</em> shown. The output should be:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">WARN disk is nearly full
+</span><span class="ln" data-n="2">INFO cleaning up
+</span><span class="ln" data-n="3">ERROR cannot delete old.log
+</span><span class="ln" data-n="4">2 messages not shown
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>Add a last value to the <code class="whole">enum</code>, whose number is the number of levels.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> level { ERROR, WARN, INFO, DEBUG, LEVELS };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">enum</span> level current = WARN;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> hidden = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">message</span>(<span class="t-key">enum</span> level level, <span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> names[] = {<span class="t-str">&quot;ERROR&quot;</span>, <span class="t-str">&quot;WARN&quot;</span>, <span class="t-str">&quot;INFO&quot;</span>, <span class="t-str">&quot;DEBUG&quot;</span>};
+</span><span class="ln" data-n="11">    <span class="t-key">_Static_assert</span>(<span class="t-key">sizeof</span> names / <span class="t-key">sizeof</span> names[<span class="t-num">0</span>] == LEVELS,
+</span><span class="ln" data-n="12">                   <span class="t-str">&quot;each level needs a name&quot;</span>);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (level &lt;= current) {
+</span><span class="ln" data-n="15">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s %s\n&quot;</span>, names[level], text);
+</span><span class="ln" data-n="16">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="17">        hidden++;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-fn">message</span>(INFO, <span class="t-str">&quot;started&quot;</span>);
+</span><span class="ln" data-n="24">    <span class="t-fn">message</span>(WARN, <span class="t-str">&quot;disk is nearly full&quot;</span>);
+</span><span class="ln" data-n="25">    current = INFO;
+</span><span class="ln" data-n="26">    <span class="t-fn">message</span>(DEBUG, <span class="t-str">&quot;17 files left&quot;</span>);
+</span><span class="ln" data-n="27">    <span class="t-fn">message</span>(INFO, <span class="t-str">&quot;cleaning up&quot;</span>);
+</span><span class="ln" data-n="28">    <span class="t-fn">message</span>(ERROR, <span class="t-str">&quot;cannot delete old.log&quot;</span>);
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d messages not shown\n&quot;</span>, hidden);
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>WARN disk is nearly full
+INFO cleaning up
+ERROR cannot delete old.log
+2 messages not shown</samp></pre></figure></div></div></div>
+<p>A level is a border: everything up to it appears.</p>
+</details><p>Save your program as <code>my-work/12-04/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-04 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-04 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-04#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the choice of the level</span></h3><p>The level should be chosen from outside, with a text. Complete <code class="whole">level_from_text</code>. It accepts the names <code class="whole">error</code>, <code class="whole">warn</code>, <code class="whole">info</code> and <code class="whole">debug</code>, and also the numbers <code class="whole">0</code> to <code class="whole">3</code>. For everything else, it hands back <code class="whole">false</code>, and leaves <code class="whole">*level</code> as it was. Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> level { LEVEL_ERROR, LEVEL_WARN, LEVEL_INFO, LEVEL_DEBUG, LEVELS };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> names[] = {<span class="t-str">&quot;error&quot;</span>, <span class="t-str">&quot;warn&quot;</span>, <span class="t-str">&quot;info&quot;</span>, <span class="t-str">&quot;debug&quot;</span>};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">_Static_assert</span>(<span class="t-key">sizeof</span> names / <span class="t-key">sizeof</span> names[<span class="t-num">0</span>] == LEVELS, <span class="t-str">&quot;a name is missing&quot;</span>);
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">level_from_text</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">enum</span> level *level)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">const</span> <span class="t-key">char</span> *texts[] = {<span class="t-str">&quot;debug&quot;</span>, <span class="t-str">&quot;1&quot;</span>, <span class="t-str">&quot;loud&quot;</span>, <span class="t-str">&quot;&quot;</span>, <span class="t-str">&quot;10&quot;</span>, <span class="t-str">&quot;error&quot;</span>};
+</span><span class="ln" data-n="20">    <span class="t-key">enum</span> level level = LEVEL_INFO;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">6</span>; i++) {
+</span><span class="ln" data-n="23">        <span class="t-key">bool</span> ok = <span class="t-fn">level_from_text</span>(texts[i], &amp;level);
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">        <span class="t-fn">printf</span>(<span class="t-str">&quot;[%s] %s, level %s\n&quot;</span>, texts[i], ok ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;unknown&quot;</span>, names[level]);
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>It should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">[debug] ok, level debug
+</span><span class="ln" data-n="2">[1] ok, level warn
+</span><span class="ln" data-n="3">[loud] unknown, level warn
+</span><span class="ln" data-n="4">[] unknown, level warn
+</span><span class="ln" data-n="5">[10] unknown, level warn
+</span><span class="ln" data-n="6">[error] ok, level error
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>A loop over all levels, with two questions for each one.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The digit for level <code class="whole">i</code> is <code class="whole">'0' + i</code>. The text must have exactly this one character.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> level { LEVEL_ERROR, LEVEL_WARN, LEVEL_INFO, LEVEL_DEBUG, LEVELS };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> names[] = {<span class="t-str">&quot;error&quot;</span>, <span class="t-str">&quot;warn&quot;</span>, <span class="t-str">&quot;info&quot;</span>, <span class="t-str">&quot;debug&quot;</span>};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">_Static_assert</span>(<span class="t-key">sizeof</span> names / <span class="t-key">sizeof</span> names[<span class="t-num">0</span>] == LEVELS, <span class="t-str">&quot;a name is missing&quot;</span>);
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">level_from_text</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">enum</span> level *level)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; LEVELS; i++) {
+</span><span class="ln" data-n="14">        <span class="t-key">bool</span> is_digit = text[<span class="t-num">0</span>] == <span class="t-str">&#x27;0&#x27;</span> + i &amp;&amp; text[<span class="t-num">1</span>] == <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">        <span class="t-key">if</span> (is_digit || <span class="t-fn">strcmp</span>(text, names[i]) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="17">            *level = (<span class="t-key">enum</span> level)i;
+</span><span class="ln" data-n="18">            <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="19">        }
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">const</span> <span class="t-key">char</span> *texts[] = {<span class="t-str">&quot;debug&quot;</span>, <span class="t-str">&quot;1&quot;</span>, <span class="t-str">&quot;loud&quot;</span>, <span class="t-str">&quot;&quot;</span>, <span class="t-str">&quot;10&quot;</span>, <span class="t-str">&quot;error&quot;</span>};
+</span><span class="ln" data-n="27">    <span class="t-key">enum</span> level level = LEVEL_INFO;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">6</span>; i++) {
+</span><span class="ln" data-n="30">        <span class="t-key">bool</span> ok = <span class="t-fn">level_from_text</span>(texts[i], &amp;level);
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">        <span class="t-fn">printf</span>(<span class="t-str">&quot;[%s] %s, level %s\n&quot;</span>, texts[i], ok ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;unknown&quot;</span>, names[level]);
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>[debug] ok, level debug
+[1] ok, level warn
+[loud] unknown, level warn
+[] unknown, level warn
+[10] unknown, level warn
+[error] ok, level error</samp></pre></figure></div></div></div>
+<p><code class="whole">text[1]</code> is only looked at if <code class="whole">text[0]</code> was a digit, and so not the end mark.</p>
+</details><p>Save your program as <code>my-work/12-04/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-04 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-04 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-04#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The wrong kind of check</span></h3><p>This program adds up the numbers that it gets as arguments. Its author has used <code class="whole">assert</code> for everything. The script translates it with <code class="whole">-DNDEBUG</code>. Decide for each check what kind it is, and repair the program:</p>
+<ul>
+<li>A wrong argument is a mistake of the <em>user</em>: print <code class="whole">not a number: X</code> on <code class="whole">stderr</code>, and hand back 2.</li>
+<li>Only numbers from -1000000 to 1000000 are allowed. All others count as <code class="whole">not a number</code>, too, with 2.</li>
+<li>An overflow of the <em>sum</em> is also possible in a correct program. If it would no longer fit into an <code class="whole">int</code>, in either direction, print <code class="whole">too large</code> on <code class="whole">stderr</code>, and hand back 1.</li>
+<li>Something in the program can already be checked by the compiler.</li>
+</ul>
+<p>Save it as <code class="whole">ex3.c</code>. For <code class="whole">5 7 -2</code>, it prints <code class="whole">sum 10 of 3 numbers</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> MAX_NUMBERS <span class="t-num">8</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> numbers[MAX_NUMBERS];
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> count = argc - <span class="t-num">1</span>;
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-fn">assert</span>(count &lt;= MAX_NUMBERS);
+</span><span class="ln" data-n="16">    <span class="t-fn">assert</span>(<span class="t-key">sizeof</span>(<span class="t-key">int</span>) &gt;= <span class="t-num">4</span>);
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="18">        <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">        <span class="t-fn">assert</span>((numbers[i] = (<span class="t-key">int</span>)<span class="t-fn">strtol</span>(argv[i + <span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>)) != INT_MAX);
+</span><span class="ln" data-n="21">        <span class="t-fn">assert</span>(*end == <span class="t-str">&#x27;\0&#x27;</span>);
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="24">        <span class="t-fn">assert</span>(sum + numbers[i] &lt; INT_MAX);
+</span><span class="ln" data-n="25">        sum += numbers[i];
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;sum %d of %d numbers\n&quot;</span>, sum, count);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -DNDEBUG ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -DNDEBUG ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter 5 x 7</code><button type="button" class="copy" data-copy="./ex3-starter 5 x 7">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Do you need the array at all? Without it, there is no limit for the number of arguments either.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Each number is at most a million. With an <code class="whole">int</code> of 32 bits, more than 2000 of them fit. How do you check <em>before</em> adding whether it fits?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> LARGEST <span class="t-num">1000000</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">_Static_assert</span>(INT_MAX / <span class="t-num">2</span> &gt; LARGEST, <span class="t-str">&quot;int is too small for this program&quot;</span>);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> *result)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="13">    <span class="t-key">long</span> number = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (end == text || *end != <span class="t-str">&#x27;\0&#x27;</span> || number &lt; -LARGEST || number &gt; LARGEST) {
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    *result = (<span class="t-key">int</span>)number;
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">add</span>(<span class="t-key">int</span> *sum, <span class="t-key">int</span> number)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> ((number &gt; <span class="t-num">0</span> &amp;&amp; *sum &gt; INT_MAX - number)
+</span><span class="ln" data-n="25">        || (number &lt; <span class="t-num">0</span> &amp;&amp; *sum &lt; INT_MIN - number)) {
+</span><span class="ln" data-n="26">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    *sum += number;
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-key">int</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="37">        <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">        <span class="t-key">if</span> (!<span class="t-fn">parse</span>(argv[i], &amp;number)) {
+</span><span class="ln" data-n="40">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;not a number: %s\n&quot;</span>, argv[i]);
+</span><span class="ln" data-n="41">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="42">        }
+</span><span class="ln" data-n="43">        <span class="t-key">if</span> (!<span class="t-fn">add</span>(&amp;sum, number)) {
+</span><span class="ln" data-n="44">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;too large\n&quot;</span>);
+</span><span class="ln" data-n="45">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="46">        }
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48">    <span class="t-fn">printf</span>(<span class="t-str">&quot;sum %d of %d numbers\n&quot;</span>, sum, argc - <span class="t-num">1</span>);
+</span><span class="ln" data-n="49">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="50">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -DNDEBUG -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -DNDEBUG -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3 5 7 -2</code><button type="button" class="copy" data-copy="./ex3 5 7 -2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex3 5 7 -2)</span></figcaption><pre tabindex="0"><samp>sum 10 of 3 numbers</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex3 5 x 7; exit status 2)</span></figcaption><pre tabindex="0"><samp>not a number: x</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex3 2000000; exit status 2)</span></figcaption><pre tabindex="0"><samp>not a number: 2000000</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>sum 0 of 0 numbers</samp></pre></figure></div></div></div>
+<p>In the old program, the numbers were <em>read</em> inside of an <code class="whole">assert</code>. In the release build, they were all 0. The last of the three kinds, &quot;the <code class="whole">int</code> is large enough&quot;, is now checked by the compiler. There is no real <code class="whole">assert</code> left in this program: everything that can go wrong comes from outside.</p>
+</details><p>Save your program as <code>my-work/12-04/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-04 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-04 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-04#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a program <code class="whole">ex4.c</code> that looks through a log. It reads the log from the standard input, so one calls it with <code class="whole">./ex4 WARN &lt; station.log</code>. A line has the form <code class="whole">LEVEL PLACE: text</code>, for example <code>WARN station.c:22: sensor did not answer</code>. The program gets a level as its argument, <code class="whole">ERROR</code>, <code class="whole">WARN</code>, <code class="whole">INFO</code> or <code class="whole">DEBUG</code>. It prints all lines that are at least as important, and then a summary. For <code class="whole">./ex4 WARN</code> and the input</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">INFO main.c:10: started
+</span><span class="ln" data-n="2">WARN station.c:22: sensor did not answer
+</span><span class="ln" data-n="3">DEBUG station.c:25: raw 2000
+</span><span class="ln" data-n="4">ERROR station.c:28: no answer
+</span><span class="ln" data-n="5">hello
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">WARN station.c:22: sensor did not answer
+</span><span class="ln" data-n="2">ERROR station.c:28: no answer
+</span><span class="ln" data-n="3">1 ERROR, 1 WARN, 1 INFO, 1 DEBUG, 1 other
+</span></code></pre></figure>
+<ul>
+<li>The summary counts <em>all</em> lines, also those that were not printed. Lines without a known level count as <code class="whole">other</code>, and are never printed.</li>
+<li>With a missing or unknown level, print <code class="whole">Usage: ex4 LEVEL</code> on <code class="whole">stderr</code>, and hand back 2.</li>
+<li>If there was at least one <code class="whole">ERROR</code>, hand back 1, and otherwise 0.</li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p>A function <code class="whole">find_level(word)</code> hands back the index in a table of names, or -1. You can use it for the argument and for the lines.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code>sscanf(line, &quot;%9s&quot;, word)</code> reads the first word of a line.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> level { LEVEL_ERROR, LEVEL_WARN, LEVEL_INFO, LEVEL_DEBUG, LEVELS };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> names[] = {<span class="t-str">&quot;ERROR&quot;</span>, <span class="t-str">&quot;WARN&quot;</span>, <span class="t-str">&quot;INFO&quot;</span>, <span class="t-str">&quot;DEBUG&quot;</span>};
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">_Static_assert</span>(<span class="t-key">sizeof</span> names / <span class="t-key">sizeof</span> names[<span class="t-num">0</span>] == LEVELS, <span class="t-str">&quot;a name is missing&quot;</span>);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* -1 if there is no such level. */</span>
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">find_level</span>(<span class="t-key">const</span> <span class="t-key">char</span> *word)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; LEVELS; i++) {
+</span><span class="ln" data-n="14">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(word, names[i]) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="15">            <span class="t-key">return</span> i;
+</span><span class="ln" data-n="16">        }
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">int</span> limit = argc == <span class="t-num">2</span> ? <span class="t-fn">find_level</span>(argv[<span class="t-num">1</span>]) : -<span class="t-num">1</span>;
+</span><span class="ln" data-n="24">    <span class="t-key">int</span> counts[LEVELS] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="25">    <span class="t-key">int</span> other = <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">    <span class="t-key">char</span> line[<span class="t-num">500</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">if</span> (limit &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="29">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 LEVEL\n&quot;</span>);
+</span><span class="ln" data-n="30">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="33">        <span class="t-key">char</span> word[<span class="t-num">10</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="34">        <span class="t-key">int</span> level = <span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%9s&quot;</span>, word) == <span class="t-num">1</span> ? <span class="t-fn">find_level</span>(word) : -<span class="t-num">1</span>;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">        <span class="t-key">if</span> (level &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="37">            other++;
+</span><span class="ln" data-n="38">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="39">        }
+</span><span class="ln" data-n="40">        counts[level]++;
+</span><span class="ln" data-n="41">        <span class="t-key">if</span> (level &lt;= limit) {
+</span><span class="ln" data-n="42">            <span class="t-fn">fputs</span>(line, stdout);
+</span><span class="ln" data-n="43">        }
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; LEVELS; i++) {
+</span><span class="ln" data-n="46">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %s, &quot;</span>, counts[i], names[i]);
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d other\n&quot;</span>, other);
+</span><span class="ln" data-n="49">    <span class="t-key">return</span> counts[LEVEL_ERROR] &gt; <span class="t-num">0</span> ? <span class="t-num">1</span> : <span class="t-num">0</span>;
+</span><span class="ln" data-n="50">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 WARN</code><button type="button" class="copy" data-copy="./ex4 WARN">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 WARN; exit status 1)</span></figcaption><pre tabindex="0"><samp>INFO main.c:10: started
+WARN station.c:22: sensor did not answer
+WARN station.c:22: sensor did not answer
+DEBUG station.c:25: raw 2000
+ERROR station.c:28: no answer
+ERROR station.c:28: no answer
+hello
+1 ERROR, 1 WARN, 1 INFO, 1 DEBUG, 1 other</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 DEBUG)</span></figcaption><pre tabindex="0"><samp>INFO a.c:1: x
+INFO a.c:1: x
+0 ERROR, 0 WARN, 1 INFO, 0 DEBUG, 0 other</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 LOUD; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 LEVEL</samp></pre></figure></div></div></div>
+<p>This works because our log keeps to a simple rule: one event, one line, and the level at the beginning.</p>
+</details><p>Save your program as <code>my-work/12-04/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-04 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-04 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-04#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The flight recorder</span></h3><p>Writing all <code class="whole">debug</code> messages into a file is too much. Without them, one does not know what happened before an error. The solution is a ring: the program keeps the last messages only in <em>memory</em>. When an error occurs, it prints them.</p>
+<p>Write <code class="whole">ex5.c</code>. It reads messages from the standard input, one in each line. A line that begins with <code class="whole">ERROR</code> is an error. All others are only remembered. The ring has room for 4 messages, each with at most 59 characters. The rest of a longer line is cut off. At each error, the program prints the remembered messages, the oldest first, each with two spaces in front, and then the error itself. After that, the ring is empty. At the end of the input, it prints how many errors there were, and how many messages are still in the ring. For</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">read 1
+</span><span class="ln" data-n="2">read 2
+</span><span class="ln" data-n="3">read 3
+</span><span class="ln" data-n="4">read 4
+</span><span class="ln" data-n="5">read 5
+</span><span class="ln" data-n="6">ERROR sensor lost
+</span><span class="ln" data-n="7">read 6
+</span><span class="ln" data-n="8">ERROR again
+</span><span class="ln" data-n="9">read 7
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">  (1 older ones are lost)
+</span><span class="ln" data-n="2">  read 2
+</span><span class="ln" data-n="3">  read 3
+</span><span class="ln" data-n="4">  read 4
+</span><span class="ln" data-n="5">  read 5
+</span><span class="ln" data-n="6">ERROR sensor lost
+</span><span class="ln" data-n="7">  read 6
+</span><span class="ln" data-n="8">ERROR again
+</span><span class="ln" data-n="9">2 errors, 1 messages waiting
+</span></code></pre></figure>
+<p>The line <code>  (N older ones are lost)</code> appears only if messages were overwritten since the last error.</p>
+
+<details class="hint"><summary>Hint</summary><p>You have built such a ring several times, for example <code class="whole">history</code> in the thermostat: a counter of all stored ones, and <code class="whole">%</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Lost are: all stored since the last error, minus the room of the ring, if that is more than 0.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { ROOM = <span class="t-num">4</span>, LENGTH = <span class="t-num">60</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> recorder {
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> messages[ROOM][LENGTH];
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> stored;                 <span class="t-com">/* all since the last error */</span>
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">remember</span>(<span class="t-key">struct</span> recorder *r, <span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-fn">snprintf</span>(r-&gt;messages[r-&gt;stored % ROOM], LENGTH, <span class="t-str">&quot;%.59s&quot;</span>, text);
+</span><span class="ln" data-n="14">    r-&gt;stored++;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">play_back</span>(<span class="t-key">struct</span> recorder *r)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">int</span> kept = r-&gt;stored &lt; ROOM ? r-&gt;stored : ROOM;
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> lost = r-&gt;stored - kept;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (lost &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;  (%d older ones are lost)\n&quot;</span>, lost);
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">for</span> (<span class="t-key">int</span> i = lost; i &lt; r-&gt;stored; i++) {
+</span><span class="ln" data-n="26">        <span class="t-fn">printf</span>(<span class="t-str">&quot;  %s\n&quot;</span>, r-&gt;messages[i % ROOM]);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    r-&gt;stored = <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">static</span> <span class="t-key">struct</span> recorder recorder;
+</span><span class="ln" data-n="34">    <span class="t-key">char</span> line[<span class="t-num">1000</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="35">    <span class="t-key">int</span> errors = <span class="t-num">0</span>;
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="38">        line[<span class="t-fn">strcspn</span>(line, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="39">        <span class="t-key">if</span> (<span class="t-fn">strncmp</span>(line, <span class="t-str">&quot;ERROR&quot;</span>, <span class="t-num">5</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="40">            <span class="t-fn">play_back</span>(&amp;recorder);
+</span><span class="ln" data-n="41">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, line);
+</span><span class="ln" data-n="42">            errors++;
+</span><span class="ln" data-n="43">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="44">            <span class="t-fn">remember</span>(&amp;recorder, line);
+</span><span class="ln" data-n="45">        }
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d errors, %d messages waiting\n&quot;</span>, errors,
+</span><span class="ln" data-n="48">           recorder.stored &lt; ROOM ? recorder.stored : ROOM);
+</span><span class="ln" data-n="49">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="50">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>read 1
+read 2
+read 3
+read 4
+read 5
+ERROR sensor lost
+  (1 older ones are lost)
+  read 2
+  read 3
+  read 4
+  read 5
+ERROR sensor lost
+read 6
+ERROR again
+  read 6
+ERROR again
+read 7
+2 errors, 1 messages waiting</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>ERROR at once
+ERROR at once
+1 errors, 0 messages waiting</samp></pre></figure></div></div></div>
+<p>This is a very useful pattern for devices with little memory. In normal operation, it costs nothing but a few hundred bytes. And when it matters, the details are there.</p>
+</details><p>Save your program as <code>my-work/12-04/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-04 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-04 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-04#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">malloc</code> hands back <code class="whole">NULL</code>. Which check is right?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">assert(p != NULL)</code></span><span class="fb" hidden>Memory can also run out in a correct program. And in the release build, the check would be missing.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span><code class="whole">if (p == NULL)</code>, with a way out</span><span class="fb" hidden>Yes. This is an event in the world, and not a mistake of the programmer.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code>_Static_assert(p != NULL, &quot;...&quot;)</code></span><span class="fb" hidden>The compiler does not know what <code class="whole">malloc</code> will hand back.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Can it happen although the program is correct?</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is <code class="whole">_Static_assert</code> good for?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>For things that are already fixed when translating, such as sizes and tables</span><span class="fb" hidden>Yes. A mistake there never gets into the program.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>For an <code class="whole">assert</code> that stays in the release build</span><span class="fb" hidden>It is not in the running program at all.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>For checking arguments of functions</span><span class="fb" hidden>They are only known when the program is running.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The earlier a mistake is found, the cheaper it is.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why are <code class="whole">log_warn</code> and its relatives macros, and not functions?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Macros are faster</span><span class="fb" hidden>This is not the reason.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Functions cannot have a variable number of arguments</span><span class="fb" hidden>They can: <code class="whole">log_write</code> is one.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>So that <code class="whole">__FILE__</code> and <code class="whole">__LINE__</code> name the place of the call</span><span class="fb" hidden>Yes. In a function, it would always be the same line of <code class="whole">log.c</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The preprocessor puts both in where the macro is used.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Your log contains each error five times, with five different places. What is wrong?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The level is too high</span><span class="fb" hidden>Each of the five is an error.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>Each function logs it, and then passes it on</span><span class="fb" hidden>Yes. Log it once, where it is handled.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The program runs five times</span><span class="fb" hidden>Then the places would be the same.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Whoever hands back an error need not log it.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which of these lines may stand in a log?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span><code>login of ada with password sun7flower</code></span><span class="fb" hidden>Never. Logs are read by many people, and kept for a long time.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span><code>login of user 1042 refused: wrong password</code></span><span class="fb" hidden>Yes. It says what happened, and gives away no secret.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span><code>card 4970 1234 5678 9012 charged</code></span><span class="fb" hidden>This would be a treasure for every thief.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Write into a log only what you would also write on a postcard.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li><code class="whole">_Static_assert</code> if the compiler can know it. <code class="whole">assert</code> if only a mistake in the program can cause it. <code class="whole">if</code> for everything that the world can do.</li>
+<li>Assertions only look. The program must do the same without them.</li>
+<li>Each log message has a level, a place, and the values. One event, one line.</li>
+<li>Macros put in the place, and the build level removes what nobody needs.</li>
+<li>Log an error once, where it is handled.</li>
+<li>No secrets in the log, and no text from outside as a format.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>table and <code class="whole">enum</code> fit together</td>
+  <td><code>_Static_assert(sizeof t / sizeof t[0] == COUNT, &quot;...&quot;)</code></td>
+</tr>
+<tr>
+  <td>condition with a text</td>
+  <td><code>assert(n &gt; 0 &amp;&amp; &quot;n comes from the menu&quot;)</code></td>
+</tr>
+<tr>
+  <td>unreachable place</td>
+  <td><code class="whole">assert(!&quot;unknown mode&quot;)</code></td>
+</tr>
+<tr>
+  <td>message with values</td>
+  <td><code>log_warn(&quot;attempt %d of %d&quot;, i, TRIES)</code></td>
+</tr>
+<tr>
+  <td>text from outside</td>
+  <td><code class="whole">log_info(&quot;%s&quot;, text)</code></td>
+</tr>
+<tr>
+  <td>remove details from the program</td>
+  <td><code>-DLOG_BUILD_LEVEL=LOG_INFO</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Assertions wait until somebody calls the function with the wrong value. That can take months. It is better not to wait, but to let a program call each function, with all the values that one can think of, after every change. This is what tests are for.</p>
+
+<label class="tick read"><input type="checkbox" data-read="12-04-assertions-and-logging"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="12-03-after-the-crash.html"><small>Previous</small>After the crash</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
