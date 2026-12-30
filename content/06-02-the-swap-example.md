@@ -134,7 +134,7 @@ A variable is a locker with a number on the door: its address. A pointer is a sl
 
 The first attempt gave `swap` a photocopy of what was *inside* each locker. Changing a photocopy does nothing to the locker. The second attempt gives `swap` the locker *numbers*, so it can walk to the lockers and change what is in them.
 
-**Where this breaks down:** a slip of paper is not in a locker. A pointer is: it is a variable too, with an address of its own.
+**Where this breaks down:** you carry the slip of paper in your hand. A pointer lies in a locker itself, because it is a variable too, with an address of its own.
 :::
 
 ## Watch the pointers work [Core]
@@ -222,7 +222,7 @@ Arrays need no `&`. When you pass an array, C already passes the address of its 
 
 ## Return several results [Core]
 
-`return` gives back one value. Sometimes you need more. Dividing 17 by 5, for example, gives a quotient of 3 and a remainder of 2.
+`return` gives back one value. Sometimes you need more. Dividing 17 by 5, for example, gives 3, and a remainder of 2. (The result of a division is called the *quotient*.)
 
 Pointers solve this as well. The caller makes the variables and passes their addresses, and the function fills them in. A parameter used like this is called an **out parameter**, because the result comes *out* of the function through it.
 
@@ -296,14 +296,14 @@ int main(void)
 7
 ```
 
-In `main`, `n` is an `int`, so the call needs `&n`. In `add_two`, `q` already is the address of `n`, so the call is `add_one(q)`. Writing `&q` there would pass the address of the pointer itself.
+In `main`, `n` is an `int`, so the call needs `&n`. In `add_two`, `q` already is the address of `n`, so the call is `add_one(q)`. Writing `&q` there would pass the address of the pointer itself, and not that of `n`. GCC reports it, because the type does not fit.
 
 ### The pattern in real code
 
-You will see out parameters everywhere in C. `scanf` works the same way: the results go through the pointers, and the return value tells you how many it managed to read.
+You will see out parameters everywhere in C. `scanf` works the same way: the values that it reads go through the pointers, and the return value tells you how many values it managed to read.
 
 ::: in-firmware Two answers from a sensor
-Code that talks to a sensor often looks like `bool read_temperature(int *result)`. A sensor can be unplugged or too slow to answer, so the function has to report two things: whether the reading worked, and what it was. The caller checks the first before it trusts the second.
+A sensor is a part that measures something, for example the temperature. The function that asks it often looks like `bool read_temperature(int *result)`. A sensor can be unplugged or too slow to answer, so the function has to report two things: whether the reading worked, and what it was. The caller checks the first before it trusts the second.
 :::
 
 ```flow alt="Does the function have to change a variable of the caller? If it only reads it, hand over the value, f(n). If it changes it: do you already have a pointer to it? If no, hand over its address, f(&n). If yes, hand over the pointer as it is, f(p)."
@@ -395,7 +395,7 @@ a = 3, b = 5
     *y = temp;
 ```
 
-**How to avoid it:** ask what you want to change. To change the value at the end of the arrow, you need the star. Here `temp` should hold an `int`, so `int *temp` is a warning sign.
+**How to avoid it:** ask what you want to change. To change the value at the end of the arrow, you need the star. Here `temp` should hold an `int`. So if you see `int *temp` in a swap, something is wrong.
 :::
 
 ::: mistake A pointer that points nowhere
@@ -438,7 +438,7 @@ wild-temp.c:6:11: warning: ‘temp’ is used uninitialized [-Wuninitialized]
 **How to avoid it:** never write through a pointer before you have made it point to something.
 :::
 
-Another one, without a name: this function also tries to swap, but it lost something. Which line does the damage?
+One more broken version. After it, both variables have the same value, so one of the two numbers got lost. In which line does it get lost?
 
 ```c file=lost.c broken hidden
 #include <stdio.h>
@@ -476,17 +476,17 @@ Some shorter ones:
 
 - **`swap(&a, &7)`.** A constant has no address. There must be a variable for the function to write to.
 - **Using an out parameter before checking the result.** If the function says `false`, the variables contain whatever was there before.
-- **`*p++` in place of `*p += 1`.** The `++` comes first and belongs to the pointer, not to the value. So `p` is moved, and nothing changes in the caller.
-- **Pointers for everything.** If a function has only one result, `return` it. A call such as `n = twice(n);` shows the reader at once what changes.
+- **`*p++` in place of `*p += 1`.** You want to make the value 1 larger. But `++` is stronger than the star, so it changes the *pointer* `p` and not the value. Afterwards, `p` contains another address, and nothing has changed in the caller. (What it means to add 1 to an address is the topic of [the next chapter](06-03-pointer-arithmetic.md).)
+- **Pointers for everything.** If a function has only one result, `return` it. A call such as `n = twice(n);`, with a function `int twice(int n)`, shows the reader at once what changes.
 
 ::: tip Make the results easy to spot
-Many programmers put the out parameters at the end of the list and give them speaking names, such as `result` or `length_out`. Then a reader of the prototype sees at once what goes in and what comes out. In a call, watch out for a `&`: such a variable will probably be different afterwards.
+Many programmers put the out parameters at the end of the list and give them names that say what they are for, such as `result` or `length_out`. Then a reader of the prototype sees at once what goes in and what comes out. In a call, watch out for a `&`: such a variable will probably be different afterwards. (Arrays, and pointers that are handed on, can be changed without a `&`. There, look for a missing `const` in the prototype.)
 :::
 
 ::: fun-fact The instruction that does nothing
-Swapping is so common that the processors in most PCs have an instruction for it, `xchg`. It exchanges two registers, the small storage places in the processor itself, at one stroke, without a third place. And there is an instruction that does nothing at all, `nop`. It is used to fill gaps.
+Swapping is so common that the processors in most PCs have an instruction for it, `xchg`. It exchanges two registers, the small storage places in the processor itself, at one stroke, without a third place. And there is an instruction that does nothing at all, `nop`. What is it good for? A processor runs a piece of code faster if it begins at certain addresses. So the compiler fills the space in front of it with instructions that do no harm.
 
-If you look into the machine code of such a processor in its older 32-bit form, you find that they are the *same thing*. The byte 90 (hex) means "exchange register A with register A". So one of the most frequent instructions of all, the one for "do nothing", is a swap that changes nothing, like our first attempt. But this time it is on purpose.
+Each instruction has a number. For `nop`, it is 90 in hex. And what does 90 mean, if you look into the list of all instructions of the older, 32-bit processors? "Exchange register A with register A." So the instruction for "do nothing" is really a swap that changes nothing, like our first attempt. But this time it is on purpose.
 :::
 
 ## When both pointers are the same [Deeper]
@@ -523,7 +523,7 @@ a = 5, b = 3
 a = 0
 ```
 
-It works for two different variables. With the same variable twice, the first line computes `a ^ a`, which is 0. Now `*x` and `*y` are both 0, because they are the same variable, and the other two lines can only compute `0 ^ 0`. The old value is gone. This is not hypothetical: a sorting program can easily ask to swap an element with itself. Use `temp`. It is easier to read, and there is no reason to expect the trick to be faster on a modern compiler.
+It works for two different variables. With the same variable twice, the first line computes `a ^ a`, which is 0. Now `*x` and `*y` are both 0, because they are the same variable, and the other two lines can only compute `0 ^ 0`. The old value is gone. This really happens. Think of [selection sort](05-03-arrays-and-functions.md): if the smallest element is already in its place, the program swaps it with itself. Use `temp`. It is easier to read, and there is no reason to expect the trick to be faster on a modern compiler.
 
 ## Guarding against NULL [Deeper]
 
@@ -542,7 +542,9 @@ void swap(int *x, int *y)
 }
 ```
 
-Out parameters are sometimes allowed to be `NULL` on purpose, to mean "I do not need this result". Then the function must check with `if (remainder != NULL)` before it writes. Whichever rule you choose, say so in a comment above the function.
+There is a second possibility. Suppose that somebody needs only the quotient and calls `divide(17, 5, &q, NULL)`. You can allow that: `NULL` then means "I do not need this result". For this, the function must check before it writes: `if (remainder != NULL) { *remainder = number % by; }`.
+
+So decide for each function: is `NULL` forbidden (`assert`), or does it mean "not needed" (`if`)? And write it into a comment above the function.
 
 ## C only copies [Expert]
 
@@ -555,7 +557,7 @@ Arrays look like an exception, because a function can change the elements of an 
 Save your answers in `my-work/06-02/`, and check them from there with `python3 ../../tools/try.py 06-02 1`.
 
 ::: exercise 1 Predict, then change
-Predict the output of this program before you run it.
+Predict the output of this program.
 
 ```c file=ex1-start.c
 #include <stdio.h>
@@ -802,9 +804,9 @@ int main(void)
 ::: challenge 5 Fractions
 Nobody writes 18/24. One writes 3/4. Write a function `bool reduce(int *top, int *bottom)` that reduces a fraction as far as possible, *in the variables of its caller*. If the lower number is 0, it hands back `false` and changes nothing. A negative sign should always stand at the top at the end: 3/-4 becomes -3/4.
 
-For this, you need the greatest number that divides both. Euclid found the method more than 2000 years ago: as long as the second number is not 0, replace the pair (a, b) by (b, a % b). At the end, the result is in a. Write a function `int gcd(int a, int b)` for it.
+For this, you need the greatest number that divides both. You know the method from [the chapter on `while`](03-05-repeating-with-while.md). Euclid found it more than 2000 years ago: as long as the second number is not 0, replace the pair (a, b) by (b, a % b). (Work out `a % b` first and keep it in a third variable. Otherwise, one of the two values is lost, as in a swap.) At the end, the result is in a. Write a function `int gcd(int a, int b)` for it.
 
-The program reads two numbers and prints the reduced fraction, or `Not a fraction.` and returns 1:
+`main` reads two numbers, calls `reduce`, and prints the reduced fraction. If the input does not consist of two numbers, or if `reduce` hands back `false`, it prints `Not a fraction.` and returns 1. Save it as `ex5.c`:
 
 ```
 Fraction: 18 24

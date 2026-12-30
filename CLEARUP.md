@@ -47,10 +47,11 @@ Open them in a browser. The colours and sizes are in the <style> of each file.
 - Never drop a topic. Verify any new fact in a true story with a web search.
 
 ## State of the work
-Parts 1, 2 and 3 are finished, and 04-01 to 04-04. Already improved by the writer, but **not yet reviewed by the
-newbie**: 04-05 to 04-15, 05-01 to 05-06, 05-99 and 06-01 to 06-03 (diagrams and stories). For these, begin with
-step 2 of "For each chapter". 04-99 has not been improved yet. After that, go on with 06-04.
-Last full check of all 119 chapters: OK, after the last change to tools/.
+Parts 1 to 5 are finished, and 06-01. Already improved by the writer (new diagrams, stories step by step), but **not
+yet reviewed by the newbie**: 06-02 to 06-99, all of Part 7, all of Part 8, and all of Part 9. For these, begin with
+step 2 of "For each chapter". In 09-06 to 09-99, only the diagrams are new: read the stories and explanations once
+more as a writer when you fix a chapter. After Part 9: the missing diagrams of Part 10, then 11-01.
+Traps in diagrams: a question box must end with a question mark; a box or a row label must not begin with "1. ".
 
 ## What the reviews of Part 1 found most often
 - A step that the reader must do, but that nobody names: save, compile, make the folder, go there.
@@ -123,7 +124,7 @@ array, binary search), 10-08 (the router story), 10-10 (the `%n` attack), 10-05 
 - [x] 05-06-strings-by-hand (2)
 - [x] 05-99-wrap-up (1)
 - [x] 06-01-addresses-and-pointers (2)
-- [ ] 06-02-the-swap-example (3)
+- [x] 06-02-the-swap-example (3)
 - [ ] 06-03-pointer-arithmetic (2)
 - [ ] 06-04-arrays-versus-pointers (2)
 - [ ] 06-05-const-correctness (1)
