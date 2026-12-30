@@ -2,7 +2,15 @@
 
 For seven years, the players of the game *GTA Online* had to wait for up to six minutes until they were in the game. Everyone complained, and nobody knew why it took so long. In February 2021, a player who calls himself t0st lost patience. He did not have the source code, so he watched the running program with a debugger. What did it do during these minutes?
 
-It read a list of 63,000 things that one can buy in the game, one long text of 10 megabytes. For each single value, it called a library function, and this function first measured how long the *rest* of the text was. So it counted ten million characters to read one number. For the next number, again nearly ten million. And so on, many thousands of times.
+It read a list of 63,000 things that one can buy in the game. The list was one single text of 10 megabytes, so about ten million characters. The program read it value by value, with a library function. But before this function read a value, it first measured how long the *rest* of the text was:
+
+```layers alt="For the first value, about 10 million characters are counted, and only a few are read. For the second one, again nearly 10 million. The same for the third one, and so on, many thousands of times."
+Value | characters counted | characters really needed
+the first one | about 10 million | a few
+the second one | nearly 10 million | a few
+the third one | nearly 10 million | a few
+... | many thousands of times | 
+```
 
 With a small change, the waiting time became 70 per cent shorter. The function that counted the characters is called `strlen`. It is the simplest one in this chapter. You have written it yourself, and so you know what those programmers had forgotten: *it goes through the whole text each time.*
 
@@ -182,13 +190,21 @@ strncpy.c:8:5: warning: ‘strncpy’ output truncated copying 8 bytes from a st
       |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
-The last byte is not 0 but 112, the letter `p`. **There is no end mark.** `name` is not a string any more, and the next `printf("%s", name)` would run beyond the end. And with a short text in a large array, filling up with zeros costs time.
+The last byte is not 0 but 112, the letter `p`. **There is no end mark:**
+
+```layers alt="The eight places of name after three calls. With Ada: A, d, a and five zeros. With Christopher: C, h, r, i, s, t, o, p, and no zero."
+Place | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
+from "Ada" | A | d | a | \0 | \0 | \0 | \0 | \0
+from "Christopher" | C | h | r | i | s | t | o | p
+```
+
+In the second case, `name` is not a string any more, and the next `printf("%s", name)` would run beyond the end. And with a short text in a large array, filling up with zeros costs time.
 
 `strncpy` was made for something else: for fields of a fixed width in files. For copying strings, use your `copy_text`, or later `snprintf`, which always sets an end mark. It comes in [the next but one chapter](06-12-building-and-splitting-strings.md).
 
 ```flow alt="A text should be copied. Do I know its length and have I checked that it fits? If yes, strcpy is fine. If not, use copy_text or snprintf, which know the size."
-copy a text -> have I checked that it fits? -yes-> strcpy
-have I checked that it fits? -no-> copy_text or snprintf, with the size
+You want to copy a text -> Have you checked that it fits, with its end mark? -yes-> `strcpy(to, from)` is fine [good]
+Have you checked that it fits, with its end mark? -no-> Use a function that knows the size: your `copy_text`, or `snprintf`
 ```
 
 ## Appending: strcat, and why it gets slow [Core]
