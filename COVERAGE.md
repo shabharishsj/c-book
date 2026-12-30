@@ -402,9 +402,9 @@ Before finishing a chapter, check its text against its lines here and update the
 09-13 | reviewed | code reuse
 09-13 | reviewed | data abstraction
 09-13 | reviewed | API design
-09-14 | todo | static libraries
-09-14 | todo | shared libraries
-09-14 | todo | using your own library
+09-14 | reviewed | static libraries
+09-14 | reviewed | shared libraries
+09-14 | reviewed | using your own library
 09-15 | todo | errno in full, before files
 09-15 | todo | perror
 09-15 | todo | strerror

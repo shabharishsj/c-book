@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Review 09-14 and 09-15** (drafted, both pass the check), then write 09-16.
+**Review 09-15 and 09-16** (drafted, both pass the check), then write 09-17.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat (v5, 09-99) starts from the solution of 08-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 09-16, Toy Story 2 nearly deleted, 1998 (accounts differ in details): thenextweb.com/news/how-pixars-toy-story-2-was-deleted-twice-once-by-technology-and-again-for-its-own-good
 - 09-17, PostgreSQL and fsync, 2018: danluu.com/fsyncgate, wiki.postgresql.org/wiki/Fsync_Errors, lwn.net/Articles/752063
 - 09-15, Not a typewriter (ENOTTY): en.wikipedia.org/wiki/Not_a_typewriter and its talk page (the stale errno)
 - 09-14, left-pad, 22 March 2016: blog.npmjs.org/post/141577284765/kik-left-pad-and-npm, en.wikipedia.org/wiki/Npm_left-pad_incident
@@ -621,7 +622,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 09-11-clever-macros | Clever macros | reviewed
 - 09-12-conditional-compilation | Conditional compilation | reviewed
 - 09-13-designing-modules | Designing modules | reviewed
-- 09-14-making-libraries | Making libraries | todo
+- 09-14-making-libraries | Making libraries | reviewed
 - 09-15-errno-and-reporting-errors | Errno and reporting errors | todo
   - Note: Teach errno before files.
 - 09-16-reading-and-writing-files | Reading and writing files | todo

@@ -140,7 +140,7 @@ $ ldd garden | grep shapes | cut -d' ' -f1
 - **`-shared`** says: "not a program, but a library".
 - **`-rpath`** tells the loader where to look. You know this from [Loading a program](09-05-loading-a-program.md).
 
-The machine code is now *not* in `garden`. To prove it, we exchange the library, without touching the program:
+The machine code is now *not* in `garden`. To prove it, we exchange the library, without touching the program. (`sed` copies the file, and replaces one text with another.)
 
 ```console continue
 $ sed 's/1.0.0/1.0.1/' circle.c > circle2.c
@@ -219,7 +219,7 @@ $ PKG_CONFIG_PATH=. pkg-config --cflags --libs shapes
 (`PKG_CONFIG_PATH=.` says: also look for these files here. Installed libraries bring theirs along in a folder of the system.) In a command, one writes `gcc main.c $(pkg-config --cflags --libs shapes)`, and the shell puts in the options.
 
 ::: in-firmware The library from the manufacturer
-In firmware, you often get libraries without the source text: for the radio, for motor control, for encryption. A folder contains an `.a` file and a few header files. Look carefully at the name: `libradio_cm4f_hard.a` means Cortex-M4, with a floating-point unit, and parameters in its registers. If it does not fit your options, the linker reports something with "uses VFP register arguments". And ask *before* buying: who repairs a mistake in it, five years from now?
+In firmware, you often get libraries without the source text: for the radio, for motor control, for encryption. A folder contains an `.a` file and a few header files. Look carefully at the name: `libradio_cm4f_hard.a` means: for the processor Cortex-M4, using its floating-point unit. If this does not fit your own options, the linker refuses. And ask *before* buying: who repairs a mistake in it, five years from now?
 :::
 
 ## Mistakes everyone makes [Core]
@@ -285,7 +285,7 @@ You change `struct config` in the header file, and translate your program. But t
 
 **Fixed:** build the library again.
 
-**How to avoid it:** let the build system do it. And give the library a function like `shapes_version`, so that a program can compare at the start: is the library that is running the one with whose header I was translated?
+**How to avoid it:** let the build system do it. And give the library a function like `shapes_version`, and write the same number into the header file, `#define SHAPES_VERSION "1.0.0"`. Then a program can compare the two at the start: is the library that is running the one with whose header I was translated?
 :::
 
 Some shorter ones:
@@ -321,6 +321,8 @@ After a short time, the operator took a step that had never been taken before, a
 
 On a system, there are often three names for the same library:
 
+(A *link* in the file system is a second name that points to another file. `ln -s target name` creates one. It has nothing to do with the linker.)
+
 - `libshapes.so.1.0.1`: the real file.
 - `libshapes.so.1`: a link to it. This is the **soname**, and the *loader* looks for it. The `1` stands for the interface.
 - `libshapes.so`: a link as well. The *linker* looks for it when building.
@@ -341,8 +343,8 @@ So the promise is: **as long as the number stays the same, nothing that worked b
 
 - The C standard mentions libraries only in passing: in translation phase 8, "library components are linked to satisfy external references".
 - An archive is searched only for symbols that are *undefined at this moment*. If an object file from it needs something from another archive further to the left, the search has failed. With `-Wl,--start-group ... --end-group`, archives are searched several times.
-- Shared libraries are searched completely, no matter in which order. But the option `--as-needed`, which is the default on Ubuntu, leaves out those that nobody has needed up to this point. That is why the order matters there, too.
-- In a program, the first definition with the right name is used, also for calls *within* a shared library, unless it was built with `-Bsymbolic` or with hidden symbols.
+- From a shared library, nothing is copied, so the order would not matter for it in principle. But the option `--as-needed`, which is the default on Ubuntu, leaves out those that nobody has needed up to this point. That is why the order matters there, too.
+- In a program, the first definition with the right name is used, also for calls *within* a shared library, unless its symbols are hidden (see [Loading a program](09-05-loading-a-program.md)).
 - With `dlopen`, `dlsym` and `dlclose` (POSIX), a program can load a library while it is running. See Part 15.
 
 ## Exercises [Core]
@@ -384,7 +386,7 @@ shapes
 shapes.so.1.0
 ```
 
-Save it as `ex1.c`, and change a single letter so that both lines are `shapes`.
+Save it as `ex1.c`, and remove a single letter so that both lines are `shapes`.
 
 ::: hint
 Which point is the last one in the second name?
@@ -429,7 +431,7 @@ shapes
 :::
 
 ::: exercise 2 Complete the library
-Write a small library `texts` with the header file below, and build a static library from it. Work in the folder `ex2`, with `main.c`, `texts.h`, `trim.c` and `count.c`. (Write `#include "texts.h"`.)
+Write a small library `texts` with the header file below, and build a static library from it. Work in the folder `ex2`, with `main.c`, `texts.h`, `trim.c` and `count.c`. (This book puts `ex2-` in front of the names. `main.c` is the test program below, with `#include "texts.h"`.)
 
 ```c file=ex2-texts.h
 #ifndef TEXTS_H
@@ -537,7 +539,7 @@ size_t texts_count(const char *text, char c)
 :::
 
 ::: exercise 3 Repair the library
-A library for counters. It works in this small program. But as a *library*, it has four faults that would annoy every user. Repair `counter.c` and `counter.h`, and adapt `main.c`. The output should be `3`, then `limit reached`. Work in the folder `ex3`.
+A library for counters. It works in this small program. But as a *library*, it has faults that would annoy every user: in the header file, in the names, in what is public, and in how it treats an error. Repair `counter.c` and `counter.h`, and adapt `main.c`. The output should be `3`, then `limit reached`. Work in the folder `ex3`.
 
 ```c file=ex3-counter-starter.h
 int value;
@@ -676,7 +678,7 @@ lib shapes offers draw needs sqrt
 lib m offers sqrt
 ```
 
-Each line has a kind (`file` or `lib`), a name, and then any number of `offers NAME` and `needs NAME`. A `file` is always taken. A `lib` is taken only if it offers something that is missing *at this moment*. Whatever is taken delivers all its offers and needs. At the end, print which ones were taken, and then either `linked` or the names that are still missing, in the order in which they were needed:
+Each line has a kind (`file` or `lib`), a name, and then any number of `offers NAME` and `needs NAME`. A `file` is always taken. A `lib` is taken only if it offers something that is missing *at this moment*. Whatever is taken delivers all its offers and needs. At the end, print which ones were taken, and then either `linked` or the names that are still missing, separated by spaces, in the order in which they were needed:
 
 ```
 taken: main shapes m
