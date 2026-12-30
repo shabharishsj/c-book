@@ -22,9 +22,9 @@ checking
 prog: assert-demo.c:10: main: Assertion `level <= 100 && "tank overflow"' failed.
 ```
 
-It knows the file. It knows the line. It knows the name of the function. All that is remarkable enough. But it also knows the *text* of your condition, letter by letter: `level <= 100 && "tank overflow"`. (The text behind `&&` is a popular trick: a string literal always counts as true, so it changes nothing. But it appears in the message.) In the finished program, there are no variable names any more, no operators, no source text at all. So how can it print them?
+It knows the file. It knows the line. It knows the name of the function. That is already surprising. But it also knows the *text* of your condition, letter by letter: `level <= 100 && "tank overflow"`. (The text behind `&&` is a popular trick: a string literal always counts as true, so it changes nothing. But it appears in the message.) The finished program consists of machine code. It does not contain your source text. So how can it print it?
 
-No function in the world could do this. It only gets the result, a 0. But `assert` is a macro. It sees the text *before* it becomes a value. And there is a small sign with which it can hold on to it.
+No function in the world could do this. It only gets the result, a 0. But `assert` is a macro. The preprocessor works with the text, *before* anything is calculated. And there is a small sign, `#`, with which it can make a string literal out of this text. The string is then stored in the program like any other one.
 
 ::: goals
 - Turn the source text of an argument into a string with `#`
@@ -35,7 +35,7 @@ No function in the world could do this. It only gets the result, a 0. But `asser
 
 ## # turns text into a string [Core]
 
-In a function-like macro, **`#x`** makes a string literal out of the argument, exactly as it was written:
+In a function-like macro, **`#x`** makes a string literal out of the argument, exactly as it was written. A plain `x` beside it is replaced as usual:
 
 ```c file=stringify.c
 #include <stdio.h>
@@ -132,7 +132,7 @@ button stop pressed
 
 Use this sparingly. If somebody looks for `on_start` in your project, no search finds the place at which this function is written! It only exists after the preprocessor. For a few functions, writing them out is better.
 
-There is one **trap** with both signs. The argument next to `#` or `##` is taken *as it is*, without being replaced itself:
+There is one **trap** with both signs. What if the argument is itself the name of a macro? Normally, it is replaced by its text first. But next to `#` or `##`, the argument is taken *as you wrote it*:
 
 ```c file=two-steps.c
 #include <stdio.h>
@@ -154,7 +154,7 @@ VERSION
 42
 ```
 
-`TEXT_DIRECT(VERSION)` gives the text "VERSION". In `TEXT(VERSION)`, on the other hand, there is no `#` next to the parameter. There, the normal rule holds: the argument is replaced *first*, so `VERSION` becomes 42. Only then does `TEXT_DIRECT(42)` arise, and from it `"42"`. You will meet such pairs of macros in every larger project, often with names such as `STR` and `XSTR`. Now you know why there are two of them.
+`TEXT_DIRECT(VERSION)` gives the text "VERSION". In `TEXT(VERSION)`, on the other hand, there is no `#` next to the parameter. There, the normal rule holds: the argument is replaced *first*, so `VERSION` becomes 42. Only then does `TEXT_DIRECT(42)` arise, and from it `"42"`. You will meet such pairs of macros in every larger project, often with names such as `STR` (the direct one) and `XSTR` (the one with the additional step). Now you know why there are two of them.
 
 ```quiz
 Q: `#define NAME(x) #x`. What is `NAME(1 + 1)`?
@@ -193,9 +193,14 @@ int main(void)
 [main:15] level 120 of 100
 ```
 
-A log with the place, without having to type the place each time. In real projects, there is often a switch in front of it that removes all the calls in the finished product. (How, is shown in [the next chapter](09-12-conditional-compilation.md).)
+A log with the place, without having to type the place each time. Real projects can often remove all these calls from the finished product with one option. (How this works is shown in [the next chapter](09-12-conditional-compilation.md).)
 
-One detail is annoying. You would like to have the format as a parameter of its own, `#define LOG(format, ...) printf("[log] " format "\n", __VA_ARGS__)`. Then `LOG("start")` becomes `printf("[log] " "start" "\n", )`, with a comma too many. That is an error. The simplest way out: do it as above, with only `...`. In other people's code, you will see two more: `printf(format, ##__VA_ARGS__)`, an extension of GCC in which `##` has a special meaning and swallows the comma if nothing comes after it. And, since C23, `printf(format __VA_OPT__(,) __VA_ARGS__)`: what stands in the brackets of `__VA_OPT__` appears only if there are further arguments.
+Why does `LOG` not have a parameter of its own for the format? Many people try this first: `#define LOG(format, ...) printf("[log] " format "\n", __VA_ARGS__)`. With `LOG("level %d", 5)`, it works. But `LOG("start")` becomes `printf("[log] " "start" "\n", )`. There is a comma too many, and that is an error.
+
+The simplest solution is the one above, with only `...`. In other people's code, you will see two other solutions:
+
+- `printf(format, ##__VA_ARGS__)`. This is an extension of GCC. Here, `##` does not glue. It removes the comma if nothing comes after it.
+- `printf(format __VA_OPT__(,) __VA_ARGS__)`. This is new in C23. What stands in the brackets of `__VA_OPT__` appears only if there are further arguments.
 
 ## One list, many uses: X-macros [Core]
 
@@ -236,13 +241,15 @@ int main(void)
 2 CHERRY 5 g
 ```
 
-This is called an **X-macro**. Read it slowly, in three steps:
+This is called an **X-macro**. It uses something that you have not seen yet: you can hand over the *name of a macro* as an argument. The preprocessor puts it in, and then looks at the result once more. If there is now `AS_ENUM(APPLE, 120)`, it replaces this, too. (`AS_ENUM` alone, without a bracket behind it, stays as it is.)
+
+Read it slowly, in three steps:
 
 1. **`FRUITS(X)`** is a list. For each entry, it says: "apply `X` to it". What `X` is, it does not know. It is a parameter.
 2. **`AS_ENUM`, `AS_TEXT`, `AS_GRAMS`** are three small macros that each say what is to be made of *one* entry.
-3. **`FRUITS(AS_ENUM)`** puts the first into the second: `AS_ENUM(APPLE, 120) AS_ENUM(BANANA, 80) AS_ENUM(CHERRY, 5)`, and out of this comes `FRUIT_APPLE, FRUIT_BANANA, FRUIT_CHERRY,`.
+3. **`FRUITS(AS_ENUM)`** puts the name `AS_ENUM` in the place of `X`, in the whole list: `AS_ENUM(APPLE, 120) AS_ENUM(BANANA, 80) AS_ENUM(CHERRY, 5)`, and out of this comes `FRUIT_APPLE, FRUIT_BANANA, FRUIT_CHERRY,`.
 
-Let the preprocessor show you:
+Let the preprocessor show you. (`grep -A3` prints three more lines after each hit.)
 
 ```console
 $ gcc -std=c17 -E x-macro.c | grep -A3 '^enum fruit'
@@ -252,9 +259,9 @@ static const char *const fruit_names[] = { [FRUIT_APPLE] = "APPLE", [FRUIT_BANAN
 static const int fruit_grams[] = { [FRUIT_APPLE] = (120), [FRUIT_BANANA] = (80), [FRUIT_CHERRY] = (5), };
 ```
 
-And now add a line `X(DATE, 7)`. The enum, the names, the weights and the number: all of them are right by themselves. Nothing can be forgotten, because there is only one place.
+And now add a line `X(DATE, 7)` at the end of the list. (The line above it then needs a `\` at its end.) The enum, the names, the weights and `FRUIT_COUNT`: all of them are right by themselves. Nothing can be forgotten, because there is only one place.
 
-When is it worthwhile? If the same list is needed **in three or more forms**: error codes with names and texts, commands with help and function, registers with name and address, settings with name and default value. For an enum with two names in a table, the normal way is easier to read.
+When is it worthwhile? If the same list is needed **in three or more forms**: error codes with names and texts, commands with help and function, settings with name and default value. For an enum with two names in a table, the normal way is easier to read.
 
 ```flow alt="The list FRUITS is applied three times: with AS_ENUM it becomes the enum, with AS_TEXT the table of names, with AS_GRAMS the table of weights."
 One list: `FRUITS` -> with `AS_ENUM` -> `enum fruit`
@@ -271,7 +278,7 @@ The list is `FRUITS`, and the stencils are `AS_ENUM` and its siblings.
 :::
 
 ::: in-firmware Error codes from one list
-Devices report errors as numbers: "E17". In the firmware, there is an enum for it. On the display, there should be a text. In the manual, a table. And in the service program on the PC, there is the same list once more. If they are maintained separately, sooner or later E17 means "sensor missing" in one place, and "battery empty" in another. That is why one likes to keep such lists as an X-macro in a file of their own, `errors.def` (how, is shown below). The firmware and the PC program include the same file, and even the table for the manual is printed by a small program out of it.
+Devices report errors as numbers: "E17". In the firmware, there is an enum for it. On the display, there should be a text. In the manual, a table. And in the service program on the PC, there is the same list once more. If they are maintained separately, sooner or later E17 means "sensor missing" in one place, and "battery empty" in another. That is why one likes to keep such lists as an X-macro in a file of their own, `errors.def` (how, is shown below). The firmware and the PC program include the same file. And a small third program includes it, too, and prints the table for the manual.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -298,9 +305,9 @@ pin_PORT
 
 **Why:** next to `#`, the argument is not replaced.
 
-**Fixed:** two steps: `#define TEXT_DIRECT(x) #x`, `#define TEXT(x) TEXT_DIRECT(x)`, and then `"pin_" TEXT(port)`.
+**Fixed:** with the two macros `TEXT_DIRECT` and `TEXT` from above: `#define PIN_NAME(port) "pin_" TEXT(port)`. This gives `pin_5`.
 
-**How to avoid it:** as soon as the argument itself can be a macro, take the pair.
+**How to avoid it:** as soon as the argument itself can be a macro, use `TEXT(x)` in place of `#x`.
 :::
 
 ::: mistake A comma that belongs to nobody
@@ -331,9 +338,9 @@ comma.c:13:39: error: macro ‘PRINT_TWICE’ passed 2 arguments, but takes just
 
 **What you see:** the first call works, although there is a comma in it. The second one: "macro `PRINT_TWICE` passed 2 arguments, but takes just 1".
 
-**Why:** the preprocessor cuts the arguments at the commas. Commas in *round* brackets are protected. But it does not know braces.
+**Why:** the preprocessor cuts the arguments at the commas. Commas in *round* brackets do not count. But it does not know braces. So the two arguments here are `struct pair p = {1` and `2}`.
 
-**Fixed:** for a macro that has only one parameter anyway, write `#define PRINT_TWICE(...) __VA_ARGS__; __VA_ARGS__`. Then the commas do not matter. (This example would still not work: two variables `p` in the same block are not allowed. A macro that doubles a declaration is simply a bad idea.)
+**Fixed:** do not hand over such a declaration to the macro. Write it in front, `struct pair p = {1, 2};`, and then use `p`. If a macro really must accept such commas, one writes it with `...` and `__VA_ARGS__`: `#define PRINT_TWICE(...) __VA_ARGS__; __VA_ARGS__`.
 
 **How to avoid it:** be suspicious if a message counts arguments that you have not written.
 :::
@@ -341,16 +348,16 @@ comma.c:13:39: error: macro ‘PRINT_TWICE’ passed 2 arguments, but takes just
 Some shorter ones:
 
 - **`##` with something that gives no valid name, number or operator**: `a ## +`. GCC reports an error.
-- **A backslash with a space behind it.** The macro ends there. GCC warns: "backslash and newline separated by space".
+- **A backslash with a space behind it.** Strictly speaking, the macro ends there. GCC is generous. It continues the line all the same, and warns: "backslash and newline separated by space". Remove the space, because other compilers are not generous.
 - **`LOG(text)` with a text from the user.** Then `text` is the format, and a `%s` in it is dangerous. Always `LOG("%s", text)`.
 - **Hiding a `return` or `goto` in a macro.** Nobody who reads the call expects the function to end there.
 
 ::: wondering
 **Why is it called X-macro?** The parameter is traditionally called `X`. It means nothing more than "something is to be put in here".
 
-**Can a macro contain a loop?** Not directly. X-macros are the usual substitute for "for each entry".
+**Can the preprocessor repeat something?** A macro may contain a `for` loop, but this loop runs later, in the program. The preprocessor itself cannot say "do this for each entry". X-macros are the usual substitute.
 
-**Do X-macros exist in other languages?** They do not need them. There, one can ask an enum for its names. In C, this information is gone after translating.
+**Do X-macros exist in other languages?** Many newer languages, such as Python or Java, do not need them. A program there can ask an enum for its names. In C, this information is gone after compiling.
 :::
 
 ::: tip A comment with the result
@@ -360,7 +367,7 @@ Write a comment with an example above every macro that uses `##` or that is an X
 ::: fun-fact An idea from the sixties
 X-macros look like a modern trick. In fact, they are older than C. In the 1960s, programs were written in assembly, and an assembly programmer had the same problem as you: several tables whose entries must match, and nobody who checks it. The assemblers of the large computers had powerful macros. So somebody came up with the idea of writing the list only once, and running over it with different macros. Who it was does not seem to be recorded anywhere.
 
-When the programmers moved over to C, they took the trick with them. It went from project to project, mostly without any explanation, and many a person has discovered it for themselves. In 2001, Randy Meyers described it in a magazine for C programmers, as one of the tools with which the assembly programmers of the sixties had saved their sanity.
+When the programmers moved over to C, they took the trick with them. It went from project to project, mostly without any explanation, and many a person has discovered it for themselves. In 2001, Randy Meyers described it in a magazine for C programmers, and wrote that the assembly programmers of the sixties needed such tools to keep a clear head.
 
 The idea is still good. For a list that appears in four places, it is the best that C has to offer.
 :::
@@ -410,17 +417,17 @@ int main(void)
 green is number 1, 00ff00
 ```
 
-Before each `#include`, it is said what `COLOUR` means this time. After it, the macro is forgotten again. This is the older of the two forms, and you will meet it in compilers and in the Linux kernel.
+Before each `#include`, it is said what `COLOUR` means this time. After it, the macro is forgotten again. Compare it with the first form: there, the macro was handed over as a parameter, `FRUITS(AS_ENUM)`. Here, there is no parameter. The list always calls `COLOUR`, and `COLOUR` is defined differently each time. You will meet this form in compilers and in the Linux kernel.
 
 ## The exact rules [Expert]
 
-- `#` may only stand in front of a parameter of a function-like macro. White space between the tokens of the argument becomes one space, and at the beginning and end it disappears. Quotation marks and backslashes within string literals are escaped, so that the result is right.
-- The result of `##` must be a single valid token. Otherwise, the behaviour is undefined. (GCC reports it.)
-- If both `#` and `##` appear in one macro, the order is unspecified.
+- `#` may only stand in front of a parameter of a function-like macro. White space between the tokens of the argument becomes one space, and at the beginning and end it disappears. If the argument contains a string literal, the preprocessor puts a backslash in front of its quotation marks. So `#x` with `"a"` gives `"\"a\""`, and this prints `"a"`.
+- A *token* is one word of the language: a name, a number, a string literal, or a sign such as `+` or `<=`. The result of `##` must be a single valid token. Otherwise, the behaviour is undefined. (GCC reports it.)
+- If `#` and `##` stand directly side by side, as in `# a ## b`, it is unspecified which one comes first. So do not write this. If they stand in different places of the same macro, there is no problem.
 - An empty argument is allowed. `a ## ` with nothing gives `a`.
-- With `...`, at least one argument had to be given for it up to C17, even if it is empty. GCC warns about it only with `-Wpedantic`.
-- `__func__` is a predefined identifier: as though `static const char __func__[] = "name";` stood at the beginning of the function. That is why it cannot be joined with string literals.
-- Neighbouring string literals are joined in translation phase 6. That is why `"pin_" #port` works.
+- If a macro has a parameter in front of the `...`, as in `LOG(format, ...)`, then up to C17 a call must contain at least one comma. `LOG("a")` is not allowed, strictly speaking. GCC accepts it, and warns with `-Wpedantic`. C23 allows it.
+- `__func__` is a variable that the compiler creates by itself: as though `static const char __func__[] = "name";` stood at the beginning of the function. That is why it cannot be joined with string literals.
+- Neighbouring string literals are joined only after the preprocessor has finished with the macros. That is why `"pin_" #port` works.
 
 ## Exercises [Core]
 
@@ -455,7 +462,7 @@ MAKE(value, 2): 20
 TWO: 2
 ```
 
-Save it as `ex1.c`. Add one more macro, and change only the last line, so that it prints `2: 2`.
+Save it as `ex1.c`. Add one more macro, and change only the line `SHOW(TWO);`, so that it prints `2: 2`.
 
 ::: hint
 Next to `#`, nothing is replaced.
@@ -799,7 +806,7 @@ From the list, produce:
 2. a table with sign, name and function pointer,
 3. the line of help that appears for an unknown sign: `use one of: + (add) - (subtract) * (multiply) ^ (power)`
 
-The program gets three arguments, `ex5 6 '*' 7`, and prints `6 multiply 7 = 42`. For wrong input, it prints the line of help on `stderr` and returns 1. (You may assume that nothing overflows. `power_of` for a negative exponent gives 0.)
+The program gets three arguments, `ex5 6 '*' 7`, and prints `6 multiply 7 = 42`. For wrong input, it prints the line of help on `stderr` and returns 1. (You may assume that nothing overflows. You must also write the function `power_of(a, b)`, a to the power of b. For a negative exponent, it gives 0. It must stand above the place at which the functions are produced.)
 
 ::: hint
 `#define AS_FUNCTION(name, sign, expression) static long op_ ## name(long a, long b) { return expression; }`
