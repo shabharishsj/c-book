@@ -1,6 +1,6 @@
 # Pointer arithmetic
 
-In February 2017, a security researcher at Google found strange things in the results of the search engine: passwords, private messages and keys, in the middle of quite harmless web pages. They came from Cloudflare, a company through which a large part of all web traffic runs. Its servers read pages and changed them on the way, with a pointer that went through the text from the beginning to the end.
+In February 2017, a security researcher at Google found strange things in the results of the search engine: passwords, private messages and keys, in the middle of quite harmless web pages. They came from Cloudflare. The pages of millions of websites run through the servers of this company, on their way to the reader. On this way, its servers can change a page a little, for example so that it loads faster. For that, a pointer went through the text of the page from the beginning to the end.
 
 The question "am I at the end?" was asked like this: is the pointer *equal* to the end? In one rare case, the pointer moved forward by two characters at once. Here is what happened then, with a text of 6 characters:
 
@@ -9,9 +9,9 @@ The pointer is at | 3 | 4 | 5 | 7 | 8 | 9 | ...
 Equal to the end, 6? | no | no | no | no | no | no | no
 ```
 
-It had jumped over the end. From then on, it was never *equal* to the end again. It went on and on, through the memory of the server, and copied what it found there into the page. This happened more than a million times before somebody noticed it.
+It had jumped over the end. From then on, it was never *equal* to the end again. It went on, through the memory of the server, and copied what it found there into the page. One server works for many websites. So in its memory lay the messages and passwords of completely different people. Google's search engine then stored such pages like all others. When somebody noticed it, more than a million pages with such foreign data had been sent out.
 
-`>=` in place of `==` would have caught it. In this chapter, you learn how one walks through an array with a pointer, and how one does it without jumping over the end.
+With the question "is the pointer *at or behind* the end?", so `>=` in place of `==`, the walk would have stopped there. But the real mistake was the step before: the pointer should never have got behind the end. In this chapter, you learn how one walks through an array with a pointer, and how one does it without jumping over the end.
 
 ::: goals
 - Say what `p + 1` means, and why it is not "one byte further"
@@ -51,7 +51,7 @@ int main(void)
 20
 ```
 
-`p + 1` is the address of the *next element*, and not of the next byte. The compiler knows from the type how large an element is, and it multiplies by itself. For an `int`, `p + 1` is 4 bytes further, for a `double` 8, and for a `char` 1. You never have to think about bytes.
+`p + 1` is the address of the *next element*, and not of the next byte. The compiler knows from the type how large an element is, and it does the multiplication for you. For an `int`, `p + 1` is 4 bytes further, for a `double` 8, and for a `char` 1. You never have to think about bytes.
 
 ```memory-diagram for=steps.c title="p moves through the array"
 # At the start | 8
@@ -72,17 +72,19 @@ p | 0x7fffffffe528 | 0x7fffffffe538 -> a[2]
 
 Compare the addresses of `a[0]` and `a[2]`: the difference is 8, two elements of 4 bytes each.
 
-### The brackets are only an abbreviation
+Why the round brackets in `*(p + 1)`? Because the star is stronger than the `+`. First the address must be calculated, and only then can one go there.
 
-`a[i]` and `*(a + i)` mean exactly the same. The standard defines the brackets in this way: go `i` elements further from the start, and take what is there. Because of that, you can also use brackets with a pointer:
+### The square brackets are only an abbreviation
 
-| With brackets | With a star |
+`a[i]` and `*(a + i)` mean exactly the same. The standard defines the square brackets in this way: go `i` elements further from the start, and take what is there. Because of that, you can also use brackets with a pointer:
+
+| With square brackets | With a star |
 |---|---|
 | `p[0]` | `*p` |
 | `p[3]` | `*(p + 3)` |
 | `&p[3]` | `p + 3` |
 
-`p[1]` means "one element behind the place to which `p` points". If `p` points to `a[2]`, `p[1]` is `a[3]`. Use the form that is easier to read. If you want one certain element, that is nearly always the one with the brackets.
+`p[1]` means "one element after the place to which `p` points". If `p` points to `a[2]`, `p[1]` is `a[3]`. Use the form that is easier to read. If you want one certain element, that is nearly always the one with the square brackets.
 
 ::: mental-model A walk along the houses
 An array is a [street of houses](05-02-arrays.md), all of the same width. A pointer is a person who stands in front of one of them. `p + 1` says "one house further". It does not matter whether the houses are 4 or 8 metres wide: the person counts houses, and not metres.
@@ -124,7 +126,7 @@ int main(void)
 0
 ```
 
-(You may write `a` for `&a[0]`, because the name of an array turns into the address of its first element.)
+(You may write `a` for `&a[0]`, because the name of an array turns into the address of its first element. And why may `p` change, although there is a `const` in front of it? In `const int *p`, the `const` protects the `int`s: `*p = 5` is forbidden. The pointer itself may move.)
 
 Three things in it are important:
 
@@ -132,7 +134,7 @@ Three things in it are important:
 - `end` is **not** the last element, but the place *directly behind it*. In an array with 5 elements, that is `a + 5`.
 - The loop runs as long as `p` is before `end`. So the last element is still included.
 
-This is the same idea as in `for (i = 0; i < 5; i++)`: the end itself does not belong to it. The number of elements is `end - first`, without any plus or minus 1. (Subtracting two pointers gives the number of elements between them. More about it below.) And the empty range is simply `first == end`, as in the third call.
+This is the same idea as in `for (i = 0; i < 5; i++)`: the end itself does not belong to it. The number of elements is `end - first`, without any plus or minus 1. (Subtracting two pointers says how many steps it is from one to the other. More about it below.) And the empty range is simply `first == end`, as in the third call.
 
 ### The place behind the end
 
@@ -202,7 +204,7 @@ int main(void)
 
 ## Subtracting and comparing [Core]
 
-If two pointers point into the *same* array, you can subtract them. The result is the number of elements between them:
+If two pointers point into the *same* array, you can subtract them. The result says how many elements it is from one to the other. From `a[2]` to `a[7]`, that is 5 steps:
 
 ```c file=difference.c
 #include <stddef.h>
@@ -239,7 +241,7 @@ What makes sense, and what does not?
 | `p < q`, `p == q` | which one comes first? Is it the same place? |
 | `p + q` | an error. The sum of two house numbers means nothing. |
 
-And one condition holds for `-`, `<`, `>`, `<=` and `>=`: both must belong to **the same array** (the place behind the end counts as well). For pointers to different variables, these operations are undefined. Only `==` and `!=` are allowed for all.
+And one condition holds for `-`, `<`, `>`, `<=` and `>=`: both must belong to **the same array** (the place behind the end counts as well). For pointers to different variables, these operations are undefined. Only `==` and `!=` are allowed for any two pointers of the same type.
 
 ```flow alt="May I calculate with this pointer? The new address must lie between the first element and the place behind the last one. Then the address is allowed. If it is not the place behind the last one, the star is allowed as well."
 You calculate a new address, `p + n` -> Where is it? -in the array-> You may follow it with a star [good]
@@ -248,7 +250,7 @@ Where is it? -anywhere else-> Undefined, even without a star [bad]
 ```
 
 ::: in-firmware Walking over the registers
-In the manual of a chip, you find sentences such as: "The eight data registers begin at address 0x4001204C, 4 bytes apart." For C, that is an array of eight `uint32_t`. With a pointer to the first one, `p[3]` is the fourth register, and nobody has to calculate an address by hand. And copying a block of measurements out of a buffer is, in nearly every driver, a loop with two pointers, one for reading and one for writing.
+A program controls a chip by reading and writing numbers at certain addresses, its *registers*. In the manual, you find sentences such as: "The eight data registers begin at address 0x4001204C, 4 bytes apart." For C, that is an array of eight `uint32_t`. With a pointer to the first one, `p[3]` is the fourth register, and nobody has to calculate an address by hand. And when a block of measurements is copied from one array to another, that is often a loop with two pointers, one for reading and one for writing.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -283,10 +285,10 @@ Emergency stop
 
 **Fixed:** with an index: `for (int i = 0; i < 5; i += 2)`. An index may be too large without any harm, as long as you do not use it.
 
-**How to avoid it:** use `<` for the end and not `!=`, and for steps larger than 1, use an index.
+**How to avoid it:** for steps larger than 1, always use an index. A pointer would have to go to `a + 6`, and even this address is not allowed. For steps of 1, use a pointer with `<` and not with `!=`. Then a mistake at least does not make the loop run on.
 :::
 
-::: mistake Forgetting the brackets
+::: mistake Forgetting the round brackets
 ```c file=brackets.c broken
 #include <stdio.h>
 
@@ -312,37 +314,37 @@ int main(void)
 
 **Fixed:** `*(p + 1)`, or better `p[1]`.
 
-**How to avoid it:** use the brackets `[ ]` if you want an element. Then the question does not come up.
+**How to avoid it:** write `p[1]` if you want an element. Then you need no round brackets at all.
 :::
 
 Some shorter ones:
 
 - **Multiplying by the size yourself.** `p + i * sizeof(int)` goes four times too far. The compiler already does it.
 - **Changing the start.** After `text++` in a loop, you no longer know where the text began. If you need the start again, use a second pointer.
-- **Backwards with `p >= a`.** At the end, `p` would have to become `a - 1`, and this address is not allowed. Begin at the end, and test before you go back: `while (p > a) { p--; ... }`.
+- **Backwards with `p >= a`.** To make this condition false, `p` would have to become `a - 1`, and this address is not allowed. Begin with `p` at the place behind the last element, and test *before* you go back: `while (p > a) { p--; ... }`.
 - **`sizeof p` for the length.** This is the size of the pointer, always 8 on a 64-bit PC.
 
 ::: wondering
 **Is walking with a pointer faster than an index?** It once was. Today, compilers make the same machine code out of both. So choose what is easier to read. For arrays with a known length, that is mostly the index. For strings, it is often the pointer.
 
-**What does `*p++` mean?** Take the value at `p`, and then move `p` on by one. The `++` belongs to `p`, because `++` binds more tightly than the star. It is short for two steps, and it is very common in C code: `while (n-- > 0) { *to++ = *from++; }` copies `n` elements. Learn to read it. In your own code, two lines are fine.
+**What does `*p++` mean?** Take the value at `p`, and then move `p` on by one. The `++` belongs to `p`, because `++` binds more tightly than the star. But `p++` hands back the *old* address, and the star follows this one. It is very common in C code. If `to` and `from` are pointers and `n` is the number of elements, `while (n-- > 0) { *to++ = *from++; }` copies `n` elements. Learn to read it. In your own code, two lines are fine.
 
 **Why does C allow the place behind the end, but not the one in front of the start?** Because walking forward ends there with each normal loop. For the front, the makers of the standard saw no comparable need. On some old machines, the address before the start could not even be formed.
 :::
 
 ::: tip Think in half-open ranges
-Get used to describing a part of an array by two addresses: the first element, and the place *behind* the last one. In mathematics, one writes it as [first, end). Then `end - first` is the number, two neighbouring parts fit together without a gap, and an empty part needs no special case. C++, Python and many other languages count in the same way.
+Get used to describing a part of an array by two addresses: the first element, and the place *behind* the last one. In mathematics, one writes it as [first, end): the square bracket means that `first` belongs to it, and the round one that `end` does not. Then `end - first` is the number, two neighbouring parts fit together without a gap, and an empty part needs no special case. C++, Python and many other languages count in the same way.
 :::
 
 ::: fun-fact Why 5[a] is allowed
 `a[5]` means `*(a + 5)`. In an addition, the order does not matter, so it is the same as `*(5 + a)`. And that can be written as `5[a]`. It is real C, every compiler accepts it, and even `2["cat"]` works: it is the letter `t`.
 
-This is not a hidden feature that somebody wanted. It falls out of the definition by itself. The language B, the predecessor of C, already had it. Nobody uses it, except for puzzles.
+This is not a hidden feature that somebody wanted. It simply follows from the definition. The language B, the predecessor of C, already had it. Nobody uses it, except for puzzles.
 :::
 
 ## Pointers into a grid [Deeper]
 
-A pointer to `int` that walks through `int g[3][4]` may only move within *one row*, if you take the standard literally. In memory, the rows lie one behind the other without a gap, and with most compilers, a walk through the whole grid works. But `&g[0][0] + 5` leaves the first row, which is an array of its own with 4 elements. To be on the safe side, use two loops, or a one-dimensional array in which you calculate `r * COLS + c` yourself.
+A pointer to `int` that walks through `int g[3][4]` may only move within *one row*, if you take the standard literally. In memory, the rows lie one behind the other without a gap, and with most compilers, a walk through the whole grid works. But the first row is an array of its own with 4 elements. So strictly speaking, `&g[0][0] + 5` is already undefined. To be on the safe side, use two loops. Or use an array with only one dimension, and calculate the index yourself: row x number of columns + column.
 
 A pointer to a *whole row* is also possible: `int (*row)[4] = g;`. Here, `row + 1` is a complete row further, 16 bytes. How to read such declarations is the topic of [Reading declarations](06-07-reading-declarations.md).
 
@@ -350,7 +352,7 @@ A pointer to a *whole row* is also possible: `int (*row)[4] = g;`. Here, `row + 
 
 - For pointer arithmetic, a single variable counts as an array with one element. So for `int n;`, the address `&n + 1` may be formed, but not followed.
 - The operation `p + n` is undefined as soon as the *result* lies outside, even if you go back again at once. `p + 10 - 10` can be undefined, although "nothing remains of it". The sanitizer `undefined` finds a part of these cases.
-- Because of that, a test such as `if (p + n < p)` for an overflow is useless: the compiler may remove it. Compare lengths instead: `if (n > end - p)`.
+- Suppose that `n` comes from outside, and you want to know whether `n` elements still fit between `p` and `end`. Do not write `if (p + n > end)`: if `n` is too large, `p + n` is already undefined, and the compiler may draw wrong conclusions. Compare the numbers: `if (n > end - p)`. (If `n` is a `size_t`, convert the difference: `(size_t)(end - p)`.)
 - `ptrdiff_t` could be too small for the difference in an array that takes more than half of all possible addresses. Then the subtraction is undefined. GCC does not allow objects that large.
 - Adding 0 to a null pointer is undefined in C17, although it is harmless on all common machines. C++ allows it, and there are plans to allow it in C as well.
 - Pointers to different arrays can only be compared with `==` and `!=`. And even there is a trap: the address behind the end of one array can be equal to the start of another one, if they happen to lie next to each other.
@@ -497,7 +499,7 @@ The library has this function as `strchr`.
 :::
 
 ::: exercise 3 Repair the mirror
-`reverse` should turn an array round with two pointers that move towards each other. The program should print `5 4 3 2 1`. An empty array does not have to work here. One mistake shows at once. Two others are hidden: the name `end` promises something that is not true here, and with 4 elements, the program would never end. Repair all three. Save it as `ex3.c`.
+`reverse` should turn an array round with two pointers that move towards each other. The program should print `5 4 3 2 1`. An empty array does not have to work here. (For it, there is no last element.) One mistake shows as soon as you compile and run it. Two others are hidden: the name `end` promises something that is not true here, and with 4 elements, the program would never end. Repair all three. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -632,9 +634,9 @@ Two arrays are already sorted. Write a function that merges them into a third on
 
 `int *merge(int *to, const int *a, const int *a_end, const int *b, const int *b_end)`
 
-It never looks at any element twice, and it does *not* sort. It walks with one pointer through each array and always takes the smaller of the two values. It hands back the place behind the last value that it has written, so that the caller knows how many there are.
+It goes through each array only once, from the front to the back, and it does *not* sort. It walks with one pointer through each array and always takes the smaller of the two values. It hands back the place behind the last value that it has written, so that the caller knows how many there are.
 
-Test it with `{1, 4, 9}` and `{2, 3, 10, 12}`, with an empty list on each side, and with equal values. Then print the first result in one line:
+Test it with `{1, 4, 9}` and `{2, 3, 10, 12}`, with an empty first list, with an empty second list, and with equal values. (For an empty list, hand over the same address twice: `merge(to, a, a, b, b + 4)`.) Then print the first result in one line:
 
 ```
 7 values: 1 2 3 4 9 10 12

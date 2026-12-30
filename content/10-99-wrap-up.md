@@ -108,12 +108,12 @@ A good line has exactly three numbers, each in its permitted range, and nothing 
 | `commands` | two new commands, times in place of minutes | all of these |
 
 ```layers alt="The modules from top to bottom: main, commands, then report, then journal and moment, then storage, device, and history."
-ex1.c | options, start, exit status
-commands | menu, output, the simulated clock
-report | average, median, spread, busiest hour
-journal, moment | lines of the file; dates and times
-storage, device | settings; one minute of heating
-history | ring of readings
+`ex1.c` | options, start, exit status
+`commands` | menu, output, the simulated clock
+`report` | average, median, spread, busiest hour
+`journal`, `moment` | lines of the file; dates and times
+`storage`, `device` | settings; one minute of heating
+`history` | ring of readings
 ```
 
 `history`, `device` and `storage` remain *exactly* as they were in version 5. Not a single line changes. That is the reward for the work in Part 9: a new feature mostly means new files, and not changes everywhere.
@@ -167,7 +167,7 @@ struct report {
 `report_make` opens no file, it prints nothing, and it does not ask what time it is. So a test can put four readings into an array, with the temperatures 20, 20, 21 and 23 from above and any times, and check whether the average is 21 and the median 20.5. If the report ever shows something strange, you know within a minute whether the calculation is wrong, or the reading, or the printing.
 
 ```flow alt="The file thermostat.log is read by journal_load into an array of readings. report_make calculates a struct report from it. report_print prints it."
-thermostat.log -> journal_load -> array of readings -> report_make -> struct report -> report_print -> text for people
+The file `thermostat.log` -> `journal_load` reads it -> An array of readings -> `report_make` calculates -> A `struct report` -> `report_print` writes it out -> A text for people
 ```
 
 The other new functions, with their module:

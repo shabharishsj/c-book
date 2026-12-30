@@ -81,7 +81,7 @@ The product is nearly always much too large for 32 bits. So it wraps round, and 
 The C standard itself contains such a small generator as an example, with exactly these numbers. But there is no chance in it anywhere. If you know the state, you know all the numbers that will ever follow.
 
 ```flow alt="The seed becomes the state. Each call stirs the state and hands back a part of it."
-seed -> state -> stir: multiply and add -> new state -> hand back a part
+The seed becomes the first *state* -> A call stirs the state: it multiplies and adds -> It stores the new state, and hands back a part of it -> The next call begins with this state -> A call stirs the state: it multiplies and adds
 ```
 
 The first state is called the **seed**. The same seed always gives the same sequence. If you do not choose one, the seed is 1. That is why the dice at the beginning always fell in the same way.
@@ -302,6 +302,18 @@ for (int i = n - 1; i > 0; i--) {       /* i: the last remaining card */
 ```
 
 `n` is the number of cards, and `swap` exchanges two of them. (The whole program follows below.) `j` may be equal to `i`. Then the card is swapped with itself, and stays where it is. This must be possible: in a fair shuffle, the last card also stays in the last place now and then. When only one card is left, at index 0, there is nothing more to draw. That is why the loop ends at 1.
+
+With only four cards, A to D, it could go like this:
+
+```layers alt="Four cards A B C D. Turn 1: i is 3, j is 1. B and D change places: A D C, then B is drawn. Turn 2: i is 2, j is 2. C stays: A D, then C B are drawn. Turn 3: i is 1, j is 0. A and D change places: D, then A C B are drawn."
+Turn | `i` | `j`, random | remaining | drawn
+start | | | A B C D |
+1 | 3 | 1: draw the B | A D C | B
+2 | 2 | 2: draw the C | A D | C B
+3 | 1 | 0: draw the A | D | A C B
+```
+
+The result is D A C B.
 
 Many people write it slightly differently: they swap each place with *any* place of the whole array, so with `random_below(n)` in place of `random_below(i + 1)`. This is called the *naive* shuffle, because it looks just as good, and is not. Let us measure. With three cards, there are six orders. In a fair shuffle, each one comes in 16.7 percent of all cases:
 

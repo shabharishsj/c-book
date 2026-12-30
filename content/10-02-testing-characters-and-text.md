@@ -257,8 +257,8 @@ int main(void)
 ```
 
 ```flow alt="Skip the gaps. Is there something left? If yes: measure the word, use it, jump over it, and skip the gaps again. If no: finished."
-strspn: skip the gaps -> anything left? -yes-> strcspn: measure the word -> use it, jump over it -> strspn: skip the gaps
-anything left? -no-> finished
+Skip the gaps with `strspn` -> Is anything left? -yes-> Measure the word with `strcspn` -> Use the word, and jump over it -> Skip the gaps with `strspn`
+Is anything left? -no-> Finished [good]
 ```
 
 Watch how `p` walks through the text. The values are those *before* the line is carried out:

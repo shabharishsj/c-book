@@ -70,8 +70,8 @@ int main(void)
 | more than 0 | `a` belongs behind `b` |
 
 ```flow alt="qsort takes two elements, calls compare with their addresses, and moves them if they are in the wrong order. This repeats until the whole array is sorted."
-qsort picks two elements -> compare(address, address) -> negative, 0 or positive -> wrong order? -yes-> qsort moves them
-wrong order? -no-> qsort leaves them
+`qsort` picks two elements -> It calls `compare` with their addresses -> `compare` hands back a negative number, 0 or a positive number -> Are they in the wrong order? -yes-> `qsort` moves them
+Are they in the wrong order? -no-> `qsort` leaves them
 ```
 
 A comparison function always has three parts: turn both `const void *` into pointers to the real type, look at the elements, and hand back the verdict.
@@ -171,7 +171,15 @@ The danger was in method 2. It works in two parts. In the first part, it brings 
 2. If `compare` says "smaller", it moves this neighbour one place to the back, and compares with the next one in front, and so on.
 3. As soon as `compare` no longer says "smaller", it puts the element into the gap.
 
-But `qsort` never checked whether it had already arrived at the *beginning of the array*. Its makers had thought: this is not necessary. The smallest element already stands at the very front, and nothing is smaller than the smallest one. So the walk always ends there at the latest. This is true, as long as `compare` tells the truth. If it contradicts itself, it can say "smaller" even there. Then `qsort` went on in front of the array. It took the memory there for further elements, and moved it one place to the back as well. But this memory belonged to something else.
+But `qsort` never checked whether it had already arrived at the *beginning of the array*. Its makers had thought: this is not necessary. The smallest element already stands at the very front, and nothing is smaller than the smallest one. So the walk always ends there at the latest. This is true, as long as `compare` tells the truth. If it contradicts itself, it can say "smaller" even there. Then `qsort` went on in front of the array. It took the memory there for further elements, and moved it one place to the back as well. But this memory belonged to something else:
+
+```memory-map top="lower addresses" bottom="higher addresses" alt="In front of the array lies other data of the program. The walk goes from the element towards the front, over the smallest element at index 0, and on into the other data."
+heap | Other data of the program | the walk goes on here, and moves everything by one place
+static | The array, index 0 | the smallest element: here the walk should end
+static | index 1 | moved one place to the back
+static | index 2 | moved one place to the back
+static | index 3 | the element that `qsort` has taken out: the walk begins here
+```
 
 That is why the program crashed. And it can be worse than a crash: an attacker who chooses the numbers skilfully may change important data of the program. As an example of a dangerous comparison function, the report names `return a - b`, the one from the beginning of this chapter. Qualys published the report in January 2024. All versions of glibc from 1992 up to this time were affected.
 
@@ -337,6 +345,16 @@ int main(void)
 ```output for=find.c
 13 is at index 5
 15 is not in the list
+```
+
+This is how the search for 15 can go. In each step, the element in the middle of the rest is compared:
+
+```layers alt="The primes with their indexes 0 to 9. Step 1 looks at index 5, the 13. 15 is larger, so the indexes 6 to 9 are left. Step 2 looks at index 8, the 23. 15 is smaller, so 6 and 7 are left. Step 3 looks at index 7, the 19, smaller. Step 4 looks at index 6, the 17, smaller. Nothing is left."
+Step | what is left | the middle one | 15 is | so throw away
+1 | index 0 to 9 | index 5: 13 | larger | everything up to index 5
+2 | index 6 to 9 | index 8: 23 | smaller | everything from index 8 on
+3 | index 6 to 7 | index 7: 19 | smaller | index 7
+4 | index 6 | index 6: 17 | smaller | index 6. Nothing is left: `NULL`
 ```
 
 - The result is the **address of the element**, or `NULL` if there is none.

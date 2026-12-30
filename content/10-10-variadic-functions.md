@@ -184,7 +184,7 @@ int main(void)
 (The line that begins with `__attribute__` is explained in the next section.)
 
 ```flow alt="The call log_line with dots. va_start makes a va_list out of the dots. vprintf takes the format and the va_list and prints."
-log_line(level, format, ...) -> va_start: the dots become a va_list -> vprintf(format, args) -> va_end
+Somebody calls `log_line(level, format, ...)` -> `va_start`: the dots become a `va_list` -> `vprintf(format, args)` prints them -> `va_end`: finished with the list
 ```
 
 Your function can now do everything that `printf` can do, and you did not have to program any of it. The pattern always stays the same: your own beginning, then `va_start`, the `v` function, `va_end`, your own end.
@@ -339,6 +339,14 @@ An attacker uses this in the following way:
 2. The program stores the text in a local array. So the text, with this address in it, now lies on the stack.
 3. In the text, there are many `%x`. With each one, `printf` goes one step further on the stack, in search of the next argument.
 4. At some point, `printf` arrives at the text itself. Exactly there, the text contains a `%n`. `printf` takes the special bytes for the address, and writes a number to this place.
+
+```layers alt="What printf takes for its arguments, one after the other. The first percent x takes some memory on the stack, the second one the next piece, and so on. The percent n takes the special bytes at the beginning of the attacker's text, and writes to the address that they form."
+In the format | what `printf` fetches from the stack | what it does with it
+first `%x` | something that lies there | prints it
+second `%x` | the next piece | prints it
+more `%x` | the pieces after it | prints them
+`%n` | the first bytes of the attacker's own text | takes them for an address, and *writes* there
+```
 
 The attacker decides about the place with the bytes, and about the number with how many characters are printed before. So they can change any number in the memory of the program.
 

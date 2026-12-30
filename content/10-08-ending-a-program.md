@@ -56,7 +56,7 @@ Neither `start` nor `main` gets back control. `exit` never returns. (`return` in
 `exit` does not end the program at once. Before that, it does several things, always in this order:
 
 ```flow alt="exit calls the atexit functions, last one first. Then it writes out and closes all streams. Then it deletes files from tmpfile. Then the operating system takes back memory and everything else, and the exit status goes to whoever started the program."
-exit(n) -> atexit functions, last one first -> write out and close all streams -> delete files from tmpfile -> the system takes back the memory, and gives n to whoever started the program
+You call `exit(n)` -> The `atexit` functions run, the last one first -> All streams are written out and closed -> Files from `tmpfile` are deleted -> The system takes back the memory, and gives `n` to whoever started the program
 ```
 
 That is why text that is still in a buffer is not lost. The operating system then takes back everything that belongs to the process, including memory that you have not freed.
@@ -434,6 +434,10 @@ Normally, only somebody who is at home, in the same network, can reach the route
 2. You open this web page at home, for example because of a link in an e-mail.
 3. Your browser wants to load the picture. So it calls this address. In your home, it belongs to *your* router.
 4. The router runs the command.
+
+```flow alt="The attacker's web page contains the address of a picture. You open the page at home. Your browser wants to load the picture, and asks your router. The router hands the word to a shell. The shell runs the command."
+The attacker's page says: "a picture is at `http://192.168.1.1/cgi-bin/;COMMAND`" -> You open this page at home -> Your browser wants to load the picture, and asks your router for it -> The router puts the word into a line for the shell: `/www/cgi-bin/;COMMAND` -> The shell runs the command [bad]
+```
 
 You do not notice anything, except perhaps that a picture is missing. Netgear had to repair the software of a whole list of devices, and every owner had to install the new version.
 :::

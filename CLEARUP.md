@@ -50,7 +50,7 @@ Open them in a browser. The colours and sizes are in the <style> of each file.
 Parts 1 to 5 are finished, and 06-01. Already improved by the writer (new diagrams, stories step by step), but **not
 yet reviewed by the newbie**: 06-02 to 06-99, all of Part 7, all of Part 8, and all of Part 9. For these, begin with
 step 2 of "For each chapter". In 09-06 to 09-99, only the diagrams are new: read the stories and explanations once
-more as a writer when you fix a chapter. After Part 9: the missing diagrams of Part 10, then 11-01.
+more as a writer when you fix a chapter. The missing diagrams of Part 10 are done. After Part 9: 11-01.
 Traps in diagrams: a question box must end with a question mark; a box or a row label must not begin with "1. ".
 
 ## What the reviews of Part 1 found most often
@@ -68,9 +68,7 @@ Traps in diagrams: a question box must end with a question mark; a box or a row 
 - A flow box that was written twice on purpose is now one box. Look at each drawn diagram once.
 
 ## After Part 9
-Part 10 has clear text already. Only its diagrams are missing: 10-06 (qsort walking out of the
-array, binary search), 10-08 (the router story), 10-10 (the `%n` attack), 10-05 (shuffling),
-10-04 (rounding on a line), 10-11 (has no flow diagram). Then go on with 11-01.
+Part 10 has clear text already, and its missing diagrams are done. Go on with 11-01.
 
 ## Checklist
 - [x] 01-01-your-first-program (1)
@@ -125,7 +123,7 @@ array, binary search), 10-08 (the router story), 10-10 (the `%n` attack), 10-05 
 - [x] 05-99-wrap-up (1)
 - [x] 06-01-addresses-and-pointers (2)
 - [x] 06-02-the-swap-example (3)
-- [ ] 06-03-pointer-arithmetic (2)
+- [x] 06-03-pointer-arithmetic (2)
 - [ ] 06-04-arrays-versus-pointers (2)
 - [ ] 06-05-const-correctness (1)
 - [ ] 06-06-pointers-to-pointers (3)

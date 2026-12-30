@@ -201,8 +201,8 @@ The day is German, and the numbers have a point. So files are safe.
 But now people also see a point, although they are used to a comma. For many programs, this does no harm. If you do want the comma on the screen, do as the last three lines of the program: switch `LC_NUMERIC` to the user's settings, print this one text, and switch back to `"C"` at once.
 
 ```flow alt="Who reads this text? If it is a person: the settings of the user, printf with a comma, strftime, strcoll. If it is a program: the locale C, numbers with a point, strcmp."
-who reads this text? -a person-> the user's settings: day names, strcoll
-who reads this text? -a program-> always the same: a point, strcmp
+Who will read this text? -a person-> Follow the settings of the user: names of days, `strcoll`
+Who will read this text? -a program-> Always write it in the same way: numbers with a point, `strcmp`
 ```
 
 ::: tip Which start is right for my program?

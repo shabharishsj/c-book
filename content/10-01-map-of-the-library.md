@@ -71,10 +71,9 @@ The header files are such cards. In `string.h`, you read that there is a functio
 The functions for mathematics are in a store room of their own, a file with the name `libm`. So `#include <math.h>` gives you the *card* for `sqrt`, and with `-lm`, you tell the linker about the second store room.
 
 ```flow alt="Your source file and the header go to the compiler, which makes an object file. The object file and the library go to the linker, which makes the program."
-your .c file -> compiler
-math.h (only the cards) -> compiler
-compiler -> object file -> linker -> program
-libc and libm (the machine code) -> linker
+Your `.c` file -> The compiler -> An object file -> The linker -> The program
+`math.h`: only the cards, the prototypes -> The compiler
+`libc` and `libm`: the machine code -> The linker
 ```
 
 **Where this breaks down:** in a public library, you can take a book off the shelf and look at it. For C, too, the source text exists (glibc is open source), but your computer normally only has the machine code.

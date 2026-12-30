@@ -180,6 +180,13 @@ int main(void)
 
 In the standard, these marks are called "floating-point exceptions". Do not be misled by the name: nothing is interrupted, and the program goes on normally.
 
+So a long calculation with one check at the end goes like this:
+
+```flow alt="Delete all marks with feclearexcept. Calculate, as long as you like. Ask with fetestexcept: is one of the marks for invalid, division by zero or overflow set? If no, the result can be used. If yes, somewhere on the way something went wrong."
+Delete all marks: `feclearexcept` -> Calculate as long as you like. The processor sets marks, and nobody has to look -> Does `fetestexcept` find `FE_INVALID`, `FE_DIVBYZERO` or `FE_OVERFLOW`? -no-> Use the result [good]
+Does `fetestexcept` find `FE_INVALID`, `FE_DIVBYZERO` or `FE_OVERFLOW`? -yes-> Somewhere on the way, something went wrong: do not use it [bad]
+```
+
 ## Rounding in another direction [Core]
 
 1.0 / 3.0 does not fit exactly into a `double`. The processor takes the *nearest* mark on the ruler. But it can do this in three other ways as well:
