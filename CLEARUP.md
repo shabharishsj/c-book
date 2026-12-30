@@ -134,7 +134,7 @@ Part 10 has clear text already, and its missing diagrams are done. Go on with 11
 - [x] 06-11-memory-functions (2)
 - [x] 06-12-building-and-splitting-strings (1)
 - [x] 06-13-safe-input (1)
-- [ ] 06-14-unicode-and-utf-8 (1)
+- [x] 06-14-unicode-and-utf-8 (1)
 - [ ] 06-15-wide-characters (1)
 - [ ] 06-99-wrap-up (1)
 - [ ] 07-01-how-memory-behaves (2)

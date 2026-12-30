@@ -33,7 +33,7 @@ Zoë: 4 bytes: 5a 6f c3 ab
 As long as you write only English, the two are the same. As soon as a customer is called Zoë, Müller, Nguyễn or 李, programs that mix them up cut off names in the middle of a letter, or show `ZoÃ«`. In this chapter, you learn what is behind it. You will see that it is less difficult than its reputation.
 
 ::: goals
-- Say what the difference is between a character set and an encoding
+- Say what the difference is between Unicode and an encoding such as UTF-8
 - Read the bytes of a character in UTF-8
 - Count characters, and cut a text without damaging it
 - Deal with line endings from Windows
@@ -55,7 +55,7 @@ As long as you write only English, the two are the same. As soon as a customer i
 
 There is room for 1,114,112 code points. About 160,000 are in use up to now.
 
-With that, only the first half is solved. Unicode says which *number* a character has. How does one store numbers up to a million in *bytes*? That is the task of an **encoding**. One table, but several ways to write it down.
+But that is only half of the solution. Unicode says which *number* a character has. The other half is: how does one store numbers up to a million in *bytes*? That is the task of an **encoding**. One table, but several ways to write it down.
 
 ## UTF-8 [Core]
 
@@ -85,9 +85,9 @@ This design has remarkable properties:
 - **You can see where a character begins.** If a byte begins with `10`, it is a *continuation*. If you land in the middle of a character, you need to go back at most three bytes.
 
 ::: mental-model A train with a label on the engine
-Each character is a small train. On the engine, there is a label with the number of wagons: "110: one more wagon follows." Each wagon has a label "10: I am a wagon, not an engine." Letters of ASCII are engines without wagons. If you stand anywhere next to a long line of trains, you see at once whether you are looking at an engine, and how far it is to the next one.
+Each character is a small train. On the engine, there is a label with the number of wagons: "110: one more wagon follows." Each wagon has a label "10: I am a wagon, not an engine." Letters of ASCII are engines without wagons. If you stand anywhere next to a long line of trains, you see at once whether you are looking at an engine or at a wagon. If it is a wagon, walk towards the front, and after at most three steps, you reach its engine.
 
-**Where this breaks down:** in a real station, nobody can separate an engine from its wagons without being noticed. If you cut a text with `s[3] = '\0'`, that is exactly what can happen.
+**Where this breaks down:** in a real station, somebody would notice if a train were cut in two. If you cut a text by writing an end mark into it, for example `s[3] = '\0'`, and place 3 is a wagon, nobody notices.
 :::
 
 ```quiz
@@ -212,7 +212,9 @@ Never forget this when you use `snprintf`, `strncpy` or `fgets` with a limit: th
 
 ### Single characters
 
-`'ë'` is not a `char`. It does not fit, and GCC warns. `toupper` cannot do anything with it either, and `isalpha` says no. If you have to change letters of all languages into capitals, sort names or compare texts correctly, take a library, for example ICU. The rules for this fill thick books: in German, `ß` becomes `SS`, and in Turkish, the capital form of `i` is `İ`.
+`'ë'` in single quotes is no useful `char`. The character has two bytes, and a `char` has room for one. GCC warns about it. So you cannot look for it with `strchr` either. Take a text in double quotes, and `strstr(text, "ë")`.
+
+`toupper` and `isalpha` do not help, because they get only one byte at a time. For each of the two bytes of the `ë`, `isalpha` says no, and `toupper` changes nothing. If you have to change letters of all languages into capitals, sort names or compare texts correctly, take a library, for example ICU. The rules for this fill thick books: in German, `ß` becomes `SS`, and in Turkish, the capital form of `i` is `İ`.
 
 ::: in-firmware A display that knows only some letters
 Small displays have a table with pictures for perhaps 100 characters. For an `é` from a phone, there is none. If you send the two bytes, two wrong signs appear. So one decides in advance: which code points are supported? Everything else is replaced by one `?`. For that, the program must recognise whole characters. Otherwise, `李` becomes three question marks.
@@ -227,7 +229,7 @@ There is a second difference between texts, and it has nothing to do with letter
 | Linux, macOS | `\n` | `0a` |
 | Windows | `\r\n` | `0d 0a` |
 
-The `\r` ("carriage return") comes from the time of typewriters: first push the carriage back, and then move the paper up by one line. So if you open a file from Windows on Linux, there is an invisible additional character at the end of each line:
+This comes from the time of typewriters. At the end of a line, one had to do two things: push the part with the paper back to the beginning of the line (`\r`, "carriage return"), and move the paper up by one line (`\n`, "new line"). So if you open a file from Windows on Linux, there is an invisible additional character at the end of each line:
 
 ```c file=crlf.c broken
 #include <stdio.h>
@@ -249,9 +251,9 @@ unknown command
 5 characters
 ```
 
-On the screen, `line` looks exactly like "quit". The remedy costs one character: `strcspn(line, "\r\n")` cuts at the first of the two, whichever comes first. Get used to this form. It works with files from both worlds.
+On the screen, `line` looks exactly like "quit". The remedy is small: write `strcspn(line, "\r\n")`. It finds the first of the two, whichever comes first. Get used to this form. It works with files from both worlds.
 
-To see what is really in a file, `od -c` is the right tool:
+To see what is really in a file, there is the program `od` in the terminal. With `-c`, it shows each byte as a character. The first line here creates a small file for trying it out. (In the terminal, there is a command `printf` as well, and `>` sends its output into a file.)
 
 ```console
 $ printf 'one\r\ntwo\n' > mixed.txt
@@ -260,7 +262,9 @@ $ od -c mixed.txt
 0000011
 ```
 
-On Windows itself, a C program does not notice anything of it: when reading a text file, the library turns `\r\n` into `\n`, and back again when writing. It is a different matter for binary files. More about it in [Part 9](09-18-binary-files-and-positions.md).
+The numbers on the left are not part of the file. They say how many bytes come before this line, written in octal: `11` is 9 in the decimal system, and the file has 9 bytes. If you prefer the bytes in hex, write `od -An -tx1 mixed.txt`.
+
+On Windows itself, a C program normally does not notice anything of it: when reading a text file, the library turns `\r\n` into `\n`, and back again when writing. More about it in [Part 9](09-18-binary-files-and-positions.md).
 
 ## Mistakes everyone makes [Core]
 
@@ -292,7 +296,7 @@ int main(void)
 a9 c3 6e
 ```
 
-**What you see:** the bytes `a9 c3 6e`. It begins with a wagon without an engine. That is not valid UTF-8, and a terminal shows a replacement character for it.
+**What you see:** the bytes `a9 c3 6e`. It begins with a wagon without an engine. That is not valid UTF-8, and a terminal shows a sign such as `�` for it, which means "I cannot read this".
 
 **Why:** the two bytes of the `é` were exchanged as well.
 
@@ -306,24 +310,24 @@ You see `ZoÃ«` in place of `Zoë`.
 
 **Why:** the text was written in UTF-8, as `c3 ab`. The other program took each byte for a character of its own, following an old table for Western Europe. There, `c3` is `Ã`, and `ab` is `«`.
 
-**Fixed:** tell the other program that it is UTF-8. *Do not* repair the text by replacing `Ã«` by `ë`.
+**Fixed:** tell the other program that it is UTF-8. Editors and other programs have a setting for this, often called "encoding". *Do not* repair the text by replacing `Ã«` by `ë`. The bytes in the file are right, and by changing them, you would damage it.
 
 **How to avoid it:** use UTF-8 everywhere: for the source code, for files, for the database and for the web page. If you see `Ã`, you know at once what has happened.
 :::
 
 Some shorter ones:
 
-- **`char` as an index or number.** The bytes from 128 on are negative on a PC. Convert to `unsigned char`.
-- **An array that is too small.** 20 letters can need up to 80 bytes.
+- **Using a `char` as the index of an array**, for example `count[text[i]]++` for counting how often each byte occurs. The bytes from 128 on are negative on a PC, so you would write in front of the array. Convert to `unsigned char`.
+- **An array that is too small.** 20 characters can need up to 80 bytes, and one more for the end mark.
 - **`%-10s` for columns.** `printf` counts bytes. With `Zoë`, the column is one place too narrow.
-- **A file that begins with `ef bb bf`.** Some Windows programs put this mark at the start of UTF-8 files (BOM). The first word is then not equal to what you see. Compare the first three bytes, and skip them.
+- **A file that begins with `ef bb bf`.** Some Windows programs put these three bytes at the start of UTF-8 files. They are called BOM ("byte order mark"), and you do not see them on the screen. But if you compare the first word of the file with `strcmp`, it is not equal, although it looks right. So if a file begins with them, skip them.
 
 ::: wondering
 **How wide is a character on the screen?** It is not always one place. `李` takes two in the terminal, and some characters take none at all. For this, there is a function called `wcwidth`, and it is a science of its own.
 
-**Is `count_code_points` always right?** For most texts, yes. But the `ë` can also be written as an ordinary `e`, followed by U+0308, "put two dots on the letter before". Then it is one letter on the screen, and two code points. A family of faces can even consist of seven of them.
+**Is `count_code_points` always right?** It counts code points, and for most texts, that is what people call a character. But the `ë` can also be written as an ordinary `e`, followed by U+0308, "put two dots on the letter before". Then it is one letter on the screen, and two code points. And the single picture 👨‍👩‍👧‍👦, a family with four faces, consists of seven code points.
 
-**Is my source code UTF-8 as well?** Yes, with VS Code and Linux by default. That is why `"Zoë"` in the quotes works. In a source file, you can also write `"Zo\u00eb"`.
+**Is my source code UTF-8 as well?** Yes, with VS Code and Linux by default. That is why `"Zoë"` in the quotes works. In a source file, you can also write `"Zo\u00eb"`: behind `\u` stand the four hex digits of the code point.
 :::
 
 ::: tip Take bytes for bytes
@@ -331,9 +335,9 @@ Call it `size` or `bytes` in your programs if you mean bytes, and `characters` i
 :::
 
 ::: fun-fact Designed on a placemat
-In September 1992, Ken Thompson and Rob Pike from Bell Labs got a call. A committee was looking for a way to write Unicode in bytes, and there was a proposal that they did not like. In the evening, they went to eat in a diner in New Jersey. There, Thompson worked out the pattern with the leading ones, and wrote it on a paper placemat. Pike watched.
+In September 1992, Ken Thompson and Rob Pike from Bell Labs got a call. A committee was looking for a way to write Unicode in bytes, and there was a proposal that they did not like. In the evening, they went to eat in a diner in New Jersey. There, Thompson worked out something better, the patterns `110`, `1110` and so on that you know from the table above, and wrote them on a paper placemat. Pike watched.
 
-Within a few days, they had changed their entire operating system to it. Then they sent the proposal to the committee, and it was accepted. Ken Thompson had already created Unix and the predecessor of C. Today, nearly every text on the internet is stored in the way that was drawn on that placemat. Pike later wrote that he wished they had kept the placemat.
+At that time, the two were working on a new operating system with the name Plan 9. Within a few days, they had changed all of it to the new encoding. Then they sent their own proposal to the committee, and it was accepted. Ken Thompson had already created Unix and the predecessor of C. Today, nearly every text on the internet is stored in the way that was drawn on that placemat. Pike later wrote that he wished they had kept the placemat.
 :::
 
 ::: bug-story The message that switched off phones
@@ -343,8 +347,8 @@ As far as one knows, this happened:
 
 1. The phone wanted to show the message in a small window at the edge of the screen.
 2. There, it was too long. So the phone shortened it.
-3. It cut the text at a place where several characters belong together. In Arabic, for example, letters change their form when they stand next to each other.
-4. The program that draws the text could not cope with what was left, and it crashed. It was a part of the system that the whole phone needs, so the phone started again.
+3. It cut the text at a place where several *characters* belong together. (So this is one level above our cutting of bytes: each single character was probably still whole.) In Arabic, for example, the form of a letter depends on its neighbours. So a shortened text must be drawn differently, and can even become wider.
+4. The part of the program that draws the text had not been prepared for such a case, and it crashed. It was a part of the system that the whole phone needs, so the phone started again.
 
 Apple itself never explained the details.
 
@@ -353,7 +357,9 @@ Shortening a text sounds like the easiest thing in the world.
 
 ## Decoding [Deeper]
 
-To get the *number* of a character out of the bytes, you collect the bits: first those of the first byte, and then six from each continuation. On the way, a careful program checks whether the bytes are valid at all:
+To get the *number* of a character out of the bytes, you collect the bits: first those of the first byte, and then six from each continuation. The masks come from the table of patterns. `p[0] & 0xE0` keeps the upper three bits, and if they are `110`, one more byte follows. Then `p[0] & 0x1F` keeps the lower five bits, the ones with the x. For each continuation, `code << 6` makes room for six more bits.
+
+On the way, a careful program checks whether the bytes are valid at all. If the first byte fits no pattern, `code` keeps its first value, U+FFFD. And the function never reads beyond the end of the text, because the end mark is no continuation, so it stops there:
 
 ```c file=decode.c
 #include <stdint.h>
@@ -425,15 +431,17 @@ U+0061 U+FFFD U+0062
 
 U+FFFD is the official *replacement character*, `�`. It means: "here was something that could not be read."
 
-The check with `smallest` is important for security. The character `/` is the byte `2f`. One could also squeeze it into two bytes, `c0 af`. Such *overlong* forms are forbidden. In former times, some web servers accepted them, and attackers could smuggle a `/` past the checks in this way.
+The check with `smallest` is important for security. `smallest` is the first code point that really needs this number of bytes. The character `/` is the single byte `2f`. But one could also write it with the pattern for two bytes, `c0 af`. Such *overlong* forms are forbidden.
+
+Why? Imagine a program that hands out files over the internet, but only from one folder. So it refuses every name with a `/` in it. If it looks only for the byte `2f`, it does not see the `c0 af`. If a later part of the program then decodes it, it becomes a `/` after all, and an attacker gets files from other folders. That has really happened.
 
 ## Other encodings [Expert]
 
-- **UTF-16** uses 2 bytes for each code point up to U+FFFF, and 4 for the others (*surrogate pairs*, U+D800 to U+DFFF, which is why these numbers are not characters). Windows, Java and JavaScript work with it internally. With 2 bytes per unit, one also has to agree on the order of the bytes.
+- **UTF-16** uses 2 bytes for each code point up to U+FFFF, and 4 for the others (*surrogate pairs*, U+D800 to U+DFFF, which is why these numbers are not characters). Windows, Java and JavaScript work with it internally. And since a number of 2 bytes can be stored with the lower or with the higher byte first, one also has to agree on the order.
 - **UTF-32** uses 4 bytes for every code point. It is simple, and it wastes memory.
 - In C, the encoding of the source file and that of the running program can be different. GCC takes UTF-8 for both, and `-finput-charset` and `-fexec-charset` change that. The standard calls it implementation-defined.
 - `u8"text"` is UTF-8 in any case, whatever the settings are. In C17, its elements are `char`. In C23, they are `char8_t`, an `unsigned char`.
-- A text can be written in several ways, as with the two forms of `ë`. Before comparing, one brings both to one form (*normalisation*, for example NFC). `strcmp` knows nothing of this.
+- A text can be written in several ways, as with the two forms of `ë`. Before comparing, a library such as ICU can bring both to the same form. This is called *normalisation*. `strcmp` knows nothing of this.
 - The Microsoft compiler takes source files for the old table of the respective country, unless they begin with a BOM or one uses the option `/utf-8`. (This was not tried out for this book.)
 
 ## Exercises [Core]
@@ -536,7 +544,7 @@ First convert to `unsigned char`. Then the table with the patterns becomes four 
 :::
 
 ::: hint
-"Begins with 110" means: the upper three bits are `110`. So `(b & 0xE0) == 0xC0`. For `1110`, the mask is `0xF0`.
+"Begins with 110" means: the upper three bits are `110`. So `(b & 0xE0) == 0xC0`. For `1110`, the mask is `0xF0`, and for `11110`, it is `0xF8`.
 :::
 
 ::: solution
@@ -628,7 +636,7 @@ int main(void)
 :::
 
 ::: hint
-Which bytes should *not* be counted? Those that begin with `10`. The test in the function asks for `11`. For the spaces: `printf("%s%*s| %2d\n", name, width, "", price)`. With `%*s`, the width comes from an argument. (The missing `unsigned char` does no harm in this case, because `& 0xC0` looks only at two bits.)
+Which bytes should *not* be counted? Those that begin with `10`. The test in the function asks for `11`. For the spaces: `printf("%s%*s| %2d\n", name, width, "", price)`. With `%*s`, the width comes from an argument, and the text here is empty. So exactly `width` spaces are printed. (The missing `unsigned char` does no harm in this case, because `& 0xC0` looks only at two bits.)
 :::
 
 ::: solution
