@@ -56,7 +56,7 @@ One could exchange the names as well each time. And if the club, the year of bir
 
 ## One thing with several parts [Core]
 
-A **structure** is a type that you make yourself. It consists of several variables, its **members**, and they may have different types:
+A **structure** is a type that you make yourself. It consists of several parts, its **members**. Each member has a name and a type, and the types may be different. (`number` is the start number of the runner.)
 
 ```c file=runner.c
 #include <stdio.h>
@@ -84,7 +84,7 @@ int main(void)
 There are two separate steps in it:
 
 1. **`struct runner { ... };`** describes the *type*: every runner has a name, a number and a time. This creates no variable and uses no memory. It is a form, and nobody has filled it in yet. Do not forget the semicolon at the end.
-2. **`struct runner ada`** creates a *variable* of this type. Now there is memory for all three members.
+2. **`struct runner ada`** creates a *variable* of this type. Now there is memory for all three members, and each of them behaves like a variable.
 
 `runner` is called the **tag** of the structure. The type is called `struct runner`, with both words.
 
@@ -100,7 +100,7 @@ ada.seconds | 1016 | 13.8
 text | 5000 | "Ada"
 ```
 
-The members lie one behind the other in the memory, in the order in which you wrote them. (Between `number` and `seconds`, there are four unused bytes. You know the reason from [Alignment](07-07-alignment.md), and [Struct layout](08-06-struct-layout.md) goes into it.)
+The members lie in the memory in the order in which you wrote them. Between them, there may be small gaps. Here, `number` ends at 1011, and `seconds` begins only at 1016, so four bytes are unused. (You know the reason from [Alignment](07-07-alignment.md): a `double` needs an address divisible by 8. [Struct layout](08-06-struct-layout.md) goes into it.)
 
 ::: mental-model An index card
 A structure type is a printed index card with empty fields: name, number, time. A variable is *one* such card, filled in. You can have as many cards as you like, and all of them have the same fields. If you hand somebody the card, they get everything at once, and nothing can get lost on the way.
@@ -180,7 +180,7 @@ int main(void)
 3. Ada   (7) 14.2
 ```
 
-Bob has won, and he has kept his number. Look at the exchange with `kept`: a *whole* runner is exchanged, with everything that belongs to it. It no longer matters how many members there are. The mistake from the beginning is not possible any more.
+This is selection sort: `first` is the index of the fastest runner among those that are not yet in their place. Bob has won, and his number is still with him. Look at the exchange with `kept`: a *whole* runner is exchanged, with everything that belongs to it. It no longer matters how many members there are. The mistake from the beginning is not possible any more.
 
 `race[k].seconds` is read from left to right: from the array the element `k`, and of it the member `seconds`. Dot and square brackets both bind very tightly, and stand at the top of [the table of precedence](04-10-order-in-expressions.md).
 
@@ -199,7 +199,7 @@ Do the values describe one and the same thing? -no-> Leave them apart
 ```
 
 ::: in-firmware One structure per sensor
-A device with eight sensors has a pin, a calibration factor, the last value and the time of the last measurement for each of them. Beginners write `pin1`, `pin2`, `factor1`, `factor2` and so on: 32 variables. With `struct sensor sensors[8]`, it is one loop. And if a ninth sensor is added, only one line is added in the table. The hardware itself is also described with structures: the switches and displays of a part inside the chip have addresses that lie next to each other, like the members of a structure. In [Part 16](16-05-register-structs-and-vendor-headers.md), you use that.
+A device with eight sensors has the number of its connection, a correction factor, the last value and the time of the last measurement for each of them. Beginners write `connection1`, `connection2`, `factor1`, `factor2` and so on: 32 variables. With an array `struct sensor sensors[] = {{1, 0.98}, {2, 1.03}, ...};`, one loop handles all of them. And if a ninth sensor is added, only one more pair of braces is needed. In [Part 16](16-05-register-structs-and-vendor-headers.md), you will see that even the hardware of a chip is described with structures.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -230,7 +230,7 @@ semicolon.c:8:1: error: expected ‘;’, identifier or ‘(’ before ‘int’
 
 **What you see:** the message points to the innocent line with `main`, although the mistake is in the line before the empty one. (Some other compilers, such as Clang, point to the end of the structure.)
 
-**Why:** the description of a type is a declaration, and it ends with a semicolon. (Between brace and semicolon, one could still name variables of this type.)
+**Why:** the description of a type is a declaration, and it ends with a semicolon. Between the brace and the semicolon, one may write the names of variables of this type, `} p, q;`. So GCC still expected something of this kind when it came to `int`.
 
 **Fixed:** `};`
 
@@ -267,9 +267,9 @@ compare.c:13:22: error: invalid operands to binary == (have ‘struct point’ a
 
 **Why:** C can assign structures, but not compare them. It does not know what "equal" means for you. Are two runners equal if they have the same number, or only if everything is the same?
 
-**Fixed:** `a.x == b.x && a.y == b.y`, best in a function of its own.
+**Fixed:** `a.x == b.x && a.y == b.y`
 
-**How to avoid it:** write a function `bool same_point(...)` for each type for which you need it.
+**How to avoid it:** decide for each type which members count, and compare these. (How to put this into a function, you will see in the next chapter.)
 :::
 
 Some shorter ones:
@@ -277,10 +277,10 @@ Some shorter ones:
 - **`runner ada;` without `struct`.** In C, the word belongs to the name of the type. (In C++, one may leave it out.)
 - **`struct runner.seconds`.** The dot needs a *variable*, and not a type.
 - **A local structure without start values.** Its members contain anything at all. `= {0}` costs nothing.
-- **Texts in structures.** `const char *name` stores only the address. If the name was typed in by the user, the structure needs an array, or a copy on the heap with a clear owner.
+- **Texts in structures.** `const char *name` stores only the address. For a text in quotes, that is enough. A name that the user types is different: it is read into an array, and the next name is read into the *same* array. Then all structures would contain the same address, and so the same name. In this case, the structure needs an array of its own, or a copy on the heap with a clear owner.
 
 ::: wondering
-**Can a structure contain an array?** Yes, `char name[32];` as a member is very common. Then the letters lie *in* the structure, and are copied together with it.
+**Can a structure contain an array?** Yes, `char name[32];` as a member is very common. Then the letters lie *in* the structure, and are copied together with it. At the start, you can fill it as usual: `struct person p = {"Ada"};`. Later, `p.name = "Bob";` is an error, as with every array. Copy the letters, for example with `snprintf(p.name, sizeof p.name, "%s", "Bob");`, or read directly into it: `scanf("%31s", p.name)`.
 
 **Can a structure contain another one?** Yes, and that is a topic of [the next chapter](08-02-structs-in-functions.md).
 
@@ -292,9 +292,9 @@ Some shorter ones:
 :::
 
 ::: bug-story One line too low
-In medical research, around 2006, scientists at a well-known university in the USA had found something that gave hope: from the activity of the genes in a tumour, they wanted to predict which drug would help. Soon, the first patients were being treated on the basis of it.
+Around 2006, scientists at a well-known university in the USA published something that gave hope to people with cancer. In the cells of a tumour, some genes are more active than others. From this, the scientists wanted to predict which drug would help. Soon, the first patients were being treated on the basis of it.
 
-Two statisticians, Keith Baggerly and Kevin Coombes, tried to repeat the calculation. The results did not match. After a long search, they found one of the reasons. The names of the genes were in one list and the measurements in another. One of the lists had a heading, and the program did not expect it. So everything was shifted by *one line*:
+Two statisticians, Keith Baggerly and Kevin Coombes, tried to repeat the calculation. But with the same data, they did not get the results that had been published. After a long search, they found one of the reasons. The names of the genes were in one list and the measurements in another. One of the lists had a heading, and the program did not expect it. So everything was shifted by *one line*:
 
 ```layers alt="The list of names begins with a heading, then gene A, gene B. The list of measurements begins directly with the values of gene A, then of gene B. Put side by side, gene A gets the values of gene B."
 Line | 1 | 2 | 3
@@ -304,12 +304,14 @@ List of measurements | values of A | values of B | values of C
 
 The program put line 2 next to line 2. So gene A got the values of gene B, and each gene had the values of its neighbour.
 
-It was not the only mistake, and in the end, the studies were stopped. What belongs together should be stored together. Two lists that match only by their position fall apart silently, as in the first program of this chapter.
+There were more mistakes of this kind, and nobody could rely on the predictions. In 2010, the treatment of patients by this method was stopped for good, and later, many of the scientific papers were withdrawn.
+
+What belongs together should be stored together. Two lists that match only by their position fall apart silently, as in the first program of this chapter.
 :::
 
 ## Structures without a name [Deeper]
 
-The tag may be missing if you need the type only once:
+The tag may be missing if you need the type only once. Then the name of the variable stands directly behind the closing brace, here `months`:
 
 ```c file=no-tag.c
 #include <stdio.h>
@@ -337,12 +339,12 @@ int main(void)
 January to March: 90 days
 ```
 
-This is a common form for small tables: the type, the variable and the data in one declaration. In the same way, the table of commands from [Function pointers](06-08-function-pointers.md) can now be written as it should be, with the name and the function next to each other: `{"up", up}, {"down", down}`.
+This is a common form for small tables: the type, the variable and the data in one declaration. In the same way, the table of commands from [Function pointers](06-08-function-pointers.md) can now be written in a better way. There, the names and the functions were in two arrays that had to match. Now each entry has two members, `const char *name;` and `bool (*run)(void);`, and the table begins with `{"up", up}, {"down", down}`.
 
 ## The exact rules [Expert]
 
 - Two structures with the same members, but with different tags, are *different* types. They cannot be assigned to each other. Two without a tag are always different from each other, too.
-- A structure must have at least one member. An empty one is an extension of GCC.
+- A structure must have at least one member. GCC allows an empty one as well, but that is not standard C.
 - The members lie in the order of the declaration, with increasing addresses. In front of the first one, there is never a gap, so the address of the structure is also that of its first member.
 - With `= {0}`, all members get the value 0 of their type. What is in the gaps between the members is not fixed in C17. That is why `memcmp` is not suitable for comparing.
 - If a structure is declared inside a function, its tag is known only there.
@@ -426,7 +428,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the shopping list
-Complete the structure `item` and the loop. The program should print a line for each item and the total. The prices are in cents. Save it as `ex2.c`.
+In the table, the two numbers behind each name say how many pieces are to be bought, and what *one* piece costs, in cents. Complete the structure `item` and the loop. The program should print a line for each item, with the price for all its pieces, and the total. Save it as `ex2.c`.
 
 ```
 2 x bread     500
@@ -583,7 +585,7 @@ thickest: Moby (635)
 average: 509
 ```
 
-(The first three lines are typed.) Without any book, it prints `no books`.
+(The first three lines are typed.) Without any book, it prints `no books`. If two books are equally old or equally thick, take the one that was typed first. After 20 books, it stops reading.
 
 ::: hint
 Here, the title comes from the user. So the structure needs an array: `char title[31];`.
@@ -656,7 +658,7 @@ no books
 ::: challenge 5 The timetable
 A bus stop has a timetable. Each entry has a line (a number), a destination, and a time as hour and minute. Create a fixed table with these entries, in this order:
 
-| Line | Destination | Time |
+| Number of the bus line | Destination | Time |
 |---|---|---|
 | 5 | Harbour | 14:50 |
 | 12 | Airport | 14:07 |
@@ -671,7 +673,7 @@ Time: 14:30
 5 Harbour in 20 min
 ```
 
-If there is only one left, it prints only this one. If there is none, `No more buses today.` For a wrong time, such as `25:00`, `14:75` or `abc`, it returns 1.
+If there is only one left, it prints only this one. If there is none, `No more buses today.` For a wrong time, such as `25:00`, `14:75` or `abc`, it prints nothing more and returns 1.
 
 ::: hint
 Convert times into minutes since midnight. Then comparing and subtracting are easy.
@@ -774,7 +776,7 @@ Hour and minute also belong together. In the next chapter, they get a structure 
 Q: What is the difference between an array and a structure?
 - [ ] A structure can only contain numbers :: It can contain anything, even arrays.
 - [ ] A structure lies on the heap :: It lies where you declare it, like every variable.
-- [x] An array has many equal elements with numbers, and a structure has different members with names :: Yes.
+- [x] The elements of an array all have the same type, and one reaches them by an index. The members of a structure can have different types, and one reaches them by their names :: Yes.
 why: The one is a row of equal things, and the other one is one thing with several properties.
 
 Q: `struct point p = {3};` What is `p.y`?
@@ -800,7 +802,7 @@ why: From the outside to the inside: which one, and what of it.
 
 ::: summary
 - A structure combines values that belong together into one type of your own.
-- `struct name { ... };` describes the type. `struct name x;` creates a variable.
+- `struct point { ... };` describes the type, and `point` is its tag. `struct point p;` creates a variable.
 - The dot leads to a member: `x.member`. It behaves like a normal variable.
 - Assigning copies everything. Comparing with `==` is not possible.
 - For many equal things: *one* array of structures, and not several arrays side by side.

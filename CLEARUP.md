@@ -146,7 +146,7 @@ Part 10 has clear text already, and its missing diagrams are done. Go on with 11
 - [x] 07-07-alignment (2)
 - [x] 07-08-virtual-memory-and-cache (2)
 - [x] 07-99-wrap-up (1)
-- [ ] 08-01-structs (2)
+- [x] 08-01-structs (2)
 - [ ] 08-02-structs-in-functions (2)
 - [ ] 08-03-clean-initialising-and-names (1)
 - [ ] 08-04-enums-and-flags (1)
