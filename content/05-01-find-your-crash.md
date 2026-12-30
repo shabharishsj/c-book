@@ -1,6 +1,6 @@
 # Find your crash
 
-Twelve sweets are to be shared. First among three children, then among two, then one, and so on. This program does it, and then it dies:
+Twelve sweets are to be shared. First among three children, then among two, then one, and then none. This program does it, and then it dies:
 
 ```c file=sweets.c broken exit=SIGFPE
 #include <stdio.h>
@@ -28,7 +28,7 @@ int main(void)
 1 children: 12 each
 ```
 
-You can probably see the mistake. The program has 17 lines. But imagine that it had 17,000. Below the output, the shell adds only one short message: "Floating point exception". That is not even true, because there is no floating-point number in it. No file, no line, no variable.
+You can probably see the mistake. The program has 17 lines. But imagine that it had 17,000. Below the output, the shell adds only one short message: "Floating point exception". That is not even true, because there is no floating-point number in it. The real reason is a division by 0, but the message does not say that. It names no file, no line and no variable.
 
 From this part on, your programs will crash more often. That has to do with the things that are coming now: arrays, strings and pointers. So before that, you get three tools that answer the question "where?" in a few seconds.
 
@@ -41,7 +41,7 @@ From this part on, your programs will crash more often. That has to do with the 
 
 ## What a crash is [Core]
 
-A **crash** is not something that your program does. It is something that is done *to* it. The processor meets an instruction that it cannot carry out, or an access to memory that does not belong to the program. It reports this to the operating system, and that ends the process. It uses a **signal** for that, a short message with a number.
+A **crash** is not something that your program does. It is something that is done *to* it. The processor meets an instruction that it cannot carry out, or an access to memory that does not belong to the program. The processor reports this to the operating system, so to Linux. Linux then stops your program. For that, it sends the program a **signal**, a short message with a number.
 
 You will meet mostly these three:
 
@@ -51,7 +51,7 @@ You will meet mostly these three:
 | `Floating point exception` | SIGFPE | a *whole* number divided by 0 |
 | `Aborted` | SIGABRT | the program stopped itself, for example by `assert` |
 
-The exit status is then 128 plus the number of the signal. SIGFPE has the number 8, so you see 136. (Here, `> result.txt` sends the normal output into a file, so that only the message of the shell is left. In a script, as here, it is a little longer than when you type the command yourself.)
+You know that `return 0;` in `main` hands a number to the shell, the exit status. `echo $?` prints the last one. After a crash, it is 128 plus the number of the signal. SIGFPE has the number 8, so you see 136. (Here, `> result.txt` sends the normal output into a file, so that only the message of the shell is left. If you type the command yourself, the message is shorter: only `Floating point exception`.)
 
 ```console varying-output
 $ gcc -std=c17 sweets.c -o sweets
@@ -69,7 +69,7 @@ Machine code knows no lines and no names. The option `-g` tells GCC to put a tab
 
 You already know [the sanitizer for undefined behaviour](02-08-when-c-makes-no-promise.md). There is a second one, which watches over the memory. It is called **AddressSanitizer**. You switch on both together.
 
-Now the program reports the crash itself. (The additions behind `./sweets` only make sure that you see the first six lines of the report and nothing else.)
+Now the program reports the crash itself. (You simply type `./sweets`. Then the normal output comes first, and after it a long report. The additions behind `./sweets` are only for this book: they show nothing but the first six lines of the report.)
 
 ```console match="sweets\.c:5:\d+: runtime error: division by zero[\s\S]*#0 .*sweets\.c:5[\s\S]*#1 .*sweets\.c:13"
 $ gcc -std=c17 -Wall -Wextra -Wpedantic -g -fsanitize=address,undefined sweets.c -o sweets
@@ -82,9 +82,9 @@ AddressSanitizer:DEADLYSIGNAL
     #1 0x5b1ecdfed28d in main ~/05-01-find-your-crash/sweets.c:13
 ```
 
-Here it is: file `sweets.c`, line 5, "division by zero". Below it, AddressSanitizer begins its own report. (Here you see only the first lines of it. The long numbers with `0x` are addresses, and you can ignore them.) In such a report, look for three things only:
+Here it is: file `sweets.c`, line 5, "division by zero". Two tools have noticed the same crash. The first line comes from the sanitizer for undefined behaviour, and it is the clearest one. Below it, AddressSanitizer begins its own report. It says only "FPE", and that is short for "floating point exception". (Here you see only the first lines of it. The long numbers with `0x` are addresses, and you can ignore them.) In such a report, look for three things only:
 
-1. **What?** The line with `ERROR` or `runtime error`.
+1. **What?** The line with `runtime error`, or, if there is none, the one with `ERROR`.
 2. **Where?** The first line with `#0`, `#1`, ... that names *your* file.
 3. **How did I get there?** The lines below it, which say who called whom.
 
@@ -100,7 +100,7 @@ why: Read from the top down, up to the first line in your own file.
 
 ## Step 2: look inside with GDB [Core]
 
-The sanitizer says *where*. Often you want to know *why*: which value did `children` have? For that, there is the **debugger**, a program that runs yours and can stop it. The one that belongs to GCC is called **GDB**.
+The sanitizer says *where*. Often you want to know *why*: which value did `children` have? For that, there is the **debugger**, a program that runs yours and can stop it. The one that belongs to GCC is called **GDB**. (You installed it in [Part 1](01-02-set-up-your-computer.md). If the shell says that it does not know `gdb`, type `sudo apt install gdb`.) Compile once more for it, with `-g`, but without the sanitizers. Otherwise, the sanitizer would end the program before GDB can look at it.
 
 ```console setup="export DEBUGINFOD_URLS=" match="Arithmetic exception[\s\S]*share \(sweets=12, children=0\)[\s\S]*children = 0"
 $ gcc -std=c17 -g sweets.c -o sweets
@@ -121,9 +121,19 @@ Program received signal SIGFPE, Arithmetic exception.
 children = 0
 ```
 
-Here, all commands were given in one line, so that you see the whole session at once. Normally, you start it with `gdb ./sweets` and type the commands one after the other at the prompt `(gdb)`. (If it asks about *debuginfod*, answer `n`. If a list is too long, `q` ends it.)
+Here, all commands were given in one line (each behind an `-ex`), so that you see the whole session at once. When you do it yourself, you start GDB with `gdb ./sweets`. Then it shows `(gdb)` and waits. You type one command after the other, each with the Enter key:
 
-Read what it says: the program got the signal SIGFPE, in `share`, with `sweets=12` and `children=0`. There you have the reason. The list from `backtrace` has two lines, `#0` and `#1`. The second `#1` below it is the answer to `frame 1`. (You can ignore the long `0x` numbers and the lines about "Thread debugging" and "libthread_db". They always appear.)
+```
+(gdb) run
+(gdb) backtrace
+(gdb) frame 1
+(gdb) info locals
+(gdb) quit
+```
+
+After each command, you see its answer, as above. (At the first `run`, GDB may ask whether it should use *debuginfod*, a service on the internet. Answer `n`. If an answer is longer than the window, GDB stops and waits: the Enter key shows more, and `q` skips the rest.)
+
+Read what it says: the program got the signal SIGFPE, in `share`, with `sweets=12` and `children=0`. There you have the reason. The list from `backtrace` has two lines, `#0` and `#1`. Each of them stands for one call that is still open, and GDB calls it a *frame*. `frame 1` means: "show me the call number 1", so here `main`. It does not run anything. The second `#1` is the answer to it. (You can ignore the long `0x` numbers and the lines about "Thread debugging" and "libthread_db". They always appear.)
 
 These are the commands that you need for a crash:
 
@@ -162,18 +172,18 @@ $2 = 2
 |---|---|---|
 | `break 13` | `b 13` | stop each time before line 13 |
 | `break share` | `b share` | stop at the start of a function |
-| `next` | `n` | carry out one line, with calls in one go |
+| `next` | `n` | carry out one line. If it calls a function, the whole function runs, and you stop after it |
 | `step` | `s` | one line, but go *into* a function that is called |
 | `continue` | `c` | go on to the next breakpoint |
 
 At a breakpoint, the line that is shown has *not* been carried out yet. `$1`, `$2` and so on are only numbers that GDB gives to the values it has printed.
 
-In VS Code, you can do the same with the mouse. A click to the left of a line number sets a breakpoint, and the key F5 starts the program. Behind it is the same GDB.
+In VS Code, you can do the same with the mouse. A click to the left of a line number sets a breakpoint, and the key F5 starts the program. VS Code then uses GDB for you.
 
 ::: mental-model The film and the pause button
-A program is like a film that is over in a thousandth of a second. A crash is the moment in which the film breaks off. `printf` gives you single photos that you had to order before. A debugger is the pause button: you stop the film, look at every corner of the picture, and go on frame by frame.
+A program is like a film that is over in a thousandth of a second. A crash is the moment in which the film breaks off. `printf` gives you single photos that you had to order before. A debugger is the pause button: you stop the film, look at every corner of the picture, and go on in small steps.
 
-**Where this breaks down:** a debugger cannot simply go *back*. If you have gone too far, you have to start again. And a film does not notice that you are pausing it. A program that measures time or waits for a motor does.
+**Where this breaks down:** a debugger cannot simply go *back*. If you have gone too far, you have to start again. And a film does not change because you pause it. But a program that measures time, or that controls a motor, may behave differently if you stop it.
 :::
 
 ## The recipe [Core]
@@ -183,12 +193,12 @@ When a program crashes, do not stare at the source code and do not change anythi
 1. **Make it happen again.** Which input was it? Without that, you cannot check later whether it is really gone.
 2. **Compile with everything:** `-Wall -Wextra -g -fsanitize=address,undefined`. Read the warnings. Often you are done here.
 3. **Run it, and read the first report.** What, where, and how did it get there?
-4. **Look at the values.** For this, compile again with `-g`, but without the sanitizers, so that they do not get in the way. In GDB: `run`, `backtrace`, `frame`, `print`. Which value is not what you expected?
+4. **Look at the values.** For this, compile again with `-g`, but without the sanitizers. In GDB: `run`, `backtrace`, `frame`, `print`. Which value is not what you expected?
 5. **Go back.** The place of the crash is not always the place of the mistake. Where does the wrong value come from?
-6. **Repair one thing**, and test with the input from step 1. Keep it as an `assert` or as a test.
+6. **Repair one thing**, and test with the input from step 1. Then write a test with `assert` for this input, so that the mistake cannot come back unnoticed.
 
-```flow alt="Make the crash happen again. Compile with all checks. Read the first report: which line, which value? Was the value already wrong when the function got it? Yes: go to the caller, and ask the same question there. No: here is the mistake. Repair it, and test with the same input."
-Make the crash happen again -> Compile with `-g` and the sanitizers -> Read the first report: which line, which value -> Was the value already wrong when the function got it? -yes-> Go to the caller, and look there -> Was the value already wrong when the function got it?
+```flow alt="Make the crash happen again. Compile with all checks. Read the first report: which line, and what? Look at the values with GDB: which one is wrong? Was the value already wrong when the function got it? Yes: go to the caller, and ask the same question there. No: here is the mistake. Repair it, and test with the same input."
+Make the crash happen again -> Compile with `-g` and the sanitizers -> Read the first report: which line, and what -> Look at the values with GDB: which one is wrong -> Was the value already wrong when the function got it? -yes-> Go to the caller, and look there -> Was the value already wrong when the function got it?
 Was the value already wrong when the function got it? -no-> Here is the mistake: repair it, and test with the same input [good]
 ```
 
@@ -225,7 +235,7 @@ start
 
 **Fixed:** `fprintf(stderr, "before the division\n");`. This writes to a second output for error messages, `stderr`, which is not collected. (A `\n` at the end of a normal `printf` helps as well, but only on the screen.)
 
-**How to avoid it:** do not search for a crash with `printf`. The sanitizer and GDB lose nothing.
+**How to avoid it:** do not search for a crash with `printf`. The reports of the sanitizer and the answers of GDB are never lost in this way.
 :::
 
 ::: mistake Repairing the place of the crash
@@ -233,7 +243,7 @@ You find the division by 0, and you write `if (children == 0) { return 0; }` int
 
 **What you see:** no crash any more. The program now prints `0 children: 0 each`.
 
-**Why:** you have silenced the messenger. The mistake in the loop is still there, and now nobody reports it.
+**Why:** you have only removed the message. The mistake in the loop is still there, and now nobody reports it.
 
 **How to avoid it:** before each repair, finish this sentence: "The value is wrong *because* ...". If you cannot, you have not found it yet.
 :::
@@ -250,7 +260,7 @@ Some shorter ones:
 
 **Why "Floating point exception" for whole numbers?** For historical reasons. The signal was named after the floating-point unit, and the name stayed when it was used for whole numbers too. The really strange thing is: `1.0 / 0.0` does not trigger it, as you know from [the chapter on strange values](04-14-strange-floating-point-values.md).
 
-**Can I always leave the sanitizers on?** While you are learning: yes, do it. For programs that you pass on, switch them off.
+**Can I always leave the sanitizers on?** While you are learning: yes, do it, except when you use GDB. For programs that you pass on, switch them off.
 :::
 
 ::: tip Explain it to a duck
@@ -258,21 +268,21 @@ Many programmers have a rubber duck on their desk. If they are stuck, they expla
 :::
 
 ::: bug-story The farthest debugging session
-In May 1999, the spacecraft *Deep Space 1* was more than 100 million kilometres away from Earth. For a test, people on Earth gave the control to a new program, Remote Agent. It was the first program that was allowed to fly a spacecraft on its own.
+In May 1999, the spacecraft *Deep Space 1* was more than 100 million kilometres away from Earth. For a test, people on Earth gave the control to a new program, Remote Agent. It was the first program that was allowed to fly a spacecraft on its own. It consisted of several parts that ran at the same time, and each had its own task.
 
 1. The program was supposed to switch off the engine at a certain time. It did not.
 2. On Earth, the program had been run about 3000 times, and it had never made this mistake.
 3. The team could not touch the spacecraft. But they could ask it by radio to send the values of its variables, and to say which part of the program was running. That is what you do with `print` and `backtrace`.
-4. The answer showed that two parts of the program were waiting for each other. Each one wanted the other to go first, so both waited for ever. This can happen only if two things happen in a certain, very rare order.
+4. The answer showed that two parts of the program were waiting for each other. Each one wanted the other to go first, so both waited for ever, and nobody switched off the engine. This can happen only if two things happen in a certain, very rare order.
 
-A few days later, the experiment continued, and in the end it reached all its goals.
+The mistake was now known, but there was not enough time to repair it during the test. So the team stopped the program and gave it a new, shorter task. Three days later, it flew the spacecraft alone for six more hours, and in the end the test reached all its goals.
 
 Two things made that possible: they could *look into* the running program, and they did not guess.
 :::
 
 ## Watching a variable [Deeper]
 
-Sometimes you know that a variable gets a wrong value, but not where. GDB can stop as soon as it changes. That is a **watchpoint**:
+Sometimes you know that a variable gets a wrong value, but not where. GDB can stop as soon as it changes. That is a **watchpoint**. The variable must exist at this moment, so first stop in the function with a breakpoint, and then say `watch children`:
 
 ```console continue match="Old value = 3[\s\S]*New value = 2"
 $ gdb -q -batch -ex "break 12" -ex run -ex "watch children" -ex continue ./sweets
@@ -293,7 +303,7 @@ main () at sweets.c:12
 12	    while (children >= 0) {
 ```
 
-The new value was set by `children--` in line 14. GDB stops directly *after* the change, so it already shows the next line.
+The new value was set by `children--` in line 14. GDB stops directly *after* the change, and shows the line that comes next. That is line 12, because the loop now tests its condition again.
 
 A breakpoint can also have a condition. This one stops only when the interesting case comes, and not a thousand times before:
 
@@ -312,7 +322,7 @@ Breakpoint 1, share (sweets=12, children=0) at sweets.c:5
 
 And if you want to see several values each time it stops, use `display children` in place of `print`.
 
-Another helper is `valgrind`. It runs your program in a kind of simulated processor and watches every access. It needs no special compiling, but it is much slower. It finds one thing that the two sanitizers do not see: reading variables that never got a value.
+Another helper is `valgrind`. It runs your program in a kind of simulated processor and watches every access. It needs no special compiling, but it is much slower. It finds one thing that the two sanitizers do not see: reading variables that never got a value. Compile with `-g`, but without the sanitizers, and type `valgrind ./sweets`.
 
 ## Core dumps [Expert]
 
@@ -356,7 +366,7 @@ int main(void)
 2
 ```
 
-Then try it in GDB: `break half`, `run`, `backtrace`, `continue`. How often does it stop? After that, save it as `ex1.c`, and change it so that `half` is called exactly four times.
+Save it as `ex1.c`, compile it with `gcc -std=c17 -g ex1.c -o ex1`, and start `gdb ./ex1`. Try `break half`, `run`, `backtrace`, and then `continue` until the program ends. How often does it stop? After that, change it so that `half` is called exactly four times.
 
 ::: hint
 Which condition would let the loop run one more time?
@@ -397,7 +407,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the guard
-`average` should not crash if there are no values. It is a mistake of the *caller* to ask for the average of nothing, so the program should stop at once with a clear message. Save it as `ex2.c`, and add one line to `average` and a condition to `main`, so that `no values` is printed for a count of 0.
+`average` should not crash if there are no values. Do two things. In `average`, add an `assert`: to ask for the average of nothing is a mistake of the *caller*. And in `main`, avoid this mistake: for a count of 0, print `no values`, and do not call `average`. Then the `assert` never stops the finished program. Save it as `ex2.c`. It should print `30`, `45`, `90` and `no values`.
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -463,7 +473,7 @@ no values
 :::
 
 ::: exercise 3 Repair with the recipe
-This program should print the numbers from 1 to 5 and the remainder of 60 divided by each. It crashes. Do not look for the mistake by reading. Compile it with `-g -fsanitize=address,undefined`, read the report, and find out with GDB how the wrong value got there. There is one mistake that makes it crash, and one that only confuses people: the names in the function say something different from what is handed in. Repair both. Save it as `ex3.c`.
+This program should print the numbers from 1 to 5 and the remainder of 60 divided by each. It crashes. Do not look for the mistake by reading. Compile it with `-g -fsanitize=address,undefined`, and read the report. Then compile it with `-g` only, and find out with GDB how the wrong value got there. There is one mistake that makes it crash, and one that only confuses people: the names in the function say something different from what is handed in. Repair both. Save it as `ex3.c`.
 
 ```
 60 % 1 = 0
@@ -529,7 +539,7 @@ In the starter, the names in the function were swapped, and so were the argument
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that nobody can crash. It reads two whole numbers, and prints the first one divided by the second. All cases that would crash are recognised before. Think of 0, and of [the smallest `int` divided by -1](04-07-how-integers-are-stored.md).
+Write a program `ex4.c` that nobody can crash. It reads two whole numbers, and prints the first one divided by the second. All cases that would crash are recognised before. Think of 0, and of [the smallest `int` divided by -1](04-07-how-integers-are-stored.md): the result would be one larger than the largest `int`, and on a PC, that also ends with SIGFPE.
 
 ```
 Two numbers: 17 5
@@ -597,9 +607,9 @@ Not possible.
 :::
 
 ::: challenge 5 The detective
-This program should work out how many days a supply of food lasts: each day, one person more comes to eat. With 100 portions and 5 people on the first day, it lasts for 10 days, so it should print `10 days`. But it prints a different number, and it does not crash. So no tool will report anything to you.
+This program should work out how many days a supply of food lasts. Each person eats one portion a day, and each day, one person more comes to eat. A day counts only if there is enough for everyone. With 100 portions and 5 people on the first day, it lasts for 10 days, so it should print `10 days`. But it prints a different number, and it does not crash. So no tool will report anything to you.
 
-Find the mistake with GDB *only*: set a breakpoint in the loop, and use `display` for the variables. Compare them with a table that you make on paper for the first three days. There are two mistakes. Save it as `ex5.c`.
+Find the mistake with GDB *only*: compile with `-g`, set a breakpoint at the line `days++;`, and type `run`. Then type `display portions`, `display people` and `display days`. From now on, GDB shows these three values each time it stops. Go on with `continue`. Compare them with a table that you make on paper for the first three days. There are two mistakes. Save it as `ex5.c`.
 
 ```c file=ex5-starter.c starter
 #include <stdio.h>
@@ -712,4 +722,4 @@ why: The place of the crash and the place of the mistake are often different.
 | one line further | `next`, or `step` to go into a function |
 :::
 
-Now you are equipped. In the next chapter, you get what the thermostat was missing: one variable that holds a hundred values. And with it, a new kind of mistake, which often does *not* crash.
+Now you are equipped. In the next chapter, you get something that you have needed for a long time: one variable that holds a hundred values. And with it, a new kind of mistake, which often does *not* crash.
