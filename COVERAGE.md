@@ -414,10 +414,10 @@ Before finishing a chapter, check its text against its lines here and update the
 09-16 | reviewed | EOF vs error
 09-16 | reviewed | ungetc
 09-16 | reviewed | fscanf
-09-17 | todo | buffering (and output lost in a crash)
-09-17 | todo | setvbuf
-09-17 | todo | flushing
-09-17 | todo | stream orientation
+09-17 | reviewed | buffering (and output lost in a crash)
+09-17 | reviewed | setvbuf
+09-17 | reviewed | flushing
+09-17 | reviewed | stream orientation
 09-18 | todo | text vs binary files
 09-18 | todo | file position
 09-18 | todo | remove and rename

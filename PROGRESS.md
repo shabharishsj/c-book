@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Review 09-17 and 09-18** (drafted, both pass the check; reader views must be built again), then write 09-19, 09-20 and the Part 9 wrap-up (thermostat v5).
+**Review 09-18 and 09-19** with the newbie (both drafted, both pass the check), fix the doubts, then write 09-20 and the Part 9 wrap-up 09-99 (thermostat v5: several files with saved settings, from the solution of 08-99). After that: Recall bank rows for 09-01 to 09-20, analogies and terms for 09-19 and 09-20, browser check of 09-18 to 09-99.
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 07-99 is a hex dump tool (stand-alone). The next thermostat (v5, 09-99) starts from the solution of 08-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 09-19, Danny Cohen, On Holy Wars and a Plea for Peace, 1 April 1980 (read): rfc-editor.org/ien/ien137.txt
 - 09-18, ext4 and the zero-length files, 2009: thunk.org/tytso/blog/2009/03/12/delayed-allocation-and-the-zero-length-file-problem, answers.launchpad.net/bugs/317781
 - 09-16, Toy Story 2 nearly deleted, 1998 (accounts differ in details): thenextweb.com/news/how-pixars-toy-story-2-was-deleted-twice-once-by-technology-and-again-for-its-own-good
 - 09-17, PostgreSQL and fsync, 2018: danluu.com/fsyncgate, wiki.postgresql.org/wiki/Fsync_Errors, lwn.net/Articles/752063
@@ -201,7 +202,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - Kit: only Edge was tried with pages opened from disk; Firefox, Safari and a screen reader
   were not. QEMU has not run a program yet (needed before Part 16).
 
-- Browser checks of Parts 1 to 8, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
+- Browser checks of Parts 1 to 8 and 09-01 to 09-17, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
   mode and phone width were fine in the built-in browser.
 - 06-14: line endings and encodings on Windows and the MSVC option /utf-8 are described, not run.
 - 01-08: Clang and MSVC are described, not run (not installed).
@@ -663,7 +664,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 09-15-errno-and-reporting-errors | Errno and reporting errors | reviewed
   - Note: Teach errno before files.
 - 09-16-reading-and-writing-files | Reading and writing files | reviewed
-- 09-17-buffering | Buffering | todo
+- 09-17-buffering | Buffering | reviewed
 - 09-18-binary-files-and-positions | Binary files and positions | todo
 - 09-19-saving-data-that-travels | Saving data that travels | todo
 - 09-20-arguments-and-environment | Arguments and environment | todo

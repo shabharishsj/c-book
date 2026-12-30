@@ -47,7 +47,7 @@ So each stream has a **buffer**, a piece of memory in the C library. `printf` an
 
 When reading, it is the same the other way round: the first `fgetc` fetches a few thousand characters at once, and the next ones come out of the buffer.
 
-How much this brings, you can count. The program writes 100,000 characters, one by one:
+How much this brings, you can count. The program writes 100,000 characters, one by one. If it is called with any argument, it switches off its buffer. `strace` then lists each call of `write`, the call with which data is handed over to the operating system, and `grep -c` counts them:
 
 ```c file=many.c part
 #include <stdio.h>
@@ -275,11 +275,11 @@ start
 
 **Fixed:** for messages while searching, `fprintf(stderr, ...)`.
 
-**How to avoid it:** trust a missing output only if it was written to `stderr`, or if a `fflush` came after it. Better still: ask the debugger. It knows the line.
+**How to avoid it:** conclude "the program never got to this line" only if the message was written to `stderr`, or if a `fflush` came after it. Better still: ask the debugger. It knows the line.
 :::
 
 ::: mistake The same output twice after fork
-If a program copies itself (with `fork`, see Part 15), its memory is copied as well, and with it the *full* waiting room. Later, both empty it.
+On Linux, a program can create a copy of itself, which then goes on by itself (with `fork`, see Part 15). Its memory is copied as well, and with it the waiting room with everything that is in it. Later, both empty it.
 
 **What you see:** lines appear twice, but only if the output goes into a file.
 
@@ -335,11 +335,11 @@ There are several ways to end a program, and they differ exactly in this:
 | `_Exit(n)` | no | no |
 | `abort()`, crash | no | no |
 
-That `abort` does not empty anything is guaranteed by nobody in either direction: it is implementation-defined. With glibc, it does not happen.
+For `abort`, the standard leaves it to the implementation whether the buffers are emptied. With glibc, they are not.
 
 ## The exact rules [Expert]
 
-- `stderr` is not fully buffered at the start. `stdin` and `stdout` are fully buffered if and only if they can be determined *not* to refer to an interactive device.
+- `stderr` is not fully buffered at the start. (So line by line would be allowed as well. In practice, it has no buffer.) `stdin` and `stdout` are fully buffered if and only if they can be determined *not* to refer to an interactive device.
 - What "line buffered" means in detail is implementation-defined.
 - A memory area handed over to `setvbuf` must live until the stream has been closed. Its content must not be touched by you.
 - `setbuf(stream, buffer)` is an older, simpler form: with `NULL`, it switches off the buffer.
@@ -583,7 +583,7 @@ This is the core of every `stdio` library, and exactly what one writes for the s
 :::
 
 ::: exercise 3 Repair the log
-The program writes a log, and ends "suddenly" with `_Exit`, which does not empty any buffer (this stands for a crash). After that, the log should contain all three lines. The program should also show the question before the answer. There are three mistakes. Save it as `ex3.c`.
+The program writes a log, and ends "suddenly" with `_Exit`, which does not empty any buffer (this stands for a crash). After that, the log should contain all three lines. (`show` prints it, and so makes it visible.) The program should also show the question before the answer. There are three mistakes. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -814,7 +814,7 @@ Write:
 - `int reader_char(struct reader *r)`: the next character, or `EOF`
 - `bool reader_line(struct reader *r, char *line, size_t size)`: like `fgets`, but without the newline. Lines that are too long are cut off, and the rest is thrown away. `false` at the end.
 
-As a source, take a text that is delivered in pieces of at most 7 bytes. Count its calls. For the text `"first line\nsecond, a longer line\n\nlast"` and lines of at most 15 characters:
+(`Source` is the name of the function type, so the member is `Source *source;`.) As a source, take a text that is delivered in pieces of at most 7 bytes. Count its calls. For the text `"first line\nsecond, a longer line\n\nlast"` and lines of at most 15 characters:
 
 ```
 [first line]
@@ -980,7 +980,7 @@ why: Two waiting rooms, one behind the other.
 | line by line | `setvbuf(log, NULL, _IOLBF, BUFSIZ);` |
 | no buffer | `setvbuf(stdout, NULL, _IONBF, 0);` |
 | messages when searching | `fprintf(stderr, ...)` |
-| safely onto the disk | `fflush(f); fsync(fileno(f));` (POSIX) |
+| safely onto the disk | `fflush(f); fsync(fileno(f));` (POSIX, `unistd.h`; `fileno` gives the number of the file for the operating system) |
 :::
 
 All files until now have consisted of text: digits, letters, lines. But a picture, a piece of music or a program is something else: raw bytes, without lines. And up to now, you could only read from the front to the back. In the next chapter, you jump around in files.
