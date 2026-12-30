@@ -35,7 +35,14 @@ You have been using places for a long time. The `&` in `scanf`, the arrays that 
 
 ## Every variable has an address [Core]
 
-Memory is a very long row of bytes, and they are numbered. The number of a byte is its **address**. A variable occupies one or more bytes, and the address of the variable is the number of the first one.
+Memory is a very long row of bytes, and they are numbered. The number of a byte is its **address**. A variable occupies one or more bytes, and the address of the variable is the number of the first one:
+
+```layers alt="Eight bytes with the addresses 1000 to 1007. The int a occupies 1000 to 1003, so its address is 1000. The char c occupies 1004. The rest is free."
+Address | 1000 | 1001 | 1002 | 1003 | 1004 | 1005 | 1006 | 1007
+Belongs to | `a` | `a` | `a` | `a` | `c` | - | - | -
+```
+
+Here, `a` is an `int` with four bytes. Its address is 1000. `c` is a `char` with one byte, and its address is 1004. (Real addresses are much longer. The book uses short ones where only the idea matters.)
 
 You get it with `&`, read as "address of":
 
@@ -289,10 +296,10 @@ READ of size 4 at 0x720feecf0020 thread T0
 `inside` lives only until the closing brace. After it, `p` contains the number of a locker that already belongs to somebody else. GCC sees it in this small example. In larger programs, it often does not. Without the warning and the sanitizer, you would probably see 42, and believe that everything is fine.
 
 ```flow alt="Before you follow a pointer, ask three questions. Has it got a value? Is it different from NULL? Does its target still exist? Only then follow it."
-has p got a value? -yes-> is it not NULL? -yes-> does the target still exist? -yes-> *p is allowed [good]
-has p got a value? -no-> undefined behaviour [bad]
-is it not NULL? -no-> undefined behaviour [bad]
-does the target still exist? -no-> undefined behaviour [bad]
+Has `p` ever got a value? -yes-> Is it different from `NULL`? -yes-> Does the variable it points to still exist? -yes-> `*p` is allowed [good]
+Has `p` ever got a value? -no-> Wild pointer: undefined behaviour [bad]
+Is it different from `NULL`? -no-> It points to nothing: undefined behaviour, on a PC nearly always a crash [bad]
+Does the variable it points to still exist? -no-> Dangling pointer: undefined behaviour [bad]
 ```
 
 The program can check only the second question by itself. The first and the third are up to you. That is why the most important rule for pointers is: **know what they point to, and how long it lives.**
@@ -394,9 +401,11 @@ Nobody can work out pointers in their head, at least not at the beginning. Take 
 :::
 
 ::: fun-fact The billion-dollar mistake
-In 1965, the British computer scientist Tony Hoare was designing a language with references, which are close relatives of pointers. He wanted to make sure that each of them always leads to something that exists. But then he could not resist adding a special value for "nothing", simply because it was so easy to do.
+In 1965, the British computer scientist Tony Hoare was designing a language with references, which are close relatives of pointers. His plan was: each reference always leads to something that exists. Then nobody would ever have to check it, and following one could never go wrong.
 
-In 2009, he apologised for it in a talk. He called this value his "billion-dollar mistake", because of all the crashes and security holes that have come from people forgetting to check for it. Many newer languages can do without it, or they force you to check. In C, it is up to you.
+But then he added a special value for "nothing", simply because it was so easy to do. With that, the promise was gone. From now on, each reference could be "nothing", and each program had to ask before it followed one. People forget to ask, and then the program crashes.
+
+In 2009, he apologised for it in a talk. He called this value his "billion-dollar mistake", because of all the crashes and security holes that have come from it. Many newer languages can do without it, or they force you to check. In C, it is up to you.
 :::
 
 ## A look at the machine [Deeper]
