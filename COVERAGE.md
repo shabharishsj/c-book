@@ -651,9 +651,9 @@ Before finishing a chapter, check its text against its lines here and update the
 14-04 | reviewed | intrusive lists
 14-05 | reviewed | stack
 14-05 | reviewed | queue
-14-06 | todo | ring buffer
-14-06 | todo | full vs empty
-14-06 | todo | one producer and one consumer
+14-06 | reviewed | ring buffer
+14-06 | reviewed | full vs empty
+14-06 | reviewed | one producer and one consumer
 14-07 | todo | hash table and collisions
 14-07 | todo | load factor and resizing
 14-08 | todo | tree

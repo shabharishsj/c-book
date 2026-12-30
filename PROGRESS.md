@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 14-06 (Ring buffer)**: see COVERAGE.
+**Write 14-07 (Hash table)**: see COVERAGE.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -121,6 +121,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 14-06, LMAX, one thread and the ring buffer "Disruptor", 2011 (read): martinfowler.com/articles/lmax.html
 - 14-05, the stack as a "cellar", Bauer and Samelson, 1955 to 1988, and Turing 1946 (read): en.wikipedia.org/wiki/Stack_(abstract_data_type). Shunting-yard, Dijkstra 1961, and Łukasiewicz: general knowledge.
 - 14-04, linked lists and the change of the Linux kernel to C11, February 2022 (read): lwn.net/Articles/885941 (Jakob Koschel, Linus Torvalds, Arnd Bergmann). That version 5.18 made the change is general knowledge.
 - 14-03, Joshua Bloch, "Does anyone actually use LinkedList?", April 2015 (search result; quoted in blog.jooq.org and javaspecialists.eu/archive/Issue334-ArrayList-vs-LinkedList-Puzzle.html)
@@ -512,6 +513,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | linked list | a treasure hunt with notes; `arrow` is the line on the paper | a note in the bin can still be read | 14-03 |
 | ring with sentinel | a round dance; the child with the red cap | a child notices if the neighbour goes home | 14-04 |
 | stack and queue | a pile of plates, and the queue at a till | with real plates, one can look at the lowest one | 14-05 |
+| ring as a queue | the round table of 05-99, now with a cook and a guest | an empty plate can be seen, an empty place in an array cannot | 14-06 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -680,6 +682,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 14-03 | node, head, pointer to the arrow (`struct node **`), `end`, walking against the cache, [Deeper] reversing, [Expert] tortoise and hare |
 | 14-04 | doubly linked, `prev`, ring, sentinel, `list.h` with `struct link`, intrusive list in full, several hooks, walking with removal, LRU, round robin, [Deeper] splice, [Expert] XOR list, `hlist` |
 | 14-05 | stack, push, pop, LIFO, queue, enqueue, dequeue, FIFO, reverse Polish notation, what to do when it is full, deque, priority queue (named), shunting-yard, [Deeper] queue of two stacks |
+| 14-06 | full or empty (three solutions), counters that run on, power of two, giving up the oldest one, producer, consumer, SPSC with atomics, testing with small counters, [Deeper] blocks in two pieces, [Expert] false sharing of the counters |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -845,6 +848,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 14-03 | inserting is O(1), finding the place is not; the arrow has no special case | lists are faster for inserting in the middle | true story: LinkedList and its author |
 | 14-04 | one hook, one ring; no `NULL`, no `if` | `free` takes a thing out of its lists | a device whose tasks change lists |
 | 14-05 | a promise about the order; test empty, full, and used again | a larger queue helps if the consumer is too slow | question: which brackets are in order? |
+| 14-06 | each counter has one writer; first the data, then the counter | equal indexes mean empty | program that loses everything when it is full |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1080,7 +1084,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 14-03-linked-list | Linked list | reviewed
 - 14-04-doubly-linked-and-intrusive-lists | Doubly linked and intrusive lists | reviewed
 - 14-05-stacks-and-queues | Stacks and queues | reviewed
-- 14-06-ring-buffer | Ring buffer | todo
+- 14-06-ring-buffer | Ring buffer | reviewed
 - 14-07-hash-table | Hash table | todo
 - 14-08-trees | Trees | todo
 - 14-09-balanced-trees-and-heaps | Balanced trees and heaps | todo
