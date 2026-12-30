@@ -24,14 +24,14 @@ limit = 5, *p = 6
 same place: 1
 ```
 
-It is one and the same place in memory, and it is said to contain 5 and 6. What has happened?
+It is one and the same place in memory, and the program prints two values for it, 5 and 6. What has happened?
 
 1. The program promised with `const` that `limit` never changes.
 2. The compiler believed it. In the `printf`, it did not read `limit` from memory. It put a 5 there directly, while it was compiling.
 3. The program broke its promise, with a cast. When it runs, `*p = 6` writes a 6 into the place of `limit`.
 4. The `printf` prints the 5 that was put in beforehand, and for `*p`, the 6.
 
-The behaviour is undefined, and this is what it can look like.
+Step 3 is the forbidden one: writing to a variable that was declared with `const` is undefined behaviour. And this is what it can look like.
 
 `const` is a promise to the compiler, and also to every person who reads your code. In this chapter, you learn how to say precisely *what* you promise. With pointers, there are two different things that can stay constant.
 
@@ -55,9 +55,9 @@ int main(void)
     int m = 2;
 
     int *a = &n;                /* everything may change */
-    const int *b = &n;          /* not the target */
-    int *const c = &n;          /* not the pointer */
-    const int *const d = &n;    /* neither of them */
+    const int *b = &n;          /* *b must not change */
+    int *const c = &n;          /* c must not change */
+    const int *const d = &n;    /* neither may change */
 
     *a = 10;
     a = &m;
@@ -121,12 +121,12 @@ broken-promise.c:11:7: error: assignment of read-only variable ‘c’
 "read-only location '*b'": the target is protected. "read-only variable 'c'": the pointer itself is protected. The two messages say exactly which of the two it is.
 
 ::: mental-model A museum guide
-`const int *p` is like a visitor in a museum. The visitor walks from one picture to the next, but must not touch any of them. `int *const p` is like the restorer who works on one certain picture. This person may paint on it, but is not allowed to go to another one.
+`const int *p` is like a visitor in a museum. The visitor walks from one picture to the next, but must not touch any of them. `int *const p` is like the painter who repairs one certain picture. This person may paint on it, but is not allowed to go to another one.
 
-**Where this breaks down:** the visitor must not touch the picture, but the restorer may still change it at the same time. `const int *p` does not say "this value never changes". It only says "it is not changed *through p*".
+**Where this breaks down:** the visitor must not touch the picture, but it can still change, because the painter works on it. `const int *p` does not say "this value never changes". It only says "it is not changed *through p*".
 :::
 
-The last sentence is important. In `four.c`, `b` first pointed to `n`, and `*a = 10` changed `n`. The target need not be constant itself. `const int *` is a promise about the *path*, and not about the variable.
+The last sentence is important. In `four.c`, `d` points to `n`, and through `d`, nobody may change `n`. But `*c = 30` changes `n` all the same, by another way. That is why `*d` is 30 at the end. So the target need not be constant itself. `const int *` is a promise about the *path*, and not about the variable.
 
 ```quiz
 Q: `const char *text = "Mia";` Which line is allowed?
@@ -193,7 +193,7 @@ The array | to `const int *list` | to `int *list`
 
 `count_above` accepts both arrays. `cut_to` accepts only the one that may be changed. With `cut_to(fixed, 3, 100)`, the compiler would warn.
 
-This has a consequence that surprises many people: a missing `const` is *infectious*. Suppose `count_above` had no `const`, although it changes nothing. Then the compiler would warn each time you hand over a constant table such as `fixed`. And another function that has promised `const` for its own parameter could not hand it on without a warning. So put the `const` in **from the beginning**, in every function that only reads. Adding it later to a large program is hard work, because one function after the other is affected.
+This has a consequence that surprises many people: one missing `const` causes trouble in many places. Suppose `count_above` had no `const`, although it changes nothing. Then the compiler would warn each time you hand over a constant table such as `fixed`. And think of a function `report(const int *list, size_t count)` that wants to call `count_above(list, count, 10)`. It has promised not to change the list, and now it would hand it to a function that has not promised it. So there would be a warning here, too. So put the `const` in **from the beginning**, in every function that only reads. Adding it later to a large program is hard work, because one function after the other is affected.
 
 This habit, `const` everywhere where nothing is changed, is called **const correctness**.
 
@@ -209,11 +209,11 @@ If a function hands back a pointer to something that the caller must not change,
 
 `const char *weekday(int number);`
 
-If the caller then writes `char *day = weekday(3);`, the compiler warns. Without the `const`, somebody would sooner or later try to change the text in place, and the program would crash.
+You wrote this function in [the last chapter](06-04-arrays-versus-pointers.md). It hands back the address of a text in quotes, and such texts must not be changed. If the caller then writes `char *day = weekday(3);`, the compiler warns. Without the `const`, somebody would sooner or later try to change the text in place, and the program would crash.
 
 ## Adding is allowed, removing is not [Core]
 
-From `int *` to `const int *`, it goes by itself. You only promise more than you have to. In the opposite direction, it is dangerous:
+An `int *` may be stored in a `const int *` without any cast. You only promise more than you have to. In the opposite direction, it is dangerous:
 
 ```c file=remove.c broken
 #include <stdio.h>
@@ -235,13 +235,15 @@ remove.c:6:14: warning: initialization discards ‘const’ qualifier from point
       |              ^~~~~
 ```
 
-"discards 'const' qualifier": the promise gets lost here. Through `p`, one could now change the table, and nobody would notice.
+"discards 'const' qualifier": *qualifier* is the general name for words such as `const` that are added to a type, and "discards" means "throws away". So the promise gets lost here. Through `p`, one could now change the table, and nobody would notice.
 
-What do you do with such a warning? There are three possibilities, and mostly it is the first one:
+What do you do with such a warning? There are three good answers, and mostly it is the first one:
 
 1. **The new pointer needs a `const`, too.** `const int *p = table;`
 2. **The original should not be `const`**, because it is really supposed to change.
-3. A cast, `(int *)table`. This only silences the warning. If somebody writes through `p`, you get the program from the beginning of this chapter.
+3. **You need a copy.** The original must stay as it is, and you want a changed version. Then copy it into an array of your own, and change that.
+
+And there is a bad answer: a cast, `(int *)table`. This only silences the warning. If somebody writes through `p`, you get the program from the beginning of this chapter.
 
 ```flow alt="The compiler says: discards const. Is something to be changed through the new pointer? If no, write const in front of it as well. If yes: may the original be changed at all? If yes, remove the const there. If no, make a copy and change that."
 GCC says `discards 'const' qualifier` -> Do you want to write through the new pointer? -no-> Give the new pointer a `const`, too [good]
@@ -254,7 +256,7 @@ On a chip, there are registers that the hardware writes and that the program may
 
 `const volatile uint32_t *sensor;`
 
-It looks like a contradiction. `const`: *you* must not change it. `volatile`: it can change nevertheless, at any time, through the hardware. Both are true. If somebody writes to this register by accident, the compiler stops them.
+`volatile` is a word that you do not know yet. It tells the compiler: "this value can change at any time without you. So read it from memory each time." Together, the two look like a contradiction. `const`: *you* must not change it. `volatile`: the hardware can change it. Both are true. If somebody writes to this register by accident, the compiler stops them.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -317,7 +319,7 @@ before 20, now 90
 
 **What you see:** the value behind a `const int *` has changed.
 
-**Why:** `view` only promises not to write *itself*. `level` is a normal variable, and everybody who knows its name can change it.
+**Why:** the `const` only forbids to write *through `view`*, so `*view = 90` would be an error. `level` is a normal variable, and everybody who knows its name can change it.
 
 **Fixed:** if you need the old value, copy it, as `before` does.
 
@@ -327,16 +329,16 @@ before 20, now 90
 Some shorter ones:
 
 - **Leaving `const` out because "it works without it".** It works until somebody hands over a constant table.
-- **`const` in front of simple parameters.** `int f(const int n)` is allowed, but it interests only the author of `f`. In the prototype, it says nothing.
-- **Casting it away to call an old function.** If you know for certain that the function does not write, it is acceptable. Then write a comment that says so.
+- **`const` in front of simple parameters.** `int f(const int n)` is allowed, but it interests only the author of `f`. It is of no use to the caller, who only hands over a copy anyway.
+- **Casting `const` away without a reason.** There is only one good reason: you must call an old function whose author has forgotten the `const`, and you know for certain that it does not write. Then write a comment that says so.
 - **`const int *p, q;`.** The `const int` holds for both, and the star only for `p`. So `q` is a constant without a value, and useless. One declaration per line, as always.
 
 ::: wondering
-**Does `const` make a program faster?** With real constants such as `const int limit = 5;`, sometimes a little, as you have seen at the beginning. With `const int *` as a parameter, practically never, because the target may change in other ways. The gain is that people make fewer mistakes.
+**Does `const` make a program faster?** With a variable such as `const int limit = 5;`, sometimes a little: at the beginning of the chapter, the compiler did not have to read it from memory. With `const int *` as a parameter, practically never, because the target may change in other ways. The gain is that people make fewer mistakes.
 
-**Does the library keep to these rules?** Mostly. One exception is `strchr`, which looks for a character in a text and hands back its address. It gets a `const char *`, but hands back a `char *`. So one can lose the `const` without any warning. This is a known weakness from the early days. C23 repairs it.
+**Does the library keep to these rules?** Mostly. One exception is `strchr`, which looks for a character in a text and hands back its address, like your `find_char`. It gets a `const char *`, but hands back a `char *`. So after `char *p = strchr("abc", 'b');`, one can write to the text through `p`, and GCC does not warn. This is a known weakness from the early days. C23 repairs it.
 
-**Must I initialise a constant pointer at once?** Yes. You can never do it later.
+**Must I initialise a constant pointer at once?** Yes. Without a first value, it contains a random address, and because of the `const`, you can never store a better one.
 :::
 
 ::: tip Start with const, and remove it if necessary
@@ -344,34 +346,34 @@ Get used to writing each pointer parameter with `const` first. If the compiler t
 :::
 
 ::: fun-fact "Noalias must go"
-When C was standardised in the 1980s, the committee took over the word `const`, and in the last phase, it wanted to add a third word next to `const` and `volatile`: `noalias`. It was to help the compiler with optimising.
+When C was standardised in the 1980s, the committee took over the word `const` from C++, and in the last phase, it wanted to add a third word next to `const` and `volatile`: `noalias`. It was to help the compiler with optimising.
 
-Dennis Ritchie, who had invented C, normally kept out of the committee's work. But in March 1988, he wrote the committee a long and unusually sharp comment. One sentence of his from those days became famous: "Noalias must go." His argument was this. If you forget a `const`, the program still works. But `noalias` was a promise that two pointers never lead to the same place. If a programmer gave this promise by mistake, a correct-looking program would calculate wrongly, and nobody could see why. The word disappeared from the draft.
+Dennis Ritchie, who had invented C, normally kept out of the committee's work. But in March 1988, he wrote the committee a long and unusually sharp comment. One sentence of his from those days became famous: "Noalias must go." His argument was this. If you forget a `const`, the program still works. But `noalias` was a promise that two pointers never lead to the same place. With it, the compiler may keep values in registers for longer, and the program becomes faster. If a programmer gave this promise by mistake, though, the program would calculate wrongly, and nobody could see why. The word disappeared from the draft.
 
 Eleven years later, the idea came back, more carefully worked out, under the name `restrict`. You will meet it in [the chapter on memory functions](06-11-memory-functions.md).
 :::
 
 ## const and typedef, const and arrays [Deeper]
 
-For an array, `const int a[5]` protects all elements. There is nothing else to protect, because the array itself cannot be moved anyway.
+For an array, `const int a[5]` protects all elements. There is nothing else to protect, because the array itself cannot be moved anyway. (As a parameter, `const int a[]` is a pointer, and it means `const int *a`. So the pointer may move there.)
 
-With names that you give to types yourself (`typedef`, in [Part 8](08-03-clean-initialising-and-names.md)), there is a trap. If `IntPtr` stands for `int *`, then `const IntPtr p` is a *constant pointer*, so `int *const p`, and not `const int *p`. The `const` belongs to the whole type and is not simply put in front as text. This is one of the reasons why one should not hide stars behind such names.
+In C, you can give a type a name of your own. `typedef int *IntPtr;` makes `IntPtr` a second name for the type `int *`. (More about it in [two chapters](06-07-reading-declarations.md).) There is a trap in this. With this name, then `const IntPtr p` is a *constant pointer*, so `int *const p`, and not `const int *p`. The `const` belongs to the whole type and is not simply put in front as text. This is one of the reasons why one should not hide stars behind such names.
 
 ## Pointers to pointers and const [Expert]
 
 This section uses two stars. Read it after [the next chapter](06-06-pointers-to-pointers.md).
 
-You can add a `const` at the first level: `int *` becomes `const int *`. At the second level, that does not work: `int **` does *not* become `const int **`. Newer versions of GCC report an error, and with good reason. Otherwise, one could remove a `const` without any cast:
+With one star, you can always add a `const`: `int *` becomes `const int *`. With two stars, that does not work: `int **` does *not* become `const int **`. Newer versions of GCC report an error, and with good reason. Otherwise, one could remove a `const` without any cast:
 
 ```c
 const int fixed = 1;
 int *p;
 const int **pp = &p;    /* suppose that this were allowed */
-*pp = &fixed;           /* fine: both are const int * */
-*p = 2;                 /* and now fixed would be changed */
+*pp = &fixed;           /* *pp is p. So now p points to fixed */
+*p = 2;                 /* and fixed would be changed */
 ```
 
-`const int *const *` would be safe. C++ allows it, but C does not, so GCC reports an error here as well. Then you need a cast, and this is one of the rare cases in which it does no harm.
+With one more `const`, `const int *const *pp = &p;`, the third line would be forbidden, and so nothing could go wrong. C++ allows this. C17 does not, so GCC reports an error here as well. If you need it, for example to hand a list of texts to a function that only reads, write a cast. This is one of the rare cases in which it does no harm.
 
 Further details:
 
@@ -449,8 +451,8 @@ You could also delete the line, because `p` already points to `x`.
 :::
 :::
 
-::: exercise 2 Complete the prototypes
-Four functions, and in each one, it should be visible what it changes. Add `const` in all places where it is right, and nowhere else. Then complete `copy_list`. Save the program as `ex2.c`. It must compile without warnings.
+::: exercise 2 Complete the functions
+Four functions, and the first line of each one should say what it changes. Look only at the pointers: add `const` in front of the star wherever nothing is written through it, and nowhere else. Then complete `copy_list`: it copies `count` elements from `from` to `to`. Save the program as `ex2.c`. It must compile without warnings.
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -820,7 +822,7 @@ why: `const int *` is a read-only view of something that others may change.
 - In front of the star, `const` protects the target. Behind the star, it protects the pointer.
 - Read declarations from right to left, beginning at the name.
 - Every pointer parameter through which nothing is written gets a `const`.
-- Adding a `const` is always possible. Removing it with a cast is dangerous.
+- An `int *` may be stored in a `const int *` at any time. Removing a `const` with a cast is dangerous.
 - `const int *p` is a read-only view. The variable behind it can still change.
 
 | To do this | Write this |
@@ -829,7 +831,7 @@ why: `const int *` is a read-only view of something that others may change.
 | fill a list | `int *list` |
 | a pointer that never moves | `int *const p = &n;` |
 | hand back a fixed text | `const char *name(void)` |
-| let GCC find casts that remove it | `-Wcast-qual` |
+| let GCC find casts that remove a `const` | `-Wcast-qual` |
 :::
 
 You have now seen one star in a hundred different places. What about two? `char **argv` stands in the first line of countless programs, and it frightens many people. The next chapter shows that it is only a slip of paper on which the number of another slip is written.

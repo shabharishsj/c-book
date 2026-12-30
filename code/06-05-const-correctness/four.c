@@ -6,9 +6,9 @@ int main(void)
     int m = 2;
 
     int *a = &n;                /* everything may change */
-    const int *b = &n;          /* not the target */
-    int *const c = &n;          /* not the pointer */
-    const int *const d = &n;    /* neither of them */
+    const int *b = &n;          /* *b must not change */
+    int *const c = &n;          /* c must not change */
+    const int *const d = &n;    /* neither may change */
 
     *a = 10;
     a = &m;
