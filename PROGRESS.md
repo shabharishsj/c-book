@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 06-03** (Pointer arithmetic), after the newbie review of 06-02 (made from the pilot, passes the check).
+**Write 06-04** (Arrays versus pointers), after the newbie review of 06-03 (drafted, passes the check).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 06-99 is a word counter (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
@@ -83,6 +83,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 06-03, Cloudbleed, February 2017: en.wikipedia.org/wiki/Cloudbleed, theregister.com/2017/02/24/cloudbleed_buffer_overflow_bug_spaffs_personal_data
+- 06-02, xchg and nop: checked with as and objdump on 2026-12-30
 - 06-01, Tony Hoare, null reference 1965, talk 2009: infoq.com/presentations/Null-References-The-Billion-Dollar-Mistake-Tony-Hoare
 - 05-99, David Warren and the black box, 1953-56: spectrum.ieee.org/the-inventor-of-the-black-box-was-told-to-drop-the-idea-and-get-on-with-blowing-up-fuel-tanks, nma.gov.au/defining-moments/resources/black-box-invented
 - 05-06, Wii signing bug (strncmp), 2008: wiibrew.org/wiki/Signing_bug, marcan.st/uploads/25c3_console_hacking
@@ -406,7 +408,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 
 ### Part 6: Pointers, then text
 - 06-01-addresses-and-pointers | Addresses and pointers | reviewed
-- 06-02-the-swap-example | The swap example | todo
+- 06-02-the-swap-example | The swap example | reviewed
   - Note: Made from the pilot of step 3b, with a new challenge, a tip and a fun box.
 - 06-03-pointer-arithmetic | Pointer arithmetic | todo
 - 06-04-arrays-versus-pointers | Arrays versus pointers | todo

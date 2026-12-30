@@ -46,7 +46,7 @@ after:   a = 3, b = 5
 
 Look at the middle line: inside `swap`, the exchange worked. Now look at the last line: in `main`, nothing happened. Both lines are true, because they talk about different variables.
 
-Step through it and watch all five variables. `a` and `b` belong to `main`. The other three belong to `swap`.
+Step through it and watch all five variables. As always, you see the values just *before* the marked line runs. `a` and `b` belong to `main`. The other three belong to `swap`.
 
 ```step-through for=swap-try.c vars="main::a, main::b, x, y, temp"
 5 | The call has just happened. `x` and `y` started with copies of 3 and 5. | main::a = 3 ; main::b = 5 ; x = 3 ; y = 5 ; temp = ?
@@ -345,7 +345,7 @@ no-ampersand.c:15:10: error: passing argument 1 of ‘swap’ makes pointer from
 [...]
 ```
 
-**Why:** `swap` wants an address, and it was given the number 3. The message calls this "makes pointer from integer". Older GCC versions, before GCC 14, only warn here. The program would then treat 3 as an address, which is undefined behaviour and usually ends in a crash.
+**Why:** `swap` wants an address, and it was given the number 3. The message calls this "makes pointer from integer". (Do not try to silence it with a cast. The 3 would still not be an address.) Older GCC versions, before GCC 14, only warn here. The program would then treat 3 as an address, which is undefined behaviour and usually ends in a crash.
 
 **Fixed:**
 
@@ -475,17 +475,17 @@ Some shorter ones:
 
 - **`swap(&a, &7)`.** A constant has no address. There must be a variable for the function to write to.
 - **Using an out parameter before checking the result.** If the function says `false`, the variables contain whatever was there before.
-- **`*p++` in place of `*p += 1`.** This moves the pointer and changes no value at all.
+- **`*p++` in place of `*p += 1`.** The `++` comes first and belongs to the pointer, not to the value. So `p` is moved, and nothing changes in the caller.
 - **Pointers for everything.** If a function has only one result, `return` it. A call such as `n = twice(n);` shows the reader at once what changes.
 
-::: tip Give the results away in the name
-Many programmers put the out parameters at the end of the list and give them speaking names, such as `result` or `length_out`. Then you can see in the call which of the arguments will be different afterwards: they are the ones with a `&`.
+::: tip Make the results easy to spot
+Many programmers put the out parameters at the end of the list and give them speaking names, such as `result` or `length_out`. Then a reader of the prototype sees at once what goes in and what comes out. In a call, watch out for a `&`: such a variable will probably be different afterwards.
 :::
 
 ::: fun-fact The instruction that does nothing
-Swapping is so common that the processors in most PCs have an instruction for it, `xchg`. It exchanges two registers at one stroke, without a third place. And there is an instruction that does nothing at all, `nop`. It is used to fill gaps.
+Swapping is so common that the processors in most PCs have an instruction for it, `xchg`. It exchanges two [registers](01-04-how-computers-run-programs.md), the small storage places in the processor itself, at one stroke, without a third place. And there is an instruction that does nothing at all, `nop`. It is used to fill gaps.
 
-If you look into the machine code of a 32-bit program, you find that they are the *same thing*. The byte 90 (hex) means "exchange register A with register A". So one of the most frequent instructions of all, the one for "do nothing", is a swap that changes nothing, like our first attempt. But this time it is on purpose.
+If you look into the machine code of such a processor in its older 32-bit form, you find that they are the *same thing*. The byte 90 (hex) means "exchange register A with register A". So one of the most frequent instructions of all, the one for "do nothing", is a swap that changes nothing, like our first attempt. But this time it is on purpose.
 :::
 
 ## When both pointers are the same [Deeper]
@@ -815,7 +815,7 @@ Trace `gcd(18, 24)` on paper: (18, 24), (24, 18), (18, 6), (6, 0). What happens 
 :::
 
 ::: hint
-In `reduce`, first check, then calculate the divisor, and then write through the pointers: `*top /= divisor;`. With negative numbers, `gcd` can be negative. If you make sure that the divisor has the same sign as the lower number, the sign moves to the top all by itself.
+In `reduce`, first check, then calculate the divisor, and then write through the pointers: `*top /= divisor;`. In C, a remainder of a negative number can be negative, and so the result of `gcd` can be negative, too. Let `gcd` hand back the value without its sign: `a < 0 ? -a : a`. And if the lower number is negative, use `-divisor`. Then the lower number becomes positive, and the sign moves to the top by itself.
 :::
 
 ::: solution

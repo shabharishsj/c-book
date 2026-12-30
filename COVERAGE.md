@@ -209,9 +209,9 @@ Before finishing a chapter, check its text against its lines here and update the
 06-01 | reviewed | & and *
 06-01 | reviewed | NULL
 06-01 | reviewed | wild pointers
-06-02 | todo | the swap example and why the first attempt fails
-06-02 | todo | pointer parameters
-06-02 | todo | returning several results
+06-02 | reviewed | the swap example and why the first attempt fails
+06-02 | reviewed | pointer parameters
+06-02 | reviewed | returning several results
 06-03 | todo | pointer arithmetic
 06-03 | todo | one-past-the-end
 06-03 | todo | valid comparisons
