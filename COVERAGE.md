@@ -510,10 +510,10 @@ Before finishing a chapter, check its text against its lines here and update the
 11-08 | reviewed | PUBLIC/PRIVATE/INTERFACE
 11-08 | reviewed | subfolders
 11-08 | reviewed | box: pkg-config
-11-09 | todo | CMake options
-11-09 | todo | CMake tests
-11-09 | todo | presets
-11-09 | todo | compile_commands.json
+11-09 | reviewed | CMake options
+11-09 | reviewed | CMake tests
+11-09 | reviewed | presets
+11-09 | reviewed | compile_commands.json
 11-10 | todo | toolchain files
 11-10 | todo | install
 11-10 | todo | FetchContent

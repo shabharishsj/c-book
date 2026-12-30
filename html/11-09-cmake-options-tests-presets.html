@@ -1,0 +1,1102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CMake options, tests and presets - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="11-09" data-slug="11-09-cmake-options-tests-presets">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 11: Build tools <i>/</i> <b>CMake options, tests and presets</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 11-09</p>
+<h1>CMake options, tests and presets</h1>
+<p>A friend wants to try your program. You send the project, and add this note:</p>
+<p><code>cmake -S . -B build/debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTANK_LIMIT=80 -DTANK_GALLONS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON</code></p>
+<p>&quot;And then <code>cmake --build build/debug</code>, and to test it, start <code class="whole">./build/debug/test_level</code>. For the release, take <code class="whole">build/release</code>, and <code class="whole">Release</code> for the type. Oh, and don't forget ...&quot;</p>
+<p>How many mistakes will your friend make? And you yourself, in half a year?</p>
+<p>At the end of this chapter, the note says: <code>cmake --workflow --preset debug</code>. One command configures the project, builds it, and runs all tests, with exactly the settings that belong to it. Everything else is written down in the project itself.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Offer settings that people can choose when they build your project</li>
+<li>Register tests with CMake, and run them all with one command</li>
+<li>Write down complete configurations as presets</li>
+<li>Tell editors and other tools how your files are translated</li>
+</ul>
+</section>
+
+<h2 id="the-example">The example</h2>
+<p>A water tank fills up. The program decides whether the pump may run. The library <code class="whole">level</code> does the calculating, and <code class="whole">tank</code> is the program:</p>
+
+<figure class="code"><figcaption><span class="file">level.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> LEVEL_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> LEVEL_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* The level in percent, 0 to 100. Wrong arguments give -1. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">int</span> <span class="t-fn">level_percent</span>(<span class="t-key">int</span> litres, <span class="t-key">int</span> size);
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-com">/* May the pump go on filling? */</span>
+</span><span class="ln" data-n="10"><span class="t-key">bool</span> <span class="t-fn">pump_may_run</span>(<span class="t-key">int</span> percent, <span class="t-key">int</span> limit);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">level.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;level.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">level_percent</span>(<span class="t-key">int</span> litres, <span class="t-key">int</span> size)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">if</span> (size &lt;= <span class="t-num">0</span> || litres &lt; <span class="t-num">0</span> || litres &gt; size) {
+</span><span class="ln" data-n="6">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> (<span class="t-key">int</span>)((<span class="t-key">long</span> <span class="t-key">long</span>)litres * <span class="t-num">100</span> / size);
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">bool</span> <span class="t-fn">pump_may_run</span>(<span class="t-key">int</span> percent, <span class="t-key">int</span> limit)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> percent &gt;= <span class="t-num">0</span> &amp;&amp; percent &lt; limit;
+</span><span class="ln" data-n="14">}
+</span></code></pre></figure>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">tank.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;level.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#ifndef</span> TANK_LIMIT
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> TANK_LIMIT <span class="t-num">90</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#endif</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> litres = <span class="t-num">1700</span>;
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> percent = <span class="t-fn">level_percent</span>(litres, <span class="t-num">2000</span>);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-pre">#ifdef</span> TANK_GALLONS
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.0f gallons, &quot;</span>, litres * <span class="t-num">0.264172</span>);
+</span><span class="ln" data-n="16"><span class="t-pre">#else</span>
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d litres, &quot;</span>, litres);
+</span><span class="ln" data-n="18"><span class="t-pre">#endif</span>
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d percent, limit %d: pump %s\n&quot;</span>, percent, TANK_LIMIT,
+</span><span class="ln" data-n="20">           <span class="t-fn">pump_may_run</span>(percent, TANK_LIMIT) ? <span class="t-str">&quot;on&quot;</span> : <span class="t-str">&quot;off&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic tank.c level.c -o tank</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic tank.c level.c -o tank">Copy</button></div><div class="cmd"><code>./tank</code><button type="button" class="copy" data-copy="./tank">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1700 litres, 85 percent, limit 90: pump on</samp></pre></figure></div></div></div>
+<h2 id="options-let-the-builder-choose">Options: let the builder choose</h2>
+<p>Two things in this program can be chosen from outside: the limit and the unit. With GCC alone, you would write <code class="whole">-DTANK_LIMIT=80</code>. In CMake, you do it in two steps. First, you make the setting known:</p>
+
+<figure class="code"><figcaption><span class="file">CMakeLists.txt</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">cmake_minimum_required(VERSION 3.25)
+</span><span class="ln" data-n="2">project(tank LANGUAGES C)
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4">set(CMAKE_C_STANDARD 17)
+</span><span class="ln" data-n="5">set(CMAKE_C_STANDARD_REQUIRED ON)
+</span><span class="ln" data-n="6">set(CMAKE_C_EXTENSIONS OFF)
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">option(TANK_GALLONS <span class="t-str">&quot;Print US gallons in place of litres&quot;</span> OFF)
+</span><span class="ln" data-n="9">set(TANK_LIMIT 90 CACHE STRING <span class="t-str">&quot;Stop the pump at this level (percent)&quot;</span>)
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">add_library(level level.c)
+</span><span class="ln" data-n="12">target_include_directories(level PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">add_executable(tank tank.c)
+</span><span class="ln" data-n="15">target_link_libraries(tank PRIVATE level)
+</span><span class="ln" data-n="16">target_compile_definitions(tank PRIVATE TANK_LIMIT=${TANK_LIMIT})
+</span><span class="ln" data-n="17">if(TANK_GALLONS)
+</span><span class="ln" data-n="18">    target_compile_definitions(tank PRIVATE TANK_GALLONS)
+</span><span class="ln" data-n="19">endif()
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">include(CTest)
+</span><span class="ln" data-n="22">if(BUILD_TESTING)
+</span><span class="ln" data-n="23">    add_executable(test_level test_level.c)
+</span><span class="ln" data-n="24">    target_link_libraries(test_level PRIVATE level)
+</span><span class="ln" data-n="25">    add_test(NAME level COMMAND test_level)
+</span><span class="ln" data-n="26">    add_test(NAME tank_prints COMMAND tank)
+</span><span class="ln" data-n="27">    set_tests_properties(tank_prints PROPERTIES
+</span><span class="ln" data-n="28">        PASS_REGULAR_EXPRESSION <span class="t-str">&quot;85 percent&quot;</span>)
+</span><span class="ln" data-n="29">endif()
+</span></code></pre></figure>
+<p>(You do not know the last part yet, from <code class="whole">include(CTest)</code> on. If you follow along, leave it out for now. It belongs to the next section, together with the file <code class="whole">test_level.c</code>.)</p>
+<ul>
+<li><strong><code>option(NAME &quot;description&quot; OFF)</code></strong> is for settings with yes or no. The last word is the value that holds if nobody chooses.</li>
+<li><strong><code>set(NAME value CACHE STRING &quot;description&quot;)</code></strong> is for all others. The words <code class="whole">CACHE STRING</code> are important. With them, the value goes into the memory of CMake, <code class="whole">CMakeCache.txt</code>, and can be changed from outside.</li>
+</ul>
+<p>This only creates <em>variables of CMake</em>. Your C program does not know them. In the second step, you hand them over, as macros:</p>
+<ul>
+<li><strong><code>target_compile_definitions(tank PRIVATE TANK_LIMIT=${TANK_LIMIT})</code></strong>: <code class="whole">${NAME}</code> is the value of a variable. So GCC gets <code class="whole">-DTANK_LIMIT=90</code>.</li>
+<li><strong><code class="whole">if(TANK_GALLONS)</code> ... <code class="whole">endif()</code></strong>: only if the option is on, the macro is defined.</li>
+</ul>
+<p>Now everybody can choose when they configure:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ cmake -S . -B build &gt; /dev/null</kbd>
+<kbd>$ cmake --build build &gt; /dev/null &amp;&amp; ./build/tank</kbd>
+1700 litres, 85 percent, limit 90: pump on
+<kbd>$ cmake -S . -B build -DTANK_LIMIT=80 -DTANK_GALLONS=ON &gt; /dev/null</kbd>
+<kbd>$ cmake --build build &gt; /dev/null &amp;&amp; ./build/tank</kbd>
+449 gallons, 85 percent, limit 80: pump off
+<kbd>$ cmake -S . -B build &gt; /dev/null</kbd>
+<kbd>$ cmake --build build &gt; /dev/null &amp;&amp; ./build/tank</kbd>
+449 gallons, 85 percent, limit 80: pump off</samp></pre></figure>
+<p>Look at the last two commands. This time, no option was given, and all the same, the output is in gallons. The settings are still in the cache of this folder. To change them back, you name them again, <code class="whole">-DTANK_GALLONS=OFF</code>, or you delete the folder.</p>
+<p>There is a trap in this memory. If you now change the 90 in <code class="whole">CMakeLists.txt</code> to 95, nothing happens in your old folder. The value in the file is only the <em>first</em> one, for a new folder. After that, the cache wins.</p>
+<p>How do people find out what can be chosen? Your descriptions are printed by <code class="whole">cmake -LH</code>. (From here on, each block of commands begins with a fresh folder, so the start values are back. If you use the same folder, delete <code class="whole">build</code> before.)</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ cmake -S . -B build -LH | grep -B 1 TANK</kbd>
+// Print US gallons in place of litres
+TANK_GALLONS:BOOL=OFF
+--
+// Stop the pump at this level (percent)
+TANK_LIMIT:STRING=90</samp></pre></figure>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Give your options a surname</span></p><p>All options of a project begin with the same word, here <code class="whole">TANK_</code>. If your project becomes a part of a larger one some day, its settings do not get mixed up with those of the others. And in the list, they stand together.</p>
+</section>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">A setting with two meanings</span></p><p>Knight Capital was a large trading company in New York. In 2012, the stock exchange announced a new service, and Knight changed its trading program so that it could take part. The program ran on eight servers. An order for the new service carried a mark: a flag set to &quot;yes&quot;.</p>
+<p>This flag was not new. Years before, it had switched on a function with the name &quot;Power Peg&quot;, which had not been used since 2003. But the old function was still in the program. In the new version, it was deleted, and the flag, which was now free, switched on the new service. Then this happened:</p>
+<ol>
+<li>A few days before the start, a technician copied the new program to the servers. They forgot one. Seven servers had the new program, and the eighth still had the old one.</li>
+<li>Nobody noticed. There was no written procedure that required a second person to check it.</li>
+<li>On the morning of 1 August 2012, the exchange opened. The orders with the flag were spread over all eight servers. Seven did the right thing.</li>
+<li>For the eighth, the same flag had its <em>old</em> meaning: &quot;switch on Power Peg&quot;. This function splits a large order, for example &quot;buy 10,000 shares&quot;, into many small ones, and sends them until all 10,000 are bought. But the part that counted how many had already been bought had been moved elsewhere in 2005. Nobody had tested Power Peg after that. So it never stopped sending.</li>
+<li>The people at Knight looked for the mistake, and suspected the new program. So they took it off the seven good servers, and put the old version back. Now the flag meant &quot;Power Peg&quot; on all eight of them, and all eight sent without end.</li>
+</ol>
+<p>After about 45 minutes, the program had bought and sold 397 million shares that nobody had wanted. The company had to get rid of them again at worse prices. Knight lost about 460 million dollars, and a year later, it was no longer an independent company.</p>
+<p>There had even been a warning. Before the opening, the trading program itself had sent 97 e-mails to employees, with the error message &quot;Power Peg disabled&quot;. So a function that nobody had used for nine years was trying to do something. But these e-mails were not meant as an alarm, and so nobody looked at them.</p>
+<p>What does this have to do with your options? Three things. Never use an old name for a new meaning: take a new one, and delete what is no longer needed, together with its option. Test the whole program, not only what is new. And do not leave the steps of a build to somebody's memory. Write them down so that the computer carries them out.</p>
+</section>
+
+<h2 id="tests-that-run-by-themselves">Tests that run by themselves</h2>
+<p>You write tests for your functions with <code class="whole">assert</code>, since <a href="04-04-small-functions-and-assert.html">Small functions and assert</a>. CMake brings a program along that starts all tests of a project, and collects the results: <strong>CTest</strong>. For CTest, a test is simply <em>a program</em>. If it ends with exit status 0, the test has passed. Anything else is a failure, also a crash.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">test_level.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#undef</span> NDEBUG
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span> <span class="t-str">&quot;level.h&quot;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-fn">assert</span>(<span class="t-fn">level_percent</span>(<span class="t-num">0</span>, <span class="t-num">2000</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="10">    <span class="t-fn">assert</span>(<span class="t-fn">level_percent</span>(<span class="t-num">2000</span>, <span class="t-num">2000</span>) == <span class="t-num">100</span>);
+</span><span class="ln" data-n="11">    <span class="t-fn">assert</span>(<span class="t-fn">level_percent</span>(<span class="t-num">1999</span>, <span class="t-num">2000</span>) == <span class="t-num">99</span>);
+</span><span class="ln" data-n="12">    <span class="t-fn">assert</span>(<span class="t-fn">level_percent</span>(<span class="t-num">2100</span>, <span class="t-num">2000</span>) == -<span class="t-num">1</span>);
+</span><span class="ln" data-n="13">    <span class="t-fn">assert</span>(<span class="t-fn">level_percent</span>(<span class="t-num">5</span>, <span class="t-num">0</span>) == -<span class="t-num">1</span>);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-fn">assert</span>(<span class="t-fn">pump_may_run</span>(<span class="t-num">89</span>, <span class="t-num">90</span>));
+</span><span class="ln" data-n="16">    <span class="t-fn">assert</span>(!<span class="t-fn">pump_may_run</span>(<span class="t-num">90</span>, <span class="t-num">90</span>));
+</span><span class="ln" data-n="17">    <span class="t-fn">assert</span>(!<span class="t-fn">pump_may_run</span>(-<span class="t-num">1</span>, <span class="t-num">90</span>));
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;level: all tests passed\n&quot;</span>);
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic test_level.c level.c -o test_level</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic test_level.c level.c -o test_level">Copy</button></div><div class="cmd"><code>./test_level</code><button type="button" class="copy" data-copy="./test_level">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>level: all tests passed</samp></pre></figure></div></div></div>
+<p>The first line is new, and important. You know from <a href="11-07-cmake-first-steps.html">CMake first steps</a> that three of the four build types define <code class="whole">NDEBUG</code>. Then all <code class="whole">assert</code> lines disappear, and the test always &quot;passes&quot;, without having tested anything. <code class="whole">#undef NDEBUG</code> in front of <code class="whole">#include &lt;assert.h&gt;</code> switches them on again for this file.</p>
+<p>These are the lines in <code class="whole">CMakeLists.txt</code>:</p>
+<ul>
+<li><strong><code class="whole">include(CTest)</code></strong> switches testing on. It also creates an option, <code class="whole">BUILD_TESTING</code>, which is <code class="whole">ON</code> at first. Somebody who only wants the program can write <code class="whole">-DBUILD_TESTING=OFF</code>. Hence the <code class="whole">if</code>.</li>
+<li>The test program is an ordinary program, linked with the library <code class="whole">level</code>. Here you see the advantage of the library: the test and the real program use exactly the same code.</li>
+<li><strong><code>add_test(NAME level COMMAND test_level)</code></strong> registers it. <code class="whole">level</code> is the name of the test, and <code class="whole">test_level</code> the target that is started.</li>
+</ul>
+<p>The second test is of another kind. It starts the finished program <code class="whole">tank</code>, and looks at its <em>output</em>:</p>
+<ul>
+<li><strong><code>set_tests_properties(... PASS_REGULAR_EXPRESSION &quot;85 percent&quot;)</code></strong>: this test has passed if the text appears in the output. (It is a pattern, as for <code class="whole">grep</code>. For such a test, only the text decides, and no longer the exit status.)</li>
+</ul>
+<p>After building, <code class="whole">ctest</code> runs everything:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ctest --test-dir build</kbd>
+Test project ~/11-09-cmake-options-tests-presets/build
+    Start 1: level
+1/2 Test #1: level ............................   Passed    0.00 sec
+    Start 2: tank_prints
+2/2 Test #2: tank_prints ......................   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Total Test time (real) =   0.00 sec</samp></pre></figure>
+<p>See each new test fail once. Otherwise, you do not know whether it tests anything at all. So now we put a mistake into the library on purpose: <code class="whole">--output-on-failure</code> also shows what the failed test has printed.</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ sed -i &#x27;s/litres &gt; size/litres &gt;= size/&#x27; level.c</kbd>
+<kbd>$ cmake --build build &gt; /dev/null</kbd>
+<kbd>$ ctest --test-dir build --output-on-failure 2&gt;&amp;1 | grep -E &#x27;Test #|Assertion|tests passed&#x27;</kbd>
+1/2 Test #1: level ............................Subprocess aborted***Exception:   0.00 sec
+test_level: ~/11-09-cmake-options-tests-presets/test_level.c:10: main: Assertion `level_percent(2000, 2000) == 100&#x27; failed.
+2/2 Test #2: tank_prints ......................   Passed    0.00 sec
+50% tests passed, 1 tests failed out of 2</samp></pre></figure>
+<p>(<code class="whole">Subprocess aborted</code> means that the test program was ended by <code class="whole">abort</code>, so by an <code class="whole">assert</code>.) A full tank was suddenly a &quot;wrong argument&quot;. The test names the line, and the exit status of <code class="whole">ctest</code> is not 0. So a script, or a computer that builds your project each night, notices it as well. Now undo the mistake in <code class="whole">level.c</code> again.</p>
+<p>You must build before you test. <code class="whole">ctest</code> does not do that by itself. If you forget it, you test the old program. This is the same trap as with the forgotten object file.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A test program calls three functions, and prints <code class="whole">wrong result!</code> for one of them. Then it ends with <code class="whole">return 0</code>. What does CTest say?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>Failed, because of the text</span><span class="fb" hidden>CTest does not read the text, unless you ask for it with <code class="whole">PASS_REGULAR_EXPRESSION</code> or <code class="whole">FAIL_REGULAR_EXPRESSION</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>Passed</span><span class="fb" hidden>Yes. Only the exit status counts, and it is 0.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It asks what the text means</span><span class="fb" hidden>A tool that asks questions would be of no use at night.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A test must <em>say</em> that it has failed: with <code class="whole">assert</code>, or with an exit status other than 0.</p></details></fieldset>
+
+<h2 id="presets-the-note-that-the-computer-reads">Presets: the note that the computer reads</h2>
+<p>Back to the long command from the beginning. All of it can be written into a file with the name <code class="whole">CMakePresets.json</code>, beside <code class="whole">CMakeLists.txt</code>. A <strong>preset</strong> is a complete set of settings with a name:</p>
+
+<figure class="code"><figcaption><span class="file">CMakePresets.json</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">{
+</span><span class="ln" data-n="2">  <span class="t-str">&quot;version&quot;</span>: 6,
+</span><span class="ln" data-n="3">  <span class="t-str">&quot;configurePresets&quot;</span>: [
+</span><span class="ln" data-n="4">    {
+</span><span class="ln" data-n="5">      <span class="t-str">&quot;name&quot;</span>: <span class="t-str">&quot;debug&quot;</span>,
+</span><span class="ln" data-n="6">      <span class="t-str">&quot;generator&quot;</span>: <span class="t-str">&quot;Ninja&quot;</span>,
+</span><span class="ln" data-n="7">      <span class="t-str">&quot;binaryDir&quot;</span>: <span class="t-str">&quot;${sourceDir}/build/debug&quot;</span>,
+</span><span class="ln" data-n="8">      <span class="t-str">&quot;cacheVariables&quot;</span>: {
+</span><span class="ln" data-n="9">        <span class="t-str">&quot;CMAKE_BUILD_TYPE&quot;</span>: <span class="t-str">&quot;Debug&quot;</span>,
+</span><span class="ln" data-n="10">        <span class="t-str">&quot;CMAKE_C_FLAGS&quot;</span>: <span class="t-str">&quot;-Wall -Wextra -fsanitize=address,undefined&quot;</span>,
+</span><span class="ln" data-n="11">        <span class="t-str">&quot;CMAKE_EXPORT_COMPILE_COMMANDS&quot;</span>: <span class="t-str">&quot;ON&quot;</span>
+</span><span class="ln" data-n="12">      }
+</span><span class="ln" data-n="13">    },
+</span><span class="ln" data-n="14">    {
+</span><span class="ln" data-n="15">      <span class="t-str">&quot;name&quot;</span>: <span class="t-str">&quot;release&quot;</span>,
+</span><span class="ln" data-n="16">      <span class="t-str">&quot;inherits&quot;</span>: <span class="t-str">&quot;debug&quot;</span>,
+</span><span class="ln" data-n="17">      <span class="t-str">&quot;binaryDir&quot;</span>: <span class="t-str">&quot;${sourceDir}/build/release&quot;</span>,
+</span><span class="ln" data-n="18">      <span class="t-str">&quot;cacheVariables&quot;</span>: {
+</span><span class="ln" data-n="19">        <span class="t-str">&quot;CMAKE_BUILD_TYPE&quot;</span>: <span class="t-str">&quot;Release&quot;</span>,
+</span><span class="ln" data-n="20">        <span class="t-str">&quot;CMAKE_C_FLAGS&quot;</span>: <span class="t-str">&quot;-Wall -Wextra&quot;</span>,
+</span><span class="ln" data-n="21">        <span class="t-str">&quot;TANK_LIMIT&quot;</span>: <span class="t-str">&quot;95&quot;</span>
+</span><span class="ln" data-n="22">      }
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">  ],
+</span><span class="ln" data-n="25">  <span class="t-str">&quot;buildPresets&quot;</span>: [
+</span><span class="ln" data-n="26">    { <span class="t-str">&quot;name&quot;</span>: <span class="t-str">&quot;debug&quot;</span>, <span class="t-str">&quot;configurePreset&quot;</span>: <span class="t-str">&quot;debug&quot;</span> },
+</span><span class="ln" data-n="27">    { <span class="t-str">&quot;name&quot;</span>: <span class="t-str">&quot;release&quot;</span>, <span class="t-str">&quot;configurePreset&quot;</span>: <span class="t-str">&quot;release&quot;</span> }
+</span><span class="ln" data-n="28">  ],
+</span><span class="ln" data-n="29">  <span class="t-str">&quot;testPresets&quot;</span>: [
+</span><span class="ln" data-n="30">    {
+</span><span class="ln" data-n="31">      <span class="t-str">&quot;name&quot;</span>: <span class="t-str">&quot;debug&quot;</span>,
+</span><span class="ln" data-n="32">      <span class="t-str">&quot;configurePreset&quot;</span>: <span class="t-str">&quot;debug&quot;</span>,
+</span><span class="ln" data-n="33">      <span class="t-str">&quot;output&quot;</span>: { <span class="t-str">&quot;outputOnFailure&quot;</span>: true }
+</span><span class="ln" data-n="34">    },
+</span><span class="ln" data-n="35">    { <span class="t-str">&quot;name&quot;</span>: <span class="t-str">&quot;release&quot;</span>, <span class="t-str">&quot;configurePreset&quot;</span>: <span class="t-str">&quot;release&quot;</span> }
+</span><span class="ln" data-n="36">  ],
+</span><span class="ln" data-n="37">  <span class="t-str">&quot;workflowPresets&quot;</span>: [
+</span><span class="ln" data-n="38">    {
+</span><span class="ln" data-n="39">      <span class="t-str">&quot;name&quot;</span>: <span class="t-str">&quot;debug&quot;</span>,
+</span><span class="ln" data-n="40">      <span class="t-str">&quot;steps&quot;</span>: [
+</span><span class="ln" data-n="41">        { <span class="t-str">&quot;type&quot;</span>: <span class="t-str">&quot;configure&quot;</span>, <span class="t-str">&quot;name&quot;</span>: <span class="t-str">&quot;debug&quot;</span> },
+</span><span class="ln" data-n="42">        { <span class="t-str">&quot;type&quot;</span>: <span class="t-str">&quot;build&quot;</span>, <span class="t-str">&quot;name&quot;</span>: <span class="t-str">&quot;debug&quot;</span> },
+</span><span class="ln" data-n="43">        { <span class="t-str">&quot;type&quot;</span>: <span class="t-str">&quot;test&quot;</span>, <span class="t-str">&quot;name&quot;</span>: <span class="t-str">&quot;debug&quot;</span> }
+</span><span class="ln" data-n="44">      ]
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">  ]
+</span><span class="ln" data-n="47">}
+</span></code></pre></figure>
+<p>The format is called <em>JSON</em>. Many programs use it for settings. Curly brackets hold pairs of a name and a value, square brackets hold lists, and all texts stand in double quotes. Between two entries stands a comma, but <em>not</em> after the last one.</p>
+<p>Read it from the outside to the inside:</p>
+<ul>
+<li><strong><code class="whole">configurePresets</code></strong> are for step 1. You know everything in there: <code class="whole">generator</code> is <code class="whole">-G</code>, <code class="whole">binaryDir</code> is <code class="whole">-B</code>, and each line in <code class="whole">cacheVariables</code> is a <code class="whole">-D</code>. (<code class="whole">${sourceDir}</code> is the main folder of the project. <code class="whole">CMAKE_C_FLAGS</code> are additional options for GCC. In <code class="whole">CMakeLists.txt</code>, one should not set them. Here, it is right, because they belong to <em>this</em> way of building, and not to the project.)</li>
+<li><code class="whole">&quot;inherits&quot;: &quot;debug&quot;</code>: <code class="whole">release</code> takes over everything from <code class="whole">debug</code>, and changes only what is written here.</li>
+<li><strong><code class="whole">buildPresets</code></strong> and <strong><code class="whole">testPresets</code></strong> say which configuration belongs to steps 2 and 3. <code class="whole">outputOnFailure</code> is the <code class="whole">--output-on-failure</code> from above.</li>
+<li><code class="whole">&quot;version&quot;: 6</code> is the version of the <em>format</em>. It needs CMake 3.25 or newer.</li>
+<li><strong><code class="whole">workflowPresets</code></strong> put several steps in a row.</li>
+</ul>
+<p>Now the commands are short, and the same for everybody:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ cmake --list-presets</kbd>
+Available configure presets:
+
+  &quot;debug&quot;
+  &quot;release&quot;
+<kbd>$ cmake --preset debug &gt; /dev/null</kbd>
+<kbd>$ cmake --build --preset debug</kbd>
+[1/6] Building C object CMakeFiles/level.dir/level.c.o
+[2/6] Linking C static library liblevel.a
+[3/6] Building C object CMakeFiles/tank.dir/tank.c.o
+[4/6] Building C object CMakeFiles/test_level.dir/test_level.c.o
+[5/6] Linking C executable tank
+[6/6] Linking C executable test_level
+<kbd>$ ctest --preset debug | tail -n 4</kbd>
+
+100% tests passed, 0 tests failed out of 2
+
+Total Test time (real) =   0.01 sec</samp></pre></figure>
+<p>And even shorter, all three steps with one command:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ cmake --workflow --preset debug | grep &#x27;tests passed&#x27;</kbd>
+100% tests passed, 0 tests failed out of 2</samp></pre></figure>
+
+<figure class="diagram flow" role="img" aria-label="CMakePresets.json contains the settings. cmake --preset debug configures. cmake --build --preset debug builds. ctest --preset debug tests. The workflow does all three. If one step fails, the workflow stops."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span><code>cmake --workflow --preset debug</code></span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node "><span>Configure: <code class="whole">cmake --preset debug</code></span></span></div><div class="down" style="grid-area:4/1/5/2"></div><div class="at" style="grid-area:5/1/6/2"><span class="node "><span>Build: <code>cmake --build --preset debug</code></span></span></div><div class="down" style="grid-area:6/1/7/2"></div><div class="at" style="grid-area:7/1/8/2"><span class="node "><span>Test: <code class="whole">ctest --preset debug</code></span></span></div><div class="down" style="grid-area:8/1/9/2"></div><div class="at" style="grid-area:9/1/10/2"><span class="node ask"><span>Everything passed?</span></span></div><div class="at" style="grid-area:9/3/10/4"><span class="node bad"><span>The exit status is not 0</span></span></div><div class="right" style="grid-area:9/2/10/3"><b>no</b></div><div class="down" style="grid-area:10/1/11/2"><b>yes</b></div><div class="at" style="grid-area:11/1/12/2"><span class="node good"><span>Done</span></span></div></div></div></figure>
+<p><code class="whole">CMakePresets.json</code> belongs to the project, and goes into Git with it. For settings that concern only your own computer, there is a second file, <code class="whole">CMakeUserPresets.json</code>. It has the same format, and does <em>not</em> go into Git.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The settings of a sewing machine</span></p><p>A good sewing machine has buttons for jeans, for silk and for buttonholes. Behind each button, there are several settings at once: the length of the stitch, the tension of the thread, the speed. You could set all of them by hand each time. But whoever knows the right values has stored them once, and now everybody can sew jeans.</p>
+<p><strong>Where this breaks down:</strong> you can still turn a wheel after pressing the button, and the machine forgets it when it is switched off. CMake does not forget. If you type <code>cmake --preset debug -DTANK_LIMIT=50</code>, the 50 stays in the cache of this folder. (At the next <code class="whole">cmake --preset debug</code>, the values that are <em>in the preset</em> are set again. But <code class="whole">TANK_LIMIT</code> is not in the preset <code class="whole">debug</code>, so your 50 stays.)</p>
+</section>
+
+<h2 id="telling-others-how-you-translate">Telling others how you translate</h2>
+<p>Your editor underlines <code class="whole">#include &quot;level.h&quot;</code> in red, and says that it cannot find the file. But the program builds! The reason is simple: the editor does not know your <code class="whole">-I</code> options. It has never read your <code class="whole">CMakeLists.txt</code>.</p>
+<p>There is a common language for this, the file <strong><code class="whole">compile_commands.json</code></strong>. It contains, for each source file, the complete command. CMake writes it into the build folder if you set <code>CMAKE_EXPORT_COMPILE_COMMANDS</code> to <code class="whole">ON</code>. In our preset, this is already done:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ grep -A 1 &#x27;command&#x27; build/debug/compile_commands.json | head -n 2 | cut -c 1-150</kbd>
+  &quot;command&quot;: &quot;/usr/bin/cc -I~/11-09-cmake-options-tests-presets -Wall -Wextra -fsanitize=address,undefined -g -std=c17 -o CM
+  &quot;file&quot;: &quot;~/11-09-cmake-options-tests-presets/level.c&quot;,</samp></pre></figure>
+<p>Who reads this file?</p>
+<ul>
+<li><strong>Editors.</strong> The program behind many editors is <code class="whole">clangd</code>. It understands C, and finds mistakes while you are typing. It looks for this file in the main folder and in a folder <code class="whole">build</code>. If yours is somewhere else, make a second name for it in the main folder: <code>ln -s build/debug/compile_commands.json .</code> (This is a <em>symbolic link</em>: a small file that only points to another one.)</li>
+<li><strong>Tools that examine your code</strong>, such as <code class="whole">clang-tidy</code>. You will use it in <span class="soon" title="This chapter is not written yet">Static analysis</span>.</li>
+<li>The CMake extension of VS Code gets this information directly from CMake, and also knows your presets. You then choose <code class="whole">debug</code> or <code class="whole">release</code> in the status bar at the bottom.</li>
+</ul>
+<p>This file only works with <code class="whole">make</code> and Ninja. With Visual Studio as a generator, CMake does not write it.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">One project, several boards</span></p><p>In firmware, the same program often runs on several boards, with other pins and another memory size. A preset for each board is a good solution: <code class="whole">board-a</code>, <code class="whole">board-b</code>, and in addition <code class="whole">host</code> for the tests on the PC. Each one names its toolchain file (<span class="soon" title="This chapter is not written yet">11-10</span>) and its settings. &quot;Which options did we use for board B again?&quot; is then no longer a question that only one colleague can answer.</p>
+<p>The tests are built only in the preset <code class="whole">host</code>. The others contain <code class="whole">&quot;BUILD_TESTING&quot;: &quot;OFF&quot;</code>. A computer that builds everything after each change (<em>continuous integration</em>) then calls all presets, one after the other.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The option is set, and the program does not know it</span></p><figure class="code"><figcaption><span class="file">forgotten.cmake</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">cmake_minimum_required(VERSION 3.25)
+</span><span class="ln" data-n="2">project(tank LANGUAGES C)
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4">option(TANK_GALLONS <span class="t-str">&quot;Print US gallons in place of litres&quot;</span> OFF)
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6">add_executable(tank tank.c level.c)
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ cmake -S . -B build -DTANK_GALLONS=ON &gt; /dev/null</kbd>
+<kbd>$ cmake --build build &gt; /dev/null &amp;&amp; ./build/tank</kbd>
+1700 litres, 85 percent, limit 90: pump on</samp></pre></figure>
+<p><strong>What you see:</strong> litres, although the option is <code class="whole">ON</code>. There is no message.</p>
+<p><strong>Why:</strong> <code class="whole">option</code> creates a variable of CMake. The preprocessor of C is another world. Nobody has handed the value over.</p>
+<p><strong>Fixed:</strong> <code class="whole">if(TANK_GALLONS)</code>, and in it <code>target_compile_definitions(tank PRIVATE TANK_GALLONS)</code>.</p>
+<p><strong>How to avoid it:</strong> two steps belong to each option: make it known, and hand it over. Then try it once with both values.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">A misspelt -D</span></p><figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ cmake -S . -B build -DTANK_LIMTI=80 2&gt;&amp;1 | grep -A 4 &#x27;CMake Warning&#x27;</kbd>
+CMake Warning:
+  Manually-specified variables were not used by the project:
+
+    TANK_LIMTI
+<kbd>$ cmake --build build &gt; /dev/null &amp;&amp; ./build/tank</kbd>
+1700 litres, 85 percent, limit 90: pump on</samp></pre></figure>
+<p><strong>What you see:</strong> the limit is still 90. But CMake has given a warning: &quot;Manually-specified variables were not used by the project&quot;. It is easily overlooked, because it stands at the very end, after many harmless lines.</p>
+<p><strong>Why:</strong> for CMake, every name is allowed. It could be a variable that is only used under certain conditions. So it does not stop, but only tells you that nobody has asked for this name.</p>
+<p><strong>Fixed:</strong> <code class="whole">-DTANK_LIMIT=80</code></p>
+<p><strong>How to avoid it:</strong> use presets. What is written down and works once does not get misspelt again.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code class="whole">assert</code> in a test that is built as <code class="whole">Release</code>.</strong> It tests nothing. <code class="whole">#undef NDEBUG</code> at the top of the test file.</li>
+<li><strong><code class="whole">ctest</code> in the main folder.</strong> <code class="whole">No tests were found!!!</code>. It must know the build folder: <code class="whole">--test-dir build</code>, or a preset.</li>
+<li><strong><code class="whole">add_test</code> without <code class="whole">include(CTest)</code>.</strong> Then the tests are not registered. The command must stand in the <em>main</em> <code class="whole">CMakeLists.txt</code>, before the tests.</li>
+<li><strong>A comma after the last entry</strong> in the JSON file. CMake reports a &quot;JSON Parse Error&quot; with a line number.</li>
+<li><strong><code class="whole">if(${TANK_GALLONS})</code>.</strong> Write <code class="whole">if(TANK_GALLONS)</code>. <code class="whole">if</code> looks up the variable by itself. With <code class="whole">${...}</code>, <code class="whole">if</code> gets the <em>value</em>, and may take it for the name of yet another variable.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Should a setting be an option of the build, or an option of the program (<code class="whole">--limit 80</code>)?</strong> If the <em>user</em> should choose it: an option of the program, or a settings file. If it decides <em>which code</em> is in the program at all, such as support for a certain display: an option of the build. When in doubt, let the program decide while it is running. Each yes-or-no option of the build doubles the number of programs that you would have to test: with three of them, there are already eight.</p>
+<p><strong>Do I need a special library for tests?</strong> Not at the beginning. <code class="whole">assert</code> and CTest go a long way. In <span class="soon" title="This chapter is not written yet">Unit testing</span>, you will learn what a test framework adds.</p>
+<p><strong>Can I use presets with an older CMake?</strong> They exist since 3.19, for building and testing since 3.20, and workflows since 3.25. The number behind <code class="whole">&quot;version&quot;</code> belongs to that: 6 means 3.25.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="more-about-tests">More about tests</h2><span class="tag">Deeper</span></summary><p><strong>Choosing tests.</strong> <code class="whole">ctest -R level</code> runs only the tests whose name contains <code class="whole">level</code>, and <code class="whole">ctest -E slow</code> all except those with <code class="whole">slow</code>. <code class="whole">ctest -N</code> only lists them. With <code class="whole">ctest --rerun-failed</code>, you repeat those that have failed the last time. This is the one that you will use most often.</p>
+<p><strong>In parallel.</strong> <code class="whole">ctest -j 8</code> runs up to eight tests at the same time. Then two tests must not write into the same file.</p>
+<p><strong>Properties.</strong> Besides the pattern for the output, there are others:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">set_tests_properties(refuses_text PROPERTIES WILL_FAIL ON)
+</span><span class="ln" data-n="2">set_tests_properties(level PROPERTIES TIMEOUT 5)
+</span></code></pre></figure>
+<p>(<code class="whole">refuses_text</code> stands for a test of yours.) <code class="whole">WILL_FAIL</code> turns the result around. It is for tests that check whether the program refuses something. <code class="whole">TIMEOUT</code> ends a test after so many seconds, in case it hangs. Without it, CTest waits 25 minutes.</p>
+<p><strong>Arguments.</strong> <code class="whole">COMMAND</code> can also contain arguments. If <code class="whole">tank</code> had an option <code class="whole">--size</code>, you could write: <code>add_test(NAME twice COMMAND tank --size 4000)</code>.</p>
+<p><strong>Settings in a header.</strong> With many settings, the commands become long. Then one lets CMake write a header file. You write a template, <code class="whole">config.h.in</code>, with lines such as <code>#define TANK_LIMIT @TANK_LIMIT@</code> and <code>#cmakedefine TANK_GALLONS</code>. The command <code>configure_file(config.h.in config.h)</code> puts in the values, and writes the result into the build folder. This has a second advantage: if you change a setting, only the files that include this header are translated again.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li><code class="whole">option</code> does nothing if a normal variable with this name exists already (policy CMP0077, since 3.13). So a project that contains yours can set its options with <code class="whole">set</code>.</li>
+<li>For <code class="whole">set(... CACHE ...)</code>, the value in the file is used only if the entry is not in the cache yet. With <code class="whole">FORCE</code> at the end, it overwrites it each time, and then nobody can choose any more.</li>
+<li><code class="whole">-DNAME=value</code> without a type creates an entry of the type <code class="whole">UNINITIALIZED</code>. Its type is added when <code class="whole">option</code> or <code class="whole">set(... CACHE TYPE ...)</code> is reached.</li>
+<li>For <code class="whole">if(X)</code>, these values count as false: <code class="whole">0</code>, <code class="whole">OFF</code>, <code class="whole">NO</code>, <code class="whole">FALSE</code>, <code class="whole">N</code>, <code class="whole">IGNORE</code>, <code class="whole">NOTFOUND</code>, an empty text, and everything that ends in <code class="whole">-NOTFOUND</code>.</li>
+<li><code>target_compile_definitions(t PRIVATE $&lt;$&lt;CONFIG:Debug&gt;:TRACE&gt;)</code> is a <em>generator expression</em>. It is evaluated only when the build files are written, and holds here only for <code class="whole">Debug</code>. It also works with Visual Studio, where one folder contains all build types.</li>
+<li><code class="whole">enable_testing()</code> is a part of <code class="whole">include(CTest)</code>. By itself, it is enough if you do not need the option <code class="whole">BUILD_TESTING</code>.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/11-09/</code>, and check them from there with
+<code>python3 ../../tools/try.py 11-09 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>This program decides like <code class="whole">if()</code> in CMake whether a value counts as true. What does it print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_true</span>(<span class="t-key">const</span> <span class="t-key">char</span> *value)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> no[] = {<span class="t-str">&quot;0&quot;</span>, <span class="t-str">&quot;OFF&quot;</span>, <span class="t-str">&quot;NO&quot;</span>, <span class="t-str">&quot;FALSE&quot;</span>, <span class="t-str">&quot;N&quot;</span>, <span class="t-str">&quot;&quot;</span>};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> no / <span class="t-key">sizeof</span> no[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="11">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(value, no[i]) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="12">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="13">        }
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">const</span> <span class="t-key">char</span> *values[] = {<span class="t-str">&quot;ON&quot;</span>, <span class="t-str">&quot;OFF&quot;</span>, <span class="t-str">&quot;off&quot;</span>, <span class="t-str">&quot;2&quot;</span>};
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s\n&quot;</span>, values[i], <span class="t-fn">is_true</span>(values[i]) ? <span class="t-str">&quot;true&quot;</span> : <span class="t-str">&quot;false&quot;</span>);
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>ON: true
+OFF: false
+off: true
+2: true</samp></pre></figure></details></section></div></div></div>
+<p>In the real CMake, capital and small letters make no difference here: <code class="whole">off</code> is false, too. In addition, everything that ends in <code class="whole">-NOTFOUND</code> is false. Save the program as <code class="whole">ex1.c</code>, and add both. (The ending may be checked with capital letters only.) In <code class="whole">main</code>, replace the four values by <code class="whole">ON</code>, <code class="whole">off</code>, <code class="whole">No</code> and <code class="whole">png-NOTFOUND</code>. Then it should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">ON: true
+</span><span class="ln" data-n="2">off: false
+</span><span class="ln" data-n="3">No: false
+</span><span class="ln" data-n="4">png-NOTFOUND: false
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>Write a function <code class="whole">same_word</code> that compares two texts character by character with <code class="whole">toupper</code>. Do not forget the <code class="whole">(unsigned char)</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For the ending: <code>text + length - end_length</code> points to the last characters. Compare them with <code class="whole">strcmp</code>, but only if the text is long enough.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* Compares without regard to capital and small letters. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">same_word</span>(<span class="t-key">const</span> <span class="t-key">char</span> *a, <span class="t-key">const</span> <span class="t-key">char</span> *b)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">while</span> (*a != <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; <span class="t-fn">toupper</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*a) == <span class="t-fn">toupper</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*b)) {
+</span><span class="ln" data-n="11">        a++;
+</span><span class="ln" data-n="12">        b++;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> *a == <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; *b == <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">ends_with</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">const</span> <span class="t-key">char</span> *end)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    size_t length = <span class="t-fn">strlen</span>(text);
+</span><span class="ln" data-n="20">    size_t end_length = <span class="t-fn">strlen</span>(end);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> length &gt;= end_length
+</span><span class="ln" data-n="23">        &amp;&amp; <span class="t-fn">strcmp</span>(text + length - end_length, end) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_true</span>(<span class="t-key">const</span> <span class="t-key">char</span> *value)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> no[] = {<span class="t-str">&quot;0&quot;</span>, <span class="t-str">&quot;OFF&quot;</span>, <span class="t-str">&quot;NO&quot;</span>, <span class="t-str">&quot;FALSE&quot;</span>, <span class="t-str">&quot;N&quot;</span>, <span class="t-str">&quot;&quot;</span>};
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> no / <span class="t-key">sizeof</span> no[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="31">        <span class="t-key">if</span> (<span class="t-fn">same_word</span>(value, no[i])) {
+</span><span class="ln" data-n="32">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="33">        }
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> !<span class="t-fn">ends_with</span>(value, <span class="t-str">&quot;-NOTFOUND&quot;</span>);
+</span><span class="ln" data-n="36">}
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    <span class="t-key">const</span> <span class="t-key">char</span> *values[] = {<span class="t-str">&quot;ON&quot;</span>, <span class="t-str">&quot;off&quot;</span>, <span class="t-str">&quot;No&quot;</span>, <span class="t-str">&quot;png-NOTFOUND&quot;</span>};
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="43">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s\n&quot;</span>, values[i], <span class="t-fn">is_true</span>(values[i]) ? <span class="t-str">&quot;true&quot;</span> : <span class="t-str">&quot;false&quot;</span>);
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="46">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>ON: true
+off: false
+No: false
+png-NOTFOUND: false</samp></pre></figure></div></div></div>
+<p>The ending <code class="whole">-NOTFOUND</code> comes from commands that look for something, such as <code class="whole">find_library</code>. If they find nothing, they store <code class="whole">NAME-NOTFOUND</code>, and <code class="whole">if(NAME)</code> is then false.</p>
+</details><p>Save your program as <code>my-work/11-09/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-09 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-09 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-09#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the test runner</span></h3><p>This program does what CTest does, only with functions in place of programs. A test hands back 0 if it has passed. Complete <code class="whole">run_all</code>. For each test, it prints its number, its name and the result. At the end, it prints a line with the total, and hands back the number of failures. Save it as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> test {
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> (*run)(<span class="t-key">void</span>);
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">test_length</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-fn">strlen</span>(<span class="t-str">&quot;four&quot;</span>) == <span class="t-num">4</span> ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">test_order</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-fn">strcmp</span>(<span class="t-str">&quot;Zebra&quot;</span>, <span class="t-str">&quot;apple&quot;</span>) &gt; <span class="t-num">0</span> ? <span class="t-num">0</span> : <span class="t-num">1</span>;    <span class="t-com">/* wrong on purpose */</span>
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">test_search</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-fn">strchr</span>(<span class="t-str">&quot;tank&quot;</span>, <span class="t-str">&#x27;x&#x27;</span>) == NULL ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">run_all</span>(<span class="t-key">const</span> <span class="t-key">struct</span> test *tests, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> test tests[] = {
+</span><span class="ln" data-n="33">        {<span class="t-str">&quot;length&quot;</span>, test_length},
+</span><span class="ln" data-n="34">        {<span class="t-str">&quot;order&quot;</span>, test_order},
+</span><span class="ln" data-n="35">        {<span class="t-str">&quot;search&quot;</span>, test_search},
+</span><span class="ln" data-n="36">    };
+</span><span class="ln" data-n="37">    <span class="t-key">int</span> failures = <span class="t-fn">run_all</span>(tests, <span class="t-num">3</span>);
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-fn">printf</span>(<span class="t-str">&quot;exit status %d\n&quot;</span>, failures == <span class="t-num">0</span> ? <span class="t-num">0</span> : <span class="t-num">8</span>);
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="41">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>It should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">1/3 length: Passed
+</span><span class="ln" data-n="2">2/3 order: Failed
+</span><span class="ln" data-n="3">3/3 search: Passed
+</span><span class="ln" data-n="4">66% tests passed, 1 tests failed out of 3
+</span><span class="ln" data-n="5">exit status 8
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">tests[i].run()</code> calls the function behind the pointer.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The percentage is a whole number, rounded down: <code class="whole">passed * 100 / count</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> test {
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> (*run)(<span class="t-key">void</span>);
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">test_length</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-fn">strlen</span>(<span class="t-str">&quot;four&quot;</span>) == <span class="t-num">4</span> ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">test_order</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-fn">strcmp</span>(<span class="t-str">&quot;Zebra&quot;</span>, <span class="t-str">&quot;apple&quot;</span>) &gt; <span class="t-num">0</span> ? <span class="t-num">0</span> : <span class="t-num">1</span>;    <span class="t-com">/* wrong on purpose */</span>
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">test_search</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-fn">strchr</span>(<span class="t-str">&quot;tank&quot;</span>, <span class="t-str">&#x27;x&#x27;</span>) == NULL ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">run_all</span>(<span class="t-key">const</span> <span class="t-key">struct</span> test *tests, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">int</span> failures = <span class="t-num">0</span>;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="29">        <span class="t-key">int</span> result = tests[i].<span class="t-fn">run</span>();
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d/%d %s: %s\n&quot;</span>, i + <span class="t-num">1</span>, count, tests[i].name,
+</span><span class="ln" data-n="32">               result == <span class="t-num">0</span> ? <span class="t-str">&quot;Passed&quot;</span> : <span class="t-str">&quot;Failed&quot;</span>);
+</span><span class="ln" data-n="33">        <span class="t-key">if</span> (result != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="34">            failures++;
+</span><span class="ln" data-n="35">        }
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-key">if</span> (count &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="38">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d%% tests passed, %d tests failed out of %d\n&quot;</span>,
+</span><span class="ln" data-n="39">               (count - failures) * <span class="t-num">100</span> / count, failures, count);
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> failures;
+</span><span class="ln" data-n="42">}
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="45">{
+</span><span class="ln" data-n="46">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> test tests[] = {
+</span><span class="ln" data-n="47">        {<span class="t-str">&quot;length&quot;</span>, test_length},
+</span><span class="ln" data-n="48">        {<span class="t-str">&quot;order&quot;</span>, test_order},
+</span><span class="ln" data-n="49">        {<span class="t-str">&quot;search&quot;</span>, test_search},
+</span><span class="ln" data-n="50">    };
+</span><span class="ln" data-n="51">    <span class="t-key">int</span> failures = <span class="t-fn">run_all</span>(tests, <span class="t-num">3</span>);
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53">    <span class="t-fn">printf</span>(<span class="t-str">&quot;exit status %d\n&quot;</span>, failures == <span class="t-num">0</span> ? <span class="t-num">0</span> : <span class="t-num">8</span>);
+</span><span class="ln" data-n="54">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="55">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1/3 length: Passed
+2/3 order: Failed
+3/3 search: Passed
+66% tests passed, 1 tests failed out of 3
+exit status 8</samp></pre></figure></div></div></div>
+<p>The real CTest also ends with 8 if a test has failed. It starts each test as a <em>program of its own</em>. So a crash in one test does not stop the others, which is a great advantage over our version.</p>
+</details><p>Save your program as <code>my-work/11-09/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-09 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-09 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-09#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">A test that never fails</span></h3><p>This test program is meant to check <code class="whole">clamp</code>, which limits a value to the range from 0 to 100. The function contains a mistake. But CTest reports <code class="whole">Passed</code>. The script translates it with <code class="whole">-DNDEBUG</code>, as in a release build. Repair the <em>test</em> first, so that it really tests. Then it will show you the mistake in the function. Repair that as well. Save it as <code class="whole">ex3.c</code>. In the end, it should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">testing clamp
+</span><span class="ln" data-n="2">5 checks passed
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">clamp</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">if</span> (x &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="7">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">    }
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (x &gt; <span class="t-num">100</span>) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> x;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> x;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> checks = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;testing clamp\n&quot;</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">assert</span>(<span class="t-fn">clamp</span>(-<span class="t-num">5</span>) == <span class="t-num">0</span> &amp;&amp; ++checks);
+</span><span class="ln" data-n="21">    <span class="t-fn">assert</span>(<span class="t-fn">clamp</span>(<span class="t-num">0</span>) == <span class="t-num">0</span> &amp;&amp; ++checks);
+</span><span class="ln" data-n="22">    <span class="t-fn">assert</span>(<span class="t-fn">clamp</span>(<span class="t-num">50</span>) == <span class="t-num">50</span> &amp;&amp; ++checks);
+</span><span class="ln" data-n="23">    <span class="t-fn">assert</span>(<span class="t-fn">clamp</span>(<span class="t-num">100</span>) == <span class="t-num">100</span> &amp;&amp; ++checks);
+</span><span class="ln" data-n="24">    <span class="t-fn">assert</span>(<span class="t-fn">clamp</span>(<span class="t-num">101</span>) == <span class="t-num">100</span> &amp;&amp; ++checks);
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d checks passed\n&quot;</span>, checks);
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -DNDEBUG ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -DNDEBUG ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>The program prints <code class="whole">0 checks passed</code>. So where have the lines with <code class="whole">assert</code> gone?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Put <code class="whole">#undef NDEBUG</code> in front of <code class="whole">#include &lt;assert.h&gt;</code>. The counting works then. But it would disappear again if somebody removed this line. So better count outside of the <code class="whole">assert</code>, for example with a table of cases and a loop.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#undef</span> NDEBUG
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">clamp</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">if</span> (x &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="8">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (x &gt; <span class="t-num">100</span>) {
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> <span class="t-num">100</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> x;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> {
+</span><span class="ln" data-n="19">        <span class="t-key">int</span> input;
+</span><span class="ln" data-n="20">        <span class="t-key">int</span> expected;
+</span><span class="ln" data-n="21">    } cases[] = {{-<span class="t-num">5</span>, <span class="t-num">0</span>}, {<span class="t-num">0</span>, <span class="t-num">0</span>}, {<span class="t-num">50</span>, <span class="t-num">50</span>}, {<span class="t-num">100</span>, <span class="t-num">100</span>}, {<span class="t-num">101</span>, <span class="t-num">100</span>}};
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> count = (<span class="t-key">int</span>)(<span class="t-key">sizeof</span> cases / <span class="t-key">sizeof</span> cases[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;testing clamp\n&quot;</span>);
+</span><span class="ln" data-n="25">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="26">        <span class="t-fn">assert</span>(<span class="t-fn">clamp</span>(cases[i].input) == cases[i].expected);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d checks passed\n&quot;</span>, count);
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -DNDEBUG -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -DNDEBUG -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>testing clamp
+5 checks passed</samp></pre></figure></div></div></div>
+<p>A test that cannot fail is worse than none, because one relies on it. So whenever you write a new test, see it fail once: put a mistake into the function on purpose, and start the test. Then take the mistake out again.</p>
+</details><p>Save your program as <code>my-work/11-09/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-09 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-09 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-09#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a program with a setting, a test and a preset. The program prints a bar for a value from 0 to 100. Its width is a setting of the build, <code class="whole">BAR_WIDTH</code>, normally 20.</p>
+<ol>
+<li><code class="whole">bar.h</code> and <code class="whole">bar.c</code>: <code>void make_bar(char *out, int width, int percent)</code> writes exactly <code class="whole">width</code> characters into <code class="whole">out</code>, <code class="whole">#</code> for the filled part, rounded down, and <code class="whole">.</code> for the rest, and then the end mark. Values below 0 count as 0, and above 100 as 100. <code class="whole">out</code> must have room for <code class="whole">width + 1</code> characters.</li>
+<li><code class="whole">main.c</code>: prints the bars for 0, 33 and 100 percent, each between square brackets.</li>
+<li><code class="whole">test_bar.c</code>: a test with <code class="whole">assert</code>.</li>
+<li><code class="whole">CMakeLists.txt</code> with a setting <code class="whole">BAR_WIDTH</code> in the cache, and with the test.</li>
+<li><code class="whole">CMakePresets.json</code> with one preset <code class="whole">debug</code>, for configuring, building and testing.</li>
+</ol>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">[....................]
+</span><span class="ln" data-n="2">[<span class="t-com">######..............]</span>
+</span><span class="ln" data-n="3">[<span class="t-com">####################]</span>
+</span></code></pre></figure>
+<p>Make the project in a folder of its own. For the script, copy <code class="whole">main.c</code>, <code class="whole">bar.c</code> and <code class="whole">bar.h</code> into <code class="whole">my-work/11-09/ex4/</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>How many characters are filled? <code class="whole">width * percent / 100</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Take <code class="whole">CMakeLists.txt</code> and <code class="whole">CMakePresets.json</code> of this chapter, and remove everything that you do not need. A workflow is not asked for.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><p><code class="whole">bar.h</code>:</p>
+
+<figure class="code"><figcaption><span class="file">ex4-bar.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> BAR_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> BAR_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* Writes width characters and the end mark into out. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">void</span> <span class="t-fn">make_bar</span>(<span class="t-key">char</span> *out, <span class="t-key">int</span> width, <span class="t-key">int</span> percent);
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p><code class="whole">bar.c</code>:</p>
+
+<figure class="code"><figcaption><span class="file">ex4-bar.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;ex4-bar.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">void</span> <span class="t-fn">make_bar</span>(<span class="t-key">char</span> *out, <span class="t-key">int</span> width, <span class="t-key">int</span> percent)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">if</span> (percent &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="6">        percent = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">    } <span class="t-key">else</span> <span class="t-key">if</span> (percent &gt; <span class="t-num">100</span>) {
+</span><span class="ln" data-n="8">        percent = <span class="t-num">100</span>;
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> filled = width * percent / <span class="t-num">100</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; width; i++) {
+</span><span class="ln" data-n="14">        out[i] = i &lt; filled ? <span class="t-str">&#x27;#&#x27;</span> : <span class="t-str">&#x27;.&#x27;</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    out[width] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre></figure>
+<p><code class="whole">main.c</code>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;ex4-bar.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#ifndef</span> BAR_WIDTH
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> BAR_WIDTH <span class="t-num">20</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#endif</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">const</span> <span class="t-key">int</span> values[] = {<span class="t-num">0</span>, <span class="t-num">33</span>, <span class="t-num">100</span>};
+</span><span class="ln" data-n="12">    <span class="t-key">char</span> bar[BAR_WIDTH + <span class="t-num">1</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="15">        <span class="t-fn">make_bar</span>(bar, BAR_WIDTH, values[i]);
+</span><span class="ln" data-n="16">        <span class="t-fn">printf</span>(<span class="t-str">&quot;[%s]\n&quot;</span>, bar);
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c ex4-bar.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c ex4-bar.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>[....................]
+[######..............]
+[####################]</samp></pre></figure></div></div></div>
+<p><code class="whole">test_bar.c</code>:</p>
+
+<figure class="code"><figcaption><span class="file">ex4-test.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#undef</span> NDEBUG
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span> <span class="t-str">&quot;ex4-bar.h&quot;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> bar[<span class="t-num">11</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-fn">make_bar</span>(bar, <span class="t-num">10</span>, <span class="t-num">0</span>);
+</span><span class="ln" data-n="12">    <span class="t-fn">assert</span>(<span class="t-fn">strcmp</span>(bar, <span class="t-str">&quot;..........&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="13">    <span class="t-fn">make_bar</span>(bar, <span class="t-num">10</span>, <span class="t-num">39</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">assert</span>(<span class="t-fn">strcmp</span>(bar, <span class="t-str">&quot;###.......&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="15">    <span class="t-fn">make_bar</span>(bar, <span class="t-num">10</span>, <span class="t-num">250</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">assert</span>(<span class="t-fn">strcmp</span>(bar, <span class="t-str">&quot;##########&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">make_bar</span>(bar, <span class="t-num">10</span>, -<span class="t-num">3</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">assert</span>(<span class="t-fn">strcmp</span>(bar, <span class="t-str">&quot;..........&quot;</span>) == <span class="t-num">0</span>);
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex4-test.c ex4-bar.c -o ex4-test</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex4-test.c ex4-bar.c -o ex4-test">Copy</button></div><div class="cmd"><code>./ex4-test</code><button type="button" class="copy" data-copy="./ex4-test">Copy</button></div></details></figure>
+<p><code class="whole">CMakeLists.txt</code>:</p>
+
+<figure class="code"><figcaption><span class="file">ex4.cmake</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">cmake_minimum_required(VERSION 3.25)
+</span><span class="ln" data-n="2">project(bar LANGUAGES C)
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4">set(CMAKE_C_STANDARD 17)
+</span><span class="ln" data-n="5">set(CMAKE_C_STANDARD_REQUIRED ON)
+</span><span class="ln" data-n="6">set(CMAKE_C_EXTENSIONS OFF)
+</span><span class="ln" data-n="7">add_compile_options(-Wall -Wextra -Wpedantic)
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">set(BAR_WIDTH 20 CACHE STRING <span class="t-str">&quot;Width of the bar in characters&quot;</span>)
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">add_library(bar ex4-bar.c)
+</span><span class="ln" data-n="12">target_include_directories(bar PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">add_executable(ex4 ex4.c)
+</span><span class="ln" data-n="15">target_link_libraries(ex4 PRIVATE bar)
+</span><span class="ln" data-n="16">target_compile_definitions(ex4 PRIVATE BAR_WIDTH=${BAR_WIDTH})
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">include(CTest)
+</span><span class="ln" data-n="19">if(BUILD_TESTING)
+</span><span class="ln" data-n="20">    add_executable(test_bar ex4-test.c)
+</span><span class="ln" data-n="21">    target_link_libraries(test_bar PRIVATE bar)
+</span><span class="ln" data-n="22">    add_test(NAME bar COMMAND test_bar)
+</span><span class="ln" data-n="23">endif()
+</span></code></pre></figure>
+<p><code class="whole">CMakePresets.json</code>:</p>
+
+<figure class="code"><figcaption><span class="file">ex4.json</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">{
+</span><span class="ln" data-n="2">  <span class="t-str">&quot;version&quot;</span>: 6,
+</span><span class="ln" data-n="3">  <span class="t-str">&quot;configurePresets&quot;</span>: [
+</span><span class="ln" data-n="4">    {
+</span><span class="ln" data-n="5">      <span class="t-str">&quot;name&quot;</span>: <span class="t-str">&quot;debug&quot;</span>,
+</span><span class="ln" data-n="6">      <span class="t-str">&quot;binaryDir&quot;</span>: <span class="t-str">&quot;${sourceDir}/build/debug&quot;</span>,
+</span><span class="ln" data-n="7">      <span class="t-str">&quot;cacheVariables&quot;</span>: { <span class="t-str">&quot;CMAKE_BUILD_TYPE&quot;</span>: <span class="t-str">&quot;Debug&quot;</span> }
+</span><span class="ln" data-n="8">    }
+</span><span class="ln" data-n="9">  ],
+</span><span class="ln" data-n="10">  <span class="t-str">&quot;buildPresets&quot;</span>: [ { <span class="t-str">&quot;name&quot;</span>: <span class="t-str">&quot;debug&quot;</span>, <span class="t-str">&quot;configurePreset&quot;</span>: <span class="t-str">&quot;debug&quot;</span> } ],
+</span><span class="ln" data-n="11">  <span class="t-str">&quot;testPresets&quot;</span>: [ { <span class="t-str">&quot;name&quot;</span>: <span class="t-str">&quot;debug&quot;</span>, <span class="t-str">&quot;configurePreset&quot;</span>: <span class="t-str">&quot;debug&quot;</span> } ]
+</span><span class="ln" data-n="12">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ cmake --preset debug -DBAR_WIDTH=8 &gt; /dev/null</kbd>
+<kbd>$ cmake --build --preset debug &gt; /dev/null &amp;&amp; ./build/debug/ex4</kbd>
+[........]
+[##......]
+[########]
+<kbd>$ ctest --preset debug | grep &#x27;tests passed&#x27;</kbd>
+100% tests passed, 0 tests failed out of 1</samp></pre></figure></details><p>Save your program as <code>my-work/11-09/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-09 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-09 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-09#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Your own configure_file</span></h3><p>Many projects let CMake write a header with all settings. Write <code class="whole">ex5.c</code>, which does this work. It reads from the standard input: first the settings, then a line with <code class="whole">---</code>, and then the template:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">TANK_LIMIT=80
+</span><span class="ln" data-n="2">TANK_GALLONS=OFF
+</span><span class="ln" data-n="3">TANK_NAME=garden
+</span><span class="ln" data-n="4">---
+</span><span class="ln" data-n="5"><span class="t-com">#define LIMIT @TANK_LIMIT@</span>
+</span><span class="ln" data-n="6"><span class="t-com">#define TITLE &quot;tank @TANK_NAME@, limit @TANK_LIMIT@&quot;</span>
+</span><span class="ln" data-n="7"><span class="t-com">#cmakedefine TANK_GALLONS</span>
+</span><span class="ln" data-n="8"><span class="t-com">#cmakedefine TANK_LIMIT</span>
+</span><span class="ln" data-n="9">mail: me@example
+</span></code></pre></figure>
+<p>The output:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">#define LIMIT 80</span>
+</span><span class="ln" data-n="2"><span class="t-com">#define TITLE &quot;tank garden, limit 80&quot;</span>
+</span><span class="ln" data-n="3">/* <span class="t-com">#undef TANK_GALLONS */</span>
+</span><span class="ln" data-n="4"><span class="t-com">#define TANK_LIMIT</span>
+</span><span class="ln" data-n="5">mail: me@example
+</span></code></pre></figure>
+<ul>
+<li><code class="whole">@NAME@</code> is replaced by the value. For an unknown name, nothing is put in its place. A name consists of letters, digits and <code class="whole">_</code>. If an <code class="whole">@</code> is not the beginning of <code class="whole">@NAME@</code>, it stays as it is.</li>
+<li>A line <code class="whole">#cmakedefine NAME</code> becomes <code class="whole">#define NAME</code>, or <code class="whole">/* #undef NAME */</code> if the value is false. The values from exercise 1 count as false (written exactly like that), and so does an unknown name.</li>
+<li>At most 50 settings. Names have at most 39 characters, values at most 99, and lines at most 299.</li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p>A structure with a name and a value, and a function <code class="whole">find(name)</code> that hands back the value or <code class="whole">NULL</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>At an <code class="whole">@</code>: <code class="whole">strspn</code> with all allowed characters measures the name behind it. Is the length at least 1, and is the next character an <code class="whole">@</code>? Then replace, and go on behind it.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> MAX_SETTINGS <span class="t-num">50</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> setting {
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> name[<span class="t-num">40</span>];
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> value[<span class="t-num">100</span>];
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">struct</span> setting settings[MAX_SETTINGS];
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">int</span> setting_count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-com">/* The value of the name with this length, or NULL. */</span>
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">find</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, size_t length)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; setting_count; i++) {
+</span><span class="ln" data-n="19">        <span class="t-key">if</span> (<span class="t-fn">strlen</span>(settings[i].name) == length
+</span><span class="ln" data-n="20">            &amp;&amp; <span class="t-fn">strncmp</span>(settings[i].name, name, length) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="21">            <span class="t-key">return</span> settings[i].value;
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_true</span>(<span class="t-key">const</span> <span class="t-key">char</span> *value)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> no[] = {<span class="t-str">&quot;0&quot;</span>, <span class="t-str">&quot;OFF&quot;</span>, <span class="t-str">&quot;NO&quot;</span>, <span class="t-str">&quot;FALSE&quot;</span>, <span class="t-str">&quot;N&quot;</span>, <span class="t-str">&quot;&quot;</span>};
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (value == NULL) {
+</span><span class="ln" data-n="32">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> no / <span class="t-key">sizeof</span> no[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="35">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(value, no[i]) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="36">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="37">        }
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="40">}
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">read_settings</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="43">{
+</span><span class="ln" data-n="44">    <span class="t-key">char</span> line[<span class="t-num">300</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL
+</span><span class="ln" data-n="47">           &amp;&amp; <span class="t-fn">strcmp</span>(line, <span class="t-str">&quot;---\n&quot;</span>) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="48">        <span class="t-key">struct</span> setting new_one = {<span class="t-str">&quot;&quot;</span>, <span class="t-str">&quot;&quot;</span>};
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">        <span class="t-com">/* An empty value gives 1, and value stays empty. */</span>
+</span><span class="ln" data-n="51">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%39[^=]=%99[^\n]&quot;</span>, new_one.name, new_one.value) &gt;= <span class="t-num">1</span>
+</span><span class="ln" data-n="52">            &amp;&amp; <span class="t-fn">strchr</span>(line, <span class="t-str">&#x27;=&#x27;</span>) != NULL &amp;&amp; setting_count &lt; MAX_SETTINGS) {
+</span><span class="ln" data-n="53">            settings[setting_count] = new_one;
+</span><span class="ln" data-n="54">            setting_count++;
+</span><span class="ln" data-n="55">        }
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">}
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">fill_in</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line)
+</span><span class="ln" data-n="60">{
+</span><span class="ln" data-n="61">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> allowed[] = <span class="t-str">&quot;ABCDEFGHIJKLMNOPQRSTUVWXYZ&quot;</span>
+</span><span class="ln" data-n="62">                                  <span class="t-str">&quot;abcdefghijklmnopqrstuvwxyz0123456789_&quot;</span>;
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64">    <span class="t-key">while</span> (*line != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="65">        <span class="t-key">if</span> (*line == <span class="t-str">&#x27;@&#x27;</span>) {
+</span><span class="ln" data-n="66">            size_t length = <span class="t-fn">strspn</span>(line + <span class="t-num">1</span>, allowed);
+</span><span class="ln" data-n="67"> 
+</span><span class="ln" data-n="68">            <span class="t-key">if</span> (length &gt; <span class="t-num">0</span> &amp;&amp; line[<span class="t-num">1</span> + length] == <span class="t-str">&#x27;@&#x27;</span>) {
+</span><span class="ln" data-n="69">                <span class="t-key">const</span> <span class="t-key">char</span> *value = <span class="t-fn">find</span>(line + <span class="t-num">1</span>, length);
+</span><span class="ln" data-n="70"> 
+</span><span class="ln" data-n="71">                <span class="t-fn">printf</span>(<span class="t-str">&quot;%s&quot;</span>, value == NULL ? <span class="t-str">&quot;&quot;</span> : value);
+</span><span class="ln" data-n="72">                line += length + <span class="t-num">2</span>;
+</span><span class="ln" data-n="73">                <span class="t-key">continue</span>;
+</span><span class="ln" data-n="74">            }
+</span><span class="ln" data-n="75">        }
+</span><span class="ln" data-n="76">        <span class="t-fn">putchar</span>(*line);
+</span><span class="ln" data-n="77">        line++;
+</span><span class="ln" data-n="78">    }
+</span><span class="ln" data-n="79">}
+</span><span class="ln" data-n="80"> 
+</span><span class="ln" data-n="81"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="82">{
+</span><span class="ln" data-n="83">    <span class="t-key">char</span> line[<span class="t-num">300</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="84"> 
+</span><span class="ln" data-n="85">    <span class="t-fn">read_settings</span>();
+</span><span class="ln" data-n="86">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="87">        <span class="t-key">char</span> name[<span class="t-num">40</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="88"> 
+</span><span class="ln" data-n="89">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;#cmakedefine %39s&quot;</span>, name) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="90">            <span class="t-key">if</span> (<span class="t-fn">is_true</span>(<span class="t-fn">find</span>(name, <span class="t-fn">strlen</span>(name)))) {
+</span><span class="ln" data-n="91">                <span class="t-fn">printf</span>(<span class="t-str">&quot;#define %s\n&quot;</span>, name);
+</span><span class="ln" data-n="92">            } <span class="t-key">else</span> {
+</span><span class="ln" data-n="93">                <span class="t-fn">printf</span>(<span class="t-str">&quot;/* #undef %s */\n&quot;</span>, name);
+</span><span class="ln" data-n="94">            }
+</span><span class="ln" data-n="95">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="96">            <span class="t-fn">fill_in</span>(line);
+</span><span class="ln" data-n="97">        }
+</span><span class="ln" data-n="98">    }
+</span><span class="ln" data-n="99">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="100">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>TANK_LIMIT=80
+TANK_GALLONS=OFF
+TANK_NAME=garden
+---
+#define LIMIT @TANK_LIMIT@
+#define LIMIT 80
+#define TITLE &quot;tank @TANK_NAME@, limit @TANK_LIMIT@&quot;
+#define TITLE &quot;tank garden, limit 80&quot;
+#cmakedefine TANK_GALLONS
+/* #undef TANK_GALLONS */
+#cmakedefine TANK_LIMIT
+#define TANK_LIMIT
+mail: me@example
+mail: me@example</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>EMPTY=
+---
+[@EMPTY@][@NOBODY@] @@ @a b@
+[][] @@ @a b@
+#cmakedefine EMPTY
+/* #undef EMPTY */</samp></pre></figure></div></div></div>
+<p>The line <code class="whole">/* #undef NAME */</code> has a purpose: whoever reads the finished header sees that there is such a setting, and that it is switched off.</p>
+</details><p>Save your program as <code>my-work/11-09/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-09 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-09 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-09#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>option(WITH_SOUND &quot;Play sounds&quot; ON)</code> stands in <code class="whole">CMakeLists.txt</code>. In your C file, <code class="whole">#ifdef WITH_SOUND</code> is always false. Why?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">option</code> works only with <code class="whole">OFF</code></span><span class="fb" hidden>Both values are possible.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>The value was not handed over with <code>target_compile_definitions</code></span><span class="fb" hidden>Yes. A variable of CMake is not a macro of C.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">#ifdef</code> does not work together with CMake</span><span class="fb" hidden>It works as always, if the macro arrives.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Make it known, and hand it over: two steps.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>How does CTest recognise that a test has passed?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>By the exit status 0</span><span class="fb" hidden>Yes. Or by a pattern in the output, if you ask for it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>By the word &quot;passed&quot; in the output</span><span class="fb" hidden>CTest does not look for this.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>By the fact that the program was built</span><span class="fb" hidden>Then only the compiler would be tested.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>An <code class="whole">assert</code> that fails ends the program with a signal, and this is not 0.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You change the start value of <code>set(TANK_LIMIT 90 CACHE STRING &quot;...&quot;)</code> to 95. In your old build folder, the limit stays at 90. Why?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>You must first delete the object files</span><span class="fb" hidden>The macro comes from CMake, and it still gives 90.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">CACHE</code> values can never be changed</span><span class="fb" hidden>They can, with <code class="whole">-DTANK_LIMIT=95</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>The old value is in <code class="whole">CMakeCache.txt</code>, and it wins over the file</span><span class="fb" hidden>Yes. The value in the file counts only for a new folder.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Set it with <code class="whole">-D</code>, or delete the folder.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is <code class="whole">compile_commands.json</code> for?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>CMake reads it at the next build</span><span class="fb" hidden>CMake writes it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>Editors and tools find out from it how each file is translated</span><span class="fb" hidden>Yes: with which folders, macros and which version of C.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>It contains the presets</span><span class="fb" hidden>These are in <code class="whole">CMakePresets.json</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Without it, an editor often marks correct <code class="whole">#include</code> lines as wrong.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which file should <em>not</em> go into Git?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span><code class="whole">CMakePresets.json</code></span><span class="fb" hidden>This one is for everybody.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span><code class="whole">CMakeLists.txt</code></span><span class="fb" hidden>Without it, nobody can build the project.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span><code class="whole">CMakeUserPresets.json</code></span><span class="fb" hidden>Yes. It is for the settings of your own computer.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>And of course not the folder <code class="whole">build</code> either.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li><code class="whole">option</code> and <code class="whole">set(... CACHE ...)</code> make a setting known. <code>target_compile_definitions</code> hands it over to C.</li>
+<li>The cache remembers. A changed start value has no effect in an old folder.</li>
+<li>For CTest, a test is a program, and 0 means passed. <code class="whole">#undef NDEBUG</code> at the top of each test with <code class="whole">assert</code>.</li>
+<li>See each new test fail once.</li>
+<li>Presets are complete configurations with a name, in a file of the project.</li>
+<li><code class="whole">compile_commands.json</code> tells editors and tools how your files are translated.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>yes or no</td>
+  <td><code>option(TANK_GALLONS &quot;Print gallons&quot; OFF)</code></td>
+</tr>
+<tr>
+  <td>a value</td>
+  <td><code>set(TANK_LIMIT 90 CACHE STRING &quot;Limit&quot;)</code></td>
+</tr>
+<tr>
+  <td>which settings are there?</td>
+  <td><code class="whole">cmake -S . -B build -LH</code></td>
+</tr>
+<tr>
+  <td>register a test</td>
+  <td><code class="whole">include(CTest)</code>, then <code>add_test(NAME x COMMAND y)</code></td>
+</tr>
+<tr>
+  <td>run tests</td>
+  <td><code>ctest --test-dir build --output-on-failure</code></td>
+</tr>
+<tr>
+  <td>only those that failed</td>
+  <td><code>ctest --test-dir build --rerun-failed</code></td>
+</tr>
+<tr>
+  <td>with presets</td>
+  <td><code class="whole">cmake --preset debug</code>, <code>cmake --build --preset debug</code>, <code class="whole">ctest --preset debug</code></td>
+</tr>
+<tr>
+  <td>all at once</td>
+  <td><code>cmake --workflow --preset debug</code></td>
+</tr>
+<tr>
+  <td>for editors</td>
+  <td><code>-DCMAKE_EXPORT_COMPILE_COMMANDS=ON</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Up to now, your program has never left its build folder, and has only been built for the computer on which you are sitting. In the next chapter, it goes out into the world: onto a chip, into the system folders, and into the projects of other people.</p>
+
+<label class="tick read"><input type="checkbox" data-read="11-09-cmake-options-tests-presets"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="11-08-cmake-libraries-and-folders.html"><small>Previous</small>CMake libraries and folders</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
