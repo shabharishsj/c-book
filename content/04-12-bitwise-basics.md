@@ -2,7 +2,8 @@
 
 In April 2010, the space probe Voyager 2 suddenly sent nonsense. It had been on its way for 33 years, and was almost 14 billion kilometres from Earth. A radio signal needs about 13 hours for this distance, one way.
 
-The engineers asked the probe to send them the whole content of one computer's memory, and compared it with what should be there. They found the reason: a single bit had changed, from 0 to 1. Nobody knows why. Perhaps a particle from space had hit it. They sent a command that set this one bit back to 0, and a few days later, Voyager 2 worked again.
+Voyager 2 has several small computers. One of them prepares the measurements before they are sent to Earth. The engineers asked the probe to send them everything that was in the memory of this computer, and compared it, bit by bit, with what should be there. One single bit was different: a 1 stood where a 0 belonged. Nobody knows why. Perhaps a tiny particle from
+space had hit it. They sent a command that set this one bit back to 0, and a few days later, Voyager 2 sent sensible measurements again.
 
 How do you change *one* bit and leave all the others alone? C has six operators for that. On a PC, you can live without them for a long time. In firmware, you will use them every day.
 
@@ -35,14 +36,15 @@ In words:
 
 Written below each other, it looks like a calculation from school, but without carrying anything over to the next place:
 
-```
-  1100 1010        1100 1010        1100 1010
-& 0000 1111      | 0000 1111      ^ 0000 1111
------------      -----------      -----------
-  0000 1010        1100 1111        1100 0101
+```layers alt="Place by place. a is 1 1 0 0 1 0 1 0. b is 0 0 0 0 1 1 1 1. a and b: 0 0 0 0 1 0 1 0. a or b: 1 1 0 0 1 1 1 1. a exclusive or b: 1 1 0 0 0 1 0 1."
+`a` | 1 | 1 | 0 | 0 | 1 | 0 | 1 | 0
+`b` | 0 | 0 | 0 | 0 | 1 | 1 | 1 | 1
+`a & b`: both | 0 | 0 | 0 | 0 | 1 | 0 | 1 | 0
+`a \| b`: at least one | 1 | 1 | 0 | 0 | 1 | 1 | 1 | 1
+`a ^ b`: different | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 1
 ```
 
-Look closely at the second line of each example, `0000 1111`. It works like a stencil. Where it has zeros, `&` makes everything 0, but `|` and `^` leave everything as it is. Where it has ones, `&` leaves everything as it is, `|` makes everything 1, and `^` turns it round. In a moment, this will be the whole trick.
+Look closely at `b`, `0000 1111`. It works like a stencil, a sheet with holes that you lay on a paper before you paint. Where it has zeros, `&` makes everything 0, but `|` and `^` leave everything as it is. Where it has ones, `&` leaves everything as it is, `|` makes everything 1, and `^` turns it round. In a moment, this will be the whole trick.
 
 ```c file=four.c
 #include <stdint.h>
@@ -270,12 +272,25 @@ packed:   0x59
 unpacked: 59
 ```
 
-The pattern is always the same:
+This is what happens to the bits when 5 and 9 are packed:
 
-```flow alt="To pack: shift each value to its place, then join them with or. To unpack: shift the value back to the right, then keep only its bits with and."
-pack: shift to its place -> join with | -> packed value
-packed value -> shift back with >> -> keep only its bits with & -> unpack
+```layers alt="tens is 5: 0000 0101. tens shifted left by 4: 0101 0000. ones is 9: 0000 1001. Joined with or: 0101 1001, which is hex 59."
+`tens` is 5 | `0000` | `0101`
+`tens << 4`: moved to the left half | `0101` | `0000`
+`ones` is 9 | `0000` | `1001`
+joined with "or" | `0101` | `1001`
+in hex | `5` | `9`
 ```
+
+And this is the way back:
+
+```layers alt="packed is 0101 1001. Shifted right by 4: 0000 0101, so 5. packed and hex 0F: 0000 1001, so 9."
+`packed` | `0101` | `1001`
+`packed >> 4`: the left half, moved to the right | `0000` | `0101`, so 5
+`packed & 0x0F`: only the right half | `0000` | `1001`, so 9
+```
+
+The pattern is always the same. To pack: shift each value to its place, and join them with `|`. To unpack: shift back with `>>`, and keep only the bits you want with `&`.
 
 For a group of `n` bits, you need a mask with `n` ones: `(1U << n) - 1`. For four bits, `1U << 4` is `1 0000`, and one less is `0 1111`, or `0x0F`. (It works for every `n` that is smaller than the width of the type.)
 

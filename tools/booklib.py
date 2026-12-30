@@ -380,7 +380,7 @@ def parse_flow(node):
 
 
 def parse_layers(node):
-    return [[p.strip() for p in text.split("|")] for _, text in data_lines(node)]
+    return [[p.strip() for p in re.split(r"(?<!\\)\|", text)] for _, text in data_lines(node)]
 
 
 def parse_memory_map(node):

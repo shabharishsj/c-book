@@ -2,7 +2,7 @@
 
 In the first chapter, you wrote a countdown with four `printf` lines. How would you count down from 1000?
 
-Nobody wants to type a thousand lines, and nobody has to. A computer never gets bored. You only have to tell it *what* to repeat and *how long*. Here is the whole program:
+Nobody wants to type a thousand lines, and nobody has to. A computer never gets bored. You only have to tell it *what* to repeat, and *until when*. This program counts down from 1000. (To save paper, it does not print the numbers. It only counts how many lines it would print.)
 
 ```c file=big-countdown.c
 #include <stdio.h>
@@ -94,11 +94,11 @@ Nearly every loop has three parts. Look for them in each loop you read, and thin
 | Part | In `countdown.c` | If it is missing |
 |---|---|---|
 | **start**: a value before the loop | `int n = 3;` | the condition reads a variable without a value |
-| **condition**: how long? | `n > 0` | |
+| **condition**: go on, or stop? | `n > 0` | without it, there is no loop: `while ()` is an error |
 | **step**: something changes in the body | `n--;` | the loop never ends |
 
-::: mental-model Walking round the block
-You have a coin in your hand for each round. At the corner, you look: do I still have a coin? If yes, you walk round the block, drop one coin, and come back to the same corner. If no, you go home.
+::: mental-model Rounds in a park
+You walk round a lake in a park, and you have a coin in your hand for each round. At the gate, you look: do I still have a coin? If yes, you walk one round, drop one coin, and come back to the same gate. If no, you go home.
 
 **Where this breaks down:** a person who gets tired stops anyway. A program does not get tired. If you forget to drop the coin, it walks for ever.
 :::
@@ -149,11 +149,13 @@ Total: 42
 
 `total` collects the result. Such a variable starts *before* the loop, and for a sum it starts with 0. If you declared it inside, it would begin at 0 again in each iteration, and after the closing brace it would no longer exist. (A variable lives only in the block in which it is declared.)
 
-`number` begins with 1 only so that the condition is true at the first test. Any value except 0 would do. That is a little trick, and it is a sign that another kind of loop would fit better here: the one in the next section.
+`number` begins with 1 only so that the condition is true at the first test. Any value except 0 would do. When the user types 0, the rest of the body still runs, and the 0 is added. That does no harm.
+
+To begin with a 1 that nobody has typed is a little trick. The loop in the next section does not need it.
 
 ## At least once: do and while [Core]
 
-Sometimes the body must run at least once, because only the body delivers what the condition asks for. For this, C has a second form, with the condition at the end:
+Sometimes the body has to run once before the condition makes sense. In `total.c`, for example, the condition asks for a number that is only read in the body. For this, C has a second form, with the condition at the end:
 
 ```c file=digits.c
 #include <stdio.h>
@@ -181,6 +183,8 @@ int main(void)
 
 Why not `while`? Think of the number 0. It has one digit. A `while` loop would test first, find a 0, and count no digit at all. With `do`, the body runs once in any case, and the result is right.
 
+In the same way, you can write `total.c` with `do { ... } while (number != 0);`. Then `number` needs no trick at the beginning.
+
 Look at the last line of the loop. After this `while (...)`, there **is** a semicolon. It is the only place where a semicolon after a condition is right.
 
 | | `while` | `do ... while` |
@@ -193,7 +197,7 @@ Look at the last line of the loop. After this `while (...)`, there **is** a semi
 
 In [the chapter on input](03-03-reading-input-with-scanf.md), your programs gave up after the first wrong input. Now you can do better. But there is a trap, and you know it already: a wrong input stays in the queue. If the user types `cat`, the next `scanf` finds the same `cat` again, and again, and again.
 
-So you first have to throw away the rest of the line. For that, there is the function `getchar`. It takes the next single character out of the input, whatever it is, and hands it back. You repeat this until you have got the new line:
+So you first have to throw away the rest of the line. For that, there is the function `getchar`. It takes the next single character out of the queue, whatever it is, and hands it back. You repeat this until you get the `'\n'`, which is the end of the line that the user has typed:
 
 ```c file=ask.c input="cat\n36\n"
 #include <stdio.h>
@@ -237,10 +241,23 @@ Now take the code in pieces:
 
 1. **Line 8** reads *and* tests. As long as `scanf` does not get a number, the body runs.
 2. **Lines 9 to 12** throw away characters up to and including the new line. This is a loop inside a loop.
-3. **`EOF`** is the special value from the last chapters: the input has ended, for example because the user pressed Ctrl+D. Then no more characters will ever come, so the program must not ask again. Without this test, it would run for ever.
+3. **Lines 13 to 15** test for `EOF`: the input has ended, for example because the user pressed Ctrl+D. Then no more characters will ever come, so the program must not ask again. Without this test, it would run for ever.
 4. **Line 16** asks again, and the program returns to line 8.
 
-Why is `c` an `int` and not a `char`? Because `getchar` must be able to say "nothing more", and `EOF` is not a character. An `int` has room for all the characters *and* for `EOF`. This is a famous trap, so always use `int` here.
+This is what happens if the user first types `cat` and then `36`:
+
+| Line | What happens | Still in the queue |
+|---|---|---|
+| 8 | `scanf` finds a `c`. That is no number, so it takes nothing. | `c` `a` `t` `\n` |
+| 9 | `getchar` takes the `c`. | `a` `t` `\n` |
+| 11 | `getchar` takes the `a`. | `t` `\n` |
+| 11 | `getchar` takes the `t`. | `\n` |
+| 11 | `getchar` takes the `\n`. The inner loop ends. | nothing |
+| 16 | The program asks again. The user types `36` and Enter. | `3` `6` `\n` |
+| 8 | `scanf` stores 36 in `age` and hands back 1. The outer loop ends. | `\n` |
+
+Why is `c` an `int` and not a `char`? `getchar` hands back the number of a character, such as 99 for `c`. But it must also be able to say "there is nothing more", and for that, it hands back `EOF`, a number that no character has. A `char` has room only for the numbers of the characters. If you store `EOF` in it, it can look like a character, or a certain character can look like `EOF`. So
+always use `int` here.
 
 You will need this piece of code often. It is called an *input validation loop*. In Part 4, you will put it into a function of its own, and then you will never have to write it again.
 
@@ -271,7 +288,7 @@ int main(void)
 }
 ```
 
-The program prints 3, and 3, and 3. To look at it safely, let the shell show only the first lines. The sign `|` sends the output of our program to the command `head -n 4`. That one prints four lines and ends, and then Linux stops our program as well, because nobody reads its output any more:
+The program prints 3, and 3, and 3. To look at it safely, compile it with `-o endless`, and let the shell show only the first lines. The sign `|` sends the output of our program to another command, `head -n 4`. This command prints the first four lines that it gets and ends, and then Linux stops our program as well, because nobody reads its output any more:
 
 ```console setup="gcc endless.c -o endless"
 $ ./endless | head -n 4
@@ -293,11 +310,11 @@ A loop that prints nothing just seems to hang. First check that there is no semi
 ::: bug-story The day the music players stood still
 On 31 December 2008, thousands of music players of the type Zune 30, made by Microsoft, stopped working in the same night. They showed their start screen and nothing else. A day later, they worked again, as if nothing had happened.
 
-The player had a clock that only counted days: how many days have passed since 1980? When it was switched on, it had to work out the year from this number. The idea is easy: take away 365 days for each year, or 366 for a leap year, until less than a year is left. In simplified form, it did this:
+The player had a clock that only counted days: how many days have passed since 1980? When it was switched on, it had to work out the year from this number. The idea is easy: take away 365 days for each year, or 366 for a leap year, until less than a year is left. In simplified form, it did this. (`is_leap(year)` stands for the question whether this year is a leap year.)
 
 ```c
 while (days > 365) {
-    if (is_leap_year) {
+    if (is_leap(year)) {
         if (days > 366) {
             days -= 366;
             year++;
@@ -314,11 +331,11 @@ while (days > 365) {
 | Question | Answer | What follows |
 |---|---|---|
 | `366 > 365`? | yes | the body runs |
-| `is_leap_year`? | yes, 2008 | go to the inner question |
+| `is_leap(year)`? | yes, 2008 | go to the inner question |
 | `366 > 366`? | **no** | `days` and `year` stay as they are |
 | back to `366 > 365`? | yes | the same again, for ever |
 
-On 1 January, `days` was 367. Then the answer to the third question was yes again, and the loop ended.
+The loop never got to an end, so the player hung until its battery was empty. On the next day, 1 January 2009, people switched it on again. It read its clock and calculated from the beginning. Now `days` was 367 when the loop came to 2008. `366` was taken away, 1 was left, and the loop ended.
 
 The mistake had been there from the beginning, and it waited for one single day. Test your loops at the limits, and ask for each way through the body: *does something change here?*
 :::
@@ -334,7 +351,7 @@ while (true) {
 
 (As always, `true` needs `#include <stdbool.h>`. Many programmers write `while (1)`, which means the same.)
 
-What must *not* happen is that an inner loop hangs, for example while it waits for a sensor that is broken. That is why devices have a *watchdog*, a small clock that restarts the chip if the main loop does not report in time. You will use one in [Part 18](18-12-staying-alive.md).
+What must *not* happen is that an inner loop hangs, for example while it waits for a sensor that is broken. That is why devices have a *watchdog*, a small clock that runs by itself. In each round, the main loop sets it back to the beginning. If the loop hangs, nobody does that, the clock runs out, and it restarts the chip. You will use one in [Part 18](18-12-staying-alive.md).
 :::
 
 ## Mistakes everyone makes [Core]
@@ -367,7 +384,7 @@ semicolon.c:7:20: note: ...this statement, but the latter is misleadingly indent
 
 **What you see:** the program hangs and prints nothing.
 
-**Why:** the `;` is the whole body of the loop. It does nothing, so `n` stays 3 for ever, and the block below is never reached.
+**Why:** the `;` is the whole body of the loop. It does nothing, so `n` stays 3 for ever, and the block below is never reached. GCC's words mean: "this block does not depend on the `while`, although it looks like that".
 
 **Fixed:** `while (n > 0) {`
 
@@ -407,7 +424,7 @@ int main(void)
 Some shorter ones:
 
 - **`total` declared inside the body.** It starts again at 0 in each iteration. What has to survive the loop belongs in front of it.
-- **Using the variable after the loop with the wrong idea.** After `while (n > 0)` with steps of 1, `n` is 0, not 1. The loop ends only when the condition is false.
+- **A wrong idea of the last value.** After `while (n > 0)` with steps of 1, `n` is 0, not 1. The loop ends only when the condition is false.
 - **`while (x = 5)`.** One `=` stores 5, and 5 is true, so the loop is endless. GCC warns you.
 - **`while (sum != 1.0)` with `double`s.** Because of the rounding, the sum may never be exactly 1.0. Use `<`.
 
@@ -420,7 +437,7 @@ Some shorter ones:
 :::
 
 ::: tip Trace three iterations
-You do not have to trace a loop to its end. Trace the first two iterations and the last one. Nearly all mistakes in loops are at the beginning or at the end.
+You do not have to trace a long loop completely. Trace the first two iterations. Then ask: with which value does the last iteration begin? Trace this one, too. Nearly all mistakes in loops are at the beginning or at the end.
 :::
 
 ## Reading until the input ends [Deeper]
@@ -457,10 +474,9 @@ The loop ends at the end of the input, or at the first thing that is not a numbe
 
 ## Loops without an effect [Expert]
 
-May a compiler remove an endless loop? The standard has a surprising rule. If the condition of a loop is *not* a fixed value such as `1` or `true`, and its body does nothing that can be seen from outside, no output and nothing similar, the compiler may assume that it ends at some point. So a loop such as `while (n != 1) { ... }` that only calculates may be removed if nobody uses the
-result, even if it would never end.
+May a compiler remove an endless loop? The standard has a surprising rule. If the condition of a loop is *not* a fixed value such as `1` or `true`, and the loop only calculates, without printing or reading anything, the compiler may assume that it ends at some point. Suppose that such a loop calculates something, and the rest of the program never uses the result. Then the compiler may leave out the whole loop, even if it would really run for ever.
 
-A loop whose condition is a fixed value, such as `while (1)`, is excluded. It stays. That is important for firmware, where such a loop is often used to stop a program on purpose. In C++, the rules are a little different, and there compilers have indeed removed such loops.
+A loop whose condition is a fixed value, such as `while (1)`, is excluded. It stays. That is important for firmware, where `while (1)` with an empty body is often used to make the chip wait at this place for ever, for example after a serious error. In the related language C++, the rules were different for a long time, and there compilers have indeed removed such loops.
 
 ## Exercises [Core]
 
@@ -496,7 +512,7 @@ int main(void)
 steps: 4, n: 81
 ```
 
-Save it as `ex1.c`, and change it so that it prints the powers of two, 1, 2, 4 and so on, up to and including 64.
+Save it as `ex1.c`. In this program, each number is three times the one before. Change it so that each number is twice the one before: 1, 2, 4 and so on, up to and including 64. The last line with `steps` and `n` stays in the program.
 
 ::: hint
 Two things have to change: the step and the condition.
@@ -739,7 +755,7 @@ Result: 21
 If the input is wrong, or if one of the numbers is less than 1, print `Two positive numbers, please.` and return 1.
 
 ::: hint
-In each iteration, you need three steps with a third variable, similar to the exchange of two values.
+In each iteration, you need a third variable for the remainder. Print `a` and `b` at the beginning of the body, and once more after the loop. (Two numbers at once: `scanf("%d %d", &a, &b)` hands back 2 if both could be read.)
 :::
 
 ::: hint

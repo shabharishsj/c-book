@@ -96,7 +96,8 @@ use lines with one right order.
   int x = 5; / int *p;`. That is kind, title, note, values in it (`;` between them), code that
   points to it (` / ` for a new line). Kinds: stack, heap (both also with `grows`), static, free.
   Options: `key` explains the colours; `top=` and `bottom=` replace "high/low addresses".
-- `layers`: `Name | detail | detail`, top to bottom. For memory, use `memory-map`.
+- `layers`: `Name | detail | detail`, top to bottom. Write a `|` that is meant as text as `\|`. For memory, use
+  `memory-map`.
 - `timeline`: `unit: ms`, then `main | 0-4 work, 6-9 work`.
 
 ## Tools (run from the book folder)
