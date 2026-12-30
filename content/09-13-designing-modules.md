@@ -15,7 +15,9 @@ And this is the second one:
 
 Both work. Both have about the same number of files. Now the boss comes in: "The new sensor delivers the temperature in Fahrenheit, and as text." How many files does the first team have to touch? And the second one?
 
-The first division follows the *steps* of the program. A new sensor changes how one reads, how one converts, and what is in the global variables: three files, perhaps all four. The second one follows the *things* and their secrets. What the sensor delivers is known only to `sensor.c`. One file.
+The first division follows the *steps* of the program. The value of the sensor lies in a global variable, just as the sensor delivers it. So a new sensor changes how one reads (`input.c`), how one converts (`calculate.c`), and the type of the variable (`globals.h`). If `output.c` uses this variable as well, it has to change, too.
+
+The second one follows the *things* and their secrets. Only `sensor.c` knows what the sensor delivers. It converts the value to degrees Celsius at once, and the others get a normal number. One file.
 
 No compiler reports a bad division. You only notice it when something changes. And something always changes.
 
@@ -28,7 +30,7 @@ No compiler reports a bad division. You only notice it when something changes. A
 
 ## Two questions [Core]
 
-**How much do the parts of a module belong together?** This is called **cohesion**. A module with high cohesion can be described in one sentence without "and": "keeps the last twelve readings". A module `utils.c` with a random number, a date conversion and a sorting function has none.
+**How much do the parts of a module belong together?** This is called **cohesion**. A module with high cohesion can be described in one sentence without "and": "keeps the last few readings". A module `utils.c` with a random number, a date conversion and a sorting function has none.
 
 **How much does a module have to know about others?** This is called **coupling**. Low coupling: `display.c` gets a number and shows it. High coupling: `display.c` reads the global variable of the sensor, and knows that -999 means "broken".
 
@@ -39,10 +41,10 @@ There is a simple test for it. Ask for each decision in your program that could 
 | What changes | How many files should it be? |
 |---|---|
 | a different sensor | 1: `sensor.c` |
-| 48 stored values in place of 12 | 1 module: `history` (its `.h` or `.c` file) |
-| readings in a file in place of an array | 1: `history.c` |
+| 8 stored values in place of 4 | 1 module: `history` |
+| readings in a file in place of an array | 1 module: `history` |
 | the display gets a second line | 1: `display.c` |
-| a completely new function for the user | the new file, and the place that calls it |
+| something completely new, for example a warning of frost | 2: the new module, and the place that calls it |
 
 So one does not cut along the steps of the program, but **around the secrets**. Each module has *one* decision that is nobody else's business. This is called **information hiding**, and you know the means for it already: `static`, opaque types, and a header file that says only what is necessary.
 
@@ -163,11 +165,11 @@ What makes it good?
 1. **One prefix for all names.** `history_add`, `history_count`. One sees at once where something belongs, and nothing collides.
 2. **The thing itself is the first parameter.** So there can be two histories, one for inside and one for outside.
 3. **It says what happens in the special case.** Empty? Full? This is in the comment, and not only in the code.
-4. **A failure cannot be overlooked.** `history_average` hands back a `bool`. If it returned 0 for "no values", nobody could tell it from a real average of 0.
-5. **`const` where nothing is changed.** The reader need not look it up.
+4. **A failure is hard to overlook.** `history_average` hands back a `bool`. If it returned 0 for "no values", nobody could tell it from a real average of 0.
+5. **`const` where nothing is changed.** So everybody sees from the prototype that the function only reads.
 6. **It is small.** Three functions. There is no `history_get_next_place` "just in case".
 
-And one point where one could argue: the structure is open. That is a decision. As an opaque type, nobody could touch the members, but one would need `malloc`. For a small program, the sentence "do not touch the members" is enough.
+One thing is not perfect: the structure is *open*. Its members are in the header file, so everybody can see and use them. The secret is protected only by the sentence "do not touch the members". With an opaque type, the compiler would protect it. But then the user does not know the size, and cannot create a variable of this type. The module would have to get the memory with `malloc`. For a small program, the sentence is enough.
 
 ## Hard to misuse [Core]
 
@@ -175,8 +177,8 @@ A good interface makes the right thing easy, and the wrong thing difficult. A fe
 
 | Easy to misuse | Better | Why |
 |---|---|---|
-| `void set_time(int, int, int);` | `void set_time(struct time t);` | with `.hour = 7, .minute = 30`, nobody can swap them without noticing |
-| `open(name, true, false)` | `open(name, OPEN_READ)` | one can read the call |
+| `void set_time(int, int, int);` | `void set_time(struct time t);` | in `set_time((struct time){.hour = 7, .minute = 30})`, one sees what each number means |
+| `file_open(name, true, false)` | `file_open(name, OPEN_READ)` | what do `true` and `false` mean? With the constant of an enum, one can read the call |
 | `int get_level(void);` returns -1 for an error | `bool get_level(int *level);` | -1 could be a real value one day |
 | `char *name(void);` | `const char *name(void);`, with "do not free" | it is clear to whom it belongs |
 | first `init`, then `start`, then `set_speed`, in this order | one function `motor_new(speed)` | there is no wrong order any more |
@@ -185,7 +187,7 @@ And always say **who owns the memory**. There are only three possibilities, and 
 
 - "The caller must free the result with `free`." (handed over)
 - "The result is valid until the next call." or "... as long as the list exists." (only borrowed)
-- "The caller provides the buffer." (`size_t f(char *buffer, size_t size)`)
+- "The caller provides the buffer." (`void name_get(char *buffer, size_t size)`)
 
 The third one is the most robust, and the most popular in firmware: nobody has to free anything.
 
@@ -194,14 +196,14 @@ The third one is the most robust, and the most popular in firmware: nobody has t
 Nobody finds the right division at the first attempt. Begin with *one* file. If it becomes confusing, look for groups:
 
 - **Same prefix?** If six functions begin with `history_`, they want to move out.
-- **Same variables?** Functions that use the same `static` variable belong together, and nobody else to them.
+- **Same variables?** Functions that use the same `static` variable belong into one file.
 - **Same reason for a change?** What always has to be changed at the same time belongs into one file.
 
 The other way round, there are signs of a *bad* cut:
 
 - A change always affects two files at the same time. → Perhaps they are one module.
 - A module hands over so many details to another that both have to know everything. → The border is in the wrong place.
-- Two header files include each other. → Something that both need is missing as a third module.
+- Two header files include each other. → Put what both need into a third module.
 - You cannot test it without starting the whole program. → Too much coupling.
 
 ```flow alt="Can you say in one sentence without and what the module does? If no, split it. If yes: does a typical change affect only this file? If no, move the border. If yes, leave it as it is."
@@ -210,10 +212,16 @@ Can you say in one sentence, without "and", what the module does? -no-> Split it
 Does a typical change touch only this file? -no-> Move something to the other side of the border
 ```
 
-**A function pointer reverses the direction.** Sometimes, a lower module has to tell an upper one something: "a key was pressed". It must not include the header of the upper one, otherwise there is a circle. So it accepts a function: `void keyboard_on_press(void (*handler)(char key));`. It then calls "something", without knowing what. You know this from [Function pointers](06-08-function-pointers.md).
+**What if a lower module has to tell an upper one something?** For example, `keyboard.c` must report to `main.c` that a key was pressed. It must not include the header file of the upper module. Otherwise, there is a circle. The solution has three steps:
+
+1. `keyboard.h` offers a function `void keyboard_on_press(void (*handler)(char key));`.
+2. At the start, `main` calls it once and hands over one of its own functions. `keyboard.c` stores the address in a `static` variable.
+3. If a key is pressed, `keyboard.c` calls the function behind this address. It does not know what this function does, or where it comes from.
+
+You know this from [Function pointers](06-08-function-pointers.md).
 
 ::: in-firmware Test it without hardware
-In firmware, a good division pays off twice. If the calculations are in modules that know nothing about any register, you can translate and test them *on your PC*, in a second, with a debugger and sanitizers. Only the thin lowest layer, the drivers, needs the real board. A project in which a register is accessed in the middle of the control logic can only be tested by somebody standing beside the device with a thermometer.
+Think of the program in a heating control. One part decides when the heating is switched on. Another part switches the real wire. If they are in different modules, you can compile the first one *on your PC*, and test it in a second, with a debugger and sanitizers. Only the small module for the wire needs the real device. If both are mixed in one function, somebody must stand beside the device with a thermometer for each test.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -221,7 +229,7 @@ In firmware, a good division pays off twice. If the calculations are in modules 
 ::: mistake A module that everybody depends on
 It begins harmlessly: `common.h`, with two constants. A year later, it contains 80 declarations, and every file includes it.
 
-**What you see:** each change to it costs the translation of the whole program. And nobody dares to delete anything in it.
+**What you see:** after each change to it, the whole program must be compiled again. And nobody dares to delete anything in it.
 
 **Why:** "common" is not a topic. Everything fits into it.
 
@@ -239,7 +247,7 @@ struct tank {
     int capacity;
 };
 
-/* the user has to know how a tank works */
+/* code in some other file: it has to know how a tank works */
 static void fill_by_asking(struct tank *t, int amount)
 {
     if (t->litres + amount <= t->capacity) {
@@ -249,7 +257,7 @@ static void fill_by_asking(struct tank *t, int amount)
     }
 }
 
-/* the tank knows it itself: hands back how much was taken */
+/* in tank.c: the tank knows it itself. Hands back how much was taken */
 static int tank_fill(struct tank *t, int amount)
 {
     int room = t->capacity - t->litres;
@@ -281,11 +289,11 @@ int main(void)
 
 **What you see:** both work.
 
-**Why it is a problem:** the first form will appear at every place in which somebody fills a tank. If a safety limit of 95 percent is added one day, you must find all of them.
+**Why it is a problem:** in a real program, the lines of the first function would stand in many files, wherever somebody fills a tank. (Here, everything is in one file only to keep the example short.) If a safety limit of 95 percent is added one day, you must find all of them.
 
 **Fixed:** a function that does the *whole* task, and says what came of it.
 
-**How to avoid it:** if you write `if (thing->x ...) thing->y = ...` outside of the module of `thing`, a function is missing there.
+**How to avoid it:** if you test a member of a structure and then change it, and you are not in the module of this structure, a function is missing in that module.
 :::
 
 Some shorter ones:
@@ -308,13 +316,13 @@ Before you write a module, write a piece of the program that *uses* it, as if it
 :::
 
 ::: bug-story The same program, divided twice
-In December 1972, David Parnas published a paper with only six pages. In it, he took a small program that sorts lines of text into an index, and divided it into modules twice.
+In December 1972, David Parnas published a paper with only six pages. The question was: how should one divide a program into modules? As an example, he took a small program that makes an index for finding titles. From "The Old Man", it makes three lines, one beginning with each word: "The Old Man", "Old Man The", "Man The Old". Then it sorts all the lines. Parnas divided this program twice.
 
-The first way was the one that every programmer would have chosen at that time. One draws the flow chart: read in, shift, sort, print. Each box becomes a module. The second way looked strange. Each module got *one design decision* that it kept secret from the others: how are the lines stored? When are they sorted?
+The first way was the one that most programmers would have chosen at that time. One draws the steps as boxes with arrows, a flow chart: read in, make the additional lines, sort, print. Each box becomes a module. The second way was new. Each module got *one decision* that it kept secret from the others: how are the lines stored? When are they sorted?
 
-Then he asked the question from the beginning of this chapter: what happens if something changes? If the lines are no longer in the main memory, for example? With the first division, he had to touch *every* module. With the second one, only one.
+Then he asked the question from the beginning of this chapter: what happens if something changes? If the lines are to be stored in a different way, for example? With the first division, every module worked directly on the stored lines. So *every* module had to be changed. With the second division, only one module knew how the lines were stored, and the others called its functions. So only this one had to be changed.
 
-Parnas wrote that it is almost always wrong to begin with a flow chart. That was a provocation, because this was exactly what one was teaching everywhere. Today, the idea is called "information hiding", and it is contained in every modern programming language, and in every good header file. The six pages are still worth reading.
+Parnas wrote that it is almost always wrong to begin with a flow chart. That was a bold sentence, because this was the usual way at that time. Today, his idea is called "information hiding", and you use it in every good header file. The six pages are still worth reading.
 :::
 
 ## Changing an interface that others use [Deeper]
@@ -325,14 +333,14 @@ As long as only you use a module, you may change everything. As soon as others d
 |---|---|
 | a new function | no |
 | make a function faster or repair it | no (unless somebody relied on the mistake) |
-| a new member at the end of an *open* structure | everything must be translated again |
-| the same in an *opaque* structure | no |
-| one more parameter | no program can be translated any more |
+| a new member at the end of an *open* structure | everything must be compiled again, because the size has changed |
+| the same in an *opaque* structure | no, because they do not know its size |
+| one more parameter | programs that call this function can no longer be compiled |
 | the same prototype with a different meaning | nobody notices it, and everything calculates wrongly: the worst case |
 
-If you must change the meaning, change the *name* as well: `history_average_rounded`. Then everybody who uses the old one gets an error, and not a wrong result.
+If you must change the meaning, change the *name* as well, for example to `history_average_rounded`, and remove the old name. Then everybody who uses the old one gets an error, and not a wrong result.
 
-Many projects use version numbers with three parts for it, as in 2.4.1. The last number: only repairs. The middle one: something was added. The first one: something has changed, and you must adapt your program. This is called *semantic versioning*.
+Many projects tell their users about such changes with a version number of three parts, as in 2.4.1. If only the last number grows, there are only repairs. If the middle one grows, something was added. If the first one grows, old programs may no longer work and must be adapted. This is called *semantic versioning*.
 
 ## The exact rules [Expert]
 
@@ -438,7 +446,7 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the module from its header
-The header file is the contract. Write `stock.c` so that it is fulfilled, special cases included. Work in the folder `ex2`, with `main.c`, `stock.h` and `stock.c`. (This book puts `ex2-` in front of the names. You write `#include "stock.h"`.)
+The header file is the contract. Write `stock.c` so that it is fulfilled, special cases included. Make a folder `ex2`. Save the first file there as `stock.h` and the second one as `main.c`, and change the line in it to `#include "stock.h"`. Then write `stock.c`. (The names with `ex2` are only needed in this book.)
 
 ```c file=ex2-stock.h
 #ifndef STOCK_H
@@ -459,7 +467,8 @@ void stock_deliver(struct stock *s, int pieces);
    if fewer are free, or if the number is not positive. */
 bool stock_reserve(struct stock *s, int pieces);
 
-/* Hands out up to pieces of the reserved ones. Returns how many it was. */
+/* Hands out up to pieces of the reserved ones. They leave the stock.
+   Returns how many it was: 0 for a negative number. */
 int stock_ship(struct stock *s, int pieces);
 
 /* Pieces that are neither reserved nor shipped. */
@@ -546,7 +555,7 @@ int stock_free(const struct stock *s)
 :::
 
 ::: exercise 3 Repair the interface
-This module works, but its interface invites mistakes. The user has fallen into three traps: twice, the numbers are in the wrong order, and once, a special value was printed as if it were a time. Change the *interface* so that these mistakes are no longer possible, and `main` accordingly. The program should print `12:30`, `no alarm`, `alarm 07:00`. Save everything in one file, `ex3.c`.
+This module works, but its interface invites mistakes. In `main`, the user has made two kinds of mistakes: in all three calls of `clock_print`, the numbers are in the wrong order, and one of them prints the special value -1 as if it were a time. Change the *interface* so that these mistakes are no longer possible, and `main` accordingly. The program should print `12:30`, `no alarm`, `alarm 07:00`. Save everything in one file, `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
@@ -597,7 +606,7 @@ A type `struct time { int hour; int minute; };` solves the confusion about the o
 :::
 
 ::: hint
-`bool alarm_get(struct time *t)`: `false` means that there is none. Then nobody can overlook the special case.
+`bool alarm_get(struct time *t)`: `false` means that there is none. Then the special case is hard to overlook.
 :::
 
 ::: solution
@@ -911,14 +920,14 @@ int main(void)
 4 different ones
 ```
 
-First write the inside as a growing array that is searched from front to back. When everything works, write a *second* version of `set.c` with a sorted array and a binary search. Neither the header file nor `main.c` may be changed by a single character. That is the test of whether the interface is good.
+First write the inside as a growing array that is searched from front to back. When everything works, write a *second* version of `set.c` with a sorted array and a binary search (compare with the value in the middle, and go on only in the half in which the number must be). Neither the header file nor `main.c` may be changed by a single character. That is the test of whether the interface is good.
 
 ::: hint
 For the sorted version: a private function `static size_t position(const struct set *s, int value)` finds the first place whose value is not smaller. Both `set_contains` and `set_add` need it.
 :::
 
 ::: hint
-When inserting in the middle, `memmove` shifts the rest by one place.
+When inserting in the middle, `memmove(to, from, bytes)` shifts the rest by one place.
 :::
 
 ::: solution
@@ -1067,4 +1076,4 @@ why: An error while translating is a gift. A silent change is a trap.
 | `utils.c` | a module for each topic |
 :::
 
-A good module is too good for only one program. How do you pass it on, without everybody having to copy your `.c` files? One packs it into a library. How this is done, with a static and with a shared one, comes in the next chapter.
+A good module can be useful in many programs. How do you pass it on, without everybody having to copy your `.c` files? One packs it into a library. How this is done, with a static and with a shared one, comes in the next chapter.

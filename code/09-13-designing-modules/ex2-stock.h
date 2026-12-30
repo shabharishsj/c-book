@@ -16,7 +16,8 @@ void stock_deliver(struct stock *s, int pieces);
    if fewer are free, or if the number is not positive. */
 bool stock_reserve(struct stock *s, int pieces);
 
-/* Hands out up to pieces of the reserved ones. Returns how many it was. */
+/* Hands out up to pieces of the reserved ones. They leave the stock.
+   Returns how many it was: 0 for a negative number. */
 int stock_ship(struct stock *s, int pieces);
 
 /* Pieces that are neither reserved nor shipped. */

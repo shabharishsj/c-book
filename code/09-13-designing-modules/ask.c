@@ -5,7 +5,7 @@ struct tank {
     int capacity;
 };
 
-/* the user has to know how a tank works */
+/* code in some other file: it has to know how a tank works */
 static void fill_by_asking(struct tank *t, int amount)
 {
     if (t->litres + amount <= t->capacity) {
@@ -15,7 +15,7 @@ static void fill_by_asking(struct tank *t, int amount)
     }
 }
 
-/* the tank knows it itself: hands back how much was taken */
+/* in tank.c: the tank knows it itself. Hands back how much was taken */
 static int tank_fill(struct tank *t, int amount)
 {
     int room = t->capacity - t->litres;
