@@ -2,7 +2,18 @@
 
 In the years after 2006, owners of the game console Wii could only start programs that the maker, Nintendo, had signed. The signature contained a long number, a kind of fingerprint of the program. The console worked out the fingerprint itself and compared the two. If they were not equal, the program did not start. That was mathematically safe.
 
-But then some hackers looked at *how* they were compared. The console used a function for strings. And a function for strings stops, as you know, at the first byte with the value 0. A fingerprint is not a text, though. It can contain any bytes, also a 0, and even right at the beginning. The hackers already knew how to make a false signature whose number began with a 0. Then they only had to change their program a little, again and again, until its own fingerprint began with a 0 as well. Now the function compared *nothing more* after this first byte, and reported: equal.
+But then some hackers looked at *how* they were compared. The console used a function for strings. And a function for strings stops, as you know, at the first byte with the value 0. A fingerprint is not a text, though. It can contain any bytes, also a 0, and even right at the beginning. So this was the way in:
+
+1. The hackers already knew how to make a false signature whose number began with a 0.
+2. They changed their own program a little, again and again, until its fingerprint began with a 0 as well. One of 256 fingerprints does, so that does not take long.
+3. The console compared the first bytes: 0 and 0. They were equal.
+4. A 0 means "the text ends here". So the function compared *nothing more*, and reported: equal.
+
+```layers alt="The two fingerprints, byte by byte. Both begin with 0. All the bytes after it are different, but the function has already stopped."
+In the signature | 0 | 91 | 7 | 203 | ...
+Of the program | 0 | 18 | 164 | 55 | ...
+Compared? | yes | no | no | no | no
+```
 
 A lock that was mathematically safe stood open, because somebody had used a string function without thinking about what it does inside. So in this chapter, you write the most important ones yourself.
 
@@ -120,9 +131,9 @@ Go through the three cases. "Peter" has 5 letters and fits exactly. "Christopher
 `size - 1` leaves one place free for the end mark. This `- 1` is the most frequently forgotten one in the whole world of C.
 
 ```flow alt="Copy: is the source at its end? Then set the end mark, everything fitted. If not: is there still room for this character and the end mark? If yes, copy it and go on. If no, set the end mark and report that something was cut off."
-end of the source? -yes-> set the end mark: everything fitted [good]
-end of the source? -no-> room for one more? -yes-> copy one character -> end of the source?
-room for one more? -no-> set the end mark: cut off [bad]
+Is this the end of `from`? -no-> Is there room in `to` for this character and the end mark? -yes-> Copy one character -> Is this the end of `from`?
+Is this the end of `from`? -yes-> Set the end mark. Everything fitted: hand back `true` [good]
+Is there room in `to` for this character and the end mark? -no-> Set the end mark. Something was cut off: hand back `false` [bad]
 ```
 
 ::: mental-model Writing on a label
@@ -169,7 +180,16 @@ All tests passed.
 
 The loop runs for as long as both have the same letter and the text is not at its end. Then there are only two possibilities. Either it stopped at a difference, or both have arrived at the end mark together. The last line covers both: are the two characters equal *here*?
 
-Look at "cat" and "cats". At place 3, one has `'\0'` and the other one has `'s'`. These are different, so the texts are different. You need no special case for different lengths.
+Look at "cat" and "cats":
+
+```layers alt="cat and cats, letter by letter. The places 0 to 2 are equal. At place 3, cat has the end mark and cats has an s."
+Place | 0 | 1 | 2 | 3 | 4
+`a` | c | a | t | \0 |
+`b` | c | a | t | s | \0
+Equal? | yes | yes | yes | no | -
+```
+
+At place 3, one has `'\0'` and the other one has `'s'`. These are different, so the texts are different. You need no special case for different lengths.
 
 Can the loop run beyond the end of `b`? No. If `b` ends, `b[i]` is 0, and `a[i]` is not 0 at this point, so they are different, and the loop stops.
 
