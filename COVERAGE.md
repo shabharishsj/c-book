@@ -261,11 +261,11 @@ Before finishing a chapter, check its text against its lines here and update the
 06-99 | reviewed | part project and mixed revision quiz
 
 ## Part 7: Memory
-07-01 | todo | code, read-only data, data, BSS, heap and stack
-07-01 | todo | where each variable lives
-07-01 | todo | lifetime and memory
-07-01 | todo | stack vs heap
-07-01 | todo | growth of stack and heap
+07-01 | reviewed | code, read-only data, data, BSS, heap and stack
+07-01 | reviewed | where each variable lives
+07-01 | reviewed | lifetime and memory
+07-01 | reviewed | stack vs heap
+07-01 | reviewed | growth of stack and heap
 07-02 | todo | malloc
 07-02 | todo | calloc
 07-02 | todo | free

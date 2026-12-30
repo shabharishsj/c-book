@@ -47,7 +47,7 @@ $ wc -c zeros ones
 
 One has 16 kilobytes, and the other one 40 *megabytes*. A single character makes the file more than two thousand times as large.
 
-To understand this, you have to know that memory is not one big heap in which everything lies next to everything else. A running program divides it into areas, and each has its own rules. Until now, you could write good programs without knowing them. From this part on, you ask for memory yourself. So now it is time for the map.
+To understand this, you have to know that memory is not one big box in which everything lies mixed up. A running program divides it into areas, and each has its own rules. Until now, you could write good programs without knowing them. From this part on, you ask for memory yourself. So now it is time for the map.
 
 ::: goals
 - Name the areas of memory, and say what lies in each
@@ -120,7 +120,7 @@ heap           0x5e64f8984010
 stack          0x7ffe04161d6c
 ```
 
-Compare the beginnings of the numbers. The first four lie close together, because they come from the program file. The heap follows somewhat higher. The stack is at a completely different place, very far up. (`malloc` and `free` come in [the next chapter](07-02-dynamic-memory.md). Here, it is only about the place.)
+Compare the beginnings of the numbers. The first four lie close together. They are set up when the program is loaded. (The name of a function is already an address, so `main` needs no `&`. The two casts only turn it into the type that `%p` expects.) The heap follows somewhat higher. The stack is at a completely different place, very far up. (`malloc` and `free` come in [the next chapter](07-02-dynamic-memory.md). Here, it is only about the place.)
 
 ::: mental-model A workshop
 - The **code** is the book with the instructions. Nobody writes in it.
@@ -147,7 +147,7 @@ $ size zeros ones
    1388	40000616	      8	40002012	26261dc	ones
 ```
 
-Here, `text` is the code together with the read-only data, followed by `data` and `bss`. The 40 million have moved from one column to the other.
+Here, `text` is the code together with the read-only data, followed by `data` and `bss`. (`dec` and `hex` are the sum of the three, in decimal and in hex. A few hundred bytes belong to the C library, which is part of every program.) The 40 million have moved from one column to the other.
 
 So `= {0}` for a large static array is free, and `= {1}` is expensive. For a chip whose memory for programs has 64 KB, that is not a riddle but a problem.
 
@@ -305,7 +305,7 @@ dangling.c:8:12: warning: function returns address of local variable [-Wreturn-l
       |            ^~~~~
 ```
 
-**What you see:** a warning. GCC hands back `NULL` in this case, so that the mistake shows as early as possible.
+**What you see:** a warning. This GCC notices the mistake, and hands back `NULL` in place of the address, so that it shows as early as possible. You cannot rely on it: with another compiler, or in a more complicated function, you get the dangling address.
 
 **Why:** `label` dies when the function ends.
 
@@ -356,7 +356,7 @@ $ cat /proc/self/maps | grep -E 'bin/|heap|stack'
 7ffca61ff000-7ffca6220000 rw-p 00000000 00:00 0                          [stack]
 ```
 
-(Here, the program `cat` prints its own map. `self` means "the process that is asking". On this Ubuntu, `cat` is a part of a larger program with the name `coreutils`.) Each line is an area with its first and last address. Behind it are the rights: `r` for reading, `w` for writing, `x` for executing. Compare them with the table from above: the code is `r-x`, the read-only data `r--`, and data, heap and stack are `rw-`.
+(Here, the program `cat` prints its own map. `self` means "the process that is asking". On this Ubuntu, `cat` is a part of a larger program with the name `coreutils`.) Each line is an area with its first and last address. Behind it are the rights: `r` for reading, `w` for writing, `x` for executing. (The `p` stands for "private", so for this process only.) Compare them with the table from above: the code is `r-x`, the read-only data `r--`, and data, heap and stack are `rw-`.
 
 No area is `w` and `x` at the same time. That is on purpose. If somebody manages to put bytes of their own into the memory of a program, they should not be able to run them.
 
@@ -364,8 +364,8 @@ No area is `w` and `x` at the same time. That is on purpose. If somebody manages
 
 - `const int x = 5;` outside of functions lies in the read-only data. A *local* `const int x = 5;` lies on the stack, or nowhere at all.
 - Pointers in constant tables can prevent them from being read-only: `static const char *const names[]` contains addresses, and these are known only when the program is loaded. The system then enters them, and only afterwards makes the area read-only. Its name is `.data.rel.ro`.
-- The order and the names of the areas are determined by the *linker*. On a PC, it uses a built-in plan. For chips, you write a plan of your own, the linker script, in [Part 16](16-09-linker-scripts.md).
-- With `ulimit -s`, you see the limit of the stack in KB. A program with several threads has several stacks.
+- The order and the names of the areas are determined by the *linker*, the last tool in the build, which puts the program file together. On a PC, it uses a built-in plan. For chips, you write a plan of your own, the linker script, in [Part 16](16-09-linker-scripts.md).
+- With `ulimit -s`, you see the limit of the stack in KB. A program that does several things at once (with *threads*) has several stacks.
 - Large requests with `malloc` (above about 128 KB) do not come from the heap at all in glibc, but as an area of their own directly from the system (`mmap`).
 - Since the addresses are chosen anew with each start, an attacker cannot know them in advance (ASLR). For GDB, this is switched off, so that you see the same addresses each time.
 
@@ -666,7 +666,7 @@ What you must *not* assert: that two calls one after the other get the same plac
 :::
 
 ::: challenge 5 How much stack does a call need?
-Write a program that measures how many bytes of the stack one call of a recursive function takes. The function has a parameter `depth`, an array of 100 `char`, and calls itself until depth 10. From the addresses of the first and the last call, and the number of calls between them, you can calculate the size of one.
+Write a program that measures how many bytes of the stack one call of a recursive function takes. The function has a parameter `depth`, an array of 100 `char`, and calls itself. The first call has the depth 0, and the last one the depth 10. From the addresses of the first and the last call, and the number of calls between them, you can calculate the size of one.
 
 The exact number depends on the compiler, so do not print it. Print only whether it lies in a plausible range: at least 100 and at most 1000 bytes:
 
