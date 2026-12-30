@@ -163,10 +163,21 @@ Each value in your program lies in a [locker with a name](02-01-variables-and-in
 :::
 
 ::: bug-story A plane without fuel
-In July 1983, a new Boeing 767 of Air Canada ran out of fuel in the middle of its flight, high above Canada. The fuel gauge was broken, so the crew and the people on the ground had worked out the fuel by hand. For that, they needed to know how much one litre weighs. They used the number for *pounds*, but this was the first type of plane in the company that counted
-in *kilograms*. So it had less than half of the fuel it needed.
+In July 1983, a new Boeing 767 of Air Canada ran out of fuel in the middle of its flight, high above Canada. How can that happen?
 
-The pilots brought the heavy plane down like a glider and landed it on an old airfield at Gimli. Nobody was seriously hurt. A number without its unit is only half an answer.
+1. The instrument that shows the amount of fuel was broken. So before the flight, people measured the fuel in the tanks by hand, in *litres*.
+2. But for a flight, you need to know its *weight*. So they multiplied the litres by the weight of one litre.
+3. For this weight, they used the number 1.77. One litre of the fuel weighs 1.77 *pounds*. All older planes of the company counted in pounds. But this new one counted in *kilograms*, and one litre
+   weighs only about 0.8 kilograms.
+
+| | What they believed | What was true |
+|---|---|---|
+| Needed for the flight | 22,300 kilograms | 22,300 kilograms |
+| In the tanks | 22,300 kilograms | 22,300 *pounds*, which is about 10,100 kilograms |
+
+So the plane had less than half of the fuel it needed, and both engines stopped. Without engines, the pilots let the heavy plane glide down, and landed it on an old airfield at Gimli. Nobody was seriously hurt.
+
+The number 22,300 was calculated correctly. Only its unit was wrong, and nobody had written the unit beside it.
 :::
 
 ## One more repair [Core]

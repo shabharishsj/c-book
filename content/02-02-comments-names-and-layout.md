@@ -3,22 +3,25 @@
 When you open the website of your bank, your phone checks whether it is really the bank, and not somebody who only pretends to be. In February 2014,
 Apple had to repair this check. On iPhones, it had not worked for more than a year.
 
-The check is a C program. In it, one line stood twice by accident. In plain words, the place looked like this:
+The check consists of several tests, one after the other. If a test fails, the program jumps to the end and reports: "this is not the bank". If all tests succeed, it reaches the end
+and reports: "everything is fine". One line of this C program stood in the file twice, by accident. In plain words, the place looked like this:
 
 ```text
-if something went wrong:
-    stop checking
-    stop checking
-now do the last, most important test
+if the last test failed:
+    jump to the end
+    jump to the end
+now do the most important test
 ```
 
-In C, such an "if" belongs only to the *one* line below it. So the first "stop checking" was right: it ran only if something had gone wrong. But the second one did
-not belong to the "if" at all. It ran every time:
+In C, an "if" like this one belongs only to the *one* line below it. (You will write such lines yourself in Part 3.) So the first "jump to the end" was right: it ran only if a test had
+failed. But the second one did not belong to the "if" at all. It ran every time:
 
-```flow alt="Did something go wrong? Yes: stop checking, which is right. No: go on to the second copy of the line, and stop checking, too. The last, most important test is never reached."
-Did something go wrong? -yes-> Stop checking: right [good]
-Did something go wrong? -no-> The second copy: stop checking, too -> The last test is never done [bad]
+```flow alt="Did the last test fail? Yes: jump to the end and report, this is not the bank. That is right. No: the second copy jumps to the end as well. The most important test is left out. No test has failed so far, so the program reports, everything is fine."
+Did the last test fail? -yes-> Jump to the end. Report: "not the bank" [good]
+Did the last test fail? -no-> The second copy: jump to the end, too -> The most important test is left out -> No test has failed so far. Report: "everything is fine" [bad]
 ```
+
+So an attacker who only pretended to be the bank could pass the check.
 
 Why did nobody see it? The second copy stood neatly below the first one, moved to the right by the same distance. So for a person, it looked as if both lines
 belonged to the "if". The compiler does not look at the distance from the left edge. It follows the rules of C.
@@ -114,6 +117,9 @@ Compare these two:
 
 ```c
 int seats = 48;    // set seats to 48
+```
+
+```c
 int seats = 48;    // the small bus; the large one has 72
 ```
 
@@ -174,7 +180,7 @@ In VS Code with the C/C++ extension, press Shift+Alt+F to format the whole file 
 at once, put the cursor on the name and press F2.
 :::
 
-But remember the story from the beginning. **Indentation is a message to people. The compiler does not read it.** If the two disagree, the program does what the compiler sees.
+But remember the story from the beginning. **Indentation is a message to people. The compiler does not read it.** If your layout says one thing and the rules of C say another, the program follows the rules of C.
 
 ## Names [Core]
 
@@ -185,14 +191,14 @@ You choose the names of your variables. C calls a name an **identifier**, and it
 - Capital and small letters are different: `Total` and `total` are two variables.
 - It must not be one of the words that C uses itself.
 
-Those special words are called **keywords**. You know `int`, `void` and `return`. C17 has 44 of them. These 34 are ordinary words, so you could choose one by
+Those special words are called **keywords**. You know `int`, `void` and `return`. C17 has 44 of them. These 34 consist only of small letters, so you could choose one by
 accident:
 
 `auto`, `break`, `case`, `char`, `const`, `continue`, `default`, `do`, `double`, `else`, `enum`, `extern`, `float`, `for`, `goto`, `if`, `inline`, `int`, `long`,
 `register`, `restrict`, `return`, `short`, `signed`, `sizeof`, `static`, `struct`, `switch`, `typedef`, `union`, `unsigned`, `void`, `volatile`, `while`
 
 You do not have to learn the list. The editor shows keywords in another colour, so you notice at once when you hit one. The remaining ten begin with an underscore and a capital
-letter, such as `_Bool`, and nobody picks those by accident. That is the complete list for C17.
+letter, such as `_Bool`, and nobody picks those by accident. (C23 has a few more keywords, such as `bool` and `true`.)
 
 Here is what happens if you do it anyway:
 
@@ -218,8 +224,8 @@ keyword.c:5:9: error: expected identifier or ‘(’ before ‘default’
 
 "Expected identifier" means: "a name should come here, and `default` is not one".
 
-`main` and `printf` are not keywords. They are names of functions. Do not use them for your variables either. A variable called `printf` would
-hide the function, and you could not print any more.
+`main` and `printf` are not keywords. They are names of functions. C allows a variable in `main` with such a name, but do not do it. After `int printf = 5;`, the name `printf` means your variable, and you can no longer use
+the function for printing.
 
 ### Good names
 
@@ -228,15 +234,15 @@ A good name says what the value *means*:
 | Weak | Better | Why |
 |---|---|---|
 | `x` | `temperature` | nobody has to guess |
-| `t` | `timeout_seconds` | the unit is in the name |
+| `t` | `minutes_left` | you know what it counts, and in which unit |
 | `number` | `passenger_count` | everything is a number |
-| `data2` | `new_price` | what is the difference from `data`? |
+| `price2` | `new_price` | what is the difference between `price` and `price2`? |
 
-Remember the spacecraft that was lost because one program wrote pounds and the other one read newtons. A name such as `push_newtons` would have shown the
-mistake at once.
+Remember the spacecraft that was lost because one program wrote pounds and the other one read newtons. If
+the number had had the name `push_newtons` in both programs, the person who calculated in pounds would have had a chance to notice it.
 
-A longer name does not make a program slower. But it should not become a sentence either. In a program of five lines, `a` and `b` for two numbers to
-add are fine. The further away a name is used, the more it has to explain.
+A longer name does not make a program slower or larger, because the finished program normally contains no names of variables, only their places in memory. But it should not become a sentence either. In a program of five lines, `a` and `b` for two numbers to
+add are fine. In a long program, you may read a name a hundred lines below its declaration. Then it has to explain itself.
 
 For names of several words, there are two common styles: `minutes_left` and `minutesLeft`. This book uses the first one, with small letters and underscores. It is the usual style in much C code.
 
@@ -250,11 +256,13 @@ why: Only letters, digits and `_`, and no digit at the beginning.
 ```
 
 ::: in-firmware Numbers that come from a document
-Firmware is full of numbers that come from the *data sheet* of a chip, the document in which its maker describes it. A line such as `delay = 72;` is a riddle a year later. Compare:
+Firmware is full of numbers that come from the *data sheet* of a chip, the document in which its maker describes it. For example, a program has to wait for a thousandth of a second. The chip has a clock that ticks 72,000 times a second, so the program waits for 72 ticks. Two
+programmers write this down:
 
-`delay_ticks = 72;    /* 1 ms: the clock ticks 72,000 times a second, data sheet 8.3 */`
+- `delay = 72;`
+- `delay_ticks = 72;    /* 1/1000 second: 72,000 ticks a second, see data sheet, section 8.3 */`
 
-When the chip is replaced by a faster one, the first programmer has to search for days. The second one knows at once what to change.
+A year later, the chip is replaced by a faster one, whose clock ticks 144,000 times a second. Now 72 is wrong. In the first program, nobody knows where the 72 came from, and somebody searches for days. In the second one, everybody sees at once that it has to be 144.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -282,12 +290,12 @@ open-comment.c:7:34: warning: ‘/*’ within comment [-Wcomment]
 Doors closed
 ```
 
-**What you see:** two lines of output are missing, and the motor is never switched on.
+**What you see:** two lines of output are missing. In a real lift, the motor would never be switched on.
 
 **Why:** the first comment has no `*/`. So it goes on until the *next* `*/`, which is at the end of line 7. Everything between them is part of the comment. A `/*` inside a comment does
-not start a second one, but GCC finds it suspicious and warns you.
+not start a second one, but GCC finds it suspicious and warns you. As so often, the cause is *above* the line in the message.
 
-**Fixed:** close the comment on the line where it began:
+**Fixed:** close the comment in line 5, where it began:
 
 ```c
     printf("Doors closed\n");    /* safety first */
@@ -314,18 +322,18 @@ int main(void)
 72 seats
 ```
 
-**What you see:** nothing unusual. The program compiles without a message. Only a person who knows the buses notices that the small one has 48 seats.
+**What you see:** nothing unusual. The program compiles without a message. But in the example further up, the small bus had 48 seats, and the large one 72.
 
-**Why:** somebody changed the number and not the comment. Which of the two is right? You cannot tell from the code.
+**Why:** somebody changed the number, and not the comment beside it. Now the two disagree. From the code alone, you cannot tell which one is right: is this the small bus with a wrong number, or the large bus with an old comment?
 
-**Fixed:** find out the truth, and correct the line or the comment.
+**Fixed:** ask somebody who knows, and correct the number or the comment.
 
 **How to avoid it:** say less in comments and more in names. `int large_bus_seats = 72;` needs no comment, and a name is harder to overlook.
 :::
 
 Some shorter ones:
 
-- **Comments inside comments.** `/* ... /* ... */ ... */` does not work. The first `*/` ends everything. To switch off many lines, put `//` in front of each. In VS Code,
+- **Comments inside comments.** `/* ... /* ... */ ... */` does not work. The first `*/` ends the comment, and C reads the rest as code. To switch off many lines, put `//` in front of each. In VS Code,
   select them and press Ctrl+/ (Command+/ on a Mac).
 - **Leaving old code in comments for years.** Nobody dares to delete it, and nobody knows what it was for. Delete it.
 - **Names that differ in one letter,** such as `value1` and `valuel`. The last one ends in a small L. Use names that look different.
@@ -335,24 +343,23 @@ Some shorter ones:
 
 **Do I have to write comments in English?** No, but names and comments in one language are easier to read. If other people will read the program, choose the language they share.
 
-**Can I use letters such as ä or é in names?** GCC accepts many of them, but not every compiler and tool does. Plain letters always work. In texts between quotes, there is usually no problem on
-Linux.
+**Can I use letters such as ä or é in names?** GCC accepts many of them, but not every compiler and tool does. Plain letters always work. In texts between quotes, such letters are no problem in the Ubuntu
+terminal of this book.
 :::
 
 ## Names that are already taken [Deeper]
 
-Some names are reserved, although they are not keywords. The compiler and the library use them for their own purposes. If you use one, your program may break in strange ways, or it may work today
+Some names are *reserved*, which means that they are kept for the compiler and the standard library, although they are not keywords. If you use one, your program may break in strange ways, or it may work today
 and break with the next version.
 
-This rule matters now:
+One rule matters now: **do not begin a name with an underscore.** Names such as `__count` and `_Count` are always reserved. `_count` is allowed in some places and not in others, so do not use names of this kind either.
 
-- **Do not begin a name with an underscore.** Names such as `__count` and `_Count` are always reserved. The rules for `_count` are more complicated, so leave that out as well.
-The other two rules are about functions of your own, which you will write from Part 4 on:
+Two more rules are only for *functions* of your own, which you will write from Part 4 on:
 
-- **Do not reuse names from the standard library**, such as `printf`, `time` or `floor`.
-- **Do not begin their names with `str`, `mem` or `is` and a small letter.** The library may get new functions with such names.
+- **Do not give your function the name of a function from the standard library**, such as `printf`, `time` or `floor`.
+- **Do not begin the name of your function with `str`, `mem` or `is` followed by a small letter**, such as `isready`. The library may get new functions with such names.
 
-For variables inside `main`, the last two rules do not apply. In the previous chapter you had a variable called `floor`, and that was allowed.
+For variables inside `main`, these two rules do not apply. `island` is a fine name for a variable. In the previous chapter you had a variable called `floor`, and that was allowed, too.
 
 GCC does not warn you about most of this. You simply have to know it.
 
@@ -416,8 +423,8 @@ Unlike trigraphs, they do not change the text between quotes. (The `%%` in the t
 
 You will hardly ever see any of these. If you do, now you know that it is not a printing error.
 
-One more detail for the curious: a compiler must tell two names apart by at least their first 63 characters. For names that are shared between several files, the standard
-only promises 31. In practice, GCC uses all characters.
+One more detail: how long may a name be? The standard says that a compiler must look at least at the first 63 characters of a name. If two names differ only after that, a compiler may take them for the same name. (For names that are used in several files of one
+program, it is only 31 characters.) GCC always looks at all characters.
 
 ## Exercises [Core]
 
@@ -622,7 +629,7 @@ int main(void)
 
 ::: challenge 5 A program about comments
 Write a program that prints this text exactly. A variable called `forms` holds the number of comment forms in C, 2. Print it with the text, and also let `main` return it as
-the exit status. You can see that with `echo $?`, as in [the terminal chapter](01-03-the-terminal.md).
+the exit status. (That is only for practice. `try.py` expects the 2 here.) You can see that with `echo $?`, as in [the terminal chapter](01-03-the-terminal.md).
 
 ```
 /* This is not a comment. */

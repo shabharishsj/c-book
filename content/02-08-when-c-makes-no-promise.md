@@ -16,7 +16,7 @@ int main(void)
 }
 ```
 
-The second `printf` asks the same question as the first one. The only difference is that the first one stores the sum in a variable before it asks. Here are the answers:
+Both `printf` lines ask: is `people` plus 1 larger than `people`? The only difference is that for the first one, the sum was stored in the variable `more` before. Here are the answers, 1 for yes and 0 for no:
 
 ```output for=more.c
 0
@@ -71,8 +71,13 @@ These are the places in this part where the guarantee ends:
 
 The last one is new, and you saw it at the beginning. An `int` has a largest value, on your computer 2,147,483,647. If the result of a calculation is larger, there is an **overflow**, and for an `int`, that is undefined behaviour.
 
-What happened in `more.c`? For the first question, the processor really added. An `int` has 32 bits, and the correct result needs more. So the pattern of bits that came out stands for a large negative number. ([Part 4](04-07-how-integers-are-stored.md) explains why it is negative.) That is not larger than `people`, so the answer is 0. For the second question, GCC reasoned: "Overflow never happens in a correct program. So a number plus one is always larger.
-I do not even have to calculate." So the answer is 1.
+What happened in `more.c`? The two questions were answered in two different ways:
+
+| | First question: `more > people` | Second question: `people + 1 > people` |
+|---|---|---|
+| Who answered? | the processor, while the program ran | GCC, while it compiled |
+| How? | It really added 1. The correct result does not fit into the 32 bits of an `int`. The bits that came out stand for a large negative number. ([Part 4](04-07-how-integers-are-stored.md) explains why.) | GCC thought: "Overflow never happens in a correct program. So a number plus one is always larger. I do not have to calculate." |
+| Answer | a negative number is not larger than `people`: 0 | 1 |
 
 Both ways are allowed, because the program had left the guarantee. You cannot rely on seeing these two answers either. Another compiler, or the next version of GCC, may give others.
 
@@ -208,11 +213,23 @@ There is a third effect, and it surprises even experienced people. Compilers *us
 very strange ways.
 
 ::: bug-story The check that disappeared
-In 2009, a mistake was found in Linux, in a part that handles network connections. The code first read something from a certain place in memory, and one line later it checked whether there was such a place at all. That is the wrong way round, but it looked harmless, because the check was there.
+In 2009, a mistake was found in Linux, in a part that handles network connections. In plain words, the source code said:
 
-GCC reasoned as described above: "The place has been used. In a correct program, it must exist. So the check is not needed." It removed the check from the machine code. With this, somebody who had an ordinary account on the computer could become its administrator.
+1. Read something from a certain place in memory.
+2. Does this place exist at all? If not, stop here.
+3. Go on, and work with the place.
 
-In the source code, everybody could see the check. In the finished program, it did not exist. The order was corrected, and the Linux developers now also tell GCC not to remove such checks.
+Steps 1 and 2 are the wrong way round. If the place does not exist, step 1 is already undefined behaviour. But the programmers thought that it was harmless, because the check was there.
+
+Then GCC translated the code:
+
+```flow alt="GCC reads step 1: the place is used. It reasons: in a correct program, the place exists. Then it comes to step 2: does the place exist? The answer must always be yes, so the check is not needed. The finished program contains only steps 1 and 3."
+Step 1: the place is used -> GCC: "In a correct program, the place exists" -> Step 2: does the place exist -> GCC: "The answer is always yes. I leave this check out." -> The finished program: only steps 1 and 3 [bad]
+```
+
+So the finished program never stopped at step 2. An attacker with an ordinary account could arrange that the place did not exist. Linux went on all the same, and with some more tricks, the attacker became the administrator of the computer.
+
+In the source code, everybody could see the check. In the finished program, it did not exist. The programmers then put the steps into the right order, and Linux is now compiled with an option that tells GCC to keep such checks.
 :::
 
 ::: in-firmware No safety net

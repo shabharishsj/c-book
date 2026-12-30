@@ -1,12 +1,20 @@
 # True, false and comparing
 
-In November 2003, somebody broke into a computer that held a copy of the source code of Linux, and changed two lines. The new lines looked like an ordinary check: *is the user number equal to
-0?* Number 0 is the administrator, who may do everything.
+On a Linux computer, every user has a number. Number 0 is the administrator, who may do everything. In November 2003, somebody tried to build a secret way to this power into Linux itself. (Nobody ever found out who it was.)
 
-But there was one `=` in the line where two belong. With two, the line would have asked a question. With one, it gave an order: *make the user number 0.* Anybody who knew the trick would have become the
-administrator of the machine.
+1. The attacker broke into a computer that held a copy of the source code of Linux.
+2. There, they added two lines to the code. At first sight, the lines only checked something: *is the number of this user equal to 0?*
+3. But the attacker had left out one sign. This is what the difference looks like, with `user` as the number of the user:
 
-It was noticed quickly, because the change had come in without the usual papers, and it never reached a finished Linux. But look at how small the difference is. In this chapter you will learn to ask questions in C, and never to mix up a question with an order.
+| Code | What it does |
+|---|---|
+| `user == 0` | it asks a question: is `user` equal to 0? Nothing changes. |
+| `user = 0` | it gives an order: make `user` 0. Now this user is the administrator. |
+
+The new lines contained the second form. A person who reads quickly takes it for the first one. Anybody who knew the trick could have become the administrator.
+
+It was noticed after a short time, because every change to Linux had to be recorded, and for this one there was no record. So the lines never got into a finished version of Linux. But look at how small the difference is: one `=`.
+In this chapter you will learn to ask questions in C, and never to mix up a question with an order.
 
 ::: goals
 - Compare values with `==`, `!=`, `<`, `>`, `<=` and `>=`
@@ -56,7 +64,7 @@ There are six of these operators:
 
 The signs `<=`, `>=` and `!=` are always written in this order and without a space between them. `=>` does not exist.
 
-Notice the difference between `>` and `>=`. It matters only at one single value, the limit itself. If you may drive at the age of 18, then `age > 18` is wrong for everybody who is exactly 18. That is the off-by-one mistake again, in a new dress. **For every comparison, ask what
+Notice the difference between `>` and `>=`. It matters only at one single value, the limit itself. If you may drive at the age of 18, then `age > 18` is wrong for everybody who is exactly 18. That is the off-by-one mistake again. **For every comparison, ask what
 should happen exactly at the limit.**
 
 A comparison is an expression, just like `a + b`. So you can print its value, as above, or store it. In [Part 3](03-01-making-decisions-with-if.md), your programs will act on it.
@@ -101,8 +109,8 @@ Three things are new:
 
 There is no specifier that prints the words "true" and "false". `%d` prints 1 or 0.
 
-```flow alt="The comparison temperature greater than 30 is worked out. The answer true, 1, is stored in the variable is_hot"
-temperature > 30 -> worked out: 1 (true) -> stored in is_hot
+```flow alt="What line 8 does. First the right side: read temperature, which is 31. Then ask whether 31 is greater than 30. The answer is yes, so 1. Then store the 1 in is_hot."
+Line 8: `is_hot = temperature > 30` -> Read `temperature`: 31 -> Work out `31 > 30`: yes, so 1 -> Store the 1 in `is_hot`
 ```
 
 A `bool` can hold only 0 and 1. If you store any other number in it, it becomes 1:
@@ -176,7 +184,13 @@ door opens: 1
 code: 9999
 ```
 
-The door opens, although 1234 is the wrong code. And that is not all: the variable `code` has been changed. Here is why. `code = 9999` stores 9999. An assignment also has a value, the one that was stored. So 9999 goes on to `door_opens`, and because it is not 0, it becomes 1.
+The door opens, although 1234 is the wrong code. And that is not all: the variable `code` has been changed. Here is why:
+
+```flow alt="One equals sign: code = 9999 stores 9999 in code. The 1234 is lost. An assignment has a value, too, the stored one, 9999. This value goes into door_opens. It is not 0, so it becomes 1: the door opens."
+`(code = 9999)`, with one `=` -> 9999 is stored in `code`. The 1234 is lost -> An assignment has a value, too: the 9999 -> It goes into `door_opens` -> It is not 0, so it becomes 1: the door opens [bad]
+```
+
+With `==`, C would have asked "is 1234 equal to 9999?", and the answer 0 would have gone into `door_opens`.
 
 **GCC gives no warning here**, not even with all our options. It is correct C, and with the brackets, it even looks intended. In other places, GCC does warn you, and you will see that in Part 3. But do not rely on it.
 
@@ -216,7 +230,8 @@ chain.c:7:22: warning: comparisons like ‘X<=Y<=Z’ do not have their mathemat
 1
 ```
 
-C works from left to right. `1 < x` gives 1. Then it asks `1 < 10`, and the answer is 1, whatever `x` is. You need two comparisons, and an operator that joins them, `&&`. It is the topic of [a chapter in Part 3](03-02-combining-conditions.md).
+C works from left to right. First it asks `1 < 50`. The answer is yes, so 1. Then it goes on with this 1, and asks `1 < 10`. That is yes, too. If the first answer is no, it asks `0 < 10`, and that is also yes. So the
+result is always 1, whatever `x` is. You need two comparisons, and an operator that joins them, `&&`. It is the topic of [a chapter in Part 3](03-02-combining-conditions.md).
 
 **2. Two `double`s that should be equal.** You know from [the chapter on decimal numbers](02-05-numbers-with-a-decimal-point.md) that 0.1 is not stored exactly:
 
@@ -265,9 +280,11 @@ Is the button pressed? Has a byte arrived? Is the motor too hot? A large part of
 one byte. That is one of the reasons why you learned binary, and [Part 4](04-12-bitwise-basics.md) shows how it is done.
 :::
 
-::: fun-fact A committee for `bool`
-C had no type for yes and no for almost thirty years. Programmers used an `int`, and many invented their own names for it, such as `BOOL` or `boolean`. When the type finally came with C99, the committee could not call it `bool`, because that would have broken all those old programs. So its real name is `_Bool`, and
-`stdbool.h` adds the pretty one. Only C23 dared to make `bool` a keyword, 24 years later.
+::: fun-fact Why bool needs a header
+C had no type for yes and no for almost thirty years. Programmers used an `int`, and many of them defined a name of their own for it. Some called it `BOOL`, some `boolean`, and some `bool`.
+
+In 1999, the committee that writes the standard wanted to add a real type. But if `bool` had become a keyword, all the old programs with their own `bool` would not have compiled any more. So the committee chose an ugly name that nobody had used, `_Bool`. Who wants the pretty name
+writes `#include <stdbool.h>`. Only in C23, 24 years later, did `bool` itself become a keyword.
 :::
 
 ## Mistakes everyone makes [Core]
