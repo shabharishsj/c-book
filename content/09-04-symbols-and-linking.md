@@ -33,7 +33,16 @@ level 0, alarm at 1073217536
 
 `alarm_at` was 9, and nobody has touched it. Compiler: no warning. Linker: no message. And yet there is an absurd number in it, and the alarm will never go off.
 
-The mistake is only visible if one looks at both files side by side: in one, `level` is an `int`, and in the other one a `double`. The compiler never sees both at the same time. The linker does see both. But what does it see exactly? Only a *name*. In this chapter, you look at the world through the eyes of the linker, and learn why it overlooks some things and complains about others.
+The mistake is only visible if one looks at both files side by side: in one, `level` is an `int` with 4 bytes, and in the other one a `double` with 8 bytes:
+
+```layers alt="In memory, level has 4 bytes, and directly behind it lies alarm_at with 4 bytes. For sensor.c, level is a double with 8 bytes. So when it writes 1.5, it fills both variables."
+Bytes | 0 to 3 | 4 to 7
+`tank.c` thinks | `level` | `alarm_at`
+`sensor.c` thinks | `level`, a `double` | the second half of `level`
+After `level = 1.5` | first half of the 1.5 | second half of the 1.5
+```
+
+So when `sensor.c` writes its 8 bytes, it writes over `alarm_at` as well. The compiler never sees both at the same time. The linker does see both. But what does it see exactly? Only a *name*. In this chapter, you look at the world through the eyes of the linker, and learn why it overlooks some things and complains about others.
 
 ::: goals
 - Read the list of names in an object file with `nm`
@@ -151,9 +160,9 @@ $ objdump -d -M intel use-parts | grep 'call.*<square>'
 The gap is filled, and the note has gone. That is all that a linker does with the code: put blocks one behind the other, look up names, enter numbers.
 
 ```flow alt="The linker reads all object files. It puts all offered names on a list. If a name is offered twice, it reports multiple definition. Then it looks for each searched name. If it is missing, it looks in the libraries. If it is not there either: undefined reference. Otherwise it fills in the address."
-collect all offers --> is a name offered twice? -yes-> multiple definition [bad]
-is a name offered twice? -no-> look at each search --> is there an offer in the files or libraries? -yes-> fill in the address [good]
-is there an offer in the files or libraries? -no-> undefined reference [bad]
+The linker collects all names that the files *offer* -> Is a name offered twice? -yes-> "multiple definition" [bad]
+Is a name offered twice? -no-> Then it takes each name that a file *looks for* -> Is it offered by a file or a library? -yes-> Fill in the address [good]
+Is it offered by a file or a library? -no-> "undefined reference" [bad]
 ```
 
 ```quiz

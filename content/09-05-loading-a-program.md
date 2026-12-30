@@ -87,7 +87,7 @@ The second and the third row are the reasons why nearly everything on Linux is l
 ## From Enter to main [Core]
 
 ```flow alt="The shell asks the kernel to start a program. The kernel creates the memory areas and starts the loader. The loader finds the libraries and fills in the addresses. Then it jumps to _start. This prepares the C library, runs the constructors, and calls main. The result of main goes to exit."
-shell --> kernel --> loader --> _start --> constructors --> main --> exit
+The shell: "Run `./hello`" -> The kernel creates the areas of memory, and starts the loader -> The loader finds the libraries, and fills in the missing addresses -> `_start`: prepares the C library -> The constructors run, here `hello` -> `main` runs -> `exit`: empties the buffers, and ends the program
 ```
 
 **1. The shell** creates a new process, and asks the kernel: "Run the file `./hello` in it."
@@ -206,9 +206,9 @@ Hello from the library
 - Install the library into a folder of the system. This is what the package manager does.
 
 ```flow alt="error while loading shared libraries. First look with ldd which library is not found. Is it on the computer at all? If no, install the package. If yes, is it your own? Then set a runpath. For a short test, LD_LIBRARY_PATH."
-ldd shows "not found" --> is the file on this computer? -no-> install the package
-is the file on this computer? -yes-> is it a library of your own? -yes-> runpath with $ORIGIN (or LD_LIBRARY_PATH for a short test)
-is it a library of your own? -no-> install the right version
+`ldd` shows "not found" for a library -> Is this file anywhere on your computer? -no-> Install the package that contains it
+Is this file anywhere on your computer? -yes-> Is it a library of your own? -yes-> Link with a runpath, `$ORIGIN`. For a short test: `LD_LIBRARY_PATH`
+Is it a library of your own? -no-> You have another version of it: install the right one
 ```
 
 ## Debug and release [Core]
