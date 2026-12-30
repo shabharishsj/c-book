@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 14-08 (Trees)**: see COVERAGE.
+**Write 14-09 (Balanced trees and heaps)**: see COVERAGE.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -121,6 +121,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 14-08, binary search trees, Conway Berners-Lee and David Wheeler, 1960, labels on magnetic tape (read): en.wikipedia.org/wiki/Binary_search_tree
 - 14-07, colliding keys as an attack, Alexander Klink and Julian Wälde, 28C3, December 2011 (search result): kb.cert.org/vuls/id/903934, bugzilla.redhat.com/show_bug.cgi?id=770929
 - 14-06, LMAX, one thread and the ring buffer "Disruptor", 2011 (read): martinfowler.com/articles/lmax.html
 - 14-05, the stack as a "cellar", Bauer and Samelson, 1955 to 1988, and Turing 1946 (read): en.wikipedia.org/wiki/Stack_(abstract_data_type). Shunting-yard, Dijkstra 1961, and Łukasiewicz: general knowledge.
@@ -516,6 +517,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | stack and queue | a pile of plates, and the queue at a till | with real plates, one can look at the lowest one | 14-05 |
 | ring as a queue | the round table of 05-99, now with a cook and a guest | an empty plate can be seen, an empty place in an array cannot | 14-06 |
 | hash table | a cloakroom with calculated hooks | in a cloakroom, one can look for a red coat | 14-07 |
+| search tree | signposts in the woods | one cannot walk across from hut to hut | 14-08 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -686,6 +688,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 14-05 | stack, push, pop, LIFO, queue, enqueue, dequeue, FIFO, reverse Polish notation, what to do when it is full, deque, priority queue (named), shunting-yard, [Deeper] queue of two stacks |
 | 14-06 | full or empty (three solutions), counters that run on, power of two, giving up the oldest one, producer, consumer, SPSC with atomics, testing with small counters, [Deeper] blocks in two pieces, [Expert] false sharing of the counters |
 | 14-07 | key, value, hash, hash function, FNV-1a, collision, chaining, load factor, growing with new places, seed, perfect hash, `gperf`, [Deeper] open addressing, linear probing, tombstone |
+| 14-08 | binary tree, root, child, parent, leaf, inner node, height, subtree, binary search tree, traversal (pre-order, in-order, post-order), sibling, `child` and `sibling`, B-tree (named), [Deeper] walk with an own stack |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -853,6 +856,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 14-05 | a promise about the order; test empty, full, and used again | a larger queue helps if the consumer is too slow | question: which brackets are in order? |
 | 14-06 | each counter has one writer; first the data, then the counter | equal indexes mean empty | program that loses everything when it is full |
 | 14-07 | the hash says where to look, the comparison says whether it is there; no order | equal hash means equal key | scenario: a cloakroom without numbers |
+| 14-08 | the rule holds for whole subtrees; sorted input makes a list | the left child smaller and the right one larger is enough | game: guess a number with ten questions |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1090,7 +1094,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 14-05-stacks-and-queues | Stacks and queues | reviewed
 - 14-06-ring-buffer | Ring buffer | reviewed
 - 14-07-hash-table | Hash table | reviewed
-- 14-08-trees | Trees | todo
+- 14-08-trees | Trees | reviewed
 - 14-09-balanced-trees-and-heaps | Balanced trees and heaps | todo
 - 14-10-searching | Searching | todo
 - 14-11-sorting | Sorting | todo

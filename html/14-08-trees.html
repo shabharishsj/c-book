@@ -1,0 +1,1217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trees - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="14-08" data-slug="14-08-trees">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 14: Data structures <i>/</i> <b>Trees</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 14-08</p>
+<h1>Trees</h1>
+<p>A game: think of a number from 1 to 1000. I ask questions, and you only answer &quot;smaller&quot;, &quot;larger&quot; or &quot;right&quot;. How many questions do I need at most?</p>
+<p>Ten. I begin with 500. If you say &quot;smaller&quot;, all numbers from 500 upwards are out of the game, and I ask for 250 next. If you then say &quot;larger&quot;, the number is between 250 and 500, and I ask for 375, and so on. Each question throws away half of what is left. After ten questions, 1000 has been halved ten times, and only one number is left.</p>
+<p>You know this as binary search, and it works in a sorted array. But inserting into a sorted array is slow, because everything behind the place has to move. Could one store the <em>questions</em> themselves? &quot;500? If smaller, go to the box with 250. If larger, go to the box with 750.&quot; Then a new number would be only one more box at the end of a path, and nothing would have to move.</p>
+<p>A structure like this is called a <strong>tree</strong>.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Read and draw a tree, and use its words</li>
+<li>Search, insert and remove in a binary search tree</li>
+<li>Walk through a tree in three orders, and know what each is good for</li>
+<li>Know when a tree becomes slow</li>
+</ul>
+</section>
+
+<h2 id="boxes-with-two-arrows">Boxes with two arrows</h2>
+<p>In a linked list, each node has one successor. In a <strong>binary tree</strong>, each node has up to <em>two</em>: a left and a right one.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="2">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="3">    <span class="t-key">struct</span> node *left;
+</span><span class="ln" data-n="4">    <span class="t-key">struct</span> node *right;
+</span><span class="ln" data-n="5">};
+</span></code></pre></figure>
+
+<figure class="diagram flow" role="img" aria-label="A tree with the root 50. Left child 30, with the children 20 and 40. Right child 70, with the child 60 on its left."><div aria-hidden="true"><div class="tree"><span class="node still"><span>50</span></span><ul><li><span class="node "><span>left: 30</span></span><ul><li><span class="node still"><span>left: 20</span></span></li><li><span class="node still"><span>right: 40</span></span></li></ul></li><li><span class="node "><span>right: 70</span></span><ul><li><span class="node still"><span>left: 60</span></span></li></ul></li></ul></div></div></figure>
+<p>A tree is drawn upside down: the <strong>root</strong> is at the top. (In this picture, every node is indented a little further than the one to which it belongs. The words &quot;left&quot; and &quot;right&quot; say which of the two arrows leads to it.) 50 points to 30 and 70. So these two are its <strong>children</strong>, and 50 is their <strong>parent</strong>. A node without children is a <strong>leaf</strong>: here 20, 40 and 60. All others are <em>inner</em> nodes. The <strong>height</strong> is the number of nodes on the longest way from the root to a leaf, here 3.</p>
+<p>Each child is itself the root of a smaller tree, a <strong>subtree</strong>. So a tree is either empty, or a node with two trees. This sentence contains itself, and that is why nearly all functions for trees are recursive.</p>
+<p>Look at the numbers in the picture. They follow one rule: <strong>everything in the left subtree is smaller than the node, and everything in the right subtree is larger.</strong> This holds for <em>every</em> node. A tree with this rule is called a <strong>binary search tree</strong>, BST for short.</p>
+
+<h2 id="searching-and-inserting">Searching and inserting</h2>
+<p>To search, begin at the root. If the value is there, you are done. If the wanted one is smaller, go left, otherwise right. If there is nothing there, the value is not in the tree. And this very place is where it would belong. So inserting is searching, plus one new node at the end:</p>
+
+<figure class="code"><figcaption><span class="file">tree.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> TREE_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> TREE_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* A binary search tree. An empty one is a null pointer. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="9">    <span class="t-key">struct</span> node *left;
+</span><span class="ln" data-n="10">    <span class="t-key">struct</span> node *right;
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* false if there is no memory. A value that is already there is not inserted again. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">bool</span> <span class="t-fn">tree_insert</span>(<span class="t-key">struct</span> node **root, <span class="t-key">int</span> value);
+</span><span class="ln" data-n="15"><span class="t-key">bool</span> <span class="t-fn">tree_contains</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *root, <span class="t-key">int</span> value);
+</span><span class="ln" data-n="16"><span class="t-com">/* false if the value was not there */</span>
+</span><span class="ln" data-n="17"><span class="t-key">bool</span> <span class="t-fn">tree_remove</span>(<span class="t-key">struct</span> node **root, <span class="t-key">int</span> value);
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">tree_height</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *root);
+</span><span class="ln" data-n="19"><span class="t-key">void</span> <span class="t-fn">tree_free</span>(<span class="t-key">struct</span> node *root);
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">tree.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;tree.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* The arrow that leads to the value, or the empty arrow where it would belong. */</span>
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">struct</span> node **<span class="t-fn">find</span>(<span class="t-key">struct</span> node **root, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">struct</span> node **arrow = root;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">while</span> (*arrow != NULL &amp;&amp; (*arrow)-&gt;value != value) {
+</span><span class="ln" data-n="11">        arrow = value &lt; (*arrow)-&gt;value ? &amp;(*arrow)-&gt;left : &amp;(*arrow)-&gt;right;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> arrow;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">bool</span> <span class="t-fn">tree_insert</span>(<span class="t-key">struct</span> node **root, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">struct</span> node **arrow = <span class="t-fn">find</span>(root, value);
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (*arrow != NULL) {
+</span><span class="ln" data-n="21">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    *arrow = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> **arrow);
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (*arrow == NULL) {
+</span><span class="ln" data-n="25">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    (*arrow)-&gt;value = value;
+</span><span class="ln" data-n="28">    (*arrow)-&gt;left = NULL;
+</span><span class="ln" data-n="29">    (*arrow)-&gt;right = NULL;
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">bool</span> <span class="t-fn">tree_contains</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *root, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">while</span> (root != NULL &amp;&amp; root-&gt;value != value) {
+</span><span class="ln" data-n="36">        root = value &lt; root-&gt;value ? root-&gt;left : root-&gt;right;
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> root != NULL;
+</span><span class="ln" data-n="39">}
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41"><span class="t-key">bool</span> <span class="t-fn">tree_remove</span>(<span class="t-key">struct</span> node **root, <span class="t-key">int</span> value)
+</span><span class="ln" data-n="42">{
+</span><span class="ln" data-n="43">    <span class="t-key">struct</span> node **arrow = <span class="t-fn">find</span>(root, value);
+</span><span class="ln" data-n="44">    <span class="t-key">struct</span> node *gone = *arrow;
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">    <span class="t-key">if</span> (gone == NULL) {
+</span><span class="ln" data-n="47">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-key">if</span> (gone-&gt;left != NULL &amp;&amp; gone-&gt;right != NULL) {
+</span><span class="ln" data-n="50">        <span class="t-com">/* two children: the smallest one on the right takes its place */</span>
+</span><span class="ln" data-n="51">        <span class="t-key">struct</span> node **next = &amp;gone-&gt;right;
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53">        <span class="t-key">while</span> ((*next)-&gt;left != NULL) {
+</span><span class="ln" data-n="54">            next = &amp;(*next)-&gt;left;
+</span><span class="ln" data-n="55">        }
+</span><span class="ln" data-n="56">        gone-&gt;value = (*next)-&gt;value;
+</span><span class="ln" data-n="57">        arrow = next;
+</span><span class="ln" data-n="58">        gone = *arrow;
+</span><span class="ln" data-n="59">    }
+</span><span class="ln" data-n="60">    <span class="t-com">/* now there is at most one child, which moves up */</span>
+</span><span class="ln" data-n="61">    *arrow = gone-&gt;left != NULL ? gone-&gt;left : gone-&gt;right;
+</span><span class="ln" data-n="62">    <span class="t-fn">free</span>(gone);
+</span><span class="ln" data-n="63">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="64">}
+</span><span class="ln" data-n="65"> 
+</span><span class="ln" data-n="66"><span class="t-key">int</span> <span class="t-fn">tree_height</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *root)
+</span><span class="ln" data-n="67">{
+</span><span class="ln" data-n="68">    <span class="t-key">if</span> (root == NULL) {
+</span><span class="ln" data-n="69">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="70">    }
+</span><span class="ln" data-n="71"> 
+</span><span class="ln" data-n="72">    <span class="t-key">int</span> left = <span class="t-fn">tree_height</span>(root-&gt;left);
+</span><span class="ln" data-n="73">    <span class="t-key">int</span> right = <span class="t-fn">tree_height</span>(root-&gt;right);
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75">    <span class="t-key">return</span> <span class="t-num">1</span> + (left &gt; right ? left : right);
+</span><span class="ln" data-n="76">}
+</span><span class="ln" data-n="77"> 
+</span><span class="ln" data-n="78"><span class="t-key">void</span> <span class="t-fn">tree_free</span>(<span class="t-key">struct</span> node *root)
+</span><span class="ln" data-n="79">{
+</span><span class="ln" data-n="80">    <span class="t-key">if</span> (root == NULL) {
+</span><span class="ln" data-n="81">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="82">    }
+</span><span class="ln" data-n="83">    <span class="t-fn">tree_free</span>(root-&gt;left);
+</span><span class="ln" data-n="84">    <span class="t-fn">tree_free</span>(root-&gt;right);
+</span><span class="ln" data-n="85">    <span class="t-fn">free</span>(root);
+</span><span class="ln" data-n="86">}
+</span></code></pre></figure>
+<p><code class="whole">find</code> uses the trick with the address of the arrow from <a href="14-03-linked-list.html">Linked list</a>. So the empty tree is no special case. The only new thing is that at each node, one chooses between two arrows.</p>
+<p><code class="whole">tree_height</code> shows the usual form of a recursive function for trees: first the case of the empty tree, then ask both subtrees, then combine the two answers.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">use.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;tree.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* Left subtree, node, right subtree: this is the sorted order. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_sorted</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *n)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">if</span> (n != NULL) {
+</span><span class="ln" data-n="8">        <span class="t-fn">print_sorted</span>(n-&gt;left);
+</span><span class="ln" data-n="9">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, n-&gt;value);
+</span><span class="ln" data-n="10">        <span class="t-fn">print_sorted</span>(n-&gt;right);
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> <span class="t-key">int</span> values[] = {<span class="t-num">50</span>, <span class="t-num">30</span>, <span class="t-num">70</span>, <span class="t-num">20</span>, <span class="t-num">40</span>, <span class="t-num">60</span>};
+</span><span class="ln" data-n="17">    <span class="t-key">struct</span> node *root = NULL;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">6</span>; i++) {
+</span><span class="ln" data-n="20">        <span class="t-key">if</span> (!<span class="t-fn">tree_insert</span>(&amp;root, values[i])) {
+</span><span class="ln" data-n="21">            <span class="t-fn">tree_free</span>(root);
+</span><span class="ln" data-n="22">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-fn">print_sorted</span>(root);
+</span><span class="ln" data-n="26">    <span class="t-fn">printf</span>(<span class="t-str">&quot;(height %d)\n&quot;</span>, <span class="t-fn">tree_height</span>(root));
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, <span class="t-fn">tree_contains</span>(root, <span class="t-num">40</span>), <span class="t-fn">tree_contains</span>(root, <span class="t-num">45</span>));
+</span><span class="ln" data-n="28">    <span class="t-fn">tree_remove</span>(&amp;root, <span class="t-num">50</span>);
+</span><span class="ln" data-n="29">    <span class="t-fn">print_sorted</span>(root);
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;(the root is now %d)\n&quot;</span>, root-&gt;value);
+</span><span class="ln" data-n="31">    <span class="t-fn">tree_free</span>(root);
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion use.c tree.c -o use</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion use.c tree.c -o use">Copy</button></div><div class="cmd"><code>./use</code><button type="button" class="copy" data-copy="./use">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>20 30 40 50 60 70 (height 3)
+1 0
+20 30 40 60 70 (the root is now 60)</samp></pre></figure></div></div></div>
+<p>The numbers were inserted in a mixed-up order, and come out sorted. Nobody has sorted them. The order is in the structure.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Signposts in the woods</span></p><p>At every fork of a path in the woods, there is a signpost with a number, and the arrows &quot;smaller&quot; and &quot;larger&quot;. You look for the hut 40. At the first post, there is a 50, so you go to the left. At the next one, there is a 30, so you go to the right. There is the hut.</p>
+<p>If you want to build a new hut, you follow the posts until the path ends, and build it there. No other hut has to move.</p>
+<p><strong>Where this breaks down:</strong> in the woods, one can walk across from one hut to the next. In this tree, there are only arrows <em>downwards</em>. From a node, there is no way back to its parent, unless you have remembered it.</p>
+</section>
+
+<h3 id="removing">Removing</h3>
+<p>Removing is the only difficult operation. There are three cases:</p>
+<table>
+<thead>
+<tr>
+  <th>The node has</th>
+  <th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>no child</td>
+  <td>the arrow that leads to it becomes <code class="whole">NULL</code></td>
+</tr>
+<tr>
+  <td>one child</td>
+  <td>the child moves up into its place</td>
+</tr>
+<tr>
+  <td>two children</td>
+  <td>another value takes its place</td>
+</tr>
+</tbody>
+</table>
+<p>The third case needs an idea. Who may stand in the place of 50? It must be larger than everything on the left, and smaller than everything on the right. The smallest value of the <em>right</em> subtree fits: here, it is 60. One finds it by going right once, and then left as long as possible. This node has no left child, for otherwise it would not be the smallest. So it can be removed with one of the first two cases, after its value has been copied into the place of 50.</p>
+
+<h2 id="walking-through-the-tree">Walking through the tree</h2>
+<p>A walk through all nodes is called a <strong>traversal</strong>. There are three natural orders. They differ only in <em>when</em> the node itself has its turn:</p>
+<table>
+<thead>
+<tr>
+  <th>Name</th>
+  <th>Order</th>
+  <th>Good for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><strong>pre-order</strong></td>
+  <td>node, left, right</td>
+  <td>copying a tree, printing with indentation</td>
+</tr>
+<tr>
+  <td><strong>in-order</strong></td>
+  <td>left, node, right</td>
+  <td>sorted output of a search tree</td>
+</tr>
+<tr>
+  <td><strong>post-order</strong></td>
+  <td>left, right, node</td>
+  <td>freeing, calculating from the bottom up</td>
+</tr>
+</tbody>
+</table>
+<p>A tree need not be a search tree. This one is the formula (3 + 4) * 2. The operators are inner nodes, and the numbers are leaves. <code class="whole">*</code> is the root:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">orders.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="4">    <span class="t-key">const</span> <span class="t-key">char</span> *text;
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">struct</span> node *left;
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">struct</span> node *right;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">pre_order</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *n)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (n != NULL) {
+</span><span class="ln" data-n="12">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s &quot;</span>, n-&gt;text);
+</span><span class="ln" data-n="13">        <span class="t-fn">pre_order</span>(n-&gt;left);
+</span><span class="ln" data-n="14">        <span class="t-fn">pre_order</span>(n-&gt;right);
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">in_order</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *n)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (n != NULL) {
+</span><span class="ln" data-n="21">        <span class="t-fn">in_order</span>(n-&gt;left);
+</span><span class="ln" data-n="22">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s &quot;</span>, n-&gt;text);
+</span><span class="ln" data-n="23">        <span class="t-fn">in_order</span>(n-&gt;right);
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">post_order</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *n)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">if</span> (n != NULL) {
+</span><span class="ln" data-n="30">        <span class="t-fn">post_order</span>(n-&gt;left);
+</span><span class="ln" data-n="31">        <span class="t-fn">post_order</span>(n-&gt;right);
+</span><span class="ln" data-n="32">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s &quot;</span>, n-&gt;text);
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-key">const</span> <span class="t-key">struct</span> node three = {<span class="t-str">&quot;3&quot;</span>, NULL, NULL};
+</span><span class="ln" data-n="39">    <span class="t-key">const</span> <span class="t-key">struct</span> node four = {<span class="t-str">&quot;4&quot;</span>, NULL, NULL};
+</span><span class="ln" data-n="40">    <span class="t-key">const</span> <span class="t-key">struct</span> node two = {<span class="t-str">&quot;2&quot;</span>, NULL, NULL};
+</span><span class="ln" data-n="41">    <span class="t-key">const</span> <span class="t-key">struct</span> node plus = {<span class="t-str">&quot;+&quot;</span>, &amp;three, &amp;four};
+</span><span class="ln" data-n="42">    <span class="t-key">const</span> <span class="t-key">struct</span> node times = {<span class="t-str">&quot;*&quot;</span>, &amp;plus, &amp;two};
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">    <span class="t-fn">pre_order</span>(&amp;times);
+</span><span class="ln" data-n="45">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="46">    <span class="t-fn">in_order</span>(&amp;times);
+</span><span class="ln" data-n="47">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="48">    <span class="t-fn">post_order</span>(&amp;times);
+</span><span class="ln" data-n="49">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="50">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="51">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion orders.c -o orders</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion orders.c -o orders">Copy</button></div><div class="cmd"><code>./orders</code><button type="button" class="copy" data-copy="./orders">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>* + 3 4 2
+3 + 4 * 2
+3 4 + 2 *</samp></pre></figure></div></div></div>
+<p>Look at the last line: <code class="whole">3 4 + 2 *</code>. This is the reverse Polish notation from <a href="14-05-stacks-and-queues.html">Stacks and queues</a>. And the second line looks like a normal formula, but the brackets are missing, and without them, it means something else: 3 + 8. So the in-order output does not tell everything. In the tree itself, nothing is missing, because its shape says what belongs together. A compiler turns every formula of your program into such a tree.</p>
+<p>For <strong>freeing</strong>, only post-order is right. First both subtrees, and then the node. If you free the node first, its arrows are gone.</p>
+<p>A fourth order goes level by level: first the root, then all its children, then their children. It is called <em>breadth-first</em>, and it needs a queue in place of the recursion. You will meet it in the chapter about graphs.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A folder can contain any number of subfolders. A function calculates how much space a folder needs, with everything in it. When does it calculate the sum for the folder itself?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>first, as in pre-order</span><span class="fb" hidden>At this moment, the sizes of the subfolders are not yet known.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>in the middle, as in in-order</span><span class="fb" hidden>This only makes sense with exactly two children.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>last, as in post-order</span><span class="fb" hidden>Yes. Their sums are needed for the sum of the folder.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Whatever is calculated from the children needs the children first.</p></details></fieldset>
+
+<h2 id="how-fast-is-it">How fast is it?</h2>
+<p>For each search, one goes down one path. So the number of steps is at most the <em>height</em> of the tree. In the ideal case, every level is full: 1, 2, 4, 8 ... nodes. With each level, the number of nodes about doubles. So a tree with a height of 20 has room for a million nodes. Searching, inserting and removing are O(log n).</p>
+<p>But who says that the tree looks like this? Its shape depends on the order of the insertions:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">shape.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;tree.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { N = <span class="t-num">1023</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">struct</span> node *mixed = NULL;
+</span><span class="ln" data-n="9">    <span class="t-key">struct</span> node *sorted = NULL;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; N; i++) {
+</span><span class="ln" data-n="12">        <span class="t-com">/* a simple way to mix: this gives each number from 0 to 1022 once */</span>
+</span><span class="ln" data-n="13">        <span class="t-key">if</span> (!<span class="t-fn">tree_insert</span>(&amp;mixed, i * <span class="t-num">463</span> % N) || !<span class="t-fn">tree_insert</span>(&amp;sorted, i)) {
+</span><span class="ln" data-n="14">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="15">        }
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;mixed:  height %d\n&quot;</span>, <span class="t-fn">tree_height</span>(mixed));
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;sorted: height %d\n&quot;</span>, <span class="t-fn">tree_height</span>(sorted));
+</span><span class="ln" data-n="19">    <span class="t-fn">tree_free</span>(mixed);
+</span><span class="ln" data-n="20">    <span class="t-fn">tree_free</span>(sorted);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion shape.c tree.c -o shape</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion shape.c tree.c -o shape">Copy</button></div><div class="cmd"><code>./shape</code><button type="button" class="copy" data-copy="./shape">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>mixed:  height 18
+sorted: height 1023</samp></pre></figure></div></div></div>
+<p>If sorted numbers are inserted, each one is larger than all before it. So it goes to the right each time, and the tree becomes a linked list. The search is then O(n), and building it O(n²).</p>
+<p>And sorted data is not rare. It is the most frequent kind of all: names from a sorted file, times, serial numbers. In a truly random order, the height is about two to three times the ideal one, and this is good. But one must not rely on it.</p>
+<p>The solution is a tree that repairs its shape by itself. This is the topic of the next chapter.</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th>Sorted array</th>
+  <th>Hash table</th>
+  <th>Search tree (good shape)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>find</td>
+  <td>O(log n)</td>
+  <td>O(1) on average</td>
+  <td>O(log n)</td>
+</tr>
+<tr>
+  <td>insert, remove</td>
+  <td>O(n)</td>
+  <td>O(1) on average</td>
+  <td>O(log n)</td>
+</tr>
+<tr>
+  <td>in sorted order</td>
+  <td>O(n)</td>
+  <td>must be sorted first</td>
+  <td>O(n)</td>
+</tr>
+<tr>
+  <td>smallest, largest</td>
+  <td>O(1)</td>
+  <td>O(n)</td>
+  <td>O(log n)</td>
+</tr>
+<tr>
+  <td>all from a to b</td>
+  <td>O(log n), plus one step for each result</td>
+  <td>O(n)</td>
+  <td>O(log n), plus one step for each result</td>
+</tr>
+</tbody>
+</table>
+<p>So a search tree is right if the data changes <em>and</em> the order counts. If only one of the two is true, one of the others is better.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">Labels on magnetic tape</span></p><p>Around 1960, computers stored their data on magnetic tapes. In England, David Wheeler and Conway Berners-Lee worked on the question of how one could find data with a label quickly, although new labels were always added. They are named today as inventors of the binary search tree. Several others had the same idea in these years, independently of them.</p>
+<p>You have met David Wheeler already. Ten years before, on the computer EDSAC, he had invented the jump into a subroutine and back, so what we call a function. And the name Berners-Lee will sound familiar, too: Conway's son Tim later invented the World Wide Web. A web page is a tree as well, by the way. Every paragraph lies in a section, and every section in the page.</p>
+</section>
+
+<h2 id="trees-everywhere">Trees everywhere</h2>
+<p>Trees with more than two children are at least as frequent. Children of the same parent are called <strong>siblings</strong>, as brothers and sisters are. One often stores such a tree with only two pointers for each node: one to the <em>first child</em>, and one to the <em>next sibling</em>:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">menu.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> item {
+</span><span class="ln" data-n="4">    <span class="t-key">const</span> <span class="t-key">char</span> *title;
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">struct</span> item *child;       <span class="t-com">/* the first one */</span>
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">struct</span> item *sibling;     <span class="t-com">/* the next one on the same level */</span>
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_menu</span>(<span class="t-key">const</span> <span class="t-key">struct</span> item *i, <span class="t-key">int</span> level)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (; i != NULL; i = i-&gt;sibling) {
+</span><span class="ln" data-n="12">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%*s%s\n&quot;</span>, level * <span class="t-num">4</span>, <span class="t-str">&quot;&quot;</span>, i-&gt;title);
+</span><span class="ln" data-n="13">        <span class="t-fn">print_menu</span>(i-&gt;child, level + <span class="t-num">1</span>);
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> item high = {<span class="t-str">&quot;high&quot;</span>, NULL, NULL};
+</span><span class="ln" data-n="20">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> item low = {<span class="t-str">&quot;low&quot;</span>, NULL, &amp;high};
+</span><span class="ln" data-n="21">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> item version = {<span class="t-str">&quot;version&quot;</span>, NULL, NULL};
+</span><span class="ln" data-n="22">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> item target = {<span class="t-str">&quot;target&quot;</span>, &amp;low, NULL};
+</span><span class="ln" data-n="23">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> item info = {<span class="t-str">&quot;info&quot;</span>, &amp;version, NULL};
+</span><span class="ln" data-n="24">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> item settings = {<span class="t-str">&quot;settings&quot;</span>, &amp;target, &amp;info};
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-fn">print_menu</span>(&amp;settings, <span class="t-num">0</span>);
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion menu.c -o menu</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion menu.c -o menu">Copy</button></div><div class="cmd"><code>./menu</code><button type="button" class="copy" data-copy="./menu">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>settings
+    target
+        low
+        high
+info
+    version</samp></pre></figure></div></div></div>
+<p>(<code class="whole">%*s</code> with an empty text prints as many spaces as the number says.) So each level is a linked list, and each node can have a list below it. Folders on a disk, the menus of a device, the parts of a machine and the sentences of a program are such trees.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">A menu in flash</span></p><p>The menu of a small device with a display and four buttons is often built exactly like this. All nodes are <code class="whole">static const</code>, so they lie in flash and cost no RAM. &quot;Down&quot; goes to the sibling, &quot;OK&quot; to the first child. For &quot;back&quot;, one needs the parent: either as a third pointer, or on a small stack that remembers the way.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Freeing in the wrong order</span></p><div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">wrong-free.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;tree.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">free_wrong</span>(<span class="t-key">struct</span> node *n)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">if</span> (n != NULL) {
+</span><span class="ln" data-n="7">        <span class="t-fn">free</span>(n);                        <span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="8">        <span class="t-fn">free_wrong</span>(n-&gt;left);
+</span><span class="ln" data-n="9">        <span class="t-fn">free_wrong</span>(n-&gt;right);
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">struct</span> node *root = NULL;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (!<span class="t-fn">tree_insert</span>(&amp;root, <span class="t-num">2</span>) || !<span class="t-fn">tree_insert</span>(&amp;root, <span class="t-num">1</span>)) {
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">free_wrong</span>(root);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic wrong-free.c tree.c -o wrong-free</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic wrong-free.c tree.c -o wrong-free">Copy</button></div><div class="cmd"><code>./wrong-free</code><button type="button" class="copy" data-copy="./wrong-free">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Compiler message</figcaption><pre tabindex="0"><samp>wrong-free.c: In function ‘free_wrong’:
+wrong-free.c:9:9: warning: pointer ‘n’ used after ‘free’ [-Wuse-after-free]
+    9 |         free_wrong(n-&gt;right);
+      |         ^~~~~~~~~~~~~~~~~~~~
+wrong-free.c:7:9: note: call to ‘free’ here
+    7 |         free(n);                        /* BROKEN - do not copy */
+      |         ^~~~~~~
+wrong-free.c:8:9: warning: pointer ‘n’ used after ‘free’ [-Wuse-after-free]
+    8 |         free_wrong(n-&gt;left);
+      |         ^~~~~~~~~~~~~~~~~~~
+wrong-free.c:7:9: note: call to ‘free’ here
+    7 |         free(n);                        /* BROKEN - do not copy */
+      |         ^~~~~~~</samp></pre></figure><figure class="term"><figcaption>Sanitizer report</figcaption><pre tabindex="0"><samp>[...]
+==569==ERROR: AddressSanitizer: heap-use-after-free on address 0x6ea234be0048 at pc 0x556b90ecf3a1 bp 0x7ffe783c3520 sp 0x7ffe783c3510
+READ of size 8 at 0x6ea234be0048 thread T0
+[...]</samp></pre></figure></div></div></div>
+<p><strong>What you see:</strong> in this case, GCC warns. If you ignore that, the program often seems to work.</p>
+<p><strong>Why:</strong> <code class="whole">n-&gt;left</code> is read after <code class="whole">n</code> was freed.</p>
+<p><strong>How to avoid it:</strong> post-order: left, right, node.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Checking only the direct children</span></p><p>Is a given tree a search tree? The obvious check compares each node with its two children.</p>
+
+<figure class="diagram flow" role="img" aria-label="The root 50 with the left child 30, whose right child is 60."><div aria-hidden="true"><div class="tree"><span class="node still"><span>50</span></span><ul><li><span class="node "><span>left: 30</span></span><ul><li><span class="node still"><span>right: 60</span></span></li></ul></li></ul></div></div></figure>
+<p><strong>What you see:</strong> 30 is smaller than 50, and 60 is larger than 30. So the check says &quot;correct&quot;. But 60 stands in the <em>left</em> subtree of 50, and a search for 60 goes to the right and never finds it.</p>
+<p><strong>Why:</strong> the rule concerns the whole subtree, and not only the child.</p>
+<p><strong>How to avoid it:</strong> hand down the permitted range. The left subtree of 50 may contain only values below 50. 30 stands in it. So the right subtree of 30 may contain only values between 30 and 50, and 60 is found out. Or walk in-order, and check that every value is larger than the last one.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>Not checking for the empty tree</strong> at the beginning of the recursion. Every leaf has two empty subtrees.</li>
+<li><strong>Equal values.</strong> Decide what happens with them: ignore, count, or always to the right. And do it in the same way in all functions.</li>
+<li><strong>Changing a value in the tree.</strong> Then it stands in the wrong place. Remove it, and insert it anew.</li>
+<li><strong>Trusting the recursion.</strong> With a tree that has become a list of a million nodes, the recursion needs a million frames on the stack. The way out is a balanced tree, or a walk without recursion (see below).</li>
+</ul>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Print the tree lying on its side</span></p><p>For finding mistakes, print the <em>right</em> subtree first, then the node with some spaces for each level, and then the left one. Turn your head to the left, and you see the tree. Exercise 2 uses that.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why does each function begin with <code class="whole">if (n == NULL)</code>, and not with a check before the call?</strong> Because then, the check stands in <em>one</em> place. Otherwise, one would have to check before each of the two calls, and for the root as well.</p>
+<p><strong>Can a node also know its parent?</strong> Yes, with a third pointer. Then one can go from any node to the next larger one without recursion. The price is 8 bytes more, and one more arrow that has to be right after each change.</p>
+<p><strong>Do databases use binary trees?</strong> Not on disks. There, each step costs a slow access. So they use trees whose nodes have hundreds of children, <em>B-trees</em>. Three or four steps are then enough for a billion entries.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="without-recursion">Without recursion</h2><span class="tag">Deeper</span></summary><p>A walk in-order can also be done with a stack of your own. One goes to the left as long as possible, and remembers every node on the way. Then one takes the last one off, prints it, and goes one step to the right:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">own-stack.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;tree.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { DEPTH = <span class="t-num">64</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">print_sorted</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *n)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">const</span> <span class="t-key">struct</span> node *stack[DEPTH];
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">while</span> (n != NULL || count &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="12">        <span class="t-key">if</span> (n != NULL) {
+</span><span class="ln" data-n="13">            <span class="t-key">if</span> (count == DEPTH) {
+</span><span class="ln" data-n="14">                <span class="t-key">return</span> <span class="t-key">false</span>;           <span class="t-com">/* the tree is too high */</span>
+</span><span class="ln" data-n="15">            }
+</span><span class="ln" data-n="16">            stack[count++] = n;
+</span><span class="ln" data-n="17">            n = n-&gt;left;
+</span><span class="ln" data-n="18">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="19">            n = stack[--count];
+</span><span class="ln" data-n="20">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, n-&gt;value);
+</span><span class="ln" data-n="21">            n = n-&gt;right;
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">const</span> <span class="t-key">int</span> values[] = {<span class="t-num">5</span>, <span class="t-num">2</span>, <span class="t-num">8</span>, <span class="t-num">1</span>, <span class="t-num">3</span>, <span class="t-num">9</span>};
+</span><span class="ln" data-n="30">    <span class="t-key">struct</span> node *root = NULL;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">6</span>; i++) {
+</span><span class="ln" data-n="33">        <span class="t-key">if</span> (!<span class="t-fn">tree_insert</span>(&amp;root, values[i])) {
+</span><span class="ln" data-n="34">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="35">        }
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-fn">print_sorted</span>(root);
+</span><span class="ln" data-n="38">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="39">    <span class="t-fn">tree_free</span>(root);
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="41">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion own-stack.c tree.c -o own-stack</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion own-stack.c tree.c -o own-stack">Copy</button></div><div class="cmd"><code>./own-stack</code><button type="button" class="copy" data-copy="./own-stack">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 2 3 5 8 9</samp></pre></figure></div></div></div>
+<p>The advantage: you know how much memory it needs, and a tree that is too high gives an error and not a crash. In firmware, this can be decisive. (<code class="whole">print_sorted</code> returns <code class="whole">false</code> then. A real program would look at that.) If the stack lies in a structure of the caller, one can even stop in the middle, and go on later.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="numbers-about-trees">Numbers about trees</h2><span class="tag">Expert</span></summary><ul>
+<li>A binary tree with the height h has at most 2ʰ - 1 nodes: 1, 3, 7, 15 and so on.</li>
+<li>If a million different values are inserted in random order, the tree is about 50 levels high in place of 20. But an average node is only about 24 levels deep.</li>
+<li>If one always replaces a removed node by the smallest one of its right subtree, as here, and inserts and removes for a long time, the tree slowly becomes lopsided. It helps to take the largest one of the left subtree every second time.</li>
+<li>There is a way to walk through a tree without a stack <em>and</em> without recursion, by bending arrows for a while and repairing them afterwards (Morris, 1979). It needs O(1) memory. But during the walk, nobody else may look at the tree.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/14-08/</code>, and check them from there with
+<code>python3 ../../tools/try.py 14-08 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then turn it round</span></h3><p>What does this program print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="4">    <span class="t-key">char</span> name;
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">struct</span> node *left;
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">struct</span> node *right;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">walk</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *n)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (n != NULL) {
+</span><span class="ln" data-n="12">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%c&quot;</span>, n-&gt;name);
+</span><span class="ln" data-n="13">        <span class="t-fn">walk</span>(n-&gt;left);
+</span><span class="ln" data-n="14">        <span class="t-fn">walk</span>(n-&gt;right);
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">const</span> <span class="t-key">struct</span> node a = {<span class="t-str">&#x27;a&#x27;</span>, NULL, NULL};
+</span><span class="ln" data-n="21">    <span class="t-key">const</span> <span class="t-key">struct</span> node c = {<span class="t-str">&#x27;c&#x27;</span>, NULL, NULL};
+</span><span class="ln" data-n="22">    <span class="t-key">const</span> <span class="t-key">struct</span> node b = {<span class="t-str">&#x27;b&#x27;</span>, &amp;a, &amp;c};
+</span><span class="ln" data-n="23">    <span class="t-key">const</span> <span class="t-key">struct</span> node e = {<span class="t-str">&#x27;e&#x27;</span>, NULL, NULL};
+</span><span class="ln" data-n="24">    <span class="t-key">const</span> <span class="t-key">struct</span> node d = {<span class="t-str">&#x27;d&#x27;</span>, &amp;b, &amp;e};
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-fn">walk</span>(&amp;d);
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>dbace</samp></pre></figure></details></section></div></div></div>
+<p>Change <code class="whole">walk</code> so that it prints <code class="whole">edcba</code>. Save it as <code class="whole">ex1.c</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Draw the tree. <code class="whole">d</code> is the root.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>In-order would give <code class="whole">abcde</code>. What has to be exchanged?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="4">    <span class="t-key">char</span> name;
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">struct</span> node *left;
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">struct</span> node *right;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">walk</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *n)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (n != NULL) {
+</span><span class="ln" data-n="12">        <span class="t-fn">walk</span>(n-&gt;right);
+</span><span class="ln" data-n="13">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%c&quot;</span>, n-&gt;name);
+</span><span class="ln" data-n="14">        <span class="t-fn">walk</span>(n-&gt;left);
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">const</span> <span class="t-key">struct</span> node a = {<span class="t-str">&#x27;a&#x27;</span>, NULL, NULL};
+</span><span class="ln" data-n="21">    <span class="t-key">const</span> <span class="t-key">struct</span> node c = {<span class="t-str">&#x27;c&#x27;</span>, NULL, NULL};
+</span><span class="ln" data-n="22">    <span class="t-key">const</span> <span class="t-key">struct</span> node b = {<span class="t-str">&#x27;b&#x27;</span>, &amp;a, &amp;c};
+</span><span class="ln" data-n="23">    <span class="t-key">const</span> <span class="t-key">struct</span> node e = {<span class="t-str">&#x27;e&#x27;</span>, NULL, NULL};
+</span><span class="ln" data-n="24">    <span class="t-key">const</span> <span class="t-key">struct</span> node d = {<span class="t-str">&#x27;d&#x27;</span>, &amp;b, &amp;e};
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-fn">walk</span>(&amp;d);
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>edcba</samp></pre></figure></div></div></div>
+<p>First right, then the node, then left: a search tree is then printed from the largest to the smallest.</p>
+</details><p>Save your program as <code>my-work/14-08/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-08 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-08 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-08#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Count, and find the smallest</span></h3><p>Complete the three functions. <code class="whole">count</code> returns the number of nodes, <code class="whole">smallest</code> the smallest value (the tree is not empty), and <code class="whole">show</code> prints the tree lying on its side, with 3 spaces for each level. Save it as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">struct</span> node *left;
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">struct</span> node *right;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">count</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *n)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="12">    (<span class="t-key">void</span>)n;
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">smallest</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *n)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> n-&gt;value;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *n, <span class="t-key">int</span> level)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="25">    (<span class="t-key">void</span>)n;
+</span><span class="ln" data-n="26">    (<span class="t-key">void</span>)level;
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">const</span> <span class="t-key">struct</span> node n20 = {<span class="t-num">20</span>, NULL, NULL};
+</span><span class="ln" data-n="32">    <span class="t-key">const</span> <span class="t-key">struct</span> node n40 = {<span class="t-num">40</span>, NULL, NULL};
+</span><span class="ln" data-n="33">    <span class="t-key">const</span> <span class="t-key">struct</span> node n60 = {<span class="t-num">60</span>, NULL, NULL};
+</span><span class="ln" data-n="34">    <span class="t-key">const</span> <span class="t-key">struct</span> node n30 = {<span class="t-num">30</span>, &amp;n20, &amp;n40};
+</span><span class="ln" data-n="35">    <span class="t-key">const</span> <span class="t-key">struct</span> node n70 = {<span class="t-num">70</span>, &amp;n60, NULL};
+</span><span class="ln" data-n="36">    <span class="t-key">const</span> <span class="t-key">struct</span> node n50 = {<span class="t-num">50</span>, &amp;n30, &amp;n70};
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d nodes, smallest %d\n&quot;</span>, <span class="t-fn">count</span>(&amp;n50), <span class="t-fn">smallest</span>(&amp;n50));
+</span><span class="ln" data-n="39">    <span class="t-fn">show</span>(&amp;n50, <span class="t-num">0</span>);
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="41">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>It should print</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">6 nodes, smallest 20
+</span><span class="ln" data-n="2">   70
+</span><span class="ln" data-n="3">      60
+</span><span class="ln" data-n="4">50
+</span><span class="ln" data-n="5">      40
+</span><span class="ln" data-n="6">   30
+</span><span class="ln" data-n="7">      20
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>For <code class="whole">smallest</code>, no recursion is needed: always go to the left.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code>printf(&quot;%*s%d\n&quot;, 3 * level, &quot;&quot;, n-&gt;value);</code></p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">struct</span> node *left;
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">struct</span> node *right;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">count</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *n)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> n == NULL ? <span class="t-num">0</span> : <span class="t-num">1</span> + <span class="t-fn">count</span>(n-&gt;left) + <span class="t-fn">count</span>(n-&gt;right);
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">smallest</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *n)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">while</span> (n-&gt;left != NULL) {
+</span><span class="ln" data-n="17">        n = n-&gt;left;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> n-&gt;value;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *n, <span class="t-key">int</span> level)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (n != NULL) {
+</span><span class="ln" data-n="25">        <span class="t-fn">show</span>(n-&gt;right, level + <span class="t-num">1</span>);
+</span><span class="ln" data-n="26">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%*s%d\n&quot;</span>, <span class="t-num">3</span> * level, <span class="t-str">&quot;&quot;</span>, n-&gt;value);
+</span><span class="ln" data-n="27">        <span class="t-fn">show</span>(n-&gt;left, level + <span class="t-num">1</span>);
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">const</span> <span class="t-key">struct</span> node n20 = {<span class="t-num">20</span>, NULL, NULL};
+</span><span class="ln" data-n="34">    <span class="t-key">const</span> <span class="t-key">struct</span> node n40 = {<span class="t-num">40</span>, NULL, NULL};
+</span><span class="ln" data-n="35">    <span class="t-key">const</span> <span class="t-key">struct</span> node n60 = {<span class="t-num">60</span>, NULL, NULL};
+</span><span class="ln" data-n="36">    <span class="t-key">const</span> <span class="t-key">struct</span> node n30 = {<span class="t-num">30</span>, &amp;n20, &amp;n40};
+</span><span class="ln" data-n="37">    <span class="t-key">const</span> <span class="t-key">struct</span> node n70 = {<span class="t-num">70</span>, &amp;n60, NULL};
+</span><span class="ln" data-n="38">    <span class="t-key">const</span> <span class="t-key">struct</span> node n50 = {<span class="t-num">50</span>, &amp;n30, &amp;n70};
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d nodes, smallest %d\n&quot;</span>, <span class="t-fn">count</span>(&amp;n50), <span class="t-fn">smallest</span>(&amp;n50));
+</span><span class="ln" data-n="41">    <span class="t-fn">show</span>(&amp;n50, <span class="t-num">0</span>);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>6 nodes, smallest 20
+   70
+      60
+50
+      40
+   30
+      20</samp></pre></figure></div></div></div>
+<p>Keep <code class="whole">show</code> for later. Whoever writes functions for trees needs it all the time.</p>
+</details><p>Save your program as <code>my-work/14-08/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-08 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-08 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-08#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The check that is too friendly</span></h3><p><code class="whole">is_search_tree</code> should return 1 only if the whole tree follows the rule. For the second tree, it says 1, but this is wrong. Repair it. You may change its parameters and the calls in <code class="whole">main</code>. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="4">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">struct</span> node *left;
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">struct</span> node *right;
+</span><span class="ln" data-n="7">};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">is_search_tree</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *n)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (n == NULL) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (n-&gt;left != NULL &amp;&amp; n-&gt;left-&gt;value &gt;= n-&gt;value) {
+</span><span class="ln" data-n="15">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (n-&gt;right != NULL &amp;&amp; n-&gt;right-&gt;value &lt;= n-&gt;value) {
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-fn">is_search_tree</span>(n-&gt;left) &amp;&amp; <span class="t-fn">is_search_tree</span>(n-&gt;right);
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">const</span> <span class="t-key">struct</span> node n40 = {<span class="t-num">40</span>, NULL, NULL};
+</span><span class="ln" data-n="26">    <span class="t-key">const</span> <span class="t-key">struct</span> node n60 = {<span class="t-num">60</span>, NULL, NULL};
+</span><span class="ln" data-n="27">    <span class="t-key">const</span> <span class="t-key">struct</span> node good30 = {<span class="t-num">30</span>, NULL, &amp;n40};
+</span><span class="ln" data-n="28">    <span class="t-key">const</span> <span class="t-key">struct</span> node bad30 = {<span class="t-num">30</span>, NULL, &amp;n60};
+</span><span class="ln" data-n="29">    <span class="t-key">const</span> <span class="t-key">struct</span> node good = {<span class="t-num">50</span>, &amp;good30, &amp;n60};
+</span><span class="ln" data-n="30">    <span class="t-key">const</span> <span class="t-key">struct</span> node bad = {<span class="t-num">50</span>, &amp;bad30, NULL};
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, <span class="t-fn">is_search_tree</span>(&amp;good), <span class="t-fn">is_search_tree</span>(&amp;bad));
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="34">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<p>It should print <code class="whole">1 0</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Hand down two limits, <code class="whole">low</code> and <code class="whole">high</code>: all values in this subtree must lie between them. Which limits hold for the left subtree, and which for the right one?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>At the root, there are no limits yet. With <code class="whole">long long</code> limits, you can begin below and above every <code class="whole">int</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;limits.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">struct</span> node {
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> value;
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">struct</span> node *left;
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> <span class="t-key">struct</span> node *right;
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* All values must be larger than low and smaller than high. */</span>
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">is_search_tree</span>(<span class="t-key">const</span> <span class="t-key">struct</span> node *n, <span class="t-key">long</span> <span class="t-key">long</span> low, <span class="t-key">long</span> <span class="t-key">long</span> high)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (n == NULL) {
+</span><span class="ln" data-n="14">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (n-&gt;value &lt;= low || n-&gt;value &gt;= high) {
+</span><span class="ln" data-n="17">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-fn">is_search_tree</span>(n-&gt;left, low, n-&gt;value)
+</span><span class="ln" data-n="20">           &amp;&amp; <span class="t-fn">is_search_tree</span>(n-&gt;right, n-&gt;value, high);
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">const</span> <span class="t-key">struct</span> node n40 = {<span class="t-num">40</span>, NULL, NULL};
+</span><span class="ln" data-n="26">    <span class="t-key">const</span> <span class="t-key">struct</span> node n60 = {<span class="t-num">60</span>, NULL, NULL};
+</span><span class="ln" data-n="27">    <span class="t-key">const</span> <span class="t-key">struct</span> node good30 = {<span class="t-num">30</span>, NULL, &amp;n40};
+</span><span class="ln" data-n="28">    <span class="t-key">const</span> <span class="t-key">struct</span> node bad30 = {<span class="t-num">30</span>, NULL, &amp;n60};
+</span><span class="ln" data-n="29">    <span class="t-key">const</span> <span class="t-key">struct</span> node good = {<span class="t-num">50</span>, &amp;good30, &amp;n60};
+</span><span class="ln" data-n="30">    <span class="t-key">const</span> <span class="t-key">struct</span> node bad = {<span class="t-num">50</span>, &amp;bad30, NULL};
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, <span class="t-fn">is_search_tree</span>(&amp;good, LLONG_MIN, LLONG_MAX),
+</span><span class="ln" data-n="33">           <span class="t-fn">is_search_tree</span>(&amp;bad, LLONG_MIN, LLONG_MAX));
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 0</samp></pre></figure></div></div></div>
+<p>With <code class="whole">INT_MIN</code> and <code class="whole">INT_MAX</code> as the first limits, a tree that contains exactly these values would be refused. That is why the limits are larger than every possible value.</p>
+</details><p>Save your program as <code>my-work/14-08/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-08 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-08 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-08#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write <code class="whole">ex4.c</code>, a list of appointments. Each one has a time in minutes since midnight and a text. They are stored in a binary search tree, sorted by time. (<code class="whole">tree.c</code> stores only an <code class="whole">int</code>, so write nodes of your own.) The input consists of commands, one per line (at most 98 characters), until its end:</p>
+<table>
+<thead>
+<tr>
+  <th>Command</th>
+  <th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">add HH:MM TEXT</code></td>
+  <td>inserts it. If there is already something at this time, prints <code class="whole">HH:MM is taken</code></td>
+</tr>
+<tr>
+  <td><code class="whole">from HH:MM to HH:MM</code></td>
+  <td>prints all appointments in this range, limits included, in their order, each as <code class="whole">HH:MM TEXT</code>, or <code class="whole">nothing</code></td>
+</tr>
+</tbody>
+</table>
+<p>For the input</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">add 14:30 dentist
+</span><span class="ln" data-n="2">add 09:00 meeting
+</span><span class="ln" data-n="3">add 11:15 call Ana
+</span><span class="ln" data-n="4">add 09:00 breakfast
+</span><span class="ln" data-n="5">from 09:00 to 12:00
+</span><span class="ln" data-n="6">from 15:00 to 23:59
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">09:00 is taken
+</span><span class="ln" data-n="2">09:00 meeting
+</span><span class="ln" data-n="3">11:15 call Ana
+</span><span class="ln" data-n="4">nothing
+</span></code></pre></figure>
+<p>For the range, do not walk through the whole tree: where nothing can fit, do not go. All times in the input are correct.</p>
+
+<details class="hint"><summary>Hint</summary><p>In the walk in-order: go to the left only if the node is <em>larger</em> than the lower limit. When do you go to the right?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Let the function return how many appointments it has printed. So you know whether it was none.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { LINE = <span class="t-num">100</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> appointment {
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> minute;
+</span><span class="ln" data-n="10">    <span class="t-key">char</span> text[LINE];
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> appointment *left;
+</span><span class="ln" data-n="12">    <span class="t-key">struct</span> appointment *right;
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">add</span>(<span class="t-key">struct</span> appointment **root, <span class="t-key">int</span> minute, <span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">struct</span> appointment **arrow = root;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">while</span> (*arrow != NULL &amp;&amp; (*arrow)-&gt;minute != minute) {
+</span><span class="ln" data-n="20">        arrow = minute &lt; (*arrow)-&gt;minute ? &amp;(*arrow)-&gt;left : &amp;(*arrow)-&gt;right;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (*arrow != NULL) {
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%02d:%02d is taken\n&quot;</span>, minute / <span class="t-num">60</span>, minute % <span class="t-num">60</span>);
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-key">struct</span> appointment *a = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *a);
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">if</span> (a == NULL) {
+</span><span class="ln" data-n="30">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    a-&gt;minute = minute;
+</span><span class="ln" data-n="33">    <span class="t-fn">strcpy</span>(a-&gt;text, text);
+</span><span class="ln" data-n="34">    a-&gt;left = NULL;
+</span><span class="ln" data-n="35">    a-&gt;right = NULL;
+</span><span class="ln" data-n="36">    *arrow = a;
+</span><span class="ln" data-n="37">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-com">/* Prints all from low to high. Returns how many. */</span>
+</span><span class="ln" data-n="41"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">print_range</span>(<span class="t-key">const</span> <span class="t-key">struct</span> appointment *a, <span class="t-key">int</span> low, <span class="t-key">int</span> high)
+</span><span class="ln" data-n="42">{
+</span><span class="ln" data-n="43">    <span class="t-key">int</span> printed = <span class="t-num">0</span>;
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45">    <span class="t-key">if</span> (a == NULL) {
+</span><span class="ln" data-n="46">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48">    <span class="t-key">if</span> (a-&gt;minute &gt; low) {
+</span><span class="ln" data-n="49">        printed += <span class="t-fn">print_range</span>(a-&gt;left, low, high);
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-key">if</span> (a-&gt;minute &gt;= low &amp;&amp; a-&gt;minute &lt;= high) {
+</span><span class="ln" data-n="52">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%02d:%02d %s\n&quot;</span>, a-&gt;minute / <span class="t-num">60</span>, a-&gt;minute % <span class="t-num">60</span>, a-&gt;text);
+</span><span class="ln" data-n="53">        printed++;
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-key">if</span> (a-&gt;minute &lt; high) {
+</span><span class="ln" data-n="56">        printed += <span class="t-fn">print_range</span>(a-&gt;right, low, high);
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">    <span class="t-key">return</span> printed;
+</span><span class="ln" data-n="59">}
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">free_all</span>(<span class="t-key">struct</span> appointment *a)
+</span><span class="ln" data-n="62">{
+</span><span class="ln" data-n="63">    <span class="t-key">if</span> (a != NULL) {
+</span><span class="ln" data-n="64">        <span class="t-fn">free_all</span>(a-&gt;left);
+</span><span class="ln" data-n="65">        <span class="t-fn">free_all</span>(a-&gt;right);
+</span><span class="ln" data-n="66">        <span class="t-fn">free</span>(a);
+</span><span class="ln" data-n="67">    }
+</span><span class="ln" data-n="68">}
+</span><span class="ln" data-n="69"> 
+</span><span class="ln" data-n="70"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="71">{
+</span><span class="ln" data-n="72">    <span class="t-key">struct</span> appointment *root = NULL;
+</span><span class="ln" data-n="73">    <span class="t-key">char</span> line[LINE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="74">    <span class="t-key">bool</span> ok = <span class="t-key">true</span>;
+</span><span class="ln" data-n="75"> 
+</span><span class="ln" data-n="76">    <span class="t-key">while</span> (ok &amp;&amp; <span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="77">        <span class="t-key">int</span> h1 = <span class="t-num">0</span>;
+</span><span class="ln" data-n="78">        <span class="t-key">int</span> m1 = <span class="t-num">0</span>;
+</span><span class="ln" data-n="79">        <span class="t-key">int</span> h2 = <span class="t-num">0</span>;
+</span><span class="ln" data-n="80">        <span class="t-key">int</span> m2 = <span class="t-num">0</span>;
+</span><span class="ln" data-n="81">        <span class="t-key">int</span> text = <span class="t-num">0</span>;
+</span><span class="ln" data-n="82"> 
+</span><span class="ln" data-n="83">        line[<span class="t-fn">strcspn</span>(line, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="84">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;add %d:%d %n&quot;</span>, &amp;h1, &amp;m1, &amp;text) == <span class="t-num">2</span> &amp;&amp; text &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="85">            ok = <span class="t-fn">add</span>(&amp;root, h1 * <span class="t-num">60</span> + m1, line + text);
+</span><span class="ln" data-n="86">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;from %d:%d to %d:%d&quot;</span>, &amp;h1, &amp;m1, &amp;h2, &amp;m2) == <span class="t-num">4</span>) {
+</span><span class="ln" data-n="87">            <span class="t-key">if</span> (<span class="t-fn">print_range</span>(root, h1 * <span class="t-num">60</span> + m1, h2 * <span class="t-num">60</span> + m2) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="88">                <span class="t-fn">printf</span>(<span class="t-str">&quot;nothing\n&quot;</span>);
+</span><span class="ln" data-n="89">            }
+</span><span class="ln" data-n="90">        }
+</span><span class="ln" data-n="91">    }
+</span><span class="ln" data-n="92">    <span class="t-fn">free_all</span>(root);
+</span><span class="ln" data-n="93">    <span class="t-key">return</span> ok ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="94">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>add 14:30 dentist
+add 09:00 meeting
+add 11:15 call Ana
+add 09:00 breakfast
+09:00 is taken
+from 09:00 to 12:00
+09:00 meeting
+11:15 call Ana
+from 15:00 to 23:59
+nothing</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>add 10:00 a
+add 08:00 b
+add 12:00 c
+from 08:00 to 10:00
+08:00 b
+10:00 a
+from 00:00 to 23:59
+08:00 b
+10:00 a
+12:00 c</samp></pre></figure></div></div></div>
+<p>A hash table could not answer the question about the range at all without looking at everything. This is the strength of the tree.</p>
+</details><p>Save your program as <code>my-work/14-08/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-08 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-08 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-08#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The folder tree</span></h3><p>Write <code class="whole">ex5.c</code>. Each line of the input is a path, such as <code class="whole">src/net/tcp.c</code> (at most 98 characters, names separated by single <code class="whole">/</code>, no <code class="whole">/</code> at the beginning or at the end). The program builds a tree from them and prints it with four spaces for each level. Siblings are in the order in which they appeared for the first time. Behind each folder, it prints a <code class="whole">/</code> and in brackets the number of <em>files</em> in it, with all subfolders. A name is a folder if something stands below it. For the input</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">src/net/tcp.c
+</span><span class="ln" data-n="2">src/net/udp.c
+</span><span class="ln" data-n="3">README
+</span><span class="ln" data-n="4">src/main.c
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">src/ (3)
+</span><span class="ln" data-n="2">    net/ (2)
+</span><span class="ln" data-n="3">        tcp.c
+</span><span class="ln" data-n="4">        udp.c
+</span><span class="ln" data-n="5">    main.c
+</span><span class="ln" data-n="6">README
+</span></code></pre></figure>
+<p>If a path occurs twice, it counts once.</p>
+
+<details class="hint"><summary>Hint</summary><p>Use nodes with <code class="whole">child</code> and <code class="whole">sibling</code>, as in <code class="whole">menu.c</code>. For each part of the path, look for it in the list of siblings, and hang it in at the end if it is missing. The trick with the arrow helps.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The number of files: 1 for a leaf, and otherwise the sum of the children. In which order is that?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> item {
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="8">    <span class="t-key">struct</span> item *child;
+</span><span class="ln" data-n="9">    <span class="t-key">struct</span> item *sibling;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* The item with this name in the list, new at its end if necessary. NULL: no memory. */</span>
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">struct</span> item *<span class="t-fn">get_item</span>(<span class="t-key">struct</span> item **list, <span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">struct</span> item **arrow = list;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">while</span> (*arrow != NULL &amp;&amp; <span class="t-fn">strcmp</span>((*arrow)-&gt;name, name) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="18">        arrow = &amp;(*arrow)-&gt;sibling;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (*arrow == NULL) {
+</span><span class="ln" data-n="21">        <span class="t-key">struct</span> item *i = <span class="t-fn">malloc</span>(<span class="t-key">sizeof</span> *i);
+</span><span class="ln" data-n="22">        <span class="t-key">char</span> *copy = <span class="t-fn">malloc</span>(<span class="t-fn">strlen</span>(name) + <span class="t-num">1</span>);
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">        <span class="t-key">if</span> (i == NULL || copy == NULL) {
+</span><span class="ln" data-n="25">            <span class="t-fn">free</span>(i);
+</span><span class="ln" data-n="26">            <span class="t-fn">free</span>(copy);
+</span><span class="ln" data-n="27">            <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29">        <span class="t-fn">strcpy</span>(copy, name);
+</span><span class="ln" data-n="30">        *i = (<span class="t-key">struct</span> item){.name = copy};
+</span><span class="ln" data-n="31">        *arrow = i;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> *arrow;
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">count_files</span>(<span class="t-key">const</span> <span class="t-key">struct</span> item *i)
+</span><span class="ln" data-n="37">{
+</span><span class="ln" data-n="38">    <span class="t-key">int</span> files = <span class="t-num">0</span>;
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-key">if</span> (i-&gt;child == NULL) {
+</span><span class="ln" data-n="41">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">struct</span> item *c = i-&gt;child; c != NULL; c = c-&gt;sibling) {
+</span><span class="ln" data-n="44">        files += <span class="t-fn">count_files</span>(c);
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-key">return</span> files;
+</span><span class="ln" data-n="47">}
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">struct</span> item *i, <span class="t-key">int</span> level)
+</span><span class="ln" data-n="50">{
+</span><span class="ln" data-n="51">    <span class="t-key">for</span> (; i != NULL; i = i-&gt;sibling) {
+</span><span class="ln" data-n="52">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%*s%s&quot;</span>, <span class="t-num">4</span> * level, <span class="t-str">&quot;&quot;</span>, i-&gt;name);
+</span><span class="ln" data-n="53">        <span class="t-key">if</span> (i-&gt;child != NULL) {
+</span><span class="ln" data-n="54">            <span class="t-fn">printf</span>(<span class="t-str">&quot;/ (%d)&quot;</span>, <span class="t-fn">count_files</span>(i));
+</span><span class="ln" data-n="55">        }
+</span><span class="ln" data-n="56">        <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="57">        <span class="t-fn">show</span>(i-&gt;child, level + <span class="t-num">1</span>);
+</span><span class="ln" data-n="58">    }
+</span><span class="ln" data-n="59">}
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">free_all</span>(<span class="t-key">struct</span> item *i)
+</span><span class="ln" data-n="62">{
+</span><span class="ln" data-n="63">    <span class="t-key">while</span> (i != NULL) {
+</span><span class="ln" data-n="64">        <span class="t-key">struct</span> item *next = i-&gt;sibling;
+</span><span class="ln" data-n="65"> 
+</span><span class="ln" data-n="66">        <span class="t-fn">free_all</span>(i-&gt;child);
+</span><span class="ln" data-n="67">        <span class="t-fn">free</span>(i-&gt;name);
+</span><span class="ln" data-n="68">        <span class="t-fn">free</span>(i);
+</span><span class="ln" data-n="69">        i = next;
+</span><span class="ln" data-n="70">    }
+</span><span class="ln" data-n="71">}
+</span><span class="ln" data-n="72"> 
+</span><span class="ln" data-n="73"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="74">{
+</span><span class="ln" data-n="75">    <span class="t-key">struct</span> item *top = NULL;
+</span><span class="ln" data-n="76">    <span class="t-key">char</span> line[<span class="t-num">100</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="77">    <span class="t-key">bool</span> ok = <span class="t-key">true</span>;
+</span><span class="ln" data-n="78"> 
+</span><span class="ln" data-n="79">    <span class="t-key">while</span> (ok &amp;&amp; <span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="80">        <span class="t-key">struct</span> item **list = &amp;top;
+</span><span class="ln" data-n="81"> 
+</span><span class="ln" data-n="82">        <span class="t-key">for</span> (<span class="t-key">char</span> *part = <span class="t-fn">strtok</span>(line, <span class="t-str">&quot;/\n&quot;</span>); part != NULL; part = <span class="t-fn">strtok</span>(NULL, <span class="t-str">&quot;/\n&quot;</span>)) {
+</span><span class="ln" data-n="83">            <span class="t-key">struct</span> item *i = <span class="t-fn">get_item</span>(list, part);
+</span><span class="ln" data-n="84"> 
+</span><span class="ln" data-n="85">            <span class="t-key">if</span> (i == NULL) {
+</span><span class="ln" data-n="86">                ok = <span class="t-key">false</span>;
+</span><span class="ln" data-n="87">                <span class="t-key">break</span>;
+</span><span class="ln" data-n="88">            }
+</span><span class="ln" data-n="89">            list = &amp;i-&gt;child;
+</span><span class="ln" data-n="90">        }
+</span><span class="ln" data-n="91">    }
+</span><span class="ln" data-n="92">    <span class="t-key">if</span> (ok) {
+</span><span class="ln" data-n="93">        <span class="t-fn">show</span>(top, <span class="t-num">0</span>);
+</span><span class="ln" data-n="94">    }
+</span><span class="ln" data-n="95">    <span class="t-fn">free_all</span>(top);
+</span><span class="ln" data-n="96">    <span class="t-key">return</span> ok ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="97">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>src/net/tcp.c
+src/net/udp.c
+README
+src/main.c
+src/ (3)
+    net/ (2)
+        tcp.c
+        udp.c
+    main.c
+README</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a/b
+a/b
+c
+a/b/d
+a/ (1)
+    b/ (1)
+        d
+c</samp></pre></figure></div></div></div>
+<p>In the second test, <code class="whole">b</code> was first a file, and then became a folder, because something was put below it. For each folder, <code class="whole">count_files</code> walks through everything below it again. With deep trees, one would calculate the numbers once, from the bottom up, and store them in the nodes.</p>
+</details><p>Save your program as <code>my-work/14-08/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 14-08 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 14-08 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="14-08#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which rule makes a binary tree a search tree?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Every node has exactly two children</span><span class="fb" hidden>Leaves have none, and this has nothing to do with the order.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The left child is smaller than its parent, and the right one larger</span><span class="fb" hidden>This is necessary, but not enough.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>Everything on the left of a node is smaller, and everything on the right is larger, for every node</span><span class="fb" hidden>Yes. The whole subtrees, and not only the children.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Only so may a search throw away a whole side.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The numbers 1 to 1000 are inserted into a simple search tree in this order. What does it look like?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>like a full tree with a height of 10</span><span class="fb" hidden>For this, one would have to insert them in a clever order.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>like a linked list with a height of 1000</span><span class="fb" hidden>Yes. Each number goes to the right.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>That depends on chance</span><span class="fb" hidden>The shape depends only on the order of the insertions.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>That is why there are trees that balance themselves.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>In which order do you free a tree?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>pre-order</span><span class="fb" hidden>Then the arrows to the subtrees are already gone.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>post-order</span><span class="fb" hidden>Yes. First both subtrees, and then the node itself.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>in any order</span><span class="fb" hidden>Not if the arrows lie in the nodes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Whoever still needs something must not free it yet.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The node to be removed has two children. Who takes its place?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>always its left child</span><span class="fb" hidden>This one may have a right subtree of its own, and there would be no room for it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>the smallest value of the right subtree</span><span class="fb" hidden>Yes. Or the largest one of the left subtree. Both fit between the two sides.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>a new empty node</span><span class="fb" hidden>Then the search would not know where to go on.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>It must be larger than everything on the left, and smaller than everything on the right.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>When do you prefer a tree to a hash table?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span>if one only looks for exact keys</span><span class="fb" hidden>For this, the hash table is faster.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span>if one often needs &quot;all from a to b&quot;, or the next larger one</span><span class="fb" hidden>Yes. The tree knows the order.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span>if there are fewer than ten entries</span><span class="fb" hidden>Then a simple array is enough.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Order is what a hash table gives up.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A tree is a node with two (or more) subtrees. That is why its functions are recursive.</li>
+<li>In a search tree, everything on the left is smaller, and everything on the right is larger. Searching goes down one single path.</li>
+<li>Pre-order, in-order, post-order: the node comes first, in the middle, or last. In-order gives the sorted order, and post-order is for freeing.</li>
+<li>The number of steps is the height. With a good shape, it is O(log n), and with sorted input O(n).</li>
+<li>Trees are right if the data changes and the order counts.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>search</td>
+  <td><code>while (n &amp;&amp; n-&gt;value != x) n = x &lt; n-&gt;value ? n-&gt;left : n-&gt;right;</code></td>
+</tr>
+<tr>
+  <td>the arrow to a node</td>
+  <td>the same with <code class="whole">struct node **</code>, and <code class="whole">&amp;(*arrow)-&gt;left</code></td>
+</tr>
+<tr>
+  <td>a function for the whole tree</td>
+  <td><code>if (n == NULL) return ...;</code>, then both subtrees, then combine</td>
+</tr>
+<tr>
+  <td>sorted output</td>
+  <td>left, print, right</td>
+</tr>
+<tr>
+  <td>free</td>
+  <td>left, right, <code class="whole">free(n)</code></td>
+</tr>
+<tr>
+  <td>many children</td>
+  <td><code class="whole">child</code> and <code class="whole">sibling</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>A tree that turns into a list is no good. In the next chapter, you will see trees that repair their shape when one side becomes too long. And you will meet a tree that has no arrows at all, and lies in an ordinary array. It always knows who is the most important one.</p>
+
+<label class="tick read"><input type="checkbox" data-read="14-08-trees"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="14-07-hash-table.html"><small>Previous</small>Hash table</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

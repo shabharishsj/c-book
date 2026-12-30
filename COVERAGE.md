@@ -656,9 +656,9 @@ Before finishing a chapter, check its text against its lines here and update the
 14-06 | reviewed | one producer and one consumer
 14-07 | reviewed | hash table and collisions
 14-07 | reviewed | load factor and resizing
-14-08 | todo | tree
-14-08 | todo | binary search tree
-14-08 | todo | traversal
+14-08 | reviewed | tree
+14-08 | reviewed | binary search tree
+14-08 | reviewed | traversal
 14-09 | todo | balanced tree overview
 14-09 | todo | heap (priority queue)
 14-10 | todo | searching: linear and binary
