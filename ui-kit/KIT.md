@@ -105,6 +105,7 @@ use lines with one right order.
   a diagram. Green is right, red is wrong or broken. Code uses three quiet colours.
 - All boxes share one soft grey surface and differ by line icon and label (LABELS in build.py).
   Exercises and mistakes stand on the page under a thin line, because they hold code.
+- A tab in code or output is eight places wide, as in a terminal.
 - Code has a grey surface; output has only an outline, so the two are easy to tell apart.
 - Fonts: Inter for text, JetBrains Mono for code, both in ui-kit/fonts/ with their licences (SIL
   Open Font License) and copied to html/fonts/. Ligatures are off, so != and -> look as typed.
