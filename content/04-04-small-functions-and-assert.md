@@ -31,10 +31,12 @@ printf("day %d of the year\n", day_of_year(day, month, year));
 
 Now two smaller problems are left: `is_valid_date` and `day_of_year`. Each of them can be treated in the same way. To check a date, you must know how long the month is. To count the days, you must add up the lengths of all the months before. Both need the same helper, `days_in_month`. And that one needs to know whether the year is a leap year.
 
-```flow alt="main uses is_valid_date and day_of_year. Both use days_in_month, and that uses is_leap."
-main -> is_valid_date -> days_in_month -> is_leap
-main -> day_of_year -> days_in_month
+```flow tree alt="main uses is_valid_date and day_of_year. Both use days_in_month, and that uses is_leap."
+`main` -> `is_valid_date`: is there such a date -> `days_in_month`: how long is the month -> `is_leap`: is it a leap year
+`main` -> `day_of_year`: count the days -> `days_in_month`: how long is the month
 ```
+
+A line that goes to the right or down means "uses".
 
 `is_leap` is so simple that you can write it down at once. Then you go back up, step by step. This way of working is called **top-down design**: divide a problem into smaller ones, until each of them is easy.
 

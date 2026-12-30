@@ -46,6 +46,10 @@ Open them in a browser. The colours and sizes are in the <style> of each file.
 - Several chapters in one session are fine. Note the time for the first ones, and tell the reader.
 - Never drop a topic. Verify any new fact in a true story with a web search.
 
+## State of the work
+Parts 1 and 2 are finished. Already improved by the writer, but **not yet reviewed by the newbie**: 03-01 to 03-99
+and 04-01 to 04-05 (diagrams and stories). For these, begin with step 2 of "For each chapter".
+
 ## What the reviews of Part 1 found most often
 - A step that the reader must do, but that nobody names: save, compile, make the folder, go there.
 - A word in a real message that is not explained, or that differs on the reader's computer ("line 3").

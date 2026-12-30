@@ -77,13 +77,13 @@ Let us follow the program. While a call waits for the result of the next one, it
 
 At this moment, five calls of the function exist at the same time, each with its own `n`: 4, 3, 2, 1 and 0. They lie on top of each other, like a stack of plates:
 
-```layers alt="The call stack at its highest point: main at the bottom, and above it the calls with n equal to 4, 3, 2, 1 and 0. The one at the top is running, all others wait."
-sum_up_to, n = 0 | the newest call | is running
-sum_up_to, n = 1 | waits | will hand back 1 + 0
-sum_up_to, n = 2 | waits | will hand back 2 + 1
-sum_up_to, n = 3 | waits | will hand back 3 + 3
-sum_up_to, n = 4 | waits | will hand back 4 + 6
-main | waits | for the final result
+```memory-map top="the newest call, on top" bottom="the first function, at the bottom" alt="The call stack at its highest point: main at the bottom, and above it the calls with n equal to 4, 3, 2, 1 and 0. The one at the top is running and hands back 0. All others wait. On the way back, the results are 1, 3, 6 and 10."
+stack | sum_up_to | is running | n = 0 | hands back 0
+stack | sum_up_to | waits | n = 1 | then hands back 1 + 0 = 1
+stack | sum_up_to | waits | n = 2 | then hands back 2 + 1 = 3
+stack | sum_up_to | waits | n = 3 | then hands back 3 + 3 = 6
+stack | sum_up_to | waits | n = 4 | then hands back 4 + 6 = 10
+stack | main | waits for the final result | | prints 10
 ```
 
 This pile is called the **call stack**. Each call puts a new layer on top. When it returns, its layer is removed, and the one below goes on. So the results come back in the opposite order: 0, then 1, 3, 6 and 10.
@@ -146,6 +146,12 @@ int main(void)
 ```
 
 They differ only in the order of two lines. In `down`, each call first prints and then goes on. In `up`, it first lets the smaller problem be solved *completely*, and prints on the way back. So what stands after the call comes out in the opposite order.
+
+For `up(2)`, this is the order:
+
+```flow alt="up(2) begins and calls up(1). up(1) begins and calls up(0). up(0) hands back at once. up(1) goes on and prints 1. up(2) goes on and prints 2."
+`up(2)` begins, and first calls `up(1)` -> `up(1)` begins, and first calls `up(0)` -> `up(0)`: base case, back at once -> `up(1)` goes on: prints 1 -> `up(2)` goes on: prints 2
+```
 
 This is useful. Do you remember how to find the bits of a number? `number % 2` gives the *last* bit first, so in [the exercise on arithmetic](02-04-arithmetic.md), they came out in the wrong order. With recursion, they come out right:
 
