@@ -96,9 +96,9 @@ Before finishing a chapter, check its text against its lines here and update the
 03-06 | reviewed | for
 03-06 | reviewed | off-by-one errors
 03-06 | reviewed | choosing a loop
-03-07 | todo | nested loops
-03-07 | todo | break
-03-07 | todo | continue
+03-07 | reviewed | nested loops
+03-07 | reviewed | break
+03-07 | reviewed | continue
 03-08 | todo | loop invariants
 03-08 | todo | goto
 03-08 | todo | box: Duff's device

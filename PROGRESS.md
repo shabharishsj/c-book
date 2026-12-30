@@ -264,7 +264,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 03-04-choosing-with-switch | Choosing with switch | reviewed
 - 03-05-repeating-with-while | Repeating with while | reviewed
 - 03-06-counting-with-for | Counting with for | reviewed
-- 03-07-nested-loops-break-continue | Nested loops, break and continue | todo
+- 03-07-nested-loops-break-continue | Nested loops, break and continue | reviewed
 - 03-08-loops-you-can-trust | Loops you can trust | todo
 - 03-99 Part 3 wrap-up - todo
   - Project: thermostat v1: menu loop

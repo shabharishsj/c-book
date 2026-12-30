@@ -30,7 +30,9 @@ int main(void)
 # . # . # . # .
 ```
 
-The second topic is how to get out of a loop before it is finished.
+Why does `(row + column) % 2` make a pattern of squares? One step to the right makes the sum larger by 1, and so does one step down. So the sum changes between even and odd with every step, in both directions.
+
+The second topic of this chapter is how to get out of a loop before it is finished.
 
 ::: goals
 - Write a loop inside another loop, and say how often the inner body runs
@@ -77,7 +79,7 @@ The minute hand has to go all the way round before the hour hand moves on by one
 **Where this breaks down:** on a clock, both hands move all the time. In a program, the outer counter stands completely still while the inner loop runs.
 :::
 
-**The number of iterations is multiplied.** Here, the inner `printf` runs 3 x 4 = 12 times. Keep that in mind when the numbers get larger: two loops of 10,000 make 100 million iterations, and you will notice that.
+**The number of iterations is multiplied.** Here, the inner `printf` runs 3 x 4 = 12 times. Keep that in mind when the numbers get larger: two loops of 10,000 make 100 million iterations, and if there is a `printf` in the inner one, you will wait for a long time.
 
 Choose names that mean something. `row` and `column` are much safer than `i` and `j`, because you see at once if you mixed them up.
 
@@ -166,7 +168,8 @@ After such a loop, the program must know *why* it ended: did it find something, 
 
 ```flow alt="Take the next number. Does it divide? If yes, note it and break: the loop ends. If no, is there another one? If yes, go on. If no, nothing was found."
 next i -> does it divide? -yes-> note it, break -> after the loop
-does it divide? -no-> next i, or the end -> after the loop
+does it divide? -no-> is there another i? -yes-> back to next i
+is there another i? -no-> after the loop
 ```
 
 Two things about `break` are easy to forget:
@@ -278,7 +281,31 @@ day 2
 
 **Why:** in a `while` loop, the step is a normal statement in the body. `continue` skips it as well. So `day` stays 3 for ever.
 
-**Fixed:** use a `for` loop. There, the step cannot be skipped.
+**Fixed:** use a `for` loop. There, the step cannot be skipped:
+
+```c file=for-continue.c
+#include <stdio.h>
+
+int main(void)
+{
+    for (int day = 1; day <= 7; day++) {
+        if (day == 3) {
+            continue;
+        }
+        printf("day %d\n", day);
+    }
+    return 0;
+}
+```
+
+```output for=for-continue.c
+day 1
+day 2
+day 4
+day 5
+day 6
+day 7
+```
 
 **How to avoid it:** if a loop has a counter and a `continue`, it should be a `for`.
 :::
@@ -293,7 +320,7 @@ int main(void)
         for (int j = 1; j <= 4; j++) {
             printf("%d%d ", i, j);
         }
-        printf("(%d)\n", i * 4);
+        printf("\n");
         i++;
     }
     return 0;
@@ -301,8 +328,8 @@ int main(void)
 ```
 
 ```output for=mixed.c
-11 12 13 14 (4)
-31 32 33 34 (12)
+11 12 13 14
+31 32 33 34
 ```
 
 **What you see:** the second row is missing.
@@ -401,7 +428,7 @@ A small keypad with four rows and four columns has only eight wires, not sixteen
 
 ## Fewer steps [Deeper]
 
-The search for a divisor tries every number up to 90. That is more than necessary. If a number has a divisor, it always has a pair: 91 is 7 x 13. One of the two is never larger than the square root of the number. So you can stop as soon as `i * i` is larger than the number:
+The search for a divisor tries every number up to 90. That is more than necessary. Divisors always come in pairs: 91 is 7 x 13. And both of them cannot be larger than the square root of the number, because then their product would be too large. So the smaller one of each pair is at most the square root. So you can stop as soon as `i * i` is larger than the number:
 
 ```c file=faster.c
 #include <stdio.h>
@@ -708,7 +735,7 @@ First print the empty places in front of day 1. How many are there if the first 
 :::
 
 ::: hint
-On which weekday does day `d` fall? For `d` equal to 1, it is `first`. After a Sunday, a new line begins: `(d + first - 1) % 7 == 0`.
+Print a `\n` directly after each day that is a Sunday. Which days are Sundays? If the month begins on a Monday, they are 7, 14, 21 and 28, so `d % 7 == 0`. If it begins later in the week, everything moves: `(d + first - 1) % 7 == 0`.
 :::
 
 ::: hint
