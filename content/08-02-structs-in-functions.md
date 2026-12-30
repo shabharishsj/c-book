@@ -258,7 +258,20 @@ Bob 36
 Bob 5
 ```
 
-Ada is now called Bob! The two ages are independent, but there is only *one* name on the heap, and both structures lead to it. This is called a **shallow copy**. And who should call `free` now? If both did it, it would be a double free.
+Ada is now called Bob! The two ages are independent, but there is only *one* name on the heap, and both structures lead to it:
+
+```memory-diagram title="After struct person b = a: two structures, one name"
+# Both name members contain the same address
+[main]
+a.name | 1000 | 5000 -> heap.text
+a.age | 1008 | 36
+b.name | 1016 | 5000 -> heap.text
+b.age | 1024 | 5
+[heap]
+text | 5000 | "Bob"
+```
+
+This is called a **shallow copy**. And who should call `free` now? If both did it, it would be a double free.
 
 So as soon as a structure *owns* something on the heap, assigning is dangerous. Then write a function `bool person_copy(struct person *to, const struct person *from)`, which also copies the name (a **deep copy**), and one `void person_free(struct person *p)`.
 
@@ -345,9 +358,9 @@ Compare it with the old version: no `**` any more, one parameter in place of thr
 This form is the most important pattern for larger C programs: **one structure, and a family of functions whose first parameter is a pointer to it.** All names begin with the same word. An empty list is simply `{0}`. (If you know another language: there, this is called a class with methods. In C, you build it yourself.)
 
 ```flow alt="How do I hand over a structure? Should the function change it? Then a pointer. If not: is it small, up to about 16 bytes? Then a copy. Otherwise a pointer to const."
-should the function change it? -yes-> struct thing *t
-should the function change it? -no-> is it small? -yes-> struct thing t
-is it small? -no-> const struct thing *t
+Should the function change the structure? -yes-> Its address: `struct thing *t`
+Should the function change the structure? -no-> Is it small, up to about 16 bytes? -yes-> A copy: `struct thing t`
+Is it small, up to about 16 bytes? -no-> Its address, but only for reading: `const struct thing *t`
 ```
 
 ::: in-firmware The driver and its handle
