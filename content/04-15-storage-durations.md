@@ -92,7 +92,7 @@ Step through it, and watch that the value survives between the calls:
 ::: mental-model A notebook in the drawer
 A normal local variable is a slip of paper. For each call, the function takes a new one, and throws it away at the end. A `static` variable is a notebook in a locked drawer of this function. It writes something into it, closes the drawer, and at the next call, the note is still there. Nobody else has a key.
 
-**Where this breaks down:** there is only *one* notebook, even if the function is called for two different things. Two turnstiles that use the same function share one counter. A real employee would simply get a second notebook.
+**Where this breaks down:** there is only *one* notebook, even if the function is called for two different things. Two turnstiles that use the same function share one counter. A person at the turnstile would simply get a second notebook.
 :::
 
 ## The four storage durations [Core]
@@ -104,7 +104,7 @@ The standard calls the kind of lifetime the **storage duration**. There are four
 | **automatic** | parameters and normal local variables | until its block ends | anything at all, if you give no value |
 | **static** | global variables, and local ones with `static` | the whole program | 0, if you give no value |
 | **allocated** | memory that you ask for while the program runs | until you give it back | see [Part 7](07-02-dynamic-memory.md) |
-| **thread** | one copy for each thread | as long as its thread | see [Part 13](13-05-atomics.md) |
+| **thread** | for programs that do several things at once: one copy for each of these *threads* | as long as its thread | see [Part 13](13-11-threads.md) |
 
 For now, you need only the first two. "Automatic" means: the memory comes and goes by itself.
 
@@ -211,7 +211,7 @@ int main(void)
 Warning: battery low
 ```
 
-If the caller should be able to have several of these, or to start again from zero, hand the state in as a parameter and the new one back: `count = count_up(count);`. Such a function has no memory of its own, and a test for it is one line.
+If the caller should be able to have several of these, or to start again from zero, let the *caller* keep the number. It hands the old number in and gets the new one back: `count = count_up(count);`. Such a function has no memory of its own, and a test for it is one line. You will see an example under the mistakes below.
 
 ## static and extern outside of functions [Core]
 
@@ -228,7 +228,7 @@ As long as your program consists of one file, you notice nothing of it. When it 
 |---|---|---|
 | **external** | the same thing in all files | functions and global variables |
 | **internal** | the same thing within one file | the same, with `static` |
-| **none** | only here | local variables and parameters |
+| **none** | each declaration makes a new, separate thing | local variables and parameters |
 
 And how does one file get at a global variable in another one? With `extern`. It says: "this variable exists, but it is made somewhere else."
 
@@ -262,7 +262,7 @@ Here, "somewhere else" is only further down in the same file. But it could be an
 ::: in-firmware Where the variables end up
 On a chip, the storage duration decides *where* in memory something lies. Static variables get a fixed place in the RAM, and the tools print the sum of them after compiling. So you know before the first run how much is used. Automatic ones share the *stack*, whose size changes while the program runs.
 
-And who sets the static variables to 0? On a PC, that is prepared by the operating system. On a chip, there is none. A small piece of startup code does it before `main`. In [Part 17](17-05-the-startup-file.md), you will write it yourself.
+And who sets the static variables to 0? On a PC, the operating system does it. A small chip has no operating system. A small piece of startup code does it before `main`. In Part 16, you will write it yourself.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -400,7 +400,7 @@ A program that remembers something needs an answer to two questions: when does t
 
 Two more words belong to this family. You will hardly ever write them, but you will read them.
 
-**`auto`** in front of a local variable says "automatic storage duration". It has that anyway, so in C17, the word is superfluous. In C23, it got a second meaning, which C++ has had since 2011: in `auto x = 1.5;`, the compiler chooses the type of `x` from the value. In C17, that is an error, or at least a warning.
+**`auto`** in front of a local variable says "automatic storage duration". It has that anyway, so in C17, the word is superfluous. In C23, it got a second meaning, which C++ has had since 2011: in `auto x = 1.5;`, the compiler chooses the type of `x` from the value. In C17, our GCC reports an error for it.
 
 **`register`** is a wish: "please keep this variable in a register of the processor, because I need it often." In the 1970s, that made programs faster. Today, compilers decide better themselves, and they ignore the wish. One effect remains: you cannot ask for the address of such a variable, not even with `scanf`:
 
@@ -429,13 +429,13 @@ register.c:7:5: error: address of register variable ‘n’ requested
 ## Temporary lifetime [Expert]
 
 ::: fun-fact Objects without a name
-There are objects that live even more briefly than automatic variables: only until the end of the expression in which they arise. Suppose that a function hands back a structure that contains an array. (You will meet both in Parts 5 and 8.) In `f().data[0]`, the result of `f()` is stored nowhere by you, but the array must lie somewhere for the moment. The standard gives it a *temporary lifetime*. It ends with the expression. Reading it is allowed, changing it is undefined behaviour, and so is keeping its address for later.
+There are values in memory that live even more briefly than automatic variables: only until the end of the expression in which they arise. Suppose that a function hands back a structure that contains an array. (You will meet both in Parts 5 and 8.) In `f().data[0]`, the result of `f()` is stored nowhere by you, but the array must lie somewhere for the moment. The standard gives it a *temporary lifetime*. It ends with the expression. Reading it is allowed, changing it is undefined behaviour, and so is keeping its address for later.
 :::
 
 Some precise rules, for looking up:
 
-- The lifetime of an automatic variable begins when its *block* is entered, not at its declaration. But its value is indeterminate until the declaration is reached. If you jump past the declaration with `goto` or into a `switch`, it exists, but without a start value.
-- Reading an automatic variable that never got a value is undefined behaviour if its address is never taken. Otherwise its value is unspecified, or it may be a "trap representation", a pattern of bits that is no valid value. In practice: never do it.
+- The lifetime of an automatic variable begins when its *block* is entered, not at its declaration. But until the declaration is reached, it has no value that you may read. If you jump past the declaration with `goto` or into a `switch`, it exists, but without a start value.
+- Reading an automatic variable that never got a value is undefined behaviour, at least if you never use `&` on it. If you do use `&`, the standard is a little milder, but the value is still worthless. In practice: never do it.
 - `int total;` outside of functions, without a value, is called a *tentative definition*. If no other one follows, it counts as `int total = 0;`. Since version 10, GCC reports an error if two files do that with the same name. Before, it silently joined them.
 
 ## Exercises [Core]
@@ -811,7 +811,7 @@ why: A declaration announces a name, and a definition creates the thing itself.
 | do something only once | `static bool done = false;` |
 | hide a helper in its file | `static int helper(int x)` |
 | announce a variable of another file | `extern int total;` |
-| find missing start values | compile with `-Wall` |
+| find most missing start values | compile with `-Wall` |
 :::
 
 That was the last piece of Part 4. You can now split a program into functions, you know the insides of all number types, and you know how long everything lives. In the wrap-up, you use all of it at once: the thermostat gets a new shape.

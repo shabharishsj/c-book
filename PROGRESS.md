@@ -1,9 +1,9 @@
 # Progress
 
 ## Next step
-**Write 04-99** (Part 4 wrap-up), after the newbie review of 04-15 (drafted, passes the check).
+**Write 05-01** (Find your crash).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
-The thermostat project of 04-99 starts from the solution of 03-99. No warm-up; include true stories.
+The thermostat project of 05-99 starts from the solution of 04-99. No warm-up; include true stories.
 
 ## Approvals and feedback
 - 2026-12-30: "Keep performing your work until we hit the usage limit": several chapters in a row are
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 04-99, Therac-25, 1985-87: Leveson and Turner 1993, classes.cs.uchicago.edu/archive/2022/spring/33100-1/papers/therac25.pdf
 - 04-15, Mars Polar Lander, 1999: cs.washington.edu/homes/leveson/accidents/mpl_report_1.pdf and mpiat_summary.pdf
 - 04-13, Vancouver index 1982-83: en.wikipedia.org/wiki/Vancouver_Stock_Exchange; Kahan and IEEE 754: drdobbs.com/architecture-and-design/184410314
 - 04-14, Pentium FDIV bug, 1994: righto.com/2024/12/this-die-photo-of-pentium-shows.html
@@ -137,7 +138,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - Kit: only Edge was tried with pages opened from disk; Firefox, Safari and a screen reader
   were not. QEMU has not run a program yet (needed before Part 16).
 
-- Browser checks of Parts 1, 2 and 3, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
+- Browser checks of Parts 1 to 4, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
   mode and phone width were fine in the built-in browser.
 - 01-08: Clang and MSVC are described, not run (not installed).
 - 01-02: seven command blocks are NOT TESTED (WSL install, Multipass on a Mac, apt install, Docker,
@@ -180,6 +181,21 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | nested loops | hour hand and minute hand | the outer counter stands still | 03-07 |
 | loop invariant | pouring water between two buckets | a wrong body can lose a value | 03-08 |
 | command loop | a conductor and the orchestra | one thing at a time | 03-99 |
+| function | a specialist behind a counter: you hand something in and get something back | a function has no patience and no judgement | 04-01 |
+| scope and lifetime | offices with name plates | nobody cleans the office for the next one | 04-03 |
+| top-down design | a kitchen with several cooks | - | 04-04 |
+| recursion | asking down the line in a queue | the queue (stack) has an end | 04-05 |
+| integer types | boxes S, M, L, XL | a box that is too small does not refuse | 04-06 |
+| two's complement | a clock with 256 marks | - | 04-07 |
+| conversions | a table for two people with different languages | - | 04-08 |
+| range check | a guard at the gate | - | 04-09 |
+| order of evaluation | a recipe with three bowls | - | 04-10 |
+| lvalue | a locker and a slip of paper | - | 04-11 |
+| mask | a stencil and a spray can | - | 04-12 |
+| floating point | the ruler of 02-05, whose marks get further apart | - | 04-13 |
+| NaN | a note that says "unknown" | a program does not stop to ask | 04-14 |
+| static variable | a notebook in a locked drawer | there is only one notebook | 04-15 |
+| decisions and input/output | the kitchen and the waiter | a kitchen remembers its fridge | 04-99 |
 | fixing the first error | following directions through a town; after one wrong turn all later steps look wrong | GCC tries to find its way back | 01-05 |
 | binary | light switches with 8, 4, 2, 1 painted above | memory loses its bits without power; bits do not say what they mean | 01-06 |
 | planning | a drawing before the house | code is easier to change than a house | 01-07, 01-99 |
@@ -215,6 +231,22 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 03-06 | `for`, head of a loop, `i`, factorial, [Deeper] `for (;;)`, two counters |
 | 03-07 | nested loops, outer and inner loop, `break` in loops, `continue`, prime number, `timeout 1` |
 | 03-08 | loop invariant, timeout, [Deeper] `goto`, label, spaghetti code, [Expert] loop unrolling, Duff's device |
+| 04-01 | call, parameter, argument, `return`, result, `void`, side effect |
+| 04-02 | declaration and definition of a function, prototype, pass by value, copy |
+| 04-03 | scope, lifetime, local, global, shadowing, `-Wshadow`, call stack |
+| 04-04 | `assert`, test case, edge case, top-down, [Deeper] `NDEBUG` |
+| 04-05 | recursion, base case, stack overflow |
+| 04-06 | `short`, `long`, `long long`, `unsigned`, `limits.h`, `stdint.h`, `sizeof`, `size_t`, suffixes U, L, LL |
+| 04-07 | two's complement, sign bit, wrap-around, signed overflow |
+| 04-08 | promotion, usual arithmetic conversions, `-Wconversion` |
+| 04-09 | range check before a conversion, saturating |
+| 04-10 | full precedence table, order of evaluation, side effect, sequence point |
+| 04-11 | lvalue, constant expression, `enum` constants, `const`, `#define`, `_Static_assert` |
+| 04-12 | `& \| ^ ~ << >>`, mask, set, clear, flip, test a bit, bit field by hand |
+| 04-13 | sign, exponent, mantissa, `float`, `long double`, rounding error, cancellation, tolerance, IEEE 754 |
+| 04-14 | infinity, NaN, `math.h`, `isfinite`, `isnan`, `isinf`, `float.h`, `%e`, `%g`, [Deeper] subnormal, [Expert] `%a` |
+| 04-15 | storage duration, automatic, `static`, `extern`, linkage, [Deeper] `auto`, `register`, [Expert] temporary lifetime |
+| 04-99 | refactoring, state |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -243,6 +275,21 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 03-06 | last - first + 1; `< n` from 0, `<= n` from 1 | from 10 to 20 are 10 numbers | true story |
 | 03-07 | iterations multiply; `break` ends one loop | `break` ends all loops | demo |
 | 03-08 | what is always true at the top of the loop? | many tests prove a loop | question |
+| 04-01 | a call goes there and comes back; `return` ends the function | printing and returning are the same | demo |
+| 04-02 | arguments are copies | a function can change the variable of its caller | broken program |
+| 04-03 | scope is where, lifetime is how long | a second `int x` in a block changes the first | question |
+| 04-04 | test at the edges; one function, one job | many tests in the middle prove a lot | true story |
+| 04-05 | a case that ends, and a step towards it | all calls share one set of variables | true story |
+| 04-06 | choose the type by its range | `long` has 64 bits everywhere | true story |
+| 04-07 | unsigned wraps, signed overflow is undefined | overflow gives an error | true story |
+| 04-08 | unsigned wins; small types become `int` | `-1 < 1U` is true | broken program |
+| 04-09 | first check, then convert | a cast makes it safe | real bug |
+| 04-10 | brackets group, they do not fix the order | `i++ + i++` has one right answer | question |
+| 04-11 | `enum` for whole numbers, `const` for the rest | a `const` can be used as a `case` label | story |
+| 04-12 | `1U << n`; \|= sets, &= ~ clears | `&` binds more tightly than `==` | true story |
+| 04-13 | 15 digits; each result is rounded; tolerance | rounding errors are random | true story |
+| 04-14 | NaN is contagious and equal to nothing | `x == NAN` finds it | question |
+| 04-15 | one variable for all calls; static starts at 0 | `static int n = 0;` is carried out each time | broken program |
 | 06-02 (pilot) | pass an address to let a function change your variable | swapping the pointers swaps the values | broken program |
 
 ## Saved quiz questions
@@ -318,9 +365,9 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 04-12-bitwise-basics | Bitwise basics | reviewed
 - 04-13-how-floating-point-works | How floating point works | reviewed
 - 04-14-strange-floating-point-values | Strange floating point values | reviewed
-- 04-15-storage-durations | Storage durations | todo
+- 04-15-storage-durations | Storage durations | reviewed
   - Note: First look at linkage only; teach it in full with multiple files (09-09).
-- 04-99 Part 4 wrap-up - todo
+- 04-99 Part 4 wrap-up - reviewed
   - Project: thermostat v2: split into functions, tested with assert
 
 ### Part 5: Arrays and strings

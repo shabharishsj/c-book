@@ -168,15 +168,15 @@ Before finishing a chapter, check its text against its lines here and update the
 04-14 | reviewed | subnormals
 04-14 | reviewed | hexadecimal floating literals
 04-14 | reviewed | float.h
-04-15 | todo | the four storage durations
-04-15 | todo | initialisation rules (static starts at zero, automatic does not)
-04-15 | todo | static
-04-15 | todo | auto
-04-15 | todo | register
-04-15 | todo | extern, first look
-04-15 | todo | linkage, first look
-04-15 | todo | box: temporary lifetime
-04-99 | todo | part project and mixed revision quiz
+04-15 | reviewed | the four storage durations
+04-15 | reviewed | initialisation rules (static starts at zero, automatic does not)
+04-15 | reviewed | static
+04-15 | reviewed | auto
+04-15 | reviewed | register
+04-15 | reviewed | extern, first look
+04-15 | reviewed | linkage, first look
+04-15 | reviewed | box: temporary lifetime
+04-99 | reviewed | part project and mixed revision quiz
 
 ## Part 5: Arrays and strings
 05-01 | todo | recipe before arrays: -g
