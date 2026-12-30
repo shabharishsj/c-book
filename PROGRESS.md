@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 10-01** (map of the library).
+**Write 10-02** (testing characters and text).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 The next thermostat (v6, 10-99: timestamps and a statistics report) starts from the solution of 09-99, which has five modules. No warm-up; include true stories.
 
@@ -85,6 +85,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 10-01, Lesk's portable I/O package, about 1973: Ritchie, csapp.cs.cmu.edu/2e/docs/chistory.html (read)
 - 09-99, Nest thermostats, January 2016 (Nest disputed part of it): engadget.com/2016-01-14-nest-software-bug.html, techcrunch.com, news.sophos.com, fortune.com/2016/01/21/nest-issues
 - 09-20, Shellshock, 24 September 2014 (found 12 September): en.wikipedia.org/wiki/Shellshock_(software_bug), openwall.com/lists/oss-security/2014/09/24/10
 - 04-07 and 09-19, unsigned to signed in C23 is still implementation-defined: N3220, 6.3.1.3 (read; 04-07 corrected 2026-12-30)
@@ -326,6 +327,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | binary records | cassette and numbered cinema seats | nothing can be inserted in the middle | 09-18 |
 | file format | a letter abroad that leaves nothing open | a file cannot be asked | 09-19 |
 | arguments | a secretary who puts slips of paper on the desk | a secretary would notice a strange slip | 09-20 |
+| the library | a public library: headers are catalogue cards, the machine code is in the store room | your computer normally has only the machine code | 10-01 |
 | fixing the first error | following directions through a town; after one wrong turn all later steps look wrong | GCC tries to find its way back | 01-05 |
 | binary | light switches with 8, 4, 2, 1 painted above | memory loses its bits without power; bits do not say what they mean | 01-06 |
 | planning | a drawing before the house | code is easier to change than a house | 01-07, 01-99 |
@@ -439,6 +441,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 09-18 | `fwrite`, `fread`, `fseek`, `ftell`, `rewind`, `rename`, `tmpfile`, safe replacing |
 | 09-19 | format, serialising, little-endian, big-endian, network byte order, identification, version, checksum, CRC (named), `%.17g`, [Deeper] TLV blocks, fuzzing (named) |
 | 09-20 | option, switch, `--`, usage line, exit status 2, environment variable, `getenv`, `$NAME`, `export`, `unset`, `env -i`, `setenv`, `system` (first use), script, [Deeper] `getopt`, `optarg`, `optind`, symbolic link |
+| 10-01 | the 29 headers of C17, `man 3`, SYNOPSIS, `static_assert`, `INT16_MAX`, `SIZE_MAX`, `uint_least16_t`, `uint_fast16_t`, `div`, `labs`, `stddef.h`, saturating, reserved names, [Deeper] hosted, freestanding, `__has_include` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -542,6 +545,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 09-19 | store values byte by byte, not memory; a length from outside is a claim | reading numbers needs to know the byte order of your own computer | question |
 | 09-20 | the program gets finished texts; argument beats environment beats file | the program sees `*` and quotes; a program can change the variables of its shell | demo |
 | 09-99 | what must survive a restart gets its own structure; reading has five results | a damaged file means: stop | true story |
+| 10-01 | know what kinds of things exist, and how to look them up | the header contains the function; `abs` works for `double` | demo |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -702,7 +706,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Project: thermostat v5: several files with saved settings
 
 ### Part 10: Standard library tour
-- 10-01-map-of-the-library | Map of the library | todo
+- 10-01-map-of-the-library | Map of the library | reviewed
 - 10-02-testing-characters-and-text | Testing characters and text | todo
 - 10-03-numbers-from-text | Numbers from text | todo
 - 10-04-math | Math | todo

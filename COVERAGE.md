@@ -430,11 +430,11 @@ Before finishing a chapter, check its text against its lines here and update the
 09-99 | reviewed | part project and mixed revision quiz
 
 ## Part 10: Standard library tour
-10-01 | todo | every standard header at least briefly
-10-01 | todo | assert.h
-10-01 | todo | limits.h
-10-01 | todo | stdint.h recap
-10-01 | todo | stdlib.h tour
+10-01 | reviewed | every standard header at least briefly
+10-01 | reviewed | assert.h
+10-01 | reviewed | limits.h
+10-01 | reviewed | stdint.h recap
+10-01 | reviewed | stdlib.h tour
 10-02 | todo | ctype in full
 10-02 | todo | string.h leftovers: strspn, strcspn, strpbrk
 10-02 | todo | the unsigned char rule
