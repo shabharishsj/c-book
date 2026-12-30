@@ -43,7 +43,7 @@ right left
 7 8 9
 ```
 
-It works for numbers, for addresses and for complete rows. The function does not know what it is exchanging. It only knows *where* it lies and *how many bytes* there are. The type for "somewhere, no matter what lies there" is called `void *`.
+It works for numbers, for addresses and for complete rows. (`grid[0]` needs no `&`, because a row is an array and turns into its address by itself.) The function does not know what it is exchanging. It only knows *where* it lies and *how many bytes* there are. The type for "somewhere, no matter what lies there" is called `void *`.
 
 ::: goals
 - Say what a `void *` is, and what it cannot do
@@ -120,7 +120,7 @@ So a `void *` is good for *carrying an address around*. To do something with it,
 | turn it into another pointer type | `sizeof *p` |
 | hand it over and hand it back | |
 
-And now the most important sentence: **the compiler does not remember what it was.** If you store the address of a `double` and turn it into an `int *`, there is no warning. *You* have to know the right type.
+And now the most important sentence: **the type is lost, and the compiler does not warn you about it.** If you store the address of a `double` and turn it into an `int *`, there is no warning. *You* have to know the right type.
 
 ::: mental-model The cloakroom
 At the cloakroom in the theatre, you hand in a bag and get a number. The person behind the counter does not know what is in it, and does not have to. They only have to know which hook it hangs on. When you come back, you get the bag, and *you* know that there is an umbrella inside, and not an ice cream.
@@ -184,7 +184,7 @@ why: Address and size belong together, as with arrays.
 
 ## Callbacks with luggage [Core]
 
-In [the last chapter](06-08-function-pointers.md), one question remained open. `count_if` calls a test for each element. But how do you ask "larger than *limit*", if the limit is known only while the program is running? The function has only one parameter.
+In [the last chapter](06-08-function-pointers.md), one question remained open. `count_if` calls a test for each element. But how do you ask "larger than *limit*", if the limit is known only while the program is running? The test function, such as `is_frost`, has only one parameter, the value.
 
 The solution in C is always the same. The callback gets a second parameter of the type `void *`. The function in the middle does not look at it. It only passes it on:
 
@@ -241,7 +241,7 @@ main: &limit (an int *) -> count_if: only passes on a void * -> is_above: int * 
 ```
 
 ::: in-firmware One driver for several sensors
-A device has two temperature sensors of the same kind. The driver has one function `on_ready`, which is called when a measurement is finished. But for which of the two sensors? When registering, one hands over an address: `sensor_start(1, on_ready, &kitchen);` and `sensor_start(2, on_ready, &cellar);`. The driver gives exactly this address back with each call. So one function serves both, and each value lands in the right place.
+A device has two temperature sensors of the same kind. When a measurement is finished, the code for the sensors calls your function `on_ready`. But which of the two sensors was it? So when starting them, one hands over an address: `sensor_start(1, on_ready, &kitchen);` and `sensor_start(2, on_ready, &cellar);`. `kitchen` and `cellar` are two variables for the results. With each call, your function gets exactly this address back. So one function serves both, and each value lands in the right place.
 :::
 
 ## Casting pointers [Core]
@@ -308,7 +308,7 @@ int main(void)
 
 **What you see:** 1 is said to be above 10. And there is no warning.
 
-**Why:** the caller has handed over the address of a `double`, and the function takes it for an `int`. The `void *` in between has swallowed the information, so the compiler cannot help.
+**Why:** the caller has handed over the address of a `double`, and the function takes it for an `int`. The first four bytes of the `double` 10.0 happen to be zeros, so the function reads the limit 0. (Even that is not certain, because the behaviour is undefined.) The `void *` in between has swallowed the information, so the compiler cannot help.
 
 **Fixed:** `int limit = 10;`
 
@@ -375,9 +375,9 @@ The first line of a function with a `void *` parameter should turn it into a poi
 ::: bug-story Half an address
 Around 2013, a company complained to Microsoft: on the 64-bit version of Windows 8, a function handed back damaged addresses, and their program crashed.
 
-An engineer, Raymond Chen, looked at the source code. On older systems, an address had 32 bits, and one could store it in a whole number of 32 bits. With 64 bits, half of it is cut off. The makers of Windows had known that this would happen. So they had deliberately removed an old name from the new version, so that programs with this mistake could *not be compiled*. The programmer should stop and think.
+An engineer, Raymond Chen, looked at the source code. On older systems, an address had 32 bits, and one could store it in a whole number of 32 bits. With 64 bits, half of it is cut off. The makers of Windows had known that this would happen. So in the new version, they had deliberately removed the old name of a constant that one needs for this call, so that programs with this mistake could *not be compiled*. The programmer should stop and think.
 
-The programmers of the company had got the error message, and had replaced the old name by the new one everywhere. The cast to the 32-bit number stood directly next to it. They had left it as it was. The compiler was silent, and the program crashed. An error message is a question. If you only make it disappear, you have not answered it.
+The programmers of the company had got the error message, and had replaced the old name by the new one everywhere. But in the same line, there was also a cast that turned the address into a 32-bit number. They had left it as it was. The compiler was silent, and the program crashed. An error message is a question. If you only make it disappear, you have not answered it.
 :::
 
 ## Addresses as numbers [Deeper]
@@ -407,25 +407,25 @@ the same place: 1
 
 Never use `int` or `long` for this. On a 64-bit PC, an `int` is too small, and on Windows, so is a `long`.
 
-On chips, it is needed constantly, in the opposite direction: the number comes from the manual, and it becomes an address, `(volatile uint32_t *)0x40020014`. Calculating with it, for example `address + 4`, counts in *bytes*, because it is only a number. If you turn it back into a pointer and add 1, it counts in elements again.
+On chips, it is needed constantly, in the opposite direction: the number comes from the manual, and it becomes an address, as in the line for the lamp in [the first chapter of this part](06-01-addresses-and-pointers.md). Calculating with it, for example `address + 4`, counts in *bytes*, because it is only a number. If you turn it back into a pointer and add 1, it counts in elements again.
 
 ## Where an address comes from [Expert]
 
 ::: under-the-hood An address is more than a number
 Is an address simply a number? For the processor, yes. For the compiler, no. Imagine two variables `a` and `b` that happen to lie next to each other. Then `&a + 1` and `&b` are the same number. May you change `b` through the pointer `&a + 1`?
 
-No. The compiler remembers from which object a pointer was formed. This is called its **provenance**. A pointer that was formed from `a` may only be used for `a`, whatever number is in it. With this knowledge, the compiler can keep `b` in a register while something is written through a pointer to `a`.
+No. The compiler remembers from which object a pointer was formed. This is called its **provenance**. A pointer that was formed from `a` may only be used for `a`, whatever number is in it. With this knowledge, the compiler can be sure that `b` stays the same while something is written through a pointer to `a`, and it need not read `b` again.
 
-For a long time, the C standard had only hinted at this. There is now a technical specification of its own for it (TS 6010), which describes the rules exactly, also for the detour through `uintptr_t`. In daily work, one rule is enough: form each pointer from the object that you want to reach, and do not calculate from one object to another one.
+For a long time, the C standard had only hinted at this. There is now an additional document to the standard (TS 6010), which describes the rules exactly. In daily work, one rule is enough: form each pointer from the object that you want to reach, and do not calculate from one object to another one.
 :::
 
 More details:
 
 - Each pointer to data can be converted to `void *` and back without loss. The standard does not guarantee this for pointers to functions.
-- The conversion of a pointer to another *object* type is itself undefined if the address does not have the right alignment for it, even if nobody uses the star.
+- The conversion of a pointer to another *object* type is itself undefined if the address does not fit the type (as with the `int` and the number 4 above), even if nobody uses the star.
 - `uintptr_t` is optional in the standard, but all common systems have it. What the number looks like is implementation-defined.
-- `void` is an incomplete type that can never be completed. That is why there are no variables of the type `void`, and no arrays of it.
-- `sizeof(void)` is 1 in GCC, as an extension. `-Wpointer-arith` (contained in `-Wpedantic`) warns.
+- There are no variables of the type `void`, and no arrays of it, because it has no size.
+- As an extension, GCC treats `void` as if it had the size 1. That is why `p + 1` and `sizeof *p` only give a warning there (`-Wpointer-arith`, contained in `-Wpedantic`).
 
 ## Exercises [Core]
 

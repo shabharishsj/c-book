@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 06-10** (String functions), after the newbie review of 06-09 (drafted, passes the check).
+**Write 06-11** (Memory functions), after the newbie review of 06-10 (drafted, passes the check).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 06-99 is a word counter (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
@@ -83,6 +83,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 06-10, GTA Online loading times, February 2021: nee.lv/2021/02/28/How-I-cut-GTA-Online-loading-times-by-70, mattkeeter.com/blog/2021-03-01-happen
 - 06-09, Raymond Chen, the pointer cut to 32 bits, 2013: devblogs.microsoft.com/oldnewthing/20131226-00/?p=2263
 - 06-08, SethBling and Super Mario World, 2015: en.wikipedia.org/wiki/SethBling, hackaday.com/2015/01/22/reprogramming-super-mario-world-from-inside-the-game
 - 06-07, Ritchie on declarations: read in csapp.cs.cmu.edu/2e/docs/chistory.html (Critique); Stroustrup's "experiment that failed": quoted in dev.to/pauljlucas/musings-on-c-c-declarations-169o
@@ -422,7 +423,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 06-06-pointers-to-pointers | Pointers to pointers | reviewed
 - 06-07-reading-declarations | Reading declarations | reviewed
 - 06-08-function-pointers | Function pointers | reviewed
-- 06-09-void-pointers | Void pointers | todo
+- 06-09-void-pointers | Void pointers | reviewed
 - 06-10-string-functions | String functions | todo
 - 06-11-memory-functions | Memory functions | todo
 - 06-12-building-and-splitting-strings | Building and splitting strings | todo

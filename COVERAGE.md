@@ -232,10 +232,10 @@ Before finishing a chapter, check its text against its lines here and update the
 06-08 | reviewed | function pointers
 06-08 | reviewed | callbacks
 06-08 | reviewed | tables of functions
-06-09 | todo | void pointers
-06-09 | todo | pointer conversions
-06-09 | todo | uintptr_t
-06-09 | todo | box: pointer provenance
+06-09 | reviewed | void pointers
+06-09 | reviewed | pointer conversions
+06-09 | reviewed | uintptr_t
+06-09 | reviewed | box: pointer provenance
 06-10 | todo | string functions: strlen, strcmp, strcpy, strcat, strchr, strstr
 06-10 | todo | strncpy trap
 06-10 | todo | ctype first look
