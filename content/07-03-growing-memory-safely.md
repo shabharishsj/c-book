@@ -11,7 +11,7 @@ if (list == NULL) {
 
 `realloc` changes the size of a piece of memory. The result is checked. So everything has been done right?
 
-No. There is a mistake in the first line, and it shows only on the day on which the memory runs out: then the program loses *all the data that it already had*. In this chapter, you see why. And you build a list that grows by itself, without this mistake and without a second one, which is even better hidden.
+No. There is a mistake in the first line, and it shows only on the day on which the memory runs out: then the program loses *all the data that it already had*. In this chapter, you see why. And you build a list that grows by itself, without this mistake. Later in the chapter, you meet a second one, which is even better hidden: a size that is so large that it becomes small.
 
 ::: goals
 - Make memory larger with `realloc`, and keep the old data if it fails
@@ -22,7 +22,7 @@ No. There is a mistake in the first line, and it shows only on the day on which 
 
 ## realloc: a new size [Core]
 
-`realloc(old, new_size)` gets an address from `malloc` and a new size in bytes. It hands back the address of a piece with this size. The content up to the smaller of the two sizes is kept.
+`realloc(old, new_size)` gets two things: the address of a piece that you already have (from `malloc`, `calloc` or an earlier `realloc`), and the new size in bytes. It hands back the address of a piece with the new size. The old content is kept. (If the new size is smaller, only as much of it as still fits.)
 
 What happens inside? There are three cases:
 
@@ -96,14 +96,14 @@ Learn these three steps like a sentence: **into a new variable, check, only then
 Is `larger` equal to `NULL`? -yes-> Nothing has changed: `list` still has all its data. Report the error [bad]
 ```
 
-After success, the *old* address is dead, even if it happens to be the same number. Other pointers into the old piece are dangling as well. Remember this for later: whoever stores an address *in* a growing list stores something with an expiry date. Store the index instead.
+After success, use only the address that `realloc` has handed back. The old one is no longer valid. In case 1, both are the same number, but you cannot rely on that. And all other pointers that point somewhere into the old piece, for example to `list[1]`, are dangling as well. So if you want to remember an element of a growing list, remember its index, and not its address.
 
-Two special cases: `realloc(NULL, size)` is the same as `malloc(size)`. This is practical, because one can begin with an empty list. And `realloc(p, 0)` is a trap. What it does is not clearly defined, and since C23, it is undefined. If you want to give memory back, use `free`.
+Two special cases: `realloc(NULL, size)` is the same as `malloc(size)`. This is practical, because one can begin with an empty list. And `realloc(p, 0)` is a trap. In C17, each library may decide for itself what it does, and since C23, the behaviour is undefined. If you want to give memory back, use `free`.
 
 ::: mental-model Moving to a larger flat
 You need one more room. If you are lucky, the flat next door is free, and somebody breaks through the wall: the address stays the same. If not, you get a flat somewhere else, and a removal firm carries everything there: the address is new, and whoever still has the old one stands in front of a stranger's door. And if there is no larger flat in the whole town, you stay where you are.
 
-**Where this breaks down:** nobody would give up the old flat before the new one has been found. The line `list = realloc(list, ...)` does exactly this.
+**Where this breaks down:** nobody would forget where the old flat is while they are still looking for a new one. The line `list = realloc(list, ...)` does exactly this: it writes the answer over the only note with the old address.
 :::
 
 ## A list that grows [Core]
@@ -181,7 +181,9 @@ the last one is 100
 
 The list begins empty, with `NULL`. The first call creates it. The caller does not have to think about anything except the check and the `free` at the end.
 
-(Three variables that always travel together are a nuisance. In [Part 8](08-01-structs.md), you put them into a structure, and the call becomes `append(&numbers, 5)`.)
+(`(*list)[*count]` needs the round brackets: first follow the star to the list of the caller, and then take the element. And `sizeof **list` is allowed although `*list` is `NULL` at the beginning, because `sizeof` only looks at the type, and does not follow anything.)
+
+(Three variables that always belong together are a nuisance. In [Part 8](08-01-structs.md), you learn how to put them into one, and the call becomes `append(&numbers, 5)`.)
 
 ### Why double?
 
@@ -205,7 +207,7 @@ why: Without the second star, the caller would go on using the old address, whic
 
 ## When the size overflows [Core]
 
-In `append`, there is an `if` that looks superfluous: `new_capacity > SIZE_MAX / sizeof **list`. What is it good for? (The doubling itself, `*capacity * 2`, cannot overflow here. The list really exists in memory, so its capacity is far below half of the largest number.)
+In `append`, there is an `if` that does not look necessary: `new_capacity > SIZE_MAX / sizeof **list`. What is it good for?
 
 `malloc` and `realloc` get a number of *bytes*. It is the result of a multiplication, and for `size_t`, as for all [unsigned types](04-07-how-integers-are-stored.md), this can wrap around. Then a small number comes out:
 
@@ -229,21 +231,23 @@ int main(void)
 4 bytes
 ```
 
-More than four and a half *quintillion* elements are to go into 4 bytes. `malloc(4)` succeeds, of course. The check for `NULL` says that all is well. And then the program writes far beyond the end.
+The real product is 4 larger than the number at which a `size_t` starts again at 0, so only the 4 remains. Now imagine a program that goes on with `malloc(bytes)`. It gets its 4 bytes, and the check for `NULL` says that all is well. Then it writes its many elements, and already the second one lies beyond the end.
 
 With numbers from your own program, this hardly ever happens. But if the number comes *from outside*, from a file or a network, somebody can choose it on purpose. So:
 
-**If a size is calculated from a number that comes from outside, check before the multiplication: `if (count > SIZE_MAX / size) { ... }`.**
+**If a size is calculated from a number that comes from outside, check before the multiplication: `if (count > SIZE_MAX / size) { return false; }`.**
 
-There are two ways to leave this to others:
+`SIZE_MAX / size` is the largest number of elements whose bytes still fit into a `size_t`. A division can never overflow, so this check itself is safe. (An example with small numbers: if the largest number were 100 and an element had 4 bytes, then at most 100 / 4 = 25 elements would be possible.)
+
+Two functions of the library do this check for you:
 
 | Call | Checks the overflow | In standard C |
 |---|---|---|
 | `malloc(count * size)` | no | yes |
 | `calloc(count, size)` | yes | yes |
-| `reallocarray(p, count, size)` | yes | no: POSIX since 2024, glibc, BSD |
+| `reallocarray(p, count, size)` | yes | no, but Linux and some other systems have it |
 
-That is why `calloc` has two parameters. `reallocarray` is `realloc` with the same protection. With `-std=gnu17`, you can use it on Linux:
+That is why `calloc` has two parameters. `reallocarray` is `realloc` with the same protection. It does not belong to standard C, so you must compile with `-std=gnu17` in place of `-std=c17`:
 
 ```c file=reallocarray.c std=gnu17
 #include <stdint.h>
@@ -274,7 +278,7 @@ refused
 Better still is a *sensible upper limit*. A list of names for a club never has ten billion entries. If a file claims that, it is broken, and you can refuse it before you ask for anything at all.
 
 ::: in-firmware Growing? Better plan
-In a device with little memory, growing by doubling is dangerous: for a moment, the old *and* the new piece exist at the same time. For a list of 8 KB, you need 24 KB during the move. And the many pieces of different sizes leave holes in the heap. So one asks: what is the largest number that can ever occur? Then one takes a fixed array of this size, and decides what happens if it is full. The answer "it grows" is replaced by the answer "it was planned".
+In a device with little memory, growing by doubling is dangerous: for a moment, the old *and* the new piece exist at the same time. For a list of 8 KB, you need 24 KB during the move: 8 for the old piece and 16 for the new one. And the many pieces of different sizes leave gaps in the heap that are too small for the next piece. So one asks: what is the largest number that can ever occur? Then one takes a fixed array of this size, and decides what happens if it is full. The answer "it grows" is replaced by the answer "it was planned".
 :::
 
 ## Mistakes everyone makes [Core]
@@ -369,7 +373,7 @@ int main(void)
 
 **Why:** `realloc` keeps the old content. The *new* part contains anything at all, also if the old piece came from `calloc`.
 
-**Fixed:** set the new part to zero yourself: `memset(larger + 2, 0, 2 * sizeof *larger);`
+**Fixed:** directly after the check, set the new part to zero yourself: `memset(larger + 2, 0, 2 * sizeof *larger);` (with `#include <string.h>`).
 
 **How to avoid it:** think of `realloc` as "`malloc` and copy". What comes from `malloc` has no value.
 :::
@@ -390,19 +394,19 @@ Some shorter ones:
 :::
 
 ::: tip Test the failure
-The path "no memory" is hardly ever run, and so it is nearly always wrong. Write a function `void *test_realloc(void *old, size_t size)` that normally calls `realloc`, but hands back `NULL` at the n-th call. Then let your program fail at each single place, one after the other, and look with Valgrind whether everything is given back. In challenge 5, you do this.
+The path "no memory" is hardly ever run, and so it is nearly always wrong. Write a function `void *test_realloc(void *old, size_t size)` that normally calls `realloc`, but hands back `NULL` at the n-th call. Then run your program many times: first, the first call fails, then the second one, and so on. Each time, look with Valgrind whether everything is given back. In challenge 5, you do this.
 :::
 
 ::: bug-story A billion answers
 OpenSSH is the program with which administrators all over the world log in to their servers. It was written by people who take security very seriously. In June 2002, a hole was found in it.
 
 1. During the login, the server asked a question. The other side sent the *number* of its answers first, and then the answers.
-2. For each answer, the server needed room for one address. So it asked for memory: number times size of an address.
-3. On most computers of that time, a size had 32 bits, and an address had 4 bytes. Suppose that somebody sent the number 1,073,741,824. The product is 4,294,967,296, one more than fits into 32 bits. It wraps around to 0.
-4. So the server got a tiny piece of memory, or none that it could use.
-5. Then it wrote one address after the other into it, far beyond the end. In this way, a stranger could take over the computer *before* having logged in.
+2. Each answer was a text, and the server kept a list with the addresses of these texts. So for the list, it asked for memory: number of answers times size of an address.
+3. On most computers of that time, a size had 32 bits, and an address had 4 bytes. So the largest size was 4,294,967,295. Suppose that somebody sent the number 1,073,741,825. The product is 4,294,967,300, which does not fit. It wraps around, and 4 remains.
+4. So the server got a piece of memory with room for one single address.
+5. Then it wrote one address after the other into it, far beyond the end, over other data of the server. With carefully chosen answers, a stranger could make the server run code of theirs, *before* having logged in.
 
-One line with a sensible upper limit prevented it. "Nobody has more than 100 answers" is a perfectly good rule.
+The new version refused more than 100 answers. One line with a sensible upper limit would have prevented the hole from the beginning.
 :::
 
 ## Reading a line of any length [Deeper]
@@ -468,16 +472,16 @@ short
 5 characters
 ```
 
-Look at the limit: above 100 million, the memory is not made larger any more. Without it, a stranger could send a line that never ends, until your computer has no more memory. "Any length" always needs a "but at most".
+Look at the limit: above 100 million, the memory is not made larger any more, and the function hands back `NULL`, as in the case without memory. Without it, a stranger could send a line that never ends, until your computer has no more memory. "Any length" always needs a "but at most".
 
 ## Details [Expert]
 
-- With `realloc(p, 0)`, there were three different behaviours in the C libraries: free and hand back `NULL`, free and hand back a small piece, or do nothing. In C17, it is therefore marked as obsolescent, and in C23 as undefined behaviour.
+- With `realloc(p, 0)`, there were three different behaviours in the C libraries: free and hand back `NULL`, free and hand back a small piece, or do nothing. In C17, it is therefore marked as something that may disappear, and in C23 as undefined behaviour.
 - `reallocarray` comes from OpenBSD, where people replaced hundreds of multiplications in `malloc` calls with it. It is in glibc since version 2.26.
 - C23 has the header `stdckdint.h` with `ckd_mul(&result, a, b)`. It multiplies and says whether it overflowed. GCC has had `__builtin_mul_overflow` for a long time.
 - For very large pieces, glibc uses `mremap` on Linux. Then nothing is copied. The system only changes the map of the memory, and moving a gigabyte takes hardly any time.
-- The factor 1.5 has an advantage: after some steps, the pieces that were given back are together large enough for the next one. With factor 2, the new piece is always larger than all the previous ones together.
-- With "doubling", *one* call can be slow, although the average is fast. This is called *amortised* constant time. For programs that have to react within a fixed time, it is the slowest call that counts.
+- The factor 1.5 has an advantage: the pieces that were given back often lie next to each other in the heap and are joined to one larger piece. After some steps, this piece is large enough for the next request, so the memory is used again. With factor 2, that never happens, because the new piece is always larger than all the previous ones together.
+- With "doubling", *one* call can be slow, although the average is fast. One says that the *amortised* cost is constant: spread over all calls, each one costs about the same, however long the list is. For programs that have to react within a fixed time, it is the slowest call that counts.
 
 ## Exercises [Core]
 
@@ -485,7 +489,7 @@ Save your answers in `my-work/07-03/`, and check them from there with
 `python3 ../../tools/try.py 07-03 1`.
 
 ::: exercise 1 Predict, then change
-How does the capacity develop? What is printed?
+This program does not ask for any memory. It only calculates when `append` would call `realloc`. How does the capacity develop? What is printed?
 
 ```c file=ex1-start.c
 #include <stdio.h>
@@ -549,7 +553,7 @@ For 20 elements, there is hardly any difference. For 1000, it would be 200 calls
 :::
 
 ::: exercise 2 Complete the growing text
-`add_text` should append a text to another one, which lies on the heap and becomes larger when necessary. `*text` may be `NULL` at the beginning. If there is no memory, the function hands back `false`, and the old text stays valid. Save the program as `ex2.c`, and complete the function.
+`add_text` should append a text to another one, which lies on the heap and becomes larger when necessary. `*text` may be `NULL` at the beginning. If there is no memory, the function hands back `false`, and the old text stays valid. Save the program as `ex2.c`, and complete the function. It should print `[growing memory]`.
 
 ```c file=ex2-starter.c starter
 #include <stdbool.h>
@@ -584,7 +588,7 @@ How long is the old text? Watch out for `NULL`: `strlen(NULL)` is not allowed.
 :::
 
 ::: hint
-`realloc` with the old length, the new length and 1. Then copy the new text, including its end mark, to the place of the old end.
+The new size for `realloc` is the length of the old text, plus the length of the additional one, plus 1 for the end mark. Then copy the new text, including its end mark, to the place of the old end.
 :::
 
 ::: solution
@@ -634,7 +638,7 @@ For many small parts, one would remember a capacity here as well, and the length
 :::
 
 ::: exercise 3 Repair the reading
-The program reads any number of whole numbers until the end of the input, and prints how many there were and the largest one. It has four mistakes. Save it as `ex3.c`.
+The program reads any number of whole numbers until the end of the input, and prints how many there were and the largest one. For the input `3 1 4 1 5 9 2 6`, it should print `8 numbers, the largest is 9`. It has four mistakes. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter input="3 1 4 1 5 9 2 6\n"
 #include <stdio.h>
@@ -734,11 +738,11 @@ The four: bytes in place of elements, `>` in place of `==`, the address into the
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that reads any number of words (at most 30 letters each) and prints them in *reverse* order in one line, separated by spaces. The number of words is not known, and there is no limit.
+Write a program `ex4.c` that reads any number of words (at most 30 letters each) and prints them in *reverse* order in one line, separated by spaces. The number of words is not known in advance, and your program sets no limit for it.
 
 `one two three` becomes `three two one`.
 
-Write a function `bool append_word(char ***words, size_t *count, size_t *capacity, const char *word)`. It stores a copy of the word. If something fails, the function hands back `false`. The words stored so far must then still be there, and nothing must be lost.
+Write a function `bool append_word(char ***words, size_t *count, size_t *capacity, const char *word)`. It stores a copy of the word. If something fails, the function hands back `false`. The words stored so far must then still be there, and nothing must be lost. In this case, `main` gives everything back and returns 1. (Read the words with `scanf("%30s", buffer)`.)
 
 ::: hint
 Three stars! `words` is a list of texts, so a `char **`. To change it in the function, you need its address.
@@ -823,10 +827,10 @@ j i h g f e d c b a
 ::: challenge 5 Failing on purpose
 How do you test what happens if there is no memory? You write a `realloc` that fails when you want it to.
 
-1. Write `void *test_realloc(void *old, size_t size)`. It counts its calls in a `static` variable at the top of the file. If the number of the call is equal to `fail_at`, it hands back `NULL`. Otherwise, it calls `realloc`.
+1. Write `void *test_realloc(void *old, size_t size)`. At the top of the file, there are two `static int` variables: `calls` counts the calls of this function, and `fail_at` says which call should fail. If the number of the call is equal to `fail_at`, the function hands back `NULL`. Otherwise, it calls `realloc`.
 2. Use the function `append` from this chapter, but let it call `test_realloc`.
-3. Write a function `bool scenario(void)`, which tries to append the numbers 0 to 19. If `append` fails, it checks with `assert` that all the numbers *stored so far* are still there, gives everything back, and hands back `false`.
-4. `main` first runs the scenario with `fail_at = 0` (never fail) and remembers how many calls there were. Then it runs it again for each `fail_at` from 1 to this number.
+3. Write a function `bool scenario(void)`, which tries to append the numbers 0 to 19. If `append` fails, it checks with `assert` that all the numbers *stored so far* are still there, gives everything back, and hands back `false`. If all 20 numbers could be appended, it checks them in the same way, gives everything back, and hands back `true`.
+4. `main` first sets `fail_at = 0` (no call has the number 0, so none fails), runs the scenario, and remembers the value of `calls`. Then it runs the scenario again for each `fail_at` from 1 to this number. Each time, it must hand back `false`, and that counts as one failure survived.
 
 At the end, the program prints how many failures were survived. Run it with Valgrind as well, and check that nothing is left over.
 
@@ -951,7 +955,7 @@ why: A little more memory for much less copying.
 
 Q: A file says: "4,611,686,018,427,387,905 elements of 4 bytes follow". What does `malloc(count * 4)` do on a 64-bit system?
 - [ ] It fails, because it is too much :: It never learns the real number.
-- [x] It hands back 4 bytes, because the product wraps around :: Yes. That is the dangerous thing about it.
+- [x] It hands back a piece of only 4 bytes, because the product wraps around :: Yes. That is the dangerous thing about it.
 - [ ] The compiler reports an error :: The number is known only while the program is running.
 why: Check before the multiplication, or use `calloc`.
 ```
