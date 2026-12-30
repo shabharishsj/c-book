@@ -298,7 +298,7 @@ This program compiles, because it is only a warning. What it prints is not 4, an
 The other direction is wrong as well: `printf("%f\n", 5);` does not print 5.000000. For `%f`, you need `5.0`.
 
 ::: bug-story The network that switched off the Wi-Fi
-In June 2021, a security researcher gave his Wi-Fi network the name `%p%s%s%s%s%n`. When his iPhone connected to it, the phone's Wi-Fi stopped working, and it stayed off until he reset all network settings.
+In June 2021, a security researcher gave a Wi-Fi network the name `%p%s%s%s%s%n`. When an iPhone connected to it, the phone's Wi-Fi stopped working, and it stayed off until all network settings were reset.
 
 You can guess the reason from the name. Somewhere in the phone, the name was used *as a format string*, when it should have been a value. So the software looked for gaps to fill, found six of them (`%p` and `%n` are
 specifiers, too), and had no values. Apple repaired it in July 2021.
