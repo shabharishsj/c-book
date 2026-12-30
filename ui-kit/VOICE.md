@@ -49,6 +49,14 @@ What makes it work:
   inside sentences short.
 - Wants calm, modern, minimal pages: no added colour, no decoration.
 
+- **Clear comes before short** (2026-12-30, after the opening of 10-07). Never compress an explanation.
+  Take the extra sentences. This holds above all for stories and for the start of a chapter:
+  - Say who does what, and why they wanted it: "the owners typed in", not "a time was entered".
+  - One step after the other, in the order in which it happened. No step left for the reader to guess.
+  - Show the real numbers, in a small table if two cases are compared.
+  - Explain a technical word before the story needs it, or leave it out.
+  - Test: could somebody who has read only this passage retell it, with the cause?
+
 ## Habits to keep
 - Speak to "you". Say what to notice after each program.
 - Honest about limits: where an analogy breaks down, what a tool cannot tell you, what may

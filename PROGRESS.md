@@ -6,6 +6,7 @@ From 04-08 on, chapters also show -Wconversion and -Wshadow.
 The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10-99, which has eight modules. No warm-up; include true stories.
 
 ## Approvals and feedback
+- 2026-12-30: Wants to understand rather than read compressed text. The rule is in ui-kit/VOICE.md.
 - 2026-12-30: Found the opening story of 10-07 hard to understand (who entered what?). In stories, say who
   does what, and show the numbers. Rewritten with a small table.
 - 2026-12-30: "Finish Part 10 completely": 10-07 to 10-99 written in one session.
