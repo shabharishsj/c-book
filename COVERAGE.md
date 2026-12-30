@@ -620,15 +620,15 @@ Before finishing a chapter, check its text against its lines here and update the
 13-20 | reviewed | __has_include
 13-20 | reviewed | __VA_OPT__
 13-20 | reviewed | unreachable()
-13-21 | todo | <stdbit.h>
-13-21 | todo | <stdckdint.h>
-13-21 | todo | char8_t
-13-21 | todo | new printf formats
-13-21 | todo | strdup
-13-21 | todo | memccpy
-13-21 | todo | memset_explicit
-13-21 | todo | free_sized
-13-21 | todo | free_aligned_sized
+13-21 | reviewed | <stdbit.h>
+13-21 | reviewed | <stdckdint.h>
+13-21 | reviewed | char8_t
+13-21 | reviewed | new printf formats
+13-21 | reviewed | strdup
+13-21 | reviewed | memccpy
+13-21 | reviewed | memset_explicit
+13-21 | reviewed | free_sized
+13-21 | reviewed | free_aligned_sized
 13-22 | todo | f() meaning f(void)
 13-22 | todo | removal of K&R functions
 13-22 | todo | realloc size 0

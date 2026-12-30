@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 13-21 (C23 library)**: see COVERAGE.
+**Write 13-22 (C23 changed rules)**: see COVERAGE.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -119,6 +119,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 13-21, Stagefright and the repair that did not repair, April to 13 August 2015 (read): blog.exodusintel.com/2015/08/13/stagefright-mission-accomplished, theregister.com/2015/08/13/stagefright_patch_needs_repatch
 - 13-20, #embed, JeanHeyd Meneide, "finally. #embed", 22 July 2022 (read): thephd.dev/finally-embed-in-c23
 - 13-19, _ExtInt and _BitInt, Erich Keane (Intel), 21 April 2020 (read): blog.llvm.org/2020/04/the-new-clang-extint-feature-provides.html; renamed by WG14 (search result): lists.llvm.org/pipermail/cfe-commits/Week-of-Mon-20211206/395228.html
 - 13-18, digit separators, Lawrence Crowl, 2007 to 2013 (read): open-std.org/jtc1/sc22/wg21/docs/papers/2007/n2281.html and 2013/n3499.html ("upper comma", Vandevoorde), isocpp.org/blog/2013/10/n3781 (adopted in Chicago). Versions of GCC and glibc in 13-18 to 13-22: gcc.gnu.org/gcc-9 to gcc-15/changes.html and NEWS of glibc 2.43 (read)
@@ -299,6 +300,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 13-21: AddressSanitizer of GCC 15 does not know %w32d, so one program runs without sanitizers. A wrong size for free_sized is not noticed by glibc 2.43 or ASan (tried).
 - 13-18 to 13-22: the older versions of GCC and glibc in the tables come from their lists of changes. Only GCC 15.2 and glibc 2.43 were run.
 - Book content: 01-01 names a website (onlinegdb.com). Its Language list and Run button were
   seen on 2026-12-30, but no program was run there.
@@ -488,6 +490,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | new keyword | a word moves from the garden shed into the house | it takes a name away from everybody | 13-18 |
 | _BitInt | clothes made to measure, and S to XL from the shop | a _BitInt(12) saves nothing in memory | 13-19 |
 | attributes | stickers on a parcel | a compiler believes the sticker "need not be checked" | 13-20 |
+| new library functions | the toolbox that everybody gets | not everybody has the new box yet | 13-21 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -647,6 +650,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-18 | `-std=c23`, `-std=c2x`, digit separator, binary numbers, `%b`, `bool` as a keyword, `nullptr`, `nullptr_t`, `static_assert`, `alignas`, `alignof`, `thread_local`, `= {}`, parameter without a name, code for two standards, `-fsyntax-only` |
 | 13-19 | `constexpr`, `auto` for the type of the value, `typeof`, `typeof_unqual`, underlying type, `enum name : type`, `_BitInt(N)`, `BITINT_MAXWIDTH`, `wb`, `uwb`, FPGA, rolling code, [Deeper] `_Decimal64`, `dd` |
 | 13-20 | attribute, `[[nodiscard]]`, `[[deprecated]]`, `[[maybe_unused]]`, `[[fallthrough]]`, `[[noreturn]]`, `[[gnu::...]]`, `#embed` with `limit`, `prefix`, `suffix`, `if_empty`, `-E -P`, `xxd -i`, `#elifdef`, `#warning`, `__has_include`, `__has_embed`, `__has_c_attribute`, `__VA_OPT__`, `unreachable()`, [Deeper] `[[unsequenced]]`, `[[reproducible]]` |
+| 13-21 | glibc, `ldd --version`, `ckd_add`, `ckd_sub`, `ckd_mul`, `<stdbit.h>`, `stdc_count_ones` and others, `__STDC_ENDIAN_NATIVE__`, `strndup`, `memccpy`, `memset_explicit`, `free_sized`, `%w32d`, `%b`, `char8_t`, [Deeper] `timegm`, `roundeven` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -803,6 +807,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-18 | new spellings for old things; `0` is a number first, `nullptr` never | C23 breaks good C17 programs | question: which number is larger? |
 | 13-19 | `const` protects, `constexpr` is known while compiling; `_BitInt` is not promoted | `auto` gives the type that I have in mind | finished demo: 50 books |
 | 13-20 | attributes are notes; `unreachable` promises, `assert` checks | `[[nodiscard]]` stops the program | program without any warning that lies to the user |
+| 13-21 | `ckd_...` returns true if it did NOT fit; check each step | a check by hand is good for all types | true story: Stagefright |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1026,7 +1031,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Note: C23 chapters: state the minimum GCC or library version per feature and test it with a probe.
 - 13-19-c23-types | C23 types | reviewed
 - 13-20-c23-attributes-and-preprocessor | C23 attributes and preprocessor | reviewed
-- 13-21-c23-library | C23 library | todo
+- 13-21-c23-library | C23 library | reviewed
 - 13-22-c23-changed-rules | C23 changed rules | todo
 - 13-99 Part 13 wrap-up - todo
   - Project: bit-field packer and safe message decoder (stand-alone tool)
