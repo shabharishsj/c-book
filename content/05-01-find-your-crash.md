@@ -171,7 +171,7 @@ At a breakpoint, the line that is shown has *not* been carried out yet. `$1`, `$
 In VS Code, you can do the same with the mouse. A click to the left of a line number sets a breakpoint, and the key F5 starts the program. Behind it is the same GDB.
 
 ::: mental-model The film and the pause button
-A program is like a film that is over in a thousandth of a second. A crash is the moment in which the screen goes black. `printf` gives you single photos that you had to order before. A debugger is the pause button: you stop the film, look at every corner of the picture, and go on frame by frame.
+A program is like a film that is over in a thousandth of a second. A crash is the moment in which the film breaks off. `printf` gives you single photos that you had to order before. A debugger is the pause button: you stop the film, look at every corner of the picture, and go on frame by frame.
 
 **Where this breaks down:** a debugger cannot simply go *back*. If you have gone too far, you have to start again. And a film does not notice that you are pausing it. A program that measures time or waits for a motor does.
 :::
@@ -187,10 +187,9 @@ When a program crashes, do not stare at the source code and do not change anythi
 5. **Go back.** The place of the crash is not always the place of the mistake. Where does the wrong value come from?
 6. **Repair one thing**, and test with the input from step 1. Keep it as an `assert` or as a test.
 
-```flow alt="Make the crash happen again. Compile with all checks. Read the first report. Look at the values. Is the value wrong already on arrival? Then go to the caller and look again. If not, repair here and test again."
-make it happen again -> compile with -g and sanitizers -> read the first report -> value wrong on arrival?
-value wrong on arrival? -yes-> go to the caller
-value wrong on arrival? -no-> repair here and test again
+```flow alt="Make the crash happen again. Compile with all checks. Read the first report: which line, which value? Was the value already wrong when the function got it? Yes: go to the caller, and ask the same question there. No: here is the mistake. Repair it, and test with the same input."
+Make the crash happen again -> Compile with `-g` and the sanitizers -> Read the first report: which line, which value -> Was the value already wrong when the function got it? -yes-> Go to the caller, and look there -> Was the value already wrong when the function got it?
+Was the value already wrong when the function got it? -no-> Here is the mistake: repair it, and test with the same input [good]
 ```
 
 Step 5 is the one that is most often left out. In our example, the crash is in `share`, line 5. But `share` only does what it was asked. The mistake is in `main`: the loop goes to 0, and it must end at 1. So the repair is `while (children > 0)`.
@@ -259,9 +258,14 @@ Many programmers have a rubber duck on their desk. If they are stuck, they expla
 :::
 
 ::: bug-story The farthest debugging session
-In May 1999, a new program took control of the spacecraft *Deep Space 1*, which was more than 100 million kilometres away from Earth. It was called Remote Agent, and it was the first artificial intelligence that was allowed to fly a spacecraft on its own. Then it was to switch off the engine, and it did not.
+In May 1999, the spacecraft *Deep Space 1* was more than 100 million kilometres away from Earth. For a test, people on Earth gave the control to a new program, Remote Agent. It was the first program that was allowed to fly a spacecraft on its own.
 
-On Earth, the program had been run about 3000 times, and this mistake had never shown itself. Two parts of the program were waiting for each other, because two things had happened in an unlucky order. The team asked the spacecraft to report the state of the program, the same thing that you do with `backtrace` and `print`. Then they found the cause quickly. A few days later, the experiment continued, and in the end it reached all its goals.
+1. The program was supposed to switch off the engine at a certain time. It did not.
+2. On Earth, the program had been run about 3000 times, and it had never made this mistake.
+3. The team could not touch the spacecraft. But they could ask it by radio to send the values of its variables, and to say which part of the program was running. That is what you do with `print` and `backtrace`.
+4. The answer showed that two parts of the program were waiting for each other. Each one wanted the other to go first, so both waited for ever. This can happen only if two things happen in a certain, very rare order.
+
+A few days later, the experiment continued, and in the end it reached all its goals.
 
 Two things made that possible: they could *look into* the running program, and they did not guess.
 :::
