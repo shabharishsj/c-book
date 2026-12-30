@@ -317,8 +317,8 @@ if (fflush(file) != 0 || fsync(fileno(file)) != 0) {
 `fileno` gives the number by which the operating system knows the file. You know the two waiting rooms from [Buffering](09-17-buffering.md).
 
 ```flow alt="Write to a new file with a different name. Did everything work, including fclose? If no, delete the new file, and the old one is still there. If yes, rename it to the old name."
-write to settings.new --> did everything work, also fclose? -yes-> rename to settings
-did everything work, also fclose? -no-> remove settings.new, the old one stays
+Write everything into a new file, `settings.new` -> Did everything work, also `fclose`? -yes-> Rename it to `settings`: this replaces the old file in one step [good]
+Did everything work, also `fclose`? -no-> Remove `settings.new`. The old file is still complete
 ```
 
 ::: in-firmware Two places, taken in turn

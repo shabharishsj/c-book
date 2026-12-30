@@ -205,9 +205,9 @@ int main(void)
 The variable is `static` now, and so private. Everything goes through two functions. If the value is ever wrong, you put a breakpoint into `brightness_set`, and see at once who did it.
 
 ```flow alt="Do several files need this value? If no, a local variable or static. If yes: can it be handed over as a parameter? Then do that. If not: a static variable with functions. An extern variable only for constants, or if there are really no rules."
-do several files need the value? -no-> local, or static in the file
-do several files need the value? -yes-> can it be passed as a parameter? -yes-> pass it, best in a structure
-can it be passed as a parameter? -no-> static variable with access functions
+Do several files need this value? -no-> A local variable, or `static` in the file
+Do several files need this value? -yes-> Can you hand it over as a parameter? -yes-> Hand it over, best in a structure [good]
+Can you hand it over as a parameter? -no-> A `static` variable, with functions that read and change it
 ```
 
 The very best solution is often to pass it on: a `struct thermostat *` that is handed from function to function. Then there can also be two of them.

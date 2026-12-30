@@ -187,8 +187,8 @@ $ ./tank
 Why does `tank.c` include its own header? It would work without it. But only with it does the compiler see the prototype *and* the function at the same time, and can report if they contradict each other. This is the most important `#include` of all.
 
 ```flow alt="tank.h is included by main.c and by tank.c. Both are translated by themselves, and the linker joins them."
-tank.h --> main.c --> main.o --> linker --> program
-tank.h --> tank.c --> tank.o --> linker
+`main.c` includes `tank.h` -> The compiler makes `main.o` -> The linker joins both -> The program
+`tank.c` includes `tank.h`, too, and becomes `tank.o` -> The linker joins both
 ```
 
 ::: mental-model The shop window and the workshop

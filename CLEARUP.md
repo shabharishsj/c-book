@@ -121,7 +121,7 @@ array, binary search), 10-08 (the router story), 10-10 (the `%n` attack), 10-05 
 - [x] 05-04-grids (2)
 - [x] 05-05-strings (2)
 - [x] 05-06-strings-by-hand (2)
-- [ ] 05-99-wrap-up (1)
+- [x] 05-99-wrap-up (1)
 - [ ] 06-01-addresses-and-pointers (2)
 - [ ] 06-02-the-swap-example (3)
 - [ ] 06-03-pointer-arithmetic (2)

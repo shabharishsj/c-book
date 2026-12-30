@@ -1,8 +1,8 @@
 # Part 5 wrap-up
 
-In 1953, several passenger planes crashed, and nobody knew why. The Australian chemist David Warren sat in one of the discussions about it and thought: if only somebody had recorded the last hours in the cockpit! So he built a recorder for the voices and the data of the instruments.
+In 1953, several passenger planes crashed, and nobody knew why. The Australian chemist David Warren took part in a discussion about these crashes, and thought: if only somebody had recorded the last hours in the cockpit! So he built a recorder for the voices and the data of the instruments.
 
-It had room for four hours. But what should happen in the fifth hour? If it simply stopped, the most important part would be missing: the last minutes before the accident. So it began again at the front, and wrote over the oldest part. In that way, it always contained the *last* four hours, however long the plane had been flying. At first, he was told that he should rather do his real work. Today, every large aircraft has a "black box".
+It had room for four hours. But what should happen in the fifth hour? If it simply stopped, the most important part would be missing: the last minutes before the accident. So it began again at the front, and wrote over the oldest part. In that way, it always contained the *last* four hours, however long the plane had been flying. At first, hardly anybody was interested, and he was told to do his real work. Today, every large aircraft has such a recorder. It is called the "black box".
 
 Your thermostat now gets such a memory. It keeps the last twelve readings, never more, for as long as it runs. The trick behind it is one of the most useful ones in all of firmware.
 
@@ -63,7 +63,7 @@ Goodbye.
 
 ### The ring
 
-Twelve places, and after the twelfth reading comes a thirteenth. Where does it go? One could move all values one place forward and put the new one at the end. That works, but it moves eleven values for each new one.
+Twelve places, and after the twelfth reading comes a thirteenth. Where does it go? One could move all values one place forward and put the new one at the end. But then, eleven values have to be moved for each new one.
 
 It is easier to move *nothing* and simply write over the oldest one. The position goes round in a circle: 0, 1, 2, ... 11, 0, 1, 2, ... That is a [remainder](02-04-arithmetic.md):
 
@@ -72,7 +72,12 @@ history[stored % HISTORY] = value;
 stored++;
 ```
 
-The first line belongs into a function `store`. The second one stays with the caller, because a function could change only its own copy of `stored`.
+- `HISTORY` is a new constant in the `enum`: 12, the number of places.
+- `int history[HISTORY]` is the array for the readings, in tenths of a degree. It is a new variable in `main`.
+- `stored` is a new variable in `main`, too. It begins with 0.
+- `value` is the temperature that is to be stored.
+
+Put the first line into a function `store`. The second one stays in `main`, because a function could change only its own copy of `stored`.
 
 `stored` counts *all* the readings since the start and never goes back. This one variable tells you everything:
 
@@ -80,7 +85,7 @@ The first line belongs into a function `store`. The second one stays with the ca
 |---|---|
 | Where does the next one go? | `stored % HISTORY` |
 | How many are there? | `stored`, but at most `HISTORY` |
-| What number does the oldest one have? | `stored` minus the number that is there |
+| Which reading is the oldest one that is still there? | the one with the number `stored` minus "how many are there" |
 
 Here is a small ring with 4 places. Each reading has a number, counted from 0, and the remainder gives its place:
 
@@ -111,7 +116,7 @@ history[3] | 1012 | 186
 stored | 1016 | 5
 ```
 
-This is called a **ring buffer**. It needs a fixed amount of memory, it never becomes full, and storing takes the same tiny time each time.
+This is called a **ring buffer**. It needs a fixed amount of memory, and storing always takes the same tiny time. And there is always room for a new value, because the oldest one is given up for it.
 
 ::: mental-model The round table
 A round table has twelve plates. A cook goes round it and puts a fresh cake on each plate. After one round, the cook does not stop, but replaces the oldest cake, then the second oldest one, and so on. On the table are always the last twelve cakes.
@@ -121,36 +126,46 @@ A round table has twelve plates. A cook goes round it and puts a fresh cake on e
 
 ### Words as commands
 
-Read a word with a limit, and look for it in a table of all commands. If the table is a [grid of characters](05-06-strings-by-hand.md) and an `enum` gives a name to each row, the `switch` stays as readable as before:
+Read a word with a limit, and look for it in a table of all commands. The table is a [grid of characters](05-06-strings-by-hand.md), and an `enum` gives a name to each row. (The row for `history` is called `SHOW_HISTORY`, because the name `HISTORY` already means 12.) Then the `switch` stays as readable as before:
 
 ```c
 enum { STATUS, TARGET, WAIT, SHOW_HISTORY, QUIT, COMMANDS, UNKNOWN = -1 };
+
+static const char names[COMMANDS][WORD] = {
+    [STATUS] = "status",
+    [TARGET] = "target",
+    /* ... and so on for the other three */
+};
+
 
 switch (find_command(word)) {
 case STATUS:
     /* ... */
 ```
 
-`COMMANDS` stands behind the last real command, so it is the number of commands. A shortened command fits if the *name in the table* begins with what was typed: `starts_with(names[i], word)`. Here is the whole way for one input:
+`COMMANDS` stands directly after the last real command, so it is 5, the number of commands. A shortened command fits if the *name in the table* begins with what was typed: `starts_with(names[i], word)`. Here is the whole way for one input:
 
 ```flow alt="The user types hist. Does status begin with hist? No. The same for target and wait. Does history begin with hist? Yes, so hand back 3, which is SHOW_HISTORY. The switch goes to its case. If no name fits, hand back UNKNOWN."
 The user types `hist` -> Does the next name in the table begin with it? -no-> Is that the end of the table? -no-> Does the next name in the table begin with it?
 Does the next name in the table begin with it? -yes-> Hand back the number of the row: 3, which is `SHOW_HISTORY` [good]
 Is that the end of the table? -yes-> Hand back `UNKNOWN` [bad]
 ```
- You wrote this function in exercise 2 of [the last chapter](05-06-strings-by-hand.md). The array for the word needs 10 places (`WORD` in the solution), and it is read with `%9s`.
+ You wrote `starts_with` in exercise 2 of [the last chapter](05-06-strings-by-hand.md). The search itself is a new function, `int find_command(const char word[])`. For the length of a word, take a constant `WORD` with the value 10. The longest command, `history`, needs only 8 places, but with two more, an input such as `historyx` is not cut off to `history`. So the word is read with `%9s`.
 
 ### Step by step
 
 1. **Copy version 2** (yours, or the solution) to `my-work/05-99/ex1.c`.
-2. **The ring, without the thermostat.** Write `store`, `available` and `copy_in_order`, and test them: empty, exactly full, and one more.
+2. **The ring, without the thermostat.** Write three functions, and test them: with an empty ring, with one that is exactly full, and with one more reading.
+    - `void store(int history[], int stored, int value)` puts a value into its place.
+    - `int available(int stored)` hands back how many readings are there: `stored`, but at most `HISTORY`.
+    - `int copy_in_order(int list[], const int history[], int stored)` copies the readings into a normal array, the oldest one first, and hands back how many there were.
 3. **Lowest, highest, average**, with tests.
-4. **Build it in.** Two new variables in `main` count the minutes and the readings. One `if` in the loop of `wait` stores.
+4. **Build it in.** `main` gets three new variables: the array `history`, the counter `stored`, and `elapsed`, the minutes since the start. One `if` in the loop of `wait` stores.
 5. **The output.** First only the numbers, then the bars.
 6. **The words.** First the function `find_command` with its tests, and then change the menu.
 
 ::: tip Keep the ring small while testing
-With `HISTORY = 3`, you can check everything in your head after four readings. If it works for 3, it also works for 12. That is what the name in the `enum` is good for.
+With `HISTORY = 3`, you can check everything in your head after four readings. If it works for 3, it also works for 12. And you have to change only one line, because the 12 has a name.
 :::
 
 ::: project 1 The thermostat remembers
@@ -169,7 +184,7 @@ Reading number `n`, counted from 0, was taken in minute `(n + 1) * 10`. From thi
 :::
 
 ::: hint
-For the average in tenths: `(total + count / 2) / count` rounds to the nearest whole number, without a `double`.
+For the average in tenths: `(total + count / 2) / count` rounds to the nearest whole number, so to the nearest tenth of a degree, without a `double`. (It is right only for totals that are not negative. The room never gets below 5 degrees, so that is fine here.)
 :::
 
 ::: solution
@@ -624,18 +639,18 @@ Goodbye.
 
 ### Was it worth it?
 
-Look at which parts of version 2 you had to change: the menu, and one place in the loop. `decide`, `next_room`, `to_tenths` and all their tests are the same as before, letter by letter. That is the reward for the work of the last wrap-up. In a program with one long `main`, this extension would have been a day of searching.
+You have added new functions and variables. But how many of the *old* parts did you have to change? Only the menu, and one place in the loop. `decide`, `next_room`, `to_tenths` and all their tests are the same as before, letter by letter. That is the reward for the work of the last wrap-up. In a program with one long `main`, this extension would have been a day of searching.
 
 `main` now has eight variables that live as long as the program. That is still all right, but it is becoming tight. In Part 8, you will put things that belong together into *one* variable, a structure.
 
 ### Make it yours
 
-- **Draw it upright.** Print the history as a picture with rows for the temperatures and columns for the times. For that, you need a grid of `char`.
-- **An alarm for the trend.** If the last four readings have each been lower than the one before, although the heating is on, print `Is a window open?`
+- **Draw it upright.** Print the history as a picture: one column for each reading, and one row for each degree, from 15 to 25. For that, take a grid of `char` with 11 rows and 12 columns, fill it with spaces, and put a `#` into each place that belongs to a reading.
+- **An alarm for the trend.** If the temperature has fallen three times in a row, from one reading to the next, although the heating is on, print `Is a window open?`
 - **Undo.** Keep the last five targets in a second ring, and write a command `back`.
 
 ::: in-firmware Rings everywhere
-A serial connection delivers bytes at any time, also when the program is busy. So a small piece of code catches each byte and puts it into a ring, and the main program fetches it from there when it has time. One of them only writes, and the other one only reads. Keyboards, sound cards, network chips: they all work in this way. In [Part 14](14-06-ring-buffer.md), you will write a ring that can do that, and in Part 18, you will connect it to a chip.
+Suppose that another device sends bytes to a chip. They arrive at any time, also when the program is busy. So a small piece of code takes each byte at once and puts it into a ring. The main program fetches it from there when it has time. The small piece only writes, and the main program only reads. Keyboards, sound cards, network chips: they all work in this way. In [Part 14](14-06-ring-buffer.md), you will write a ring that can do that, and in Part 18, you will connect it to a chip.
 :::
 
 ## One more repair [Core]
@@ -648,7 +663,7 @@ This program should count the words in a fixed text and find the longest one. Wo
 longest: quick (5)
 ```
 
-If several words have the same length, the first one counts. There are six mistakes from all over Part 5. Save it as `ex2.c`, and use the sanitizers.
+If several words have the same length, the first one counts. The text is fixed, so no word in it is longer than 5 letters. There are six mistakes from all over Part 5. (In the solution, longer words are cut off as well, to be safe.) Save it as `ex2.c`, and use the sanitizers.
 
 ```c file=ex2-starter.c starter
 #include <stdio.h>
@@ -839,7 +854,7 @@ why: Decisions that know nothing about input and output can be used everywhere.
 | from the oldest to the newest | `copy_in_order` |
 | table of texts | `names[COMMANDS][WORD]` in `find_command` |
 | read a word safely | `scanf("%9s", word)` |
-| number of rows for free | `COMMANDS`, directly behind the last command in the `enum` |
+| the number of rows, counted by the compiler | `COMMANDS`, directly after the last command in the `enum` |
 :::
 
 Again and again, you have read "that is an address, more about it in Part 6". Now it is time. In the next part, you learn the thing that C is famous and feared for, and you will see that you have already been using it for a long time.

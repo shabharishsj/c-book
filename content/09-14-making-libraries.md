@@ -165,9 +165,9 @@ lawn without the pond: 83.4
 | firmware | static, there is no loader |
 
 ```flow alt="Do many programs share the code, or must it be exchangeable without building the programs again? If yes, and there is an operating system, a shared library. Otherwise a static one."
-must many programs share it, or must it be exchangeable? -no-> static
-must many programs share it, or must it be exchangeable? -yes-> is there an operating system? -yes-> shared
-is there an operating system? -no-> static
+Do many programs share it, or must it be replaced without building them again? -no-> A static library
+Do many programs share it, or must it be replaced without building them again? -yes-> Is there an operating system with a loader? -yes-> A shared library
+Is there an operating system with a loader? -no-> A static library is the only way
 ```
 
 And there is a third possibility, which is popular in C: **no library at all.** You simply copy `shapes.h` and `shapes.c` into the project. For small things, that is often the most honest solution. SQLite is used by most people in exactly this way.

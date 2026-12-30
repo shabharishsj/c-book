@@ -245,9 +245,9 @@ So there are three possible reasons for the end of the loop, and the program tel
 **`feof` looks back, and not forward.** It does not say "there is nothing left", but "the last attempt failed because of the end". That is why it does *not* belong into the condition of the loop. See the first mistake below.
 
 ```flow alt="A reading function has delivered nothing. Was there an error? ferror. If yes, report it with perror. If not: is it the end? feof. If yes, everything has been read. If not, there is something in the file that does not fit."
-reading function delivers nothing --> ferror(file)? -yes-> report the error [bad]
-ferror(file)? -no-> feof(file)? -yes-> everything was read [good]
-feof(file)? -no-> unexpected content [bad]
+A reading function has delivered nothing -> Was there an error? Ask `ferror(file)` -no-> Is the file at its end? Ask `feof(file)` -yes-> Everything has been read [good]
+Was there an error? Ask `ferror(file)` -yes-> Report it, for example with `perror` [bad]
+Is the file at its end? Ask `feof(file)` -no-> There is something in the file that does not fit the format [bad]
 ```
 
 ```quiz

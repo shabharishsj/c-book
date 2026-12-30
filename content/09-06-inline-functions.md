@@ -158,9 +158,9 @@ why: It is about the *place* where the function stands, and only indirectly abou
 And what is not? Everything that is longer. If a function with fifty lines is inserted at a hundred places, the program becomes large. And large programs are often *slower*, because the machine code no longer fits into the [cache](07-08-virtual-memory-and-cache.md), the small fast memory of the processor.
 
 ```flow alt="Is the function needed in several files? If no, write static, without inline. If yes: is it only one to three lines long? If yes, static inline in the header file. If no, a normal function in a .c file with a prototype in the header file."
-is it needed in more than one file? -no-> static, in the .c file
-is it needed in more than one file? -yes-> only one to three lines? -yes-> static inline, in the .h file
-only one to three lines? -no-> normal function, prototype in the .h file
+Is the function needed in more than one file? -no-> `static`, in the `.c` file
+Is the function needed in more than one file? -yes-> Has it only one to three lines? -yes-> `static inline`, in the `.h` file
+Has it only one to three lines? -no-> A normal function in one `.c` file, with its prototype in the `.h` file
 ```
 
 And why not a macro, `#define CLAMP(x) ...`? Because a function checks its types, evaluates each parameter exactly once, and can be looked at in the debugger. In [Macros](09-10-macros.md), you will see what goes wrong otherwise.

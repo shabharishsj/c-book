@@ -86,11 +86,11 @@ Ask for each part of version 4: *why would I have to change this?* Whatever has 
 | `ex1.c` with `main` | the start is to change: options, messages | all except `history` |
 
 ```layers alt="Five modules. main at the top uses commands, storage and device. commands uses storage and device. storage uses device. device uses history. Nobody uses anything above itself."
-ex1.c | options, start, exit status
-commands | menu, output, asking
-storage | file to settings, settings to file
-device | one minute of heating
-history | ring of readings
+`ex1.c` | options, start, exit status | uses `commands`, `storage`, `device`
+`commands` | menu, output, asking | uses `storage`, `device`
+`storage` | file to settings, settings to file | uses `device`
+`device` | one minute of heating | uses `history`
+`history` | ring of readings | uses nobody
 ```
 
 The arrows of `#include` point only downwards. `device.c` contains no `printf` and no `fopen`. It would run on a chip without a screen and without a disk, as it is. That is the test for whether the cut is right.
@@ -137,10 +137,10 @@ bool storage_save(const char *name, const struct settings *s);
 The results stand for five different situations, and `main` reacts differently to them. "Missing" is the normal case at the very first start, and not an error. With "damaged", a heating should *go on* with sensible values: a cold house is worse than a forgotten target. With "newer", the program stops, because the next `Saved.` would destroy settings that it does not understand.
 
 ```flow alt="Is there a file? No: use the start values. Is its version newer? Yes: stop, do not touch it. Are all lines usable? Yes: use the settings. No: warn, and use the start value for each bad line."
-is there a file? -no-> start values
-is there a file? -yes-> is the version newer? -yes-> stop, do not touch it [bad]
-is the version newer? -no-> are all lines usable? -yes-> use the settings [good]
-are all lines usable? -no-> warn, start values for the bad lines
+Is there a file? -yes-> Was it written by a newer version of the program? -no-> Can all lines be used? -yes-> Use the settings [good]
+Is there a file? -no-> Use the start values
+Was it written by a newer version of the program? -yes-> Stop, and do not touch the file [bad]
+Can all lines be used? -no-> Print a warning, and use the start value for each bad line
 ```
 
 ### Step by step

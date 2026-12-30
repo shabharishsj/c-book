@@ -248,9 +248,9 @@ What about functions in which *nothing* can go wrong unless the caller makes a m
 - **An error of the world** (file is missing, disk is full, wrong input): report it. It *will* happen, even with a perfect program.
 
 ```flow alt="Something is wrong. Could it happen even if the program is perfect? If no, assert. If yes: can this function deal with it itself? Then do so. If not, report it to the caller, who knows more."
-could it happen in a perfect program? -no-> assert
-could it happen in a perfect program? -yes-> can this function deal with it sensibly? -yes-> deal with it
-can this function deal with it sensibly? -no-> report it to the caller
+Something is wrong. Could it also happen if your program had no mistakes? -no-> It is a mistake in the program: `assert`
+Something is wrong. Could it also happen if your program had no mistakes? -yes-> Does this function know what to do about it? -yes-> Do it here
+Does this function know what to do about it? -no-> Report it to the caller, who knows more
 ```
 
 And who prints the message? Normally **the uppermost function**, often `main`. The one at the bottom does not know whether a missing file is a catastrophe or quite normal. It only reports.

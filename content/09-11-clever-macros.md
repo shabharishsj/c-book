@@ -257,9 +257,9 @@ And now add a line `X(DATE, 7)`. The enum, the names, the weights and the number
 When is it worthwhile? If the same list is needed **in three or more forms**: error codes with names and texts, commands with help and function, registers with name and address, settings with name and default value. For an enum with two names in a table, the normal way is easier to read.
 
 ```flow alt="The list FRUITS is applied three times: with AS_ENUM it becomes the enum, with AS_TEXT the table of names, with AS_GRAMS the table of weights."
-FRUITS list --> AS_ENUM --> enum fruit
-FRUITS list --> AS_TEXT --> fruit_names
-FRUITS list --> AS_GRAMS --> fruit_grams
+One list: `FRUITS` -> with `AS_ENUM` -> `enum fruit`
+One list: `FRUITS` -> with `AS_TEXT` -> the table `fruit_names`
+One list: `FRUITS` -> with `AS_GRAMS` -> the table `fruit_grams`
 ```
 
 ::: mental-model The stencil and the guest list

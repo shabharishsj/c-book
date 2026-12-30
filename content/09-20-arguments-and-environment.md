@@ -351,10 +351,10 @@ This also explains why `cd` cannot be an ordinary program. The working directory
 A setting can come from several places: an argument, an environment variable, a settings file, or a fixed value in the program. If two of them disagree, there is a usual order. The closer it is to this one call, the stronger:
 
 ```layers alt="Four places for a setting, strongest first: argument, environment variable, settings file, start value in the program."
-Argument | -n 3 | for this one call
-Environment | SAY_TIMES=3 | for this terminal, or this script
-Settings file | times = 3 | for this user or this computer
-Start value | .times = 1 | if nobody has said anything
+1. The strongest: argument | `-n 3` | for this one call
+2. Environment | `SAY_TIMES=3` | for this terminal, or this script
+3. Settings file | `times = 3` | for this user or this computer
+4. Start value | `.times = 1` | if nobody has said anything
 ```
 
 In the program, you go through it from the bottom to the top. Each step may overwrite the one before:

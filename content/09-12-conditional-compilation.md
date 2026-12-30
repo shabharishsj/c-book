@@ -291,9 +291,9 @@ The compiler removes it as well with `-O2`. But it *reads* it each time, and rep
 **4. A comment behind every `#endif`** that is further away than one screen: `#endif /* DEBUG */`.
 
 ```flow alt="Two variants are needed. Can both be decided at run time without a disadvantage? Then a normal if. If not: are they whole functions? Then a file for each variant. Otherwise a small macro or #if in one header file."
-is a normal if enough? -yes-> if
-is a normal if enough? -no-> are whole functions different? -yes-> one file for each variant
-are whole functions different? -no-> #if in one place, in a header file
+Is a normal `if` enough? -yes-> Use `if`: then the compiler checks both variants [good]
+Is a normal `if` enough? -no-> Are whole functions different? -yes-> Write one file for each variant
+Are whole functions different? -no-> Use `#if` in one place, in a header file
 ```
 
 ::: in-firmware One source text, ten devices

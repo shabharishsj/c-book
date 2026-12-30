@@ -145,8 +145,8 @@ The second row is surprising. But for a *prototype*, the compiler does not need 
 The full description is then included by the `.c` files that really look inside.
 
 ```flow alt="A header file uses a type from another module. Is there only a pointer to it, or does it only appear in prototypes? Then a forward declaration. Otherwise include the header file of the other module."
-does the header only use pointers to it, or prototypes with it? -yes-> struct teacher;
-does the header only use pointers to it, or prototypes with it? -no-> #include "teacher.h"
+Does your header use only pointers to `struct teacher`, or prototypes with it? -yes-> An announcement is enough: `struct teacher;`
+Does your header use only pointers to `struct teacher`, or prototypes with it? -no, its size or members-> `#include "teacher.h"`
 ```
 
 And what if both really need each other *completely*? A teacher contains a room, and the room contains the teacher, both without a pointer? This is not possible at all: they would have to be infinitely large. So for structures, a real circle can always be broken with a pointer.
@@ -287,10 +287,10 @@ Every `#include` in a header file is a dependency, and dependencies are inherite
 A good order goes in *one* direction, like floors in a house:
 
 ```layers alt="At the top is main. Below it, the modules of the application. Below them, drivers and tools. At the bottom, basic types. Each layer may only include what is below it."
-main.c | knows everything
-Application | thermostat.h | display.h
-Services | history.h | tank.h
-Basics | fixed.h | ring_buffer.h
+At the top | `main.c` | may use everything below it
+Application | `thermostat.h`, `display.h` | may use services and basics
+Services | `history.h`, `tank.h` | may use basics
+Basics | `fixed.h`, `ring_buffer.h` | use nothing of the program
 ```
 
 The rule: **include only downwards.** If something in the lowest floor needs something from the top one, it is in the wrong place, or it needs a function pointer that is handed down to it.
