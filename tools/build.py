@@ -260,8 +260,14 @@ class Page:
                  f'<pre tabindex="0"><samp>{body}</samp></pre></figure>')
         if "predict" not in o:
             return panel
-        uid = self.uid("p")
-        return (f'<section class="activity predict"><p class="act-head">Predict the output</p>'
+        uid, given = self.uid("p"), ""
+        if opts.get("input"):
+            typed = ", then ".join(f"<code>{escape(s)}</code>" for s in opts["input"].splitlines())
+            given = f'<p class="note">Suppose that the user types {typed}.</p>'
+        if opts.get("args"):
+            given += (f'<p class="note">Suppose that you start it with <code>'
+                      f'./{lib.program_name(program)} {escape(opts["args"])}</code>.</p>')
+        return (f'<section class="activity predict"><p class="act-head">Predict the output</p>{given}'
                 f'<label for="{uid}">Type what you think this program prints, then compare.</label>'
                 f'<textarea id="{uid}" rows="3" spellcheck="false"></textarea>'
                 f'<button type="button" class="btn">Compare</button>'
@@ -528,7 +534,9 @@ def reader_view(target):
         if n.kind == "box" and n.name == "solution":
             blank(n.line, n.end, "(The solution is hidden.)")
         elif n.kind == "fence" and n.name == "output" and "predict" in n.opts:
-            blank(n.line, n.end, "(Predict the output of this program.)")
+            opts = lib.run_opts(chapter.program(n), n)
+            given = "".join(f" {k}: {opts[k]!r}." for k in ("input", "args") if opts.get(k))
+            blank(n.line, n.end, f"(Predict the output of this program.){given}")
         elif n.kind == "fence" and n.name == "find-bug":
             blank(n.line, n.end, f"(Find the bug in {n.opts['for']}: which line, and why?)")
         elif n.kind == "fence" and n.name == "reorder":

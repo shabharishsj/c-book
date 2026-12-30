@@ -49,7 +49,7 @@ from ASan, UBSan or Valgrind.
 ## Output: ```` ```output for=swap.c ````  (leave blank, then use --fill)
 Shows what a person sees in a terminal, including typed input.
 - `args= input= env= exit=` replace the program's own, for a second test.
-- `predict`: the reader types a guess first. Hidden in the reader view.
+- `predict`: the reader types a guess first. Hidden in the reader view. The page shows the input= or args=.
 - `stream=stdout` or `stderr`: one stream only, recorded through a pipe.
 - `tool=compiler|sanitizer|tsan|valgrind|O2`: a report, for broken or should-fail programs.
 - `match="key words"` (a regular expression): only this must match. Needed for sanitizer,

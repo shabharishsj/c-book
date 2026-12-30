@@ -27,7 +27,7 @@ Your age: 36
 In ten years, you will be 46.
 ```
 
-You will understand every sign in line 8 at the end of this chapter, also the strange `&` and the `!= 1`. Many books leave out the second one at first. This book explains it from the start, because reading input without a check is one of the most frequent mistakes in C.
+You will understand every sign in line 8 at the end of this chapter, also the strange `&` and the `!= 1`. Many books leave out the `!= 1` at first. This book explains it from the start, because reading input without a check is one of the most frequent mistakes in C.
 
 ::: goals
 - Read numbers and characters from the keyboard
@@ -44,10 +44,10 @@ Take line 8 apart:
 
 | Piece | Meaning |
 |---|---|
-| `scanf(...)` | wait until the user has typed something and pressed Enter, then read it |
+| `scanf(...)` | read something that the user types; if nothing has been typed yet, wait until the user presses Enter |
 | `"%d"` | a whole number is expected |
 | `&age` | put it into the variable `age` |
-| `!= 1` | did it *not* work for this one value? |
+| `!= 1` | `scanf` hands back how many values it could read. Is that something other than 1? Then it did not work. |
 
 Line 7 prints a question first. It has no `\n`, so that the user types on the same line. Without such a question, the program simply waits, and the user thinks that it hangs.
 
@@ -84,7 +84,7 @@ Radius in cm: 2.5
 Area: 19.63 square cm
 ```
 
-The user must type a point, not a comma, and only the number, without "cm".
+The user must type a point, not a comma, and only the number, without "cm". With `2.5cm`, `scanf` would read the 2.5 and leave the `cm` behind. What happens to such leftovers comes later in this chapter.
 
 ### What the & is for
 
@@ -112,7 +112,7 @@ You ask for a number, and the user types `cat`. What now?
 | 0 | there was something, but it does not fit |
 | a negative number, called `EOF` | the input has ended before there was anything to read |
 
-`EOF` stands for "end of file". On Linux, a user can end the input with Ctrl+D.
+`EOF` stands for "end of file", because input can also come from a file. It is a name from `stdio.h` that you can use in your program. At the keyboard, a user can end the input with Ctrl+D (on Linux).
 
 The check `!= 1` catches both bad cases at once. Here is `age.c` again, with another user:
 
@@ -145,7 +145,7 @@ Your age: cat
 In ten years, you will be 10.
 ```
 
-It looks like a result, but it is nonsense. And if `age` had no first value, reading it would even be undefined behaviour. With the options of this book, GCC does not complain about the missing check.
+It looks like a result, but it is nonsense. And if `age` had no first value, using it in `age + 10` would even be undefined behaviour. With the options of this book, GCC does not complain about the missing check.
 
 **Check every `scanf`.** It is one line, and it tells you at once when something goes wrong.
 
@@ -165,7 +165,7 @@ why: Who only reads needs the value. Who wants to change the variable needs its 
 
 ## More than one value [Core]
 
-One `scanf` can read several values. Then it hands back how many of them worked:
+One `scanf` can read several values. Then it hands back how many of them worked. The space between the two `%d` means "skip all spaces here":
 
 ```c file=two.c input="12 30\n"
 #include <stdio.h>
@@ -217,7 +217,7 @@ The system had used the same word for two things: for "nothing was filled in", a
 
 ## Input that is left over [Core]
 
-Where is the input between the moment when the user types it and the moment when you read it? It waits in a queue, character by character, like people in front of a ticket office. `scanf` takes from the front only what it can use. **Everything else stays there and waits for the next `scanf`.**
+Where is the input between the moment when the user types it and the moment when you read it? It waits in a queue, character by character, like people in front of a ticket office. `scanf` takes from the front what it can use, and the spaces that it skips. **Everything else stays there and waits for the next `scanf`.**
 
 Suppose that the user types `42 7` and Enter:
 
@@ -255,7 +255,7 @@ How many? 5
 Gift wrapping (y/n)? count 5, answer is character number 10
 ```
 
-The program did not wait for the second answer at all. It took the `\n` that was left over from the first one, character number 10. The user never had a chance to type `y`:
+After the second question, the program did not wait at all. So nobody pressed Enter there, and the last text stands directly behind the question. `%c` took the `\n` that was left over from the first one, character number 10. The user never had a chance to type `y`:
 
 ```flow alt="The user types 5 and Enter. The queue holds 5 and a new line. percent d takes the 5. The new line stays. percent c takes the next character, whatever it is: the new line. So answer is the new line, and the program does not wait."
 The user types 5 and Enter -> In the queue: `5`, `\n` -> `%d` takes the `5` -> In the queue: `\n` -> `%c` takes the next character: the `\n` -> The program goes on without waiting for `y` [bad]
@@ -294,7 +294,7 @@ count 5, answer y
 Left in the queue: `\n` -> The space in `" %c"` skips it -> The queue is empty: `scanf` waits -> The user types `y` and Enter -> `%c` takes the `y` [good]
 ```
 
-There is a second case. If the user types `cat` where you want a number, all of `cat` stays in the queue, and the next `%d` fails on the same letters again. In this chapter, your programs end after a wrong input, so it does not matter. In [the chapter on `while`](03-05-repeating-with-while.md), you will learn how to throw the rest away.
+There is a second case. If the user types `cat` where you want a number, all of `cat` stays in the queue, and the next `%d` fails on the same letters again. In this chapter, your programs end after a wrong input, and with the program, its queue is thrown away. So it does not matter. In [the chapter on `while`](03-05-repeating-with-while.md), you will learn how to throw the rest away.
 
 ::: tip Test like a mean user
 Try more than the friendly input. Type letters, nothing but Enter, a negative number, two numbers in place of one, `3.7` for an `int`, and Ctrl+D. Decide for each whether the behaviour is acceptable. (After nothing but Enter, `%d` goes on waiting, because a new line is white space. That is normal.)
@@ -370,7 +370,7 @@ wrong-letter.c:7:17: warning: format ‘%f’ expects argument of type ‘float 
       |                %lf
 ```
 
-**Why:** for `scanf`, `%f` means the smaller type `float`. So it writes only half of the variable. The value you get is nonsense.
+**Why:** there is a second type for numbers with a decimal point, `float`. It takes up only half as much memory as a `double`. For `scanf`, `%f` means `float`. So it fills only half of your variable, and the value you get is nonsense.
 
 **Fixed:** `scanf("%lf", &radius)`
 
@@ -379,14 +379,14 @@ wrong-letter.c:7:17: warning: format ‘%f’ expects argument of type ‘float 
 
 Some shorter ones:
 
-- **`scanf("%d\n", &n)`.** White space in the format string means "skip white space until something else comes". At the *end*, that has a bad effect: `scanf` waits until the user types something else. The program seems to hang. The format string ends with the last letter.
+- **`scanf("%d\n", &n)`.** White space in the format string means "skip white space until something else comes". At the *end*, that has a bad effect. After the number, `scanf` goes on skipping, also each new Enter, until the user types a letter, a digit or some other sign. The program seems to hang. So write nothing after the last `%d`.
 - **Text in the format string**, as in `scanf("Age: %d", &age)`. Then the user would have to type `Age: ` as well. Questions belong into a `printf`.
 - **A comma between two numbers.** `"%d %d"` does not accept `12,30`. The comma does not fit, and only one value is read.
-- **`%.2f` for reading.** The precision exists only for `printf`.
+- **`%.2f` for reading.** The `.2` exists only for `printf`. `scanf` reads as many digits as there are.
 - **Waiting for a program that waits for you.** If nothing happens after the start, the program is perhaps waiting for input. That is why there should be a question.
 
 ::: wondering
-**What happens if the user types 3.7 and I read with `%d`?** `scanf` takes the 3 and stops at the point. It hands back 1, so it looks fine. The `.7` is left over for the next `scanf`. You will learn a better way to find this in [Part 6](06-13-safe-input.md).
+**What happens if the user types 3.7 and I read with `%d`?** `scanf` takes the 3 and stops at the point. It hands back 1, so it looks fine. The `.7` stays in the queue, and the next `%d` fails, because no whole number begins with a point. In [Part 6](06-13-safe-input.md), you will learn how to notice at once that something is left over.
 
 **Can I read a whole word or a sentence?** Yes, but you need a place for many characters. That is the topic of [the chapter on strings](05-05-strings.md).
 
@@ -395,7 +395,7 @@ Some shorter ones:
 
 ## Testing without typing [Deeper]
 
-If you test a program twenty times, you do not want to type the input twenty times. The shell can do it for you, in the same Ubuntu terminal in which you compile. `echo` prints the text, and the sign `|` sends it to the next program as if somebody had typed it:
+If you test a program twenty times, you do not want to type the input twenty times. The shell can do it for you, in the same Ubuntu terminal in which you compile. `echo` prints the text, and the sign `|` sends it to the next program as if somebody had typed it. (This `|` belongs to the shell and has nothing to do with the `||` of C.) Compile `two.c` with `-o two` first:
 
 ```console setup="gcc two.c -o two"
 $ echo "12 30" | ./two
@@ -404,7 +404,7 @@ $ echo "12 cat" | ./two
 Width and height: I need two whole numbers.
 ```
 
-The input does not appear on the screen, because nobody typed it. You can also store it in a file and use `<`: `./two < input.txt`.
+The input does not appear on the screen, because nobody typed it. You can also make a text file with the input, for example `input.txt` with the line `12 30`, and use `<`: `./two < input.txt`.
 
 This is how the script `try.py` tests your answers. In this book, however, the outputs show the input as you would see it when you type it yourself.
 
@@ -420,7 +420,7 @@ Save your answers in `my-work/03-03/`, and check them from there with
 `python3 ../../tools/try.py 03-03 1`. The script types different inputs for you. Your questions to the user must be exactly the same as in the examples.
 
 ::: exercise 1 Predict, then change
-Which number does this program print for the input shown? Then save it as `ex1.c`, and try your own numbers.
+Which number does this program print if the user types `8 5`? Then save it as `ex1.c`, and try your own numbers.
 
 ```c file=ex1-start.c input="8 5\n"
 #include <stdio.h>
@@ -449,7 +449,7 @@ Two numbers: 8 5
 Something can still go wrong with a correct input. Which second number is dangerous? Change the program, so that it prints `The second number must not be 0.` in that case and returns 1. You may use one or two `if`s.
 
 ::: hint
-What is the remainder of a division by 0?
+You must not divide by 0, and `%` is a division, too: its behaviour is undefined then.
 :::
 
 ::: hint
@@ -583,11 +583,11 @@ int main(void)
 ```
 
 ::: hint
-Begin with the messages of GCC. One of them is about a missing sign, and another one about a sign that is there only once.
+Begin with the messages of GCC. One is about a missing `&`. The other one, `lvalue required as left operand of assignment`, means: "you are trying to store something in a place where nothing can be stored". Somebody wrote `=` where a comparison was meant.
 :::
 
 ::: hint
-If the program does not wait for your second answer, remember the new line that is left over. And look at the last `printf`: is it asking a question?
+If the program does not wait for your second answer, remember the new line that is left over. And look at the last `printf`: there, `=` stores a `'y'`. Which operator asks whether two values are equal?
 :::
 
 ::: solution
@@ -805,7 +805,7 @@ why: Do not use a possible value as the sign for "no value".
 - `scanf` reads input into variables. It needs their places, so write `&` in front of them.
 - It hands back how many values it read. Check that every time.
 - Use `%d` for `int`, `%lf` for `double` and `" %c"` for `char`.
-- What nobody reads stays in the line and waits for the next `scanf`.
+- What nobody reads stays in the queue and waits for the next `scanf`.
 - A value that was read may still make no sense. Check its range as well.
 
 | To do this | Write this |
