@@ -56,9 +56,9 @@ And what does *not* belong to it?
 Now the delay loop is clear. It prints nothing. That it *takes time* is not observable in the sense of the contract. So the empty function is a perfect translation.
 
 ```flow alt="The compiler wants to change something. Is the output the same on the abstract machine for every input without undefined behaviour? If yes, it may do it. If no, it must not."
-is the observable behaviour still the same? -yes-> allowed [good]
-is the observable behaviour still the same? -no-> is it different only in runs with undefined behaviour? -yes-> allowed [good]
-is it different only in runs with undefined behaviour? -no-> forbidden [bad]
+The compiler wants to change something -> Can anybody see a difference from outside? -no-> It may do it [good]
+Can anybody see a difference from outside? -yes-> Is there a difference only in runs with undefined behaviour? -yes-> It may do it, too. Nothing was promised there
+Is there a difference only in runs with undefined behaviour? -no-> It must not do it [bad]
 ```
 
 ::: mental-model The menu and the kitchen
@@ -234,7 +234,13 @@ $ gcc -std=gnu17 -O2 alarm.c -o alarm && timeout 3 ./alarm; echo "result $?"
 result 124
 ```
 
-With `-O0`, it rings. With `-O2`, it hangs, and `timeout` ends it after three seconds (result 124). Why? The compiler looks at the loop: nothing *in* it changes `done`. So it is enough to look once. And if it was 0 then, it stays 0 for ever.
+With `-O0`, it rings. With `-O2`, it hangs, and `timeout` ends it after three seconds (result 124). Why? The compiler looks at the loop, and thinks like this:
+
+1. Nothing *in* the loop changes `done`.
+2. So `done` has the same value in each round. It is enough to look at it once, before the loop.
+3. If it is 0 then, the loop never ends.
+
+So the program looks once, sees a 0, and never looks again. After one second, `ring` does store a 1 in `done`, but nobody notices.
 
 The remedy is a promise in the other direction. With **`volatile`**, you say to the compiler: "This variable can change without your seeing it. So really do each access, exactly as it is written."
 
