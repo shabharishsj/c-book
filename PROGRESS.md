@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 13-08 (Restrict and inline rules)**. 06-11 [Deeper] and 09-06 [Deeper] have a first look at both. Story: Rust and noalias, which found mistakes in LLVM and GCC (read: github.com/rust-lang/rust/issues/54878, pull/82834).
+**Write 13-09 (Signals)**. Tries in tools/tmp/p13/s. Story: regreSSHion, OpenSSH, 1 July 2024 (read: qualys.com/regresshion-cve-2024-6387, en.wikipedia.org/wiki/RegreSSHion, openssh.org/txt/release-9.8). POSIX details (sigaction, EINTR) belong to 15-06.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). Its content file is made by tools/tmp/p12/99/gen.py from tmpl.md and 11-99.
@@ -119,6 +119,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 13-08, Rust, noalias and mistakes in LLVM and GCC, 2018 to 2021 (read): github.com/rust-lang/rust/issues/54878, github.com/rust-lang/rust/pull/82834
 - 13-07, Volatiles Are Miscompiled, Eric Eide and John Regehr, EMSOFT 2008 (read): users.cs.utah.edu/~regehr/papers/emsoft08-preprint.pdf
 - 13-06, Kaissa and bitboards, 1974 (read): en.wikipedia.org/wiki/Kaissa, en.wikipedia.org/wiki/Bitboard, chessprogramming.org/Bitboards
 - 13-05, GCC 14 makes missing declarations an error (read): gcc.gnu.org/gcc-14/porting_to.html. The page of Debian about implicit pointer conversions is gone (404).
@@ -459,6 +460,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | compatible types | two halves of a contract, signed in two rooms | object files never talk about types | 13-05 |
 | all bits at once | a row of light switches and a stencil | the processor cannot see which light is on | 13-06 |
 | volatile | a telephone call, and a note on your own desk | you get no answer from a register | 13-07 |
+| restrict | two cooks in one kitchen, each with their own bowl | compiled code never notices the common bowl | 13-08 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -605,6 +607,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-05 | compatible types, composite type, `-flto` for comparing types, `_Generic` in detail, [Deeper] checking a type, guarded `COUNT`, [Expert] rules for structures in two files |
 | 13-06 | field (position, width), `x & (x - 1)`, `x & -x`, `__builtin_popcount`, `ctz`, `clz`, power-of-two tricks, rotation, RGB565, [Deeper] SWAR, [Expert] sign extension of a field |
 | 13-07 | what `volatile` promises, `const volatile`, `volatile T *` and `T *volatile`, read-to-clear registers, reading 64 bits in two halves, [Deeper] compiler barrier, `READ_ONCE` |
+| 13-08 | `restrict` in full, `-Wrestrict`, `overlap()` with `uintptr_t`, the four forms of `inline`, `nm` letters `T`, `t`, `U`, [Deeper] `restrict` in a block |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -748,6 +751,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-05 | one header for all; `_Generic` chooses, converts nothing, calculates nothing | the same size means the same type | two files that do not fit |
 | 13-06 | hole, place, cut off; the mask has the type of the number | - | true story |
 | 13-07 | somebody else is looking; copy once, then calculate | volatile helps with threads; volatile makes `n++` safe | puzzle with a lost letter |
+| 13-08 | `restrict` is a promise of the caller; `inline` alone creates no function | `inline` makes it fast | compare two functions |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -957,7 +961,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 13-05-compatible-types-and-generic | Compatible types and _Generic | reviewed
 - 13-06-advanced-bitwise-work | Advanced bitwise work | reviewed
 - 13-07-volatile | Volatile | reviewed
-- 13-08-restrict-and-inline-rules | Restrict and inline rules | todo
+- 13-08-restrict-and-inline-rules | Restrict and inline rules | reviewed
 - 13-09-signals | Signals | todo
 - 13-10-long-jumps | Long jumps | todo
 - 13-11-threads | Threads | todo

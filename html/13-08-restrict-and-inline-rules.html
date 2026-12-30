@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Restrict and inline rules - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="13-08" data-slug="13-08-restrict-and-inline-rules">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 13: Advanced C <i>/</i> <b>Restrict and inline rules</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 13-08</p>
+<h1>Restrict and inline rules</h1>
+<p>Here are two functions that multiply each number of an array by a factor. They differ in only two words:</p>
+
+<figure class="code"><figcaption><span class="file">scale.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">void</span> <span class="t-fn">scale_plain</span>(<span class="t-key">float</span> *values, <span class="t-key">const</span> <span class="t-key">float</span> *factor, <span class="t-key">int</span> n)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; n; i++) {
+</span><span class="ln" data-n="4">        values[i] *= *factor;
+</span><span class="ln" data-n="5">    }
+</span><span class="ln" data-n="6">}
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">scale_promise</span>(<span class="t-key">float</span> *<span class="t-key">restrict</span> values, <span class="t-key">const</span> <span class="t-key">float</span> *<span class="t-key">restrict</span> factor, <span class="t-key">int</span> n)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; n; i++) {
+</span><span class="ln" data-n="11">        values[i] *= *factor;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">}
+</span></code></pre></figure>
+<p>Look at the multiplications in the machine code of both:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O2 -S -masm=intel -o - scale.c | grep -E &#x27;^scale|mul&#x27;</kbd>
+scale_plain:
+	mulss	xmm0, DWORD PTR [rsi]
+scale_promise:
+	mulps	xmm0, xmm1
+	mulss	xmm0, xmm2</samp></pre></figure>
+<p><code class="whole">mulss</code> multiplies one number. <code class="whole">mulps</code> multiplies <em>four</em> at the same time. So the second function needs only about a quarter of the rounds. (The <code class="whole">mulss</code> after it is for the rest, if <code class="whole">n</code> is not a multiple of 4.)</p>
+<p>Why does the compiler not do that in the first function? Because of a possibility that you have perhaps never thought of. In this chapter, you see which one this is, and what exactly you promise with <code class="whole">restrict</code>. The second part is about another small word whose rules hardly anybody knows exactly: <code class="whole">inline</code>.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what the compiler has to fear without <code class="whole">restrict</code></li>
+<li>Give the promise only where it is true, and say what happens otherwise</li>
+<li>Read and write <code class="whole">inline</code>, <code class="whole">static inline</code> and <code class="whole">extern</code> correctly in several files</li>
+<li>Recognise the two typical messages of the linker about <code class="whole">inline</code></li>
+</ul>
+</section>
+
+<h2 id="what-the-compiler-has-to-fear">What the compiler has to fear</h2>
+<p>What if somebody calls the first function like this?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">alias.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">scale_plain</span>(<span class="t-key">float</span> *values, <span class="t-key">const</span> <span class="t-key">float</span> *factor, <span class="t-key">int</span> n)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; n; i++) {
+</span><span class="ln" data-n="6">        values[i] *= *factor;
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">float</span> v[<span class="t-num">4</span>] = {<span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">4</span>, <span class="t-num">5</span>};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">scale_plain</span>(v, &amp;v[<span class="t-num">0</span>], <span class="t-num">4</span>);           <span class="t-com">/* the factor lies in the array */</span>
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%g %g %g %g\n&quot;</span>, (<span class="t-key">double</span>)v[<span class="t-num">0</span>], (<span class="t-key">double</span>)v[<span class="t-num">1</span>], (<span class="t-key">double</span>)v[<span class="t-num">2</span>], (<span class="t-key">double</span>)v[<span class="t-num">3</span>]);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic alias.c -o alias</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic alias.c -o alias">Copy</button></div><div class="cmd"><code>./alias</code><button type="button" class="copy" data-copy="./alias">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>4 12 16 20</samp></pre></figure></div></div></div>
+<p><code class="whole">factor</code> points to <code class="whole">v[0]</code>. In the first round, <code class="whole">v[0]</code> becomes 4, and with it, the <em>factor</em> has changed. From the second round on, everything is multiplied by 4. This is legal C, and the result is exactly defined. So the compiler has to reckon with it: after each write to <code class="whole">values[i]</code>, it must load <code class="whole">*factor</code> again. It cannot simply take four elements at once. (With <code class="whole">-O3</code>, GCC sometimes makes two versions of a loop, and checks at the start whether the areas overlap. But this costs time and memory as well.)</p>
+<p><a href="13-04-strict-aliasing.html">Strict aliasing</a> does not help here, because both pointers have the same type, <code class="whole">float</code>.</p>
+<p>With <strong><code class="whole">restrict</code></strong>, you tell the compiler: &quot;This will not happen.&quot; In full, the promise is:</p>
+<blockquote>
+<p>As long as this function runs: if something in memory is <em>changed</em>, and I use it through this pointer, then nobody uses it in any other way. (Pointers that were calculated from this one, such as <code class="whole">values + 1</code>, count as this one.)</p>
+</blockquote>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Two cooks in one kitchen</span></p><p>Two cooks work in one kitchen. If they share a bowl, they have to be careful. Before each step, each one looks into the bowl: has the other one taken something out, or put something in?</p>
+<p>If you promise them &quot;each of you has a bowl of your own&quot;, they work much faster. They take several things at once, and never look at the other one.</p>
+<p>If your promise was wrong, there is chaos. Nobody checks it, and nobody warns.</p>
+<p><strong>Where this breaks down:</strong> cooks would notice the common bowl after some time. Compiled code never does.</p>
+</section>
+<p>The word stands after the <code class="whole">*</code>, because it is a property of the <em>pointer</em>, and not of the data: <code class="whole">float *restrict values</code>.</p>
+
+<h3 id="when-is-it-allowed-to-be-the-same-place">When is it allowed to be the same place?</h3>
+<p>If <em>nothing is changed</em>, everything is allowed. This is a detail that many people do not know:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">add.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">add</span>(<span class="t-key">int</span> *<span class="t-key">restrict</span> out, <span class="t-key">const</span> <span class="t-key">int</span> *<span class="t-key">restrict</span> a, <span class="t-key">const</span> <span class="t-key">int</span> *<span class="t-key">restrict</span> b, <span class="t-key">int</span> n)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; n; i++) {
+</span><span class="ln" data-n="6">        out[i] = a[i] + b[i];
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> numbers[<span class="t-num">3</span>] = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>};
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> doubled[<span class="t-num">3</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-fn">add</span>(doubled, numbers, numbers, <span class="t-num">3</span>);  <span class="t-com">/* allowed: numbers is only read */</span>
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d\n&quot;</span>, doubled[<span class="t-num">0</span>], doubled[<span class="t-num">1</span>], doubled[<span class="t-num">2</span>]);
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion add.c -o add</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion add.c -o add">Copy</button></div><div class="cmd"><code>./add</code><button type="button" class="copy" data-copy="./add">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2 4 6</samp></pre></figure></div></div></div>
+<p><code class="whole">a</code> and <code class="whole">b</code> lead to the same array, but nobody writes there. Forbidden would be <code>add(numbers, numbers, doubled, 3)</code>, because <code class="whole">out</code> changes what is reached through <code class="whole">a</code>.</p>
+<p>Two <em>different</em> parts of the same array are allowed as well: <code class="whole">add(v, v + 3, v + 6, 3)</code>. It is about the elements that are really used, and not about the array to which they belong.</p>
+
+<h3 id="what-happens-if-the-promise-is-broken">What happens if the promise is broken?</h3>
+<p>It is undefined behaviour. In a small example, it looks like this:</p>
+
+<figure class="code"><figcaption><span class="file">broken.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> <span class="t-fn">set_both</span>(<span class="t-key">int</span> *<span class="t-key">restrict</span> a, <span class="t-key">int</span> *<span class="t-key">restrict</span> b)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    *a = <span class="t-num">1</span>;
+</span><span class="ln" data-n="4">    *b = <span class="t-num">2</span>;
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> *a;
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">broken-main.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">set_both</span>(<span class="t-key">int</span> *<span class="t-key">restrict</span> a, <span class="t-key">int</span> *<span class="t-key">restrict</span> b);
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> x = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">set_both</span>(&amp;x, &amp;x));
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O0 broken-main.c broken.c -o broken &amp;&amp; ./broken</kbd>
+2
+<kbd>$ gcc -std=c17 -O2 broken-main.c broken.c -o broken &amp;&amp; ./broken</kbd>
+1
+<kbd>$ gcc -std=c17 -Wall -c broken-main.c 2&gt;&amp;1 | grep warning</kbd>
+broken-main.c:9:29: warning: passing argument 1 to ‘restrict’-qualified parameter aliases with argument 2 [-Wrestrict]</samp></pre></figure>
+<p>GCC warns here, because it sees at the call that the same address is handed over twice (<code class="whole">-Wrestrict</code>, contained in <code class="whole">-Wall</code>). If you write <code class="whole">int *p = &amp;x;</code> and <code class="whole">int *q = &amp;x;</code> before it, and then call <code class="whole">set_both(p, q)</code>, it often sees nothing. The sanitizers do not check the promise either.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Three questions before you write restrict</span></p><ol>
+<li>Do I <em>write</em> through one of the pointers? If not, it is of no use.</li>
+<li>Is there a loop that runs so often that the time matters? If not, leave it out.</li>
+<li>Does everybody who calls the function know about the promise? Write it into the comment: &quot;<code class="whole">out</code> must not overlap with <code class="whole">a</code> or <code class="whole">b</code>&quot;.</li>
+</ol>
+<p>And measure before and after. Often, there is no difference at all.</p>
+</section>
+
+<h3 id="without-the-word">Without the word</h3>
+<p>If a pointer leads to only <em>one</em> value, as <code class="whole">factor</code> does, you do not need <code class="whole">restrict</code>. Copy the value into a local variable:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">const</span> <span class="t-key">float</span> f = *factor;            <span class="t-com">/* load once: nobody can change f */</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; n; i++) {
+</span><span class="ln" data-n="4">    values[i] *= f;
+</span><span class="ln" data-n="5">}
+</span></code></pre></figure>
+<p>Now the loop does not depend on <code class="whole">factor</code> any more, and GCC takes four at a time. This version is right even if <code class="whole">factor</code> lies in the array. Only the result is a different one in that case: everything is multiplied by the <em>old</em> factor. That is probably what everybody expected. (For two whole arrays, there is no such simple way.)</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>void copy(int *restrict to, const int *restrict from, int n)</code>. Which call breaks the promise?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">copy(a, b, 5)</code> with two different arrays</span><span class="fb" hidden>This is the normal case.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">copy(a, a + 5, 5)</code> with <code class="whole">int a[10]</code></span><span class="fb" hidden>The parts lie side by side. No element is used twice.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span><code class="whole">copy(a, a + 2, 5)</code> with <code class="whole">int a[10]</code></span><span class="fb" hidden>Yes. <code class="whole">a[2]</code>, <code class="whole">a[3]</code> and <code class="whole">a[4]</code> are written through <code class="whole">to</code>, and read through <code class="whole">from</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>It is about the elements that are really touched, and whether one of them is changed.</p></details></fieldset>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">A promise that nobody had tested</span></p><p>The language Rust has a strict rule: if there is a changeable reference to something, there is no other one at the same time. The compiler of Rust checks that. So it knows, at nearly every function, exactly what a C programmer promises with <code class="whole">restrict</code>. And it can hand this promise on to LLVM, the optimiser that it shares with the C compiler Clang. There, the promise is called <code class="whole">noalias</code>.</p>
+<p>This was to make programs faster at thousands of places, for nothing. But in 2018, the compiler of Rust had to stop handing on the promise: some correct Rust programs calculated wrongly. The developers searched, and made the example smaller and smaller, until it was a few lines long. In the end, somebody wrote it in C, with <code class="whole">restrict</code>, and with an <code class="whole">assert</code> that the two addresses are different. So the promise was kept. The result: Clang gave a wrong answer with full optimisation. And GCC as well, a <em>different</em> wrong one. Two of the best compilers in the world, each with its own mistake, and in C, nobody had ever noticed it.</p>
+<p>How is that possible? In C, <code class="whole">restrict</code> is written by hand, and so it is rare. Rust used it nearly everywhere, and was, without wanting to, the first thorough test. It took until March 2021, with a repaired LLVM, for the promise to be handed on again.</p>
+<p>What is hardly used is hardly tested. This holds for compilers, too.</p>
+</section>
+
+<h2 id="inline-who-has-the-real-function">inline: who has the real function?</h2>
+<p>In <a href="09-06-inline-functions.html">Inline functions</a>, you have learned the form that is always right: <code class="whole">static inline</code> in a header. In other people's code, you find other forms, and with them two strange messages of the linker. To understand them, one needs a single question: <strong>in which object file is the real function, the one that can be called from outside?</strong></p>
+<table>
+<thead>
+<tr>
+  <th>In the file stands</th>
+  <th>Real function in the object file?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">int f(int x) { ... }</code></td>
+  <td>yes, public</td>
+</tr>
+<tr>
+  <td><code>static inline int f(int x) { ... }</code></td>
+  <td>at most a private one, only for this file</td>
+</tr>
+<tr>
+  <td><code>inline int f(int x) { ... }</code></td>
+  <td><strong>no</strong>. The text is only a <em>template</em> for inserting</td>
+</tr>
+<tr>
+  <td>both in the same file: <code>inline int f(int x) { ... }</code> and <code class="whole">extern int f(int x);</code></td>
+  <td>yes, public</td>
+</tr>
+</tbody>
+</table>
+<p>The third line is the surprise. An <code class="whole">inline</code> alone says to the compiler: &quot;You may insert this text here. If you do not want to, call the real function. It is somewhere else.&quot; If it is nowhere, this happens:</p>
+
+<figure class="code"><figcaption><span class="file">alone.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">inline</span> <span class="t-key">int</span> <span class="t-fn">twice</span>(<span class="t-key">int</span> x)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> <span class="t-num">2</span> * x;
+</span><span class="ln" data-n="6">}
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">twice</span>(<span class="t-num">21</span>));
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O2 alone.c -o alone &amp;&amp; ./alone</kbd>
+42
+<kbd>$ gcc -std=c17 -O0 alone.c -o alone 2&gt;&amp;1 | grep undefined</kbd>
+alone.c:(.text+0xe): undefined reference to `twice&#x27;</samp></pre></figure>
+<p>With <code class="whole">-O2</code>, the function is inserted, and everything works. With <code class="whole">-O0</code>, GCC does not insert it, and calls the real one, which does not exist. So: <strong>&quot;undefined reference&quot; although the function stands in the same file</strong> nearly always means an <code class="whole">inline</code> without <code class="whole">static</code>.</p>
+<p>The opposite mistake is a function <em>without</em> <code class="whole">inline</code> in a header that two files include. Then there are two real ones, one in each object file. (An include guard does not help against this. It works only inside of one file.)</p>
+
+<figure class="code"><figcaption><span class="file">square.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> <span class="t-fn">square</span>(<span class="t-key">int</span> x)               <span class="t-com">/* wrong in a header */</span>
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">return</span> x * x;
+</span><span class="ln" data-n="4">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ echo &#x27;#include &quot;square.h&quot;&#x27; &gt; one.c</kbd>
+<kbd>$ (echo &#x27;#include &quot;square.h&quot;&#x27;; echo &#x27;int main(void) { return square(2); }&#x27;) &gt; two.c</kbd>
+<kbd>$ gcc -std=c17 one.c two.c -o both 2&gt;&amp;1 | grep -o &#x27;multiple definition of .square.&#x27;</kbd>
+multiple definition of `square&#x27;</samp></pre></figure>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Two messages, one table</span></p><ul>
+<li><code>undefined reference to 'f'</code>: there is <em>no</em> real function. Is there an <code class="whole">inline</code> without <code class="whole">static</code>?</li>
+<li><code>multiple definition of 'f'</code>: there are <em>several</em>. Does a function without <code class="whole">static</code> stand in a header?</li>
+</ul>
+<p>In both cases, <code class="whole">static inline</code> is the simplest repair.</p>
+</section>
+
+<figure class="diagram flow" role="img" aria-label="Is the function small, one to three lines? No: put it into a .c file, without inline. Yes: is it used in only one file? Yes: static in this file, the compiler decides. No: static inline in the header."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node ask"><span>Is the function small, about one to three lines?</span></span></div><div class="at" style="grid-area:1/3/2/4"><span class="node good"><span>Into a <code class="whole">.c</code> file, quite normally</span></span></div><div class="right" style="grid-area:1/2/2/3"><b>no</b></div><div class="down" style="grid-area:2/1/3/2"><b>yes</b></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Do several files use it?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node good"><span><code class="whole">static</code> in this one file. The compiler inserts it by itself.</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>no</b></div><div class="down" style="grid-area:4/1/5/2"><b>yes</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node good"><span><code class="whole">static inline</code> in the header</span></span></div></div></div></figure>
+
+<h3 id="one-real-function-for-all">One real function for all</h3>
+<p><code class="whole">static inline</code> has a small disadvantage: each file in which the function is not inserted gets a private copy of its own. If the function is a bit larger, and nevertheless should be inserted where it is worth it, one uses the last line of the table. The template stands in the header, and <em>one</em> <code class="whole">.c</code> file makes the real function out of it:</p>
+
+<figure class="code"><figcaption><span class="file">clamp.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> CLAMP_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> CLAMP_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* A template for all files. The real function is in clamp.c. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">inline</span> <span class="t-key">int</span> <span class="t-fn">clamp</span>(<span class="t-key">int</span> x, <span class="t-key">int</span> low, <span class="t-key">int</span> high)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> x &lt; low ? low : x &gt; high ? high : x;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">clamp.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;clamp.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">extern</span> <span class="t-key">int</span> <span class="t-fn">clamp</span>(<span class="t-key">int</span> x, <span class="t-key">int</span> low, <span class="t-key">int</span> high);     <span class="t-com">/* here is the real one */</span>
+</span></code></pre></figure>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">use-clamp.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;clamp.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> (*function)(<span class="t-key">int</span>, <span class="t-key">int</span>, <span class="t-key">int</span>) = clamp;     <span class="t-com">/* for this, one needs a real one */</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, <span class="t-fn">clamp</span>(<span class="t-num">99</span>, <span class="t-num">0</span>, <span class="t-num">50</span>), <span class="t-fn">function</span>(-<span class="t-num">5</span>, <span class="t-num">0</span>, <span class="t-num">50</span>));
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic use-clamp.c clamp.c -o use-clamp</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic use-clamp.c clamp.c -o use-clamp">Copy</button></div><div class="cmd"><code>./use-clamp</code><button type="button" class="copy" data-copy="./use-clamp">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>50 0</samp></pre></figure></div></div></div>
+<p>You can look at it in the object files, with <code class="whole">nm</code>. <code class="whole">T</code> means &quot;is defined here, public&quot;, and <code class="whole">U</code> means &quot;is needed, but is not here&quot;:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -c clamp.c use-clamp.c</kbd>
+<kbd>$ nm clamp.o | grep clamp</kbd>
+0000000000000000 T clamp
+<kbd>$ nm use-clamp.o | grep clamp</kbd>
+                 U clamp</samp></pre></figure>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Where the copies cost</span></p><p>In firmware, <code class="whole">static inline</code> is used very often, for reading and writing registers. These functions consist of one or two instructions. Inserted, they are <em>smaller</em> than a call, so copies are no problem.</p>
+<p>With longer functions in headers, it is worth looking into the map file of the linker. If the same name appears there twelve times as a private function, then you pay twelve times. The usual repair is to move the function into a <code class="whole">.c</code> file, quite normally, without any <code class="whole">inline</code>.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">restrict, because it is faster</span></p><figure class="code"><figcaption><span class="file">smooth.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* Each value becomes the average of itself and the next one. */</span>
+</span><span class="ln" data-n="2"><span class="t-key">void</span> <span class="t-fn">smooth</span>(<span class="t-key">int</span> *<span class="t-key">restrict</span> out, <span class="t-key">const</span> <span class="t-key">int</span> *<span class="t-key">restrict</span> in, <span class="t-key">int</span> n)
+</span><span class="ln" data-n="3">{
+</span><span class="ln" data-n="4">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i + <span class="t-num">1</span> &lt; n; i++) {
+</span><span class="ln" data-n="5">        out[i] = (in[i] + in[i + <span class="t-num">1</span>]) / <span class="t-num">2</span>;
+</span><span class="ln" data-n="6">    }
+</span><span class="ln" data-n="7">}
+</span></code></pre></figure>
+<p>One year later, somebody writes <code>smooth(values, values, 100);</code>, because this is so convenient.</p>
+<p><strong>What you see:</strong> nothing. It works, and also with the next three versions of the compiler. Then one version decides to do the loop in another order, and the results are wrong.</p>
+<p><strong>Why:</strong> the promise stands in the head of the function, and the call stands somewhere else. Nobody who writes the call looks there.</p>
+<p><strong>Fixed:</strong> leave out <code class="whole">restrict</code>, or say it clearly in the comment, and check it with an <code class="whole">assert</code>. (You write such a check in exercise 2.)</p>
+<p><strong>How to avoid it:</strong> a promise that others have to keep must be easy to see.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">inline in the header, and a second one in the .c file</span></p><figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* limit.h, included by a.c */</span>         <span class="t-key">inline</span> <span class="t-key">int</span> <span class="t-fn">limit</span>(<span class="t-key">void</span>) { <span class="t-key">return</span> <span class="t-num">100</span>; }
+</span><span class="ln" data-n="2"><span class="t-com">/* main.c, which does not include it */</span> <span class="t-key">int</span> <span class="t-fn">limit</span>(<span class="t-key">void</span>) { <span class="t-key">return</span> <span class="t-num">200</span>; }
+</span></code></pre></figure>
+<p><strong>What you see:</strong> in <code class="whole">a.c</code>, <code class="whole">limit()</code> is sometimes 100, and sometimes 200, depending on the level of optimisation.</p>
+<p><strong>Why:</strong> the template and the real function are allowed to exist side by side. At each call, the compiler may choose. So both must do the same. Nobody checks it.</p>
+<p><strong>How to avoid it:</strong> write the body only once, in the header. One <code class="whole">.c</code> file includes it, and contains the line <code class="whole">extern int limit(void);</code>.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code class="whole">restrict</code> at a pointer to constant data only.</strong> If nobody writes, it changes nothing.</li>
+<li><strong>A <code class="whole">static</code> variable in a <code class="whole">static inline</code> function in a header.</strong> Each file has its <em>own</em> copy of the variable. A counter in it counts wrongly. Such a function belongs into a <code class="whole">.c</code> file.</li>
+<li><strong><code class="whole">extern inline</code> in old code.</strong> Today, <code>extern inline int f(int x) { ... }</code> creates a real function. Before C99, GCC understood it as a mere template, and <code class="whole">inline</code> alone created the real one: just the other way round. With <code class="whole">-std=gnu89</code>, this is still so.</li>
+<li><strong>Expecting speed from the word <code class="whole">inline</code>.</strong> Whether something is inserted, the compiler decides. The word mainly changes the rules for the <em>linker</em>.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why does <code class="whole">sprintf</code> have a <code class="whole">restrict</code>?</strong> The format and the arguments must not overlap with the place where the result is written. <code>sprintf(line, &quot;%s!&quot;, line)</code> is therefore a real trap: the text is read while it is being overwritten.</p>
+<p><strong>Does C++ have <code class="whole">restrict</code>?</strong> Not in the standard. Nearly all compilers know <code class="whole">__restrict</code>, or <code class="whole">__restrict__</code>.</p>
+<p><strong>Should a whole program get <code class="whole">restrict</code> at each pointer?</strong> No. In most functions, it brings nothing, and each one is a promise that somebody can break.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="pointers-with-restrict-inside-of-blocks-and-structures">Pointers with restrict inside of blocks and structures</h2><span class="tag">Deeper</span></summary><p><code class="whole">restrict</code> can also stand at local pointers. Then the promise holds as long as the block runs in which the pointer lives:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">{
+</span><span class="ln" data-n="2">    <span class="t-key">float</span> *<span class="t-key">restrict</span> left = buffer;
+</span><span class="ln" data-n="3">    <span class="t-key">float</span> *<span class="t-key">restrict</span> right = buffer + n;
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; n; i++) {
+</span><span class="ln" data-n="6">        left[i] += right[i];
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">}
+</span></code></pre></figure>
+<p>This says: &quot;in this block, <code class="whole">left</code> and <code class="whole">right</code> do not meet&quot;. After the block, everything is as before. So one can limit the promise to the one loop in which it is needed, and the function keeps a head without traps.</p>
+<p>At a member of a structure, <code class="whole">restrict</code> is allowed as well. But compilers can do little with it, because they seldom know where the structure came from.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-words">The exact words</h2><span class="tag">Expert</span></summary><ul>
+<li>The formal definition of <code class="whole">restrict</code> stands in 6.7.3.1 of the standard. It speaks of pointers that are <em>based</em> on P: they have been calculated from P, so they would be different if P were different. During the execution of the block to which P belongs, each object that is modified at all, and is accessed through P, must be accessed only through pointers that are based on P.</li>
+<li>An assignment between two restricted pointers of the <em>same</em> block is undefined. It is allowed to initialise a restricted pointer in an inner block with one from the outer block.</li>
+<li>A compiler may ignore <code class="whole">restrict</code> completely. A program without the word means the same as before, as long as the promise was kept.</li>
+<li>For <code class="whole">inline</code>, see 6.7.4: if all declarations of a function in a file contain <code class="whole">inline</code> without <code class="whole">extern</code>, its definition is an <em>inline definition</em>. It provides no external definition, and does not forbid one in another file. Which of the two a call uses is unspecified.</li>
+<li>A function that is <code class="whole">inline</code> without <code class="whole">static</code> must not define a changeable <code class="whole">static</code> variable, and must not use names that are <code class="whole">static</code> in its file. GCC warns about it.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/13-08/</code>, and check them from there with
+<code>python3 ../../tools/try.py 13-08 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then make it independent</span></h3><p>The total is stored in the last element of the same array. What does this program print?</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">add_all</span>(<span class="t-key">int</span> *total, <span class="t-key">const</span> <span class="t-key">int</span> *numbers, <span class="t-key">int</span> n)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; n; i++) {
+</span><span class="ln" data-n="6">        *total += numbers[i];
+</span><span class="ln" data-n="7">    }
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> a[<span class="t-num">3</span>] = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">add_all</span>(&amp;a[<span class="t-num">2</span>], a, <span class="t-num">3</span>);
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, a[<span class="t-num">2</span>]);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>12</samp></pre></figure></details></section></div></div></div>
+<p>Change <code class="whole">add_all</code> so that it reads all numbers <em>before</em> it changes anything. No <code class="whole">restrict</code>. Then it should print 9, which is 3, and 1 + 2 + 3 more. Save it as <code class="whole">ex1.c</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Go through the loop step by step: which value has <code class="whole">a[2]</code> in the third round?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Collect the sum in a local variable.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">add_all</span>(<span class="t-key">int</span> *total, <span class="t-key">const</span> <span class="t-key">int</span> *numbers, <span class="t-key">int</span> n)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; n; i++) {
+</span><span class="ln" data-n="8">        sum += numbers[i];
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    *total += sum;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">int</span> a[<span class="t-num">3</span>] = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>};
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-fn">add_all</span>(&amp;a[<span class="t-num">2</span>], a, <span class="t-num">3</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, a[<span class="t-num">2</span>]);
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>9</samp></pre></figure></div></div></div>
+<p>In the first version, <code class="whole">a[2]</code> was already 6 in the third round, and was then added to itself. The new one is not only independent of overlapping, but also faster: the compiler can keep <code class="whole">sum</code> in the processor all the time.</p>
+</details><p>Save your program as <code>my-work/13-08/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-08 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-08 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-08#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the check</span></h3><p>Write the check for the promise. <code class="whole">overlap</code> says whether two areas of memory have at least one byte in common. An area with 0 bytes never overlaps with anything. Compare the addresses as numbers, with <code class="whole">uintptr_t</code>. Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">overlap</span>(<span class="t-key">const</span> <span class="t-key">void</span> *a, size_t a_size, <span class="t-key">const</span> <span class="t-key">void</span> *b, size_t b_size)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> v[<span class="t-num">10</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="14">    size_t five = <span class="t-num">5</span> * <span class="t-key">sizeof</span> v[<span class="t-num">0</span>];
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">overlap</span>(v, five, v + <span class="t-num">5</span>, five));
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">overlap</span>(v, five, v + <span class="t-num">4</span>, five));
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">overlap</span>(v + <span class="t-num">4</span>, five, v, five));
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">overlap</span>(v, <span class="t-key">sizeof</span> v, v + <span class="t-num">3</span>, <span class="t-key">sizeof</span> v[<span class="t-num">0</span>]));
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">overlap</span>(v, five, v + <span class="t-num">2</span>, <span class="t-num">0</span>));
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>It should print 0, 1, 1, 1 and 0.</p>
+
+<details class="hint"><summary>Hint</summary><p>Two areas do <em>not</em> overlap if one of them ends before the other one begins.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">overlap</span>(<span class="t-key">const</span> <span class="t-key">void</span> *a, size_t a_size, <span class="t-key">const</span> <span class="t-key">void</span> *b, size_t b_size)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    uintptr_t a_start = (uintptr_t)a;
+</span><span class="ln" data-n="8">    uintptr_t b_start = (uintptr_t)b;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (a_size == <span class="t-num">0</span> || b_size == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> a_start &lt; b_start + b_size &amp;&amp; b_start &lt; a_start + a_size;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">int</span> v[<span class="t-num">10</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="19">    size_t five = <span class="t-num">5</span> * <span class="t-key">sizeof</span> v[<span class="t-num">0</span>];
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">overlap</span>(v, five, v + <span class="t-num">5</span>, five));
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">overlap</span>(v, five, v + <span class="t-num">4</span>, five));
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">overlap</span>(v + <span class="t-num">4</span>, five, v, five));
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">overlap</span>(v, <span class="t-key">sizeof</span> v, v + <span class="t-num">3</span>, <span class="t-key">sizeof</span> v[<span class="t-num">0</span>]));
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">overlap</span>(v, five, v + <span class="t-num">2</span>, <span class="t-num">0</span>));
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0
+1
+1
+1
+0</samp></pre></figure></div></div></div>
+<p>Why <code class="whole">uintptr_t</code>? With <code class="whole">&lt;</code>, one may only compare pointers into the <em>same</em> array. For two unrelated areas, <code class="whole">a &lt; b</code> is undefined. As numbers, they can be compared. What the numbers mean is implementation-defined, but on all usual systems, it is the address. With this function, you can write <code>assert(!overlap(out, size, in, size));</code> at the beginning of <code class="whole">smooth</code>.</p>
+</details><p>Save your program as <code>my-work/13-08/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-08 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-08 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-08#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Broken promises</span></h3><p>Three functions of the library are called here with areas that overlap. Their prototypes contain <code class="whole">restrict</code>. Find them, repair them, and save the program as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> name[<span class="t-num">40</span>] = <span class="t-str">&quot;  Ada Lovelace&quot;</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> greeting[<span class="t-num">60</span>] = <span class="t-str">&quot;Hello&quot;</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> queue[<span class="t-num">6</span>] = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">4</span>, <span class="t-num">5</span>, <span class="t-num">6</span>};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">strcpy</span>(name, name + <span class="t-num">2</span>);                         <span class="t-com">/* remove the spaces */</span>
+</span><span class="ln" data-n="11">    <span class="t-fn">sprintf</span>(greeting, <span class="t-str">&quot;%s, %s!&quot;</span>, greeting, name);
+</span><span class="ln" data-n="12">    <span class="t-fn">memcpy</span>(queue + <span class="t-num">1</span>, queue, <span class="t-num">5</span> * <span class="t-key">sizeof</span> queue[<span class="t-num">0</span>]);  <span class="t-com">/* make room in front */</span>
+</span><span class="ln" data-n="13">    queue[<span class="t-num">0</span>] = <span class="t-num">0</span>;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, greeting);
+</span><span class="ln" data-n="16">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">6</span>; i++) {
+</span><span class="ln" data-n="17">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, queue[i]);
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<p>It should print <code class="whole">Hello, Ada Lovelace!</code>, and then <code class="whole">0 1 2 3 4 5 </code>.</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">memmove</code> is made for areas that overlap. How many bytes does the text have, together with its end mark?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>&quot;Hello&quot; already stands at the beginning of <code class="whole">greeting</code>. So one only has to write the rest <em>behind</em> it.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> name[<span class="t-num">40</span>] = <span class="t-str">&quot;  Ada Lovelace&quot;</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> greeting[<span class="t-num">60</span>] = <span class="t-str">&quot;Hello&quot;</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> queue[<span class="t-num">6</span>] = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">4</span>, <span class="t-num">5</span>, <span class="t-num">6</span>};
+</span><span class="ln" data-n="9">    size_t used = <span class="t-fn">strlen</span>(greeting);
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-fn">memmove</span>(name, name + <span class="t-num">2</span>, <span class="t-fn">strlen</span>(name + <span class="t-num">2</span>) + <span class="t-num">1</span>);  <span class="t-com">/* remove the spaces */</span>
+</span><span class="ln" data-n="12">    <span class="t-fn">snprintf</span>(greeting + used, <span class="t-key">sizeof</span> greeting - used, <span class="t-str">&quot;, %s!&quot;</span>, name);
+</span><span class="ln" data-n="13">    <span class="t-fn">memmove</span>(queue + <span class="t-num">1</span>, queue, <span class="t-num">5</span> * <span class="t-key">sizeof</span> queue[<span class="t-num">0</span>]); <span class="t-com">/* make room in front */</span>
+</span><span class="ln" data-n="14">    queue[<span class="t-num">0</span>] = <span class="t-num">0</span>;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, greeting);
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">6</span>; i++) {
+</span><span class="ln" data-n="18">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, queue[i]);
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Hello, Ada Lovelace!
+0 1 2 3 4 5</samp></pre></figure></div></div></div>
+<p><code class="whole">strcpy</code> within the same array &quot;usually works&quot; if one copies towards the front, and <code class="whole">sprintf</code> with its own target nearly never does.</p>
+</details><p>Save your program as <code>my-work/13-08/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-08 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-08 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-08#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a filter for measured values. <code class="whole">ex4.c</code> reads whole numbers from the standard input until the end (at most 1000). For each one, it calculates the average of itself and its two neighbours, and prints it with one digit behind the point. At the two ends, there is only one neighbour.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">10 40 10 10
+</span></code></pre></figure>
+<p>gives</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">25.0 20.0 20.0 10.0
+</span></code></pre></figure>
+<ul>
+<li>For practice, use <code class="whole">restrict</code>: the function has the head <code>static void smooth(double *restrict out, const int *restrict in, int n)</code>.</li>
+<li>Write a comment in front of it that names the promise.</li>
+<li>If there are no numbers, print <code class="whole">nothing to do</code>.</li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p>For each position, add up what is there, and count how many there are: <code class="whole">i - 1</code> only if <code class="whole">i &gt; 0</code>, and <code class="whole">i + 1</code> only if <code class="whole">i + 1 &lt; n</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Where must the space be printed so that there is none at the end of the line?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { MAX = <span class="t-num">1000</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* Average of each number and its neighbours.</span>
+</span><span class="ln" data-n="6"><span class="t-com">   out and in must not overlap. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">smooth</span>(<span class="t-key">double</span> *<span class="t-key">restrict</span> out, <span class="t-key">const</span> <span class="t-key">int</span> *<span class="t-key">restrict</span> in, <span class="t-key">int</span> n)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; n; i++) {
+</span><span class="ln" data-n="10">        <span class="t-key">double</span> sum = in[i];
+</span><span class="ln" data-n="11">        <span class="t-key">int</span> count = <span class="t-num">1</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">        <span class="t-key">if</span> (i &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="14">            sum += in[i - <span class="t-num">1</span>];
+</span><span class="ln" data-n="15">            count++;
+</span><span class="ln" data-n="16">        }
+</span><span class="ln" data-n="17">        <span class="t-key">if</span> (i + <span class="t-num">1</span> &lt; n) {
+</span><span class="ln" data-n="18">            sum += in[i + <span class="t-num">1</span>];
+</span><span class="ln" data-n="19">            count++;
+</span><span class="ln" data-n="20">        }
+</span><span class="ln" data-n="21">        out[i] = sum / count;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">static</span> <span class="t-key">int</span> numbers[MAX];
+</span><span class="ln" data-n="28">    <span class="t-key">static</span> <span class="t-key">double</span> result[MAX];
+</span><span class="ln" data-n="29">    <span class="t-key">int</span> n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">while</span> (n &lt; MAX &amp;&amp; <span class="t-fn">scanf</span>(<span class="t-str">&quot;%d&quot;</span>, &amp;numbers[n]) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="32">        n++;
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-key">if</span> (n == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="35">        <span class="t-fn">printf</span>(<span class="t-str">&quot;nothing to do\n&quot;</span>);
+</span><span class="ln" data-n="36">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">    <span class="t-fn">smooth</span>(result, numbers, n);
+</span><span class="ln" data-n="39">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; n; i++) {
+</span><span class="ln" data-n="40">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s%.1f&quot;</span>, i == <span class="t-num">0</span> ? <span class="t-str">&quot;&quot;</span> : <span class="t-str">&quot; &quot;</span>, result[i]);
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>10 40 10 10
+25.0 20.0 20.0 10.0</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>7
+7.0</samp></pre></figure></div></div></div>
+<p>Here, the two pointers have different types, so the compiler already knows from strict aliasing that they do not meet. For the <em>reader</em>, the <code class="whole">restrict</code> and the comment are useful all the same: this filter must not work in place. The left neighbour would already be changed when it is needed.</p>
+</details><p>Save your program as <code>my-work/13-08/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-08 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-08 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-08#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The judge of the linker</span></h3><p>Write <code class="whole">ex5.c</code>. It gets a description of a program with several files, and says what the linker will find. The input consists of these lines:</p>
+<table>
+<thead>
+<tr>
+  <th>Line</th>
+  <th>Means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">file</code></td>
+  <td>a new file begins</td>
+</tr>
+<tr>
+  <td><code class="whole">normal f</code></td>
+  <td>there, <code class="whole">int f(void) { ... }</code> is defined</td>
+</tr>
+<tr>
+  <td><code class="whole">static f</code></td>
+  <td><code class="whole">static</code> or <code class="whole">static inline</code>, with a body</td>
+</tr>
+<tr>
+  <td><code class="whole">inline f</code></td>
+  <td>only <code class="whole">inline</code>, with a body</td>
+</tr>
+<tr>
+  <td><code class="whole">extern f</code></td>
+  <td>a declaration <code class="whole">extern int f(void);</code></td>
+</tr>
+<tr>
+  <td><code class="whole">call f</code></td>
+  <td><code class="whole">f</code> is called, and <em>not</em> inserted</td>
+</tr>
+</tbody>
+</table>
+<p>Names have one small letter. For each name for which there is at least one <code class="whole">call</code>, in the order of the alphabet, print:</p>
+<ul>
+<li><code class="whole">f: ok</code></li>
+<li><code class="whole">f: undefined</code>, if a call needs a public function, and there is none</li>
+<li><code class="whole">f: N definitions</code>, if there are N public ones, and N is more than 1</li>
+</ul>
+<p>A call in a file with <code class="whole">static f</code> uses this private function. All others need the public one. Names without any <code class="whole">call</code> are not printed at all. If there are several public functions with the name, this is an error, even if all calls are private.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">file
+</span><span class="ln" data-n="2">inline f
+</span><span class="ln" data-n="3">call f
+</span><span class="ln" data-n="4">file
+</span><span class="ln" data-n="5">normal g
+</span><span class="ln" data-n="6">call g
+</span><span class="ln" data-n="7">call f
+</span><span class="ln" data-n="8">file
+</span><span class="ln" data-n="9">static g
+</span><span class="ln" data-n="10">call g
+</span><span class="ln" data-n="11">inline h
+</span><span class="ln" data-n="12">extern h
+</span><span class="ln" data-n="13">call h
+</span></code></pre></figure>
+<p>gives</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">f: undefined
+</span><span class="ln" data-n="2">g: ok
+</span><span class="ln" data-n="3">h: ok
+</span></code></pre></figure>
+<p>There are at most 50 files.</p>
+
+<details class="hint"><summary>Hint</summary><p>When does a file contain a public function <code class="whole">f</code>? Either <code class="whole">normal f</code>, or <code class="whole">inline f</code> <em>and</em> <code class="whole">extern f</code> in the same file. The order of the two does not matter. So one can only decide at the end of the file.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For each letter, collect four marks while you are reading a file: normal, static, inline, extern, and also whether it was called. At the end of each file, evaluate them, and delete them.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { LETTERS = <span class="t-num">26</span>, WORD = <span class="t-num">10</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* What one file says about one name. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> marks {
+</span><span class="ln" data-n="9">    <span class="t-key">bool</span> is_normal;
+</span><span class="ln" data-n="10">    <span class="t-key">bool</span> is_static;
+</span><span class="ln" data-n="11">    <span class="t-key">bool</span> is_inline;
+</span><span class="ln" data-n="12">    <span class="t-key">bool</span> is_extern;
+</span><span class="ln" data-n="13">    <span class="t-key">bool</span> is_called;
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-com">/* What is known about one name in the whole program. */</span>
+</span><span class="ln" data-n="17"><span class="t-key">struct</span> result {
+</span><span class="ln" data-n="18">    <span class="t-key">bool</span> called;
+</span><span class="ln" data-n="19">    <span class="t-key">bool</span> public_needed;
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> public_count;
+</span><span class="ln" data-n="21">};
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">end_of_file</span>(<span class="t-key">struct</span> marks *marks, <span class="t-key">struct</span> result *results)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; LETTERS; i++) {
+</span><span class="ln" data-n="26">        <span class="t-key">const</span> <span class="t-key">struct</span> marks *m = &amp;marks[i];
+</span><span class="ln" data-n="27">        <span class="t-key">struct</span> result *r = &amp;results[i];
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">        <span class="t-key">if</span> (m-&gt;is_normal || (m-&gt;is_inline &amp;&amp; m-&gt;is_extern)) {
+</span><span class="ln" data-n="30">            r-&gt;public_count++;
+</span><span class="ln" data-n="31">        }
+</span><span class="ln" data-n="32">        <span class="t-key">if</span> (m-&gt;is_called) {
+</span><span class="ln" data-n="33">            r-&gt;called = <span class="t-key">true</span>;
+</span><span class="ln" data-n="34">            r-&gt;public_needed = r-&gt;public_needed || !m-&gt;is_static;
+</span><span class="ln" data-n="35">        }
+</span><span class="ln" data-n="36">        marks[i] = (<span class="t-key">struct</span> marks){<span class="t-key">false</span>};
+</span><span class="ln" data-n="37">    }
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    <span class="t-key">struct</span> marks marks[LETTERS] = {{<span class="t-key">false</span>}};
+</span><span class="ln" data-n="43">    <span class="t-key">struct</span> result results[LETTERS] = {{<span class="t-key">false</span>}};
+</span><span class="ln" data-n="44">    <span class="t-key">char</span> what[WORD] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">    <span class="t-key">while</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%9s&quot;</span>, what) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="47">        <span class="t-key">char</span> name = <span class="t-str">&#x27;a&#x27;</span>;
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;file&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="50">            <span class="t-fn">end_of_file</span>(marks, results);
+</span><span class="ln" data-n="51">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="52">        }
+</span><span class="ln" data-n="53">        <span class="t-key">if</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot; %c&quot;</span>, &amp;name) != <span class="t-num">1</span> || name &lt; <span class="t-str">&#x27;a&#x27;</span> || name &gt; <span class="t-str">&#x27;z&#x27;</span>) {
+</span><span class="ln" data-n="54">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="55">        }
+</span><span class="ln" data-n="56"> 
+</span><span class="ln" data-n="57">        <span class="t-key">struct</span> marks *m = &amp;marks[name - <span class="t-str">&#x27;a&#x27;</span>];
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59">        m-&gt;is_normal = m-&gt;is_normal || <span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;normal&quot;</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="60">        m-&gt;is_static = m-&gt;is_static || <span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;static&quot;</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="61">        m-&gt;is_inline = m-&gt;is_inline || <span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;inline&quot;</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="62">        m-&gt;is_extern = m-&gt;is_extern || <span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;extern&quot;</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="63">        m-&gt;is_called = m-&gt;is_called || <span class="t-fn">strcmp</span>(what, <span class="t-str">&quot;call&quot;</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="64">    }
+</span><span class="ln" data-n="65">    <span class="t-fn">end_of_file</span>(marks, results);
+</span><span class="ln" data-n="66">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; LETTERS; i++) {
+</span><span class="ln" data-n="67">        <span class="t-key">const</span> <span class="t-key">struct</span> result *r = &amp;results[i];
+</span><span class="ln" data-n="68"> 
+</span><span class="ln" data-n="69">        <span class="t-key">if</span> (!r-&gt;called) {
+</span><span class="ln" data-n="70">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="71">        }
+</span><span class="ln" data-n="72">        <span class="t-key">if</span> (r-&gt;public_count &gt; <span class="t-num">1</span>) {
+</span><span class="ln" data-n="73">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%c: %d definitions\n&quot;</span>, <span class="t-str">&#x27;a&#x27;</span> + i, r-&gt;public_count);
+</span><span class="ln" data-n="74">        } <span class="t-key">else</span> <span class="t-key">if</span> (r-&gt;public_needed &amp;&amp; r-&gt;public_count == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="75">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%c: undefined\n&quot;</span>, <span class="t-str">&#x27;a&#x27;</span> + i);
+</span><span class="ln" data-n="76">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="77">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%c: ok\n&quot;</span>, <span class="t-str">&#x27;a&#x27;</span> + i);
+</span><span class="ln" data-n="78">        }
+</span><span class="ln" data-n="79">    }
+</span><span class="ln" data-n="80">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="81">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>file
+inline f
+call f
+file
+normal g
+call g
+call f
+file
+static g
+call g
+inline h
+extern h
+call h
+f: undefined
+g: ok
+h: ok</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>file
+normal a
+call a
+file
+normal a
+file
+extern a
+inline a
+static b
+call b
+a: 3 definitions
+b: ok</samp></pre></figure></div></div></div>
+<p>This is what a linker does with functions: it collects who defines a name, and who needs it.</p>
+</details><p>Save your program as <code>my-work/13-08/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 13-08 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 13-08 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="13-08#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why must the compiler load <code class="whole">*factor</code> again in each round, if there is no <code class="whole">restrict</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Because <code class="whole">float</code> is not exact</span><span class="fb" hidden>This has nothing to do with it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>Because a write to <code class="whole">values[i]</code> could have changed it</span><span class="fb" hidden>Yes. Both have the same type, so they may be the same place.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Because <code class="whole">const</code> forbids keeping it</span><span class="fb" hidden><code class="whole">const</code> only says that nobody writes <em>through this pointer</em>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">const</code> is no promise that the value stays the same.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>void f(const int *restrict a, const int *restrict b)</code> only reads. May one call <code class="whole">f(x, x)</code>?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>Yes</span><span class="fb" hidden>Nothing is changed, so nothing can go wrong.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>No, both have <code class="whole">restrict</code></span><span class="fb" hidden>The promise only concerns what is changed.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Only with <code class="whole">-O0</code></span><span class="fb" hidden>The level of optimisation does not change the rules.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Two may read from the same place at any time.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code>inline int f(void) { return 1; }</code> stands in <code class="whole">main.c</code>, and is called there. The linker says &quot;undefined reference to <code class="whole">f</code>&quot;. Why?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">inline</code> functions must stand in a header</span><span class="fb" hidden>They may stand anywhere.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>The compiler has not inserted it, and calls a real function that does not exist</span><span class="fb" hidden>Yes. <code class="whole">static inline</code> helps.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The function has no parameters</span><span class="fb" hidden>This does not matter.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">inline</code> alone provides only a template.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">restrict</code> do to a program in which the promise is always kept?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>It changes the results</span><span class="fb" hidden>Then the promise would not have been kept.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>Nothing, except that it may become faster</span><span class="fb" hidden>Yes. A compiler may even ignore the word.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>It makes it safer</span><span class="fb" hidden>Nobody checks the promise. There is one more thing that can go wrong.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>It is information for the compiler, and nothing else.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A header contains <code>static inline int next_number(void) { static int n; return ++n; }</code>. Two files use it. What happens?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span>Both count together</span><span class="fb" hidden>For this, there would have to be only one variable.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span>Each file has its own <code class="whole">n</code>, so both begin with 1</span><span class="fb" hidden>Yes. <code class="whole">static</code> makes everything private, also the variable in it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span>The linker reports two definitions</span><span class="fb" hidden>Private functions do not disturb each other.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Functions with a memory belong into a <code class="whole">.c</code> file.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Without <code class="whole">restrict</code>, the compiler must reckon with each write changing what other pointers of the same type lead to.</li>
+<li><code class="whole">restrict</code> is a promise of the caller: what is changed is reached only through this pointer. Nobody checks it.</li>
+<li>What is only read may be reached in several ways.</li>
+<li>Often, a local copy is just as fast, and safe.</li>
+<li><code class="whole">inline</code> alone creates no real function. <code class="whole">static inline</code> creates private ones, and a declaration with <code class="whole">extern</code> a public one.</li>
+<li>&quot;undefined reference&quot; means none, and &quot;multiple definition&quot; means several.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>promise that areas do not overlap</td>
+  <td><code>void f(int *restrict out, const int *restrict in, int n)</code></td>
+</tr>
+<tr>
+  <td>do without the promise</td>
+  <td><code class="whole">const float f = *factor;</code> in front of the loop</td>
+</tr>
+<tr>
+  <td>areas that may overlap</td>
+  <td><code class="whole">memmove</code>, and not <code class="whole">memcpy</code></td>
+</tr>
+<tr>
+  <td>a small function in a header</td>
+  <td><code>static inline int f(int x) { ... }</code></td>
+</tr>
+<tr>
+  <td>one real function for all</td>
+  <td>header: <code class="whole">inline</code> with a body, one <code class="whole">.c</code> file: <code class="whole">extern int f(int x);</code></td>
+</tr>
+<tr>
+  <td>who defines what?</td>
+  <td><code class="whole">nm file.o</code>: <code class="whole">T</code> defined and public, <code class="whole">t</code> defined and private (<code class="whole">static</code>), <code class="whole">U</code> needed</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Up to now, your program has decided for itself what it does next. But the operating system can interrupt it at any time: somebody has pressed Ctrl+C, or a timer has run out. The next chapter is about these messages, the signals, and about how little one may do when one arrives.</p>
+
+<label class="tick read"><input type="checkbox" data-read="13-08-restrict-and-inline-rules"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="13-07-volatile.html"><small>Previous</small>Volatile</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
