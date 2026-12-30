@@ -1,16 +1,16 @@
 # Ending a program
 
-A program finds 256 mistakes in a file. Its author wants to report this number, and writes `return mistakes;` at the end of `main`. The script that started the program looks at the exit status, sees 0, and reports: everything is fine.
+A program finds 256 mistakes in a file. Its author wants to report this number, and writes `return mistakes;` at the end of `main`. Another program had started it, and now looks at its exit status. It sees 0, and reports: everything is fine.
 
-How can 256 mistakes become none? And what happens in general in the short moment between the last line of your program and the prompt of the shell? Who writes the text that is still in the buffer? Who deletes the temporary files? Does anybody do it at all if the program ends in the middle of a function?
+How can 256 mistakes become none? And what happens in general in the short moment between the last line of your program and the prompt of the shell? Who writes the text that is still in the buffer? Who deletes the temporary files? And are these things also done if the program ends in the middle of a function?
 
-There are six ways to end a program on purpose. They differ in how much time they leave for cleaning up. In this chapter, you learn which one is right when. At the end comes a function that has nothing to do with ending, but lives in the same corner of the library: `system` starts other programs. It is comfortable, and dangerous.
+There are five ways to end a program on purpose. They differ in how much is cleaned up before the end. In this chapter, you learn which one is right when. At the end of the chapter comes a function that has nothing to do with ending, but is described in the same part of the standard: `system` starts other programs. It is comfortable, and dangerous.
 
 ::: goals
 - Say what `exit` does, step by step
 - Register functions that clean up at the end, with `atexit`
 - Choose between `exit`, `abort`, `quick_exit` and `_Exit`
-- Use `system` without giving strangers a shell
+- Use `system` in such a way that strangers cannot run their own commands with it
 :::
 
 ## exit: the normal end [Core]
@@ -53,10 +53,10 @@ Neither `start` nor `main` gets back control. `exit` never returns. (`return` in
 
 ### What happens on the way out
 
-`exit` does not simply switch off the light. It works through a list, always in this order:
+`exit` does not end the program at once. Before that, it does several things, always in this order:
 
 ```flow alt="exit calls the atexit functions, last one first. Then it writes out and closes all streams. Then it deletes files from tmpfile. Then the operating system takes back memory and everything else, and the exit status goes to whoever started the program."
-exit(n) -> atexit functions, last one first -> write out and close all streams -> delete files from tmpfile -> the system takes back memory, passes n on
+exit(n) -> atexit functions, last one first -> write out and close all streams -> delete files from tmpfile -> the system takes back the memory, and gives n to whoever started the program
 ```
 
 That is why text that is still in a buffer is not lost. The operating system then takes back everything that belongs to the process, including memory that you have not freed.
@@ -88,7 +88,7 @@ $ ./status -1; echo $?
 255
 ```
 
-256 is `1 0000 0000` in binary. The 1 falls off, and what is left is 0: success. So the exit status is not a place for *numbers*, only for a small set of *answers*. Print the count, and return 1 if it is not 0:
+256 is `1 0000 0000` in binary. The 1 is the ninth bit, so it falls off, and what is left is 0: success. And -1 consists of ones only in two's complement. The lowest eight of them, `1111 1111`, are 255. So the exit status is not a place for *numbers*, only for a small set of *answers*. Print the count, and return 1 if it is not 0:
 
 `return mistakes == 0 ? EXIT_SUCCESS : EXIT_FAILURE;`
 
@@ -138,18 +138,20 @@ Look at the order: `clean_up` was registered last, and is called first. That is 
 There are strict rules for these functions:
 
 - They have no parameters, and hand back nothing. What they need must be in a global or `static` variable.
-- `atexit` hands back 0 if it worked. At least 32 functions are possible.
+- `atexit` hands back 0 if it worked. You can register at least 32 functions.
 - They must not call `exit` themselves. This would be undefined behaviour.
 
 ::: mental-model Leaving a holiday home
 `atexit` is a list on the inside of the door: "before leaving, turn off the water, close the windows". Whenever you arrive and open something, you write the matching line on top. When you leave, you read the list from the top.
 
-- `exit` is a normal departure: you go through the list, then take the letters out of the letter basket to the post (the buffers), and lock up.
-- `quick_exit` means: the taxi is waiting. There is a second, much shorter list for this case.
-- `_Exit` means: out of the door at once, no list.
-- `abort` is the fire alarm: out, and somebody should come and see what has happened.
+- `exit` is a normal departure. You go through the list. Then you post the letters that are still lying in the house (this is the text in the buffers), and lock the door.
+- With `quick_exit`, the taxi is already waiting. You go through a second, shorter list, and leave the letters behind.
+- With `_Exit`, you walk out of the door at once, without any list.
+- `abort` is like the fire alarm: everybody out, and somebody has to come and see what has happened.
 
-**Where this breaks down:** a house stays as you left it. After a program, the operating system comes, takes everything back and restores the empty state. Only what is *outside* stays: files, and messages that you have sent.
+(You will get to know the last three below.)
+
+**Where this breaks down:** if you forget to close a window in a house, it stays open. After a program, the operating system tidies up: it takes back all the memory, and closes all files. What remains is only what the program has changed outside of itself, for example the files that it has written to the disk.
 :::
 
 Here is the case with the temporary file. The file is deleted, although the program ends deep inside a function:
@@ -198,11 +200,11 @@ $ ls work.tmp
 ls: cannot access 'work.tmp': No such file or directory
 ```
 
-`ls` no longer finds the file. The variable `temporary` is `NULL` at first, and gets its value only when there really is something to delete. And the `x` in `"wx"` lets `fopen` fail if the file already exists. That way, the program never overwrites or deletes a file that belongs to somebody else.
+`ls` no longer finds the file. The variable `temporary` is `NULL` at first, and gets its value only when there really is something to delete. And the `x` in `"wx"` lets `fopen` fail if the file already exists. Then `temporary` stays `NULL`, and the function does not delete anything. That way, the program never overwrites or deletes a file that belongs to somebody else.
 
 ## abort: something is badly wrong [Core]
 
-`exit` is for ends that you have planned, including planned failures: a missing file, a wrong option. But what if the program finds out that *it itself* is broken? A pointer that can never be `NULL` is `NULL`. A counter is negative. Then its own data is no longer to be trusted, and cleaning up could do more harm: imagine that it "saves" the broken data over the good file.
+`exit` is for ends that you have planned, including planned failures: a missing file, a wrong option. But what if the program notices that it contains a mistake itself? A pointer is `NULL`, although this should be impossible. Or a counter of things is negative. Then its own data is no longer to be trusted, and cleaning up could do more harm: imagine that it "saves" the broken data over the good file.
 
 For this, there is `abort()`:
 
@@ -234,7 +236,7 @@ int main(void)
 stock is -3, this cannot be
 ```
 
-There is no "goodbye": the `atexit` functions are not called. The program sends itself the signal `SIGABRT`, and the system treats this as a crash. That is intended. In a debugger, the program stops exactly at this place, with all its variables, and on many systems, a memory image is written that you can examine later.
+There is no "goodbye": the `atexit` functions are not called. The program sends itself the signal `SIGABRT`, and the system treats this as a crash. That is intended. In a debugger, the program stops exactly at this place, and you can look at all its variables. Many systems can also save the whole memory of the program in a file, a *core dump*, which you can examine later with the debugger. (This is explained in Part 12.)
 
 You have used `abort` for a long time without knowing it: a failed `assert` prints its message, and then calls it.
 
@@ -256,10 +258,10 @@ why: `abort` and `assert` are for mistakes of the programmer, not for the state 
 
 Two more functions leave earlier than `exit`:
 
-- **`quick_exit(n)`** calls only those functions that were registered with `at_quick_exit`. The streams are not written out. It is meant for programs that must stop quickly, or that do several things at the same time and can no longer stop all of them in an orderly way.
-- **`_Exit(n)`** does nothing at all. It goes straight to the operating system. You will meet its POSIX twin `_exit` with processes in [15-04](15-04-processes.md).
+- **`quick_exit(n)`** has a list of its own. You register functions for it with `at_quick_exit(function)`, which works just like `atexit`. `quick_exit` calls only the functions on this second list. The text in the buffers is not written out. It is meant for large programs in which a normal end would take too long. You will rarely need it.
+- **`_Exit(n)`** calls no functions at all, and does not write out the buffers. The program is gone at once. It is needed when a program has started a copy of itself, and the copy must not clean up things that belong to the original. You will see this in [15-04](15-04-processes.md).
 
-This program ends in the way that you ask for:
+This program shows the differences. Its argument says in which way it should end:
 
 ```c file=ways.c quiet args="exit"
 #include <stdio.h>
@@ -308,7 +310,10 @@ quick: [at_quick_exit]
 _Exit: 
 ```
 
-(`for ... done` is a loop of the shell: it runs the line once for each of the four words. `$( ... )` runs a command and puts its output into the line. `2>&1` takes `stderr` along as well.)
+This one line starts the program four times, each time with a different argument. You do not have to be able to write such a line yourself, but this is how it works:
+
+- `for way in return exit quick _Exit; do ... done` is a loop of the shell. In each turn, `$way` stands for the next of the four words.
+- `$(./ways $way 2>&1)` runs our program, and puts the text that it prints into the line. The `2>&1` means: also the text that it writes to `stderr`.
 
 The text without `\n` was still in the buffer. With `quick` and `_Exit`, it has disappeared without a trace. If you need one of these ways, call `fflush(stdout)` before. All of them at a glance:
 
@@ -317,11 +322,11 @@ The text without `\n` was still in the buffer. With `quick` and `_Exit`, it has 
 | `return n;` in `main` | `atexit` | yes | the normal case |
 | `exit(n)` | `atexit` | yes | the end from any function |
 | `quick_exit(n)` | `at_quick_exit` | no | leaving in a hurry |
-| `_Exit(n)` | none | no | special cases with processes |
-| `abort()` | none | not on Linux | the program is broken |
+| `_Exit(n)` | none | no | copies of a program (Part 15) |
+| `abort()` | none | no, on Linux (the standard leaves it open) | the program contains a mistake |
 | crash, `kill -9`, power cut | none | no | not on purpose |
 
-(`kill -9` is a command that ends another process at once, without asking it.) The last row matters: **cleaning up at the end is a courtesy, not a guarantee.** Nobody calls your functions when somebody pulls the plug. (Ctrl+C does not call them either, unless the program takes care of it. This comes in [13-09](13-09-signals.md).) So a program must also be able to start if the last run ended badly. The safe way of replacing a file from [Binary files and positions](09-18-binary-files-and-positions.md) is made for this.
+(`kill -9` is a command that ends another process at once, without asking it.) The last row matters: **cleaning up at the end is a courtesy, not a guarantee.** Nobody calls your functions when somebody pulls the plug. (Ctrl+C does not call them either, unless the program takes care of it. This comes in [13-09](13-09-signals.md).) So a program must also be able to start if the last run ended badly. Think of the temporary file above. If the power fails while the program is running, `work.tmp` stays on the disk. At the next start, `fopen` with `"wx"` fails, because the file already exists. A real program would now tell the user which file is in the way, or choose a new name for each run. The safe way of replacing a file from [Binary files and positions](09-18-binary-files-and-positions.md) is made for this.
 
 ## system: let somebody else do it [Core]
 
@@ -365,10 +370,12 @@ exit status 1
 exit status 127
 ```
 
-- The first command counts the C files: `|` passes the output of `ls` on to `wc -l`, which counts lines.
-- What `system` hands back is implementation-defined. On Linux, it contains more than the exit status, so you take it apart with the macros `WIFEXITED` and `WEXITSTATUS` from `sys/wait.h`.
-- 127 means that the shell has not found the program.
-- Call `fflush(stdout)` before. Otherwise, the other program's text may appear *in front of* your own.
+- The first command counts the C files in the current folder. `ls *.c` prints their names, one per line. `|` passes this text on to `wc -l`, which counts the lines. Here, there are 3.
+- `system` hands back a number that contains two pieces of information: *how* the command ended (normally, or by a signal such as a crash), and its exit status. How both are packed into one number is implementation-defined. On Linux, two macros from `sys/wait.h` take it apart: `WIFEXITED(status)` asks "did it end normally?", and `WEXITSTATUS(status)` is then the exit status.
+- If `system` could not start a shell at all, it hands back -1. That is why the function `run` asks for this first.
+- The second command, `test -f nothing.txt`, is a small program that prints nothing. It only answers the question "is there a file with this name?" by its exit status: 0 for yes, 1 for no.
+- The third command does not exist. The shell reports this with the exit status 127. (It would also print an error message. `2> /dev/null` throws this message away.)
+- Call `fflush(stdout)` before `system`. Your own text may still be waiting in the buffer of your program, while the other program already writes to the screen. Then the order would be wrong.
 
 This is enough for small helpers on your own computer. But as soon as a part of the line comes from *outside*, `system` becomes one of the most dangerous functions of the library.
 
@@ -400,22 +407,32 @@ $ ./count-lines "notes.txt; echo I can do anything here"
 I can do anything here
 ```
 
-For the shell, a semicolon ends a command, and a new one begins. It cannot know that this text was meant as a file name. In place of `echo`, there could be anything: delete files, send passwords, install a program. This attack is called **command injection**.
+Look at the line that the shell got in the second call:
+
+`wc -l < notes.txt; echo I can do anything here`
+
+For the shell, a semicolon ends a command, and a new one begins. It cannot know that everything behind `<` was meant as the name of a file. So it ran two commands. In place of `echo`, there could be anything: delete files, send passwords, install a program. This attack is called **command injection**.
 
 ::: bug-story A semicolon in the address
-A router is the small box that connects your home to the internet. It is a little computer, and it has a web page of its own, on which you can change its settings. If you open an address such as `http://192.168.1.1/cgi-bin/name`, a program on the router looks at the word after `cgi-bin/`, and does something with it.
+A router is the small box that connects your home to the internet. It is a little computer, and it has a web page of its own, on which you can change its settings. If you open an address such as `http://192.168.1.1/cgi-bin/name`, a program on the router looks at the word after `cgi-bin/`. It is the name of a small helper program on the router, and the router starts it.
 
-In December 2016, it became known that several routers of the maker Netgear had a dangerous mistake in this program. It put the word from the address into a line of text, and handed this line to a shell. You have just seen what a shell does with a semicolon. So with this address, everybody could run any command on the router:
+In December 2016, it became known that several routers of the maker Netgear had a dangerous mistake in this program. To start the helper, it put the word from the address into a line of text, and handed this line to a shell. Simplified, the line looked like this:
+
+`/www/cgi-bin/WORD`
+
+If the address contained `;COMMAND` in place of a name, the line became `/www/cgi-bin/;COMMAND`. You have just seen what a shell does with a semicolon: it runs what stands behind it as a command of its own. So with this address, everybody could run any command on the router:
 
 `http://<router>/cgi-bin/;COMMAND`
 
 The router did not ask for a password.
 
-Normally, only somebody who is at home, in the same network, can reach the router's page. But the attacker did not have to be there:
+Why would somebody want this? All the data of your home goes through the router. Whoever controls it can read along, or lead you to false websites.
 
-1. The attacker puts a picture into some web page of their own. As the address of the picture, they write the address of the router, with a command in it.
-2. You open this web page at home.
-3. Your browser wants to load the picture. So it calls the address, and this is *your* router.
+Normally, only somebody who is at home, in the same network, can reach the router's page. But the attacker did not have to be there. They used the fact that a picture on a web page does not have to be stored on the same computer as the page. The page only contains the *address* of the picture, and your browser then fetches it from there, without asking you:
+
+1. The attacker makes a web page, and writes in it: "here comes a picture, and its address is `http://192.168.1.1/cgi-bin/;COMMAND`". Most routers of a maker have the same address at home, so it can be guessed.
+2. You open this web page at home, for example because of a link in an e-mail.
+3. Your browser wants to load the picture. So it calls this address. In your home, it belongs to *your* router.
 4. The router runs the command.
 
 You do not notice anything, except perhaps that a picture is missing. Netgear had to repair the software of a whole list of devices, and every owner had to install the new version.
@@ -424,11 +441,11 @@ You do not notice anything, except perhaps that a picture is missing. Netgear ha
 How do you protect yourself?
 
 1. **Do without `system`.** Most things that one could give to the shell, C can do itself: `remove`, `rename`, opening and counting lines. It is also faster.
-2. **If it must be another program**, start it *without* a shell, with a list of arguments. In [15-04](15-04-processes.md), you learn how: `fork` and `execvp`. Then a semicolon is just a character.
-3. **If it must be `system`**, use only fixed texts that are in your source code. If something has to be put in, allow only a short list of harmless characters, as with `strspn` in [Testing characters and text](10-02-testing-characters-and-text.md).
+2. **If it must be another program**, start it *without* a shell, with a list of arguments. In [15-04](15-04-processes.md), you learn how. The other program then gets the name directly in its `argv`. There is no line that somebody takes apart, so a semicolon in the name is just a character.
+3. **If it must be `system`**, use only fixed texts that are in your source code. If something has to be put in, allow only letters, digits, `_`, `-` and `.`, and refuse everything else. How to check this with `strspn` is shown in [Testing characters and text](10-02-testing-characters-and-text.md).
 
 ::: in-firmware Where should main return to?
-On a chip without an operating system, there is nobody who started `main`, and nobody to whom an exit status could go. `main` contains an endless loop, and must never end. The startup code usually places another endless loop behind it, in case it happens after all.
+On a chip without an operating system, there is nobody who started `main`, and nobody to whom an exit status could go. `main` contains an endless loop, and must never end. The small piece of code that calls `main` on such a chip usually contains another endless loop after this call. If `main` ends after all because of a mistake, the chip at least stays there, and does not run into chance memory.
 
 There is also no `exit`, no `atexit` and no `system`. But the question behind `abort` is all the more important: what does the device do when it notices that it is broken? The answer is in two steps. First, bring everything outside into a **safe state**: heating off, motor off, valve closed. Then restart. "Print a message and stop" would be the worst solution for a heating that is switched on at this moment.
 :::
@@ -463,9 +480,11 @@ int main(void)
 finished:
 ```
 
-**What you see:** perhaps the right text, perhaps nonsense. The behaviour is undefined.
+**What you see:** in this run, the text is missing. In another run, you may see the right text, or nonsense. The behaviour is undefined.
 
-**Why:** `report` runs *after* `main` has returned. At that time, the local array `text` no longer exists, and `name` points to nowhere. With `exit(EXIT_SUCCESS)` in place of `return`, `main` would not have ended yet, and it would be allowed. This is one of the few differences between the two.
+**Why:** look at the order. `return` ends `main`. With this, the local array `text` stops existing. Only then is `report` called, and `name` points to an array that is no longer there.
+
+Here, `exit(EXIT_SUCCESS);` in place of `return` would be right, by the way. If you *call* `exit`, `main` has not ended yet. It is still waiting for `exit` to come back, which never happens. So its local variables still exist while `report` runs. This is the small exception from the beginning of the chapter.
 
 **Fixed:** `static char text[] = ...`. Static variables live until the very end.
 
@@ -485,13 +504,13 @@ int parse_number(const char *text)
 }
 ```
 
-**What you see:** it works well in the first small program. Then you use the same function in the thermostat. One typing mistake by the user, and the heating control is gone.
+**What you see:** it works well in a first small program. Then you use the same function in your thermostat from [Part 9](09-99-wrap-up.md). The user mistypes a temperature. `exit` ends the *whole* program, not only the function. The heating is no longer controlled, only because of a typing mistake.
 
 **Why:** the function has decided something that it cannot judge: how bad this is.
 
-**Fixed:** hand back `false`, and let the caller decide, as you know it from [Errno and reporting errors](09-15-errno-and-reporting-errors.md).
+**Fixed:** `bool parse_number(const char *text, int *result)`. The function hands back `false` if something is wrong, and stores the number in `*result` otherwise. The caller decides what happens then, as you know it from [Errno and reporting errors](09-15-errno-and-reporting-errors.md).
 
-**How to avoid it:** `exit` belongs in `main`, or in a few functions close to it. Never in a module that others are meant to use.
+**How to avoid it:** `exit` belongs in the file that contains `main`, such as `give_up` above. It does not belong in a module that several programs are meant to use.
 :::
 
 Some shorter ones:
@@ -507,7 +526,6 @@ Some shorter ones:
 
 **What happens if `main` ends without `return`?** Since C99, this counts as `return 0;`. It is so only for `main`.
 
-**May I call `exit` in an endless loop, instead of `break`?** You may. But then nothing can come after the loop any more, not even in a test program that wants to check the result. With `break` or `return`, the caller decides how it goes on.
 :::
 
 ## The exact rules [Expert]
@@ -516,8 +534,8 @@ Some shorter ones:
 - If `exit` is called more than once, or both `exit` and `quick_exit`, the behaviour is undefined.
 - `exit(0)` and `exit(EXIT_SUCCESS)` both mean success. What other values than these and `EXIT_FAILURE` mean is implementation-defined.
 - `quick_exit` has existed since C11. macOS did not have it for a very long time, so check before you use it in portable programs.
-- `abort` ends the program unless `SIGABRT` is caught by a handler that does not return (13-09, 13-10). Whether buffers are written out is implementation-defined.
-- In C11 and C17, `exit`, `abort`, `quick_exit` and `_Exit` are declared with `_Noreturn`. You can write this in front of a function of your own as well, such as `give_up` above: `_Noreturn static void give_up(...)`. Then the compiler knows that nothing comes after it. In C23, it is written `[[noreturn]]`.
+- A program can react to the signal `SIGABRT` with a function of its own (13-09). If this function returns, the program ends all the same. Whether buffers are written out is implementation-defined.
+- In C11 and C17, `exit`, `abort`, `quick_exit` and `_Exit` have the word `_Noreturn` in their prototypes. It tells the compiler that this function never comes back. You can write it in front of a function of your own as well, such as `give_up` above: `_Noreturn static void give_up(...)`. Then the compiler does not warn, for example, that a `return` is missing after a call of it. In C23, it is written `[[noreturn]]`.
 - `system(NULL)` asks whether there is a shell at all, and hands back something other than 0 if so.
 - While `system` waits on a POSIX system, it ignores Ctrl+C in your program, so that only the started program reacts to it.
 
@@ -613,7 +631,14 @@ CDAB
 :::
 
 ::: exercise 2 Complete the lock file
-A program should never run twice at the same time. So it creates a file `ex2.lock` at the start, and deletes it at the end. If the file already exists, somebody else is running. Complete the two marked places, so that the file is deleted at every normal end, but *not* if it belongs to somebody else. Save the program as `ex2.c`.
+Two copies of a program should never run at the same time. So it creates a file `ex2.lock` at the start, and deletes it at the end. If the file already exists, somebody else is running. Complete the two marked places, so that the file is deleted at every normal end, but *not* if it belongs to somebody else. If `atexit` fails, `lock` should delete the file again, and hand back `false`. Save the program as `ex2.c`. It should print:
+
+```
+first: locked
+second: busy
+in between: there
+at the end: gone
+```
 
 ```c file=ex2-starter.c starter
 #include <stdbool.h>
@@ -741,7 +766,15 @@ at the end: gone
 :::
 
 ::: exercise 3 Repair the checker
-`ex3` gets words, and checks whether each one consists only of small letters. At the end, it should report on `stdout` how many are wrong, and hand back 0 if all are right, and otherwise 1. It has four mistakes, all of them about ending. Save it as `ex3.c`.
+`ex3` gets words, and checks whether each one consists only of small letters. It names each wrong word on `stderr`. At the end, it should report on `stdout` how many are wrong, and hand back 0 if all are right, and otherwise 1. For `ok Bad 7`, it should print:
+
+```
+wrong: Bad
+wrong: 7
+2 wrong
+```
+
+It has several mistakes, all of them about ending. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter args="ok Bad 7"
 #include <stdio.h>
@@ -835,12 +868,12 @@ wrong: 7
 Usage: ex3 WORD...
 ```
 
-The four: `exit` in an `atexit` function (undefined); a count as the exit status; `exit` at the first wrong word, deep in a helper; and `abort` for a mistake of the *user*. The new line was missing, too.
+The mistakes: `exit` in an `atexit` function, which is undefined; a count as the exit status; `exit` at the first wrong word, inside a helper function; `abort` for a mistake of the *user*; and the missing new line.
 :::
 :::
 
 ::: exercise 4 From an empty file
-Some commands fail now and then, for example because of the network. Write `ex4.c`, a program that tries a command several times:
+Some commands fail now and then, for example because of the network. Write `ex4.c`, a program that tries a command several times. For testing, use the command `test`: `test -f NAME` asks whether there is a file with this name, and `test -d .` asks whether the current folder is a folder, so it always succeeds:
 
 ```
 ./ex4 3 "test -f nothing.txt"
@@ -940,7 +973,7 @@ If a text really must go into a line for the shell, it has to be *quoted*. Betwe
 
 Write `static bool shell_quote(char *out, size_t size, const char *text)`. It writes the quoted text into `out`, and hands back `false` if there is not enough room.
 
-The program `ex5.c` quotes its only argument, prints the result, and then lets the shell print the text with `printf '%s\n' ` and the quoted text:
+The program `ex5.c` quotes its only argument, and prints the result. Then it lets the shell print the original text. The shell also has a command `printf`, which works like the function in C. So the line for `system` consists of `printf '%s\n' ` and the quoted text:
 
 ```
 ./ex5 "it's; echo hello"
@@ -948,10 +981,10 @@ The program `ex5.c` quotes its only argument, prints the result, and then lets t
 it's; echo hello
 ```
 
-If the text is too long for an array of 200 characters, print `too long` on `stderr`, and return 1. Without exactly one argument, print `Usage: ex5 TEXT`, and return 2.
+If the *quoted* text does not fit into an array of 200 characters, print `too long` on `stderr`, and return 1. Without exactly one argument, print `Usage: ex5 TEXT`, and return 2.
 
 ::: hint
-Go through the text, and copy piece by piece: either one character, or the string `'\''`. In C, this string is written `"'\\''"`.
+Go through the text, and copy piece by piece: either one character, or the string `'\''`. In C, a backslash in a string must be written twice. So the string is `"'\\''"`.
 :::
 
 ::: hint
@@ -1062,11 +1095,11 @@ Q: When is `abort()` right?
 - [x] When the program's own data is in a state that is not possible :: Yes. Then nothing should be cleaned up or saved.
 why: `abort` says: here is a mistake in the *program*.
 
-Q: `sprintf(line, "ping %s", address); system(line);` The address comes from a web page. What is the problem?
+Q: `ping` is a program that asks another computer whether it is there. A web page lets the user type in an address, and then runs `snprintf(line, sizeof line, "ping %s", address); system(line);`. What is the problem?
 - [ ] `ping` could take too long :: This is annoying, but not the real problem.
 - [x] The address can contain a second command :: Yes. `; rm -rf ...`, for example.
 - [ ] `system` cannot start `ping` :: It can start everything that you can type into a shell.
-why: The shell cannot tell apart what comes from you and what comes from the stranger. In addition, `sprintf` has no limit.
+why: The shell cannot tell apart what comes from you and what comes from the stranger.
 ```
 
 ## Summary [Core]
@@ -1085,7 +1118,7 @@ why: The shell cannot tell apart what comes from you and what comes from the str
 | end from any function | `exit(EXIT_FAILURE);` |
 | do something at the end | `if (atexit(clean_up) != 0) { ... }` |
 | this can never happen | `assert(...)` or `abort();` |
-| leave without cleaning up | `fflush(NULL); _Exit(1);` |
+| write out all buffers, then leave at once | `fflush(NULL); _Exit(1);` |
 | start a fixed command | `fflush(stdout); system("ls");` |
 | its exit status (Linux) | `WIFEXITED(s) ? WEXITSTATUS(s) : -1` |
 :::
