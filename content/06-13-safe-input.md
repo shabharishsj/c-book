@@ -21,10 +21,10 @@ The most important idea of this chapter is a separation:
 2. Take the text apart **in memory**. There, you can look at it as often as you like, and nobody has to wait.
 
 ```flow alt="Ask. Read a whole line with fgets. End of input? Then give up. Turn the text into a number with strtol. Is it a number, nothing else, and in the range? If yes, finished. If no, say what is wrong and ask again."
-ask -> read a whole line -> end of the input? -yes-> give up [bad]
-end of the input? -no-> only a number, and in the range?
-only a number, and in the range? -yes-> finished [good]
-only a number, and in the range? -no-> say what is wrong -> ask
+Print the question -> Read a whole line with `fgets` -> Is the input at its end? -yes-> Give up, and tell the caller [bad]
+Is the input at its end? -no-> Is the line one number, and nothing else? -yes-> Is the number in the allowed range? -yes-> Finished: hand back the number [good]
+Is the line one number, and nothing else? -no-> Say what is wrong -> Print the question
+Is the number in the allowed range? -no-> Say what is wrong
 ```
 
 With `scanf`, both happen at once, and that is where the trouble comes from: if something goes wrong in the middle, one half has been read, and the other half has not.
@@ -159,6 +159,14 @@ int main(void)
 4o        value   4, read 1, rest [o]
 forty     value   0, read 0, rest [forty]
           value   0, read 0, rest []
+```
+
+This is where `end` points in the case of `42 years`:
+
+```layers alt="The text 42 years, character by character. 4 and 2 belong to the number. end points to the space at place 2, the first character that no longer belongs to it."
+Place | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
+Character | 4 | 2 | space | y | e | a | r | s | \0
+| number | number | `end` | rest | rest | rest | rest | rest | rest
 ```
 
 From `end`, you can see everything:
@@ -427,7 +435,7 @@ Write all the wrong inputs that you can think of into a text file, one per line,
 ::: bug-story One share for 610,000 yen
 On 8 December 2005, an employee of the Japanese bank Mizuho was to sell *one* share of the company J-Com for *610,000 yen*. What was typed in: sell *610,000* shares for *1 yen* each. The two numbers were in the wrong fields.
 
-That was many times more shares than existed at all. But the systems accepted the order. The bank tried several times to take it back, and that failed as well. Within a short time, others bought what they could get. In the end, it cost the bank at least 27 billion yen, more than 200 million dollars.
+That was about 40 times more shares than existed at all. But the systems accepted the order. The bank tried several times to take it back, and that failed as well. Within a short time, others bought what they could get. So the bank had now sold many shares that it did not have, and that nobody could deliver. In the end, it cost the bank at least 27 billion yen, more than 200 million dollars.
 
 Both inputs were whole numbers. `strtol` would not have had anything to say against them. So checking the *form* is only the first half. The second half is the question whether the value *makes sense*: more shares than exist? A price of one yen? That is why `read_int` has the parameters `low` and `high`. Do not simply put in `INT_MIN` and `INT_MAX`.
 :::
