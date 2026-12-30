@@ -205,10 +205,10 @@ Before finishing a chapter, check its text against its lines here and update the
 05-99 | reviewed | part project and mixed revision quiz
 
 ## Part 6: Pointers, then text
-06-01 | todo | addresses
-06-01 | todo | & and *
-06-01 | todo | NULL
-06-01 | todo | wild pointers
+06-01 | reviewed | addresses
+06-01 | reviewed | & and *
+06-01 | reviewed | NULL
+06-01 | reviewed | wild pointers
 06-02 | todo | the swap example and why the first attempt fails
 06-02 | todo | pointer parameters
 06-02 | todo | returning several results

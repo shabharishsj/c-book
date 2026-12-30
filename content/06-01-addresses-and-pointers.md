@@ -24,7 +24,7 @@ int main(void)
 
 `place` is a **pointer**. It is the thing that C is famous for, and that people are afraid of. The fear is unnecessary. A pointer is a normal variable. Only its content is unusual: it contains no apples, no temperature and no letter, but a *place in memory*.
 
-You have been using places for a long time. The `&` in `scanf`, the arrays that reach a function as an address, the `const char *` for texts: all of these were pointers. Now you get to know them properly.
+You have been using places for a long time. The `&` in `scanf`, the arrays that reach a function as an address, the `const char *` for texts: all of these were addresses at work. A pointer is a variable that can store one. Now you get to know both properly.
 
 ::: goals
 - Say what an address is, and get one with `&`
@@ -63,7 +63,7 @@ c: 0x7fffa48c40df
 
 `%p` prints an address, usually in [hex](01-06-binary-and-hex.md). It expects the type `void *`, "address of anything", and that is why there is a cast in front.
 
-Start the program again, and you will get other numbers. The operating system puts each program in a different place, to make it harder for attackers. So the number itself is of no interest. You never have to write one down. What matters is only *what lies there*.
+Start the program again, and you will get other numbers. At each start, the operating system chooses other addresses for the program, to make it harder for attackers. So the number itself is of no interest. You never have to write one down. What matters is only *what lies there*.
 
 ## A pointer stores an address [Core]
 
@@ -302,7 +302,7 @@ On a PC, addresses are different each time. On a chip, some are printed in the m
 
 `*(volatile uint32_t *)0x40020014 = 1U << 5;`
 
-You do not have to understand each part of this line yet. But you can already read what it does: it goes to an address, and sets bit 5. With that, you have seen the heart of all firmware.
+You do not have to understand each part of this line yet. In front of the number, there is only a cast, which says: this number is an address. Then comes the star. So the line goes to this address and writes a number there in which bit 5 is set. With that, you have seen the heart of all firmware.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -377,14 +377,14 @@ two.c:9:7: error: assignment to ‘int’ from ‘int *’ makes integer from po
 Some shorter ones:
 
 - **`p == q` and `*p == *q`.** The first one asks: is it the same place? The second one: is there the same value? Two different variables can contain the same value.
-- **`*p++` for "increase the value".** This increases the *pointer*. Write `(*p)++`, or more clearly `*p += 1`.
+- **`*p++` for "increase the value".** The `++` binds more tightly than the star, so it moves the *pointer* and leaves the value alone. (What it means to move a pointer comes in [a later chapter](06-03-pointer-arithmetic.md).) Write `*p += 1`.
 - **`printf("%d", p)`.** Prints nonsense. `%d` needs `*p`.
 - **The wrong type.** `int *p = &x;` with a `double x` would read the bytes wrongly. GCC reports it.
 
 ::: wondering
 **How large is a pointer?** On a 64-bit PC, 8 bytes, no matter what it points to. On a small 32-bit chip, 4 bytes.
 
-**Why does a pointer need a type, if all addresses look alike?** So that `*p` knows how many bytes to read and what they mean. At one and the same address, four bytes can be an `int`, and eight a `double`.
+**Why does a pointer need a type, if all addresses look alike?** So that `*p` knows how many bytes to read and what they mean. With an `int *`, `*p` reads four bytes and takes them for a whole number. With a `double *`, it reads eight bytes from the same place and takes them for a number with a point. The address itself does not say which of the two is right.
 
 **Can I simply write a number as an address?** With a cast, yes. On a PC, this is practically always wrong. On a chip, it is daily work.
 :::
@@ -412,7 +412,7 @@ It also explains the crash with `NULL`. The area around the address 0 is never a
 - `NULL` is a macro. In C17, it can be `0` or `((void *)0)`. A whole-number constant 0 in a place where a pointer is needed becomes the "null pointer". Its bits do not have to be zeros, though practically everywhere they are. C23 also has the keyword `nullptr`.
 - `if (p)` and `if (!p)` are allowed and common. They mean `p != NULL` and `p == NULL`.
 - If the target of a pointer ends, the *value of the pointer* becomes indeterminate by the standard. Strictly speaking, you must not even compare it any more.
-- `&*p` is simply `p`, and nothing is read. So `&*p` is allowed even if `p` is `NULL`.
+- In `&*p`, the two operators cancel each other out. The standard says that neither of them is carried out, so nothing is read, and the result is simply `p`. Because of that, `&*p` is allowed even if `p` is `NULL`.
 - You cannot take the address of a `register` variable, of a bit-field, of a constant such as `5`, or of a result such as `a + b`. For `&`, you need an lvalue or a function.
 - Pointers to different types may have different sizes and forms. On common computers, all of them are equal. A `void *` can hold any address of a variable, and gives it back unchanged.
 - An address must fit its type: an `int` often has to lie at an address that can be divided by 4. This is called alignment, and has [a chapter of its own](07-07-alignment.md).
@@ -545,7 +545,7 @@ int main(void)
 :::
 
 ::: exercise 3 Repair the bank account
-This program should pay 50 into the account that is chosen, and print `150 200`. There are three mistakes. Save it as `ex3.c`.
+This program should pay 50 into the account that is chosen: 1 stands for the savings, and 2 for the salary. It should print `150 200`. There are three mistakes. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>

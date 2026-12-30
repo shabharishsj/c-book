@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 06-02** (The swap example, from tools/sample/00-04-pilot-swap.md), after the newbie review of 06-01 (drafted, passes the check).
+**Write 06-03** (Pointer arithmetic), after the newbie review of 06-02 (made from the pilot, passes the check).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 06-99 is a word counter (stand-alone). The next thermostat starts from the solution of 05-99. No warm-up; include true stories.
 
@@ -405,9 +405,9 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Project: thermostat v3: reading history
 
 ### Part 6: Pointers, then text
-- 06-01-addresses-and-pointers | Addresses and pointers | todo
+- 06-01-addresses-and-pointers | Addresses and pointers | reviewed
 - 06-02-the-swap-example | The swap example | todo
-  - Note: Reuse the pilot from step 3b.
+  - Note: Made from the pilot of step 3b, with a new challenge, a tip and a fun box.
 - 06-03-pointer-arithmetic | Pointer arithmetic | todo
 - 06-04-arrays-versus-pointers | Arrays versus pointers | todo
 - 06-05-const-correctness | Const correctness | todo
