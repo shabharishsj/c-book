@@ -3,7 +3,7 @@
 
 void reset(int *list, size_t count)
 {
-    (void)count;    /* somebody has forgotten to use it */
+    (void)count;    /* not used. This line only stops a warning */
     memset(list, 0, sizeof list);
 }
 

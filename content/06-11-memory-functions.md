@@ -60,10 +60,10 @@ These functions stand in `string.h`, too. But they know nothing of strings. They
 | `memcpy(to, from, n)` | copies `n` bytes. The two areas must **not** overlap. |
 | `memmove(to, from, n)` | copies `n` bytes. The areas **may** overlap. |
 | `memset(to, value, n)` | sets `n` bytes to the same value |
-| `memcmp(a, b, n)` | compares `n` bytes: below 0, 0 or above 0 |
-| `memchr(s, value, n)` | looks for a byte: its address, or `NULL` |
+| `memcmp(a, b, n)` | compares `n` bytes, and hands back 0 if all are equal |
+| `memchr(s, value, n)` | looks for a byte with this value, and hands back its address, or `NULL` |
 
-The parameters are `void *`, so they take an address of any type. You wrote such functions yourself in [Void pointers](06-09-void-pointers.md). These here are faster, because they move many bytes at once.
+The parameters are `void *`, so they take an address of any type. You wrote such functions yourself in [Void pointers](06-09-void-pointers.md). The functions of the library are faster, because they work on many bytes at once.
 
 ```c file=family.c
 #include <stdio.h>
@@ -94,7 +94,7 @@ equal: 1
 
 `memchr` works like `strchr`, only with a number of bytes in place of an end mark: `memchr(data, 0, n)` finds the first 0 in `n` bytes.
 
-With `memcpy`, you copy a whole array in one line, and with the size of the *target* as the number, you can never write too far. (But make sure that the source is at least as large.)
+With `memcpy`, you copy a whole array in one line, and if the target is an array, then with `sizeof target` as the number, you can never write too far. (But make sure that the source is at least as large.)
 
 `memset` with a character is a quick way to draw a line. It does *not* set an end mark. That is your job.
 
@@ -103,9 +103,14 @@ With `memcpy`, you copy a whole array in one line, and with the size of the *tar
 The rule is simple:
 
 - Two **different** arrays or variables: `memcpy`.
-- Two places in the **same** array: `memmove`.
+- Two places in the **same** array: `memmove`. (Only if you are certain that the two areas do not overlap, `memcpy` is allowed here as well.)
 
-`memmove` looks at which of the two areas comes first. If necessary, it copies *from the back to the front*. Then nothing is overwritten before it has been read:
+How does `memmove` do it? It compares the two addresses:
+
+- The target lies *behind* the source, as in our list: it begins with the last byte and copies *from the back to the front*.
+- The target lies *in front of* the source, for example because you have deleted the first element: it copies from the front to the back. In this direction, that is right. Place 1 goes to place 0, then place 2 goes to place 1, and each place has already been read when it is overwritten.
+
+In both cases, nothing is overwritten before it has been read:
 
 ```c file=insert.c
 #include <stdio.h>
@@ -158,7 +163,7 @@ a[2] | 1008 | 2
 a[3] | 1012 | 3
 ```
 
-What happens if you use `memcpy` with areas that overlap? The behaviour is undefined. The dangerous thing is that, on many computers, it works. AddressSanitizer notices it. It shows the two areas, each with its first address and the address behind its end, and says that they overlap:
+What happens if you use `memcpy` with areas that overlap? The behaviour is undefined. The dangerous thing is that, on many computers, it works. AddressSanitizer notices it. It shows first the target and then the source, each as `[first address, address behind the end)`, and says that they overlap:
 
 ```c file=overlap.c broken
 #include <stdio.h>
@@ -181,7 +186,7 @@ int main(void)
 [...]
 ```
 
-Is `memmove` slower? It makes one more comparison at the beginning. You will never notice that. So **if you are not sure, take `memmove`**.
+Is `memmove` slower? It only has to compare the two addresses at the beginning. You will never notice that. So **if you are not sure, take `memmove`**.
 
 ```flow alt="Copy a block of memory. Can source and target overlap, for example because both lie in the same array? If yes or perhaps, memmove. If certainly not, memcpy."
 You want to copy a block of memory -> Can the two areas overlap, for example in the same array? -yes, or perhaps-> `memmove`
@@ -204,7 +209,7 @@ why: The same array means `memmove`.
 
 ## memset: only bytes [Core]
 
-`memset` sets every single *byte* to a value. For 0, this is exactly what you want: if all bytes are 0, an `int` is 0 as well. With every other number, you get a surprise:
+`memset` sets every single *byte* to a value. For 0, this is exactly what you want: if all bytes are 0, an `int` is 0 as well. With other numbers, you get a surprise:
 
 ```c file=memset-one.c broken
 #include <stdio.h>
@@ -243,7 +248,7 @@ For a *new* array, by the way, you do not need `memset` at all: `int list[100] =
 
 `memcmp(a, b, n) == 0` means: all `n` bytes are equal. For arrays of whole numbers or bytes, that is a good way to compare. But two warnings are necessary.
 
-**It is not suitable for `double`.** There, equal values can have different bytes, and the other way round:
+**It is not suitable for `double`.** You know the two special cases from [the chapter on floating point](04-13-how-floating-point-works.md). 0.0 and -0.0 are equal, but their bytes are different. And NaN ("not a number", in C `NAN` from `math.h`) is not even equal to itself, although the bytes are the same:
 
 ```c file=memcmp-double.c
 #include <math.h>
@@ -267,14 +272,14 @@ int main(void)
 NaN == NaN:  0, same bytes: 1
 ```
 
-**The order is that of the bytes**, and not that of the numbers. For `int` arrays, "below 0" therefore says nothing about which one is smaller. On a PC, the lowest byte comes first, so 256 seems to be smaller than 1. Use `memcmp` for whole numbers only for the question "equal or not?".
+**The order is that of the bytes**, and not that of the numbers. If the bytes are not all equal, `memcmp` looks at the *first* place where they are different. If the byte of `a` is smaller there, the result is below 0, and otherwise above 0. For whole numbers, that is misleading. On a PC, 256 lies in memory as `00 01 00 00`, and 1 as `01 00 00 00`. The first bytes are already different, 0 and 1, so for `memcmp`, 256 is "smaller" than 1. Use `memcmp` for whole numbers only for the question "equal or not?".
 
 ::: in-firmware Data over a wire
-A sensor sends its measurements as a packet of bytes: 2 bytes of temperature, 2 bytes of humidity, 1 check byte. In the program, they lie in `uint8_t packet[5]`. To get the temperature out, one could be tempted to write `*(uint16_t *)&packet[0]`. You know from [Void pointers](06-09-void-pointers.md) why this is dangerous. The safe way is:
+A sensor sends its measurements as a packet of bytes: 2 bytes of temperature, 2 bytes of humidity, and 1 byte for checking whether all has arrived correctly. In the program, they lie in `uint8_t packet[5]`. To get the temperature out, one could be tempted to write `*(uint16_t *)&packet[0]`. You know from [Void pointers](06-09-void-pointers.md) why this is dangerous. The safe way is:
 
 `uint16_t raw; memcpy(&raw, &packet[0], sizeof raw);`
 
-That looks slow, but it is not: the compiler knows `memcpy`, and makes a single instruction out of it. (If the sensor sends the *highest* byte first, one puts the number together with shifts.)
+That looks slow, but it is not: the compiler knows `memcpy`, and makes a single instruction out of it. (If the sensor sends the *highest* byte first, one puts the number together with [shifts](04-12-bitwise-basics.md): `packet[0] << 8 | packet[1]`.)
 :::
 
 ## Mistakes everyone makes [Core]
@@ -299,7 +304,7 @@ int main(void)
 1 2 0
 ```
 
-**What you see:** only the first two numbers have arrived. And the second one is right only by luck, because its other three bytes are zeros.
+**What you see:** only the first two numbers have arrived. And the second one is right only by luck. Only its first byte was copied, the 2. Its other three bytes were zeros before, because of `= {0}`, and they should be zeros.
 
 **Why:** 5 *bytes* are one `int` and a quarter.
 
@@ -315,7 +320,7 @@ int main(void)
 
 void reset(int *list, size_t count)
 {
-    (void)count;    /* somebody has forgotten to use it */
+    (void)count;    /* not used. This line only stops a warning */
     memset(list, 0, sizeof list);
 }
 
@@ -342,7 +347,7 @@ parameter.c:7:28: warning: argument to ‘sizeof’ in ‘memset’ call is the 
 
 **What you see:** two zeros, and the rest is still there.
 
-**Why:** you know this one: `list` is a pointer, and it has 8 bytes. GCC even suspects what you wanted.
+**Why:** you know this one: `list` is a pointer, and it has 8 bytes. 8 bytes are two `int`s, so two of them become 0. GCC even suspects what you wanted.
 
 **Fixed:** `memset(list, 0, count * sizeof *list);`
 
@@ -353,27 +358,27 @@ Some shorter ones:
 
 - **`memcpy` for strings, without the end mark.** `memcpy(to, s, strlen(s))` copies everything except the most important byte. Add 1.
 - **`memcmp` on strings with the size of the array.** Behind the end mark, there may be different garbage. For strings, `strcmp`.
-- **Handing over `NULL`.** This is undefined, even if the number is 0. (The next standard after C23 will allow it.)
+- **Handing over `NULL` to one of these functions.** This is undefined, even if the number of bytes is 0. (The next standard after C23 will allow it.)
 - **`memcpy(&a, &b, sizeof a)` for two `int`s.** Simply write `a = b;`.
 
 ::: wondering
-**When `=`, and when `memcpy`?** For single variables, and later for structures, `=`. For arrays, which one cannot assign, `memcpy`.
+**When `=`, and when `memcpy`?** For single variables, `=`. For arrays, which one cannot assign, `memcpy`.
 
 **Are these functions faster than my loop?** For large blocks, clearly. But GCC recognises many simple loops with `-O2`, and replaces them by `memcpy` or `memset` itself.
 
-**What do they hand back?** The address of the target, so exactly what you have handed over. One can ignore it.
+**What do `memcpy`, `memmove` and `memset` hand back?** The address of the target, so exactly what you have handed over. One can ignore it.
 :::
 
 ::: tip where, from where, how much
-For all of them, the *target* stands at the front, as in an assignment: `memcpy(to, from, n)` is like `to = from`. And the number of bytes is always the last one. If you say "where, from where, how much" or "where, what, how much" when writing, you will not mix them up.
+For the three functions that write, the *target* stands at the front, as in an assignment: `memcpy(to, from, n)` is like `to = from`. And the number of bytes is always the last one, in all five functions. If you say "where, from where, how much" or "where, what, how much" when writing, you will not mix them up.
 :::
 
 ::: bug-story The day the music crackled
 In autumn 2010, users of a new version of Linux noticed that the sound of videos on the web crackled and squeaked. After a long search, Linus Torvalds himself found out what was behind it:
 
 1. The program for playing videos, Adobe Flash, used `memcpy` for areas that overlap. That had been wrong for years.
-2. But the old `memcpy` happened to copy from the front to the back. Flash moved its data towards the front, and in this direction, nothing is overwritten too early. So it had always worked.
-3. Then the C library got a new, faster `memcpy`. On certain processors, it copied from the back to the front.
+2. But the old `memcpy` happened to copy from the front to the back. Flash moved its data towards the front, and you have seen above that this is safe in this direction. So it had always worked.
+3. Together with the new version of Linux came a new version of the C library, with a faster `memcpy`. On certain processors, it copied from the back to the front.
 4. Now some of the sound data was overwritten before it had been read, and in the loudspeaker, that sounded like crackling.
 
 Then there was a big argument. Is it the fault of the program, which breaks the rule? Or of the library, which breaks something that has worked for years? By the standard, the answer is clear: the program was wrong. "It has always worked" is not a proof with undefined behaviour. It is only a description of the past.
@@ -388,7 +393,7 @@ void *memcpy(void *restrict to, const void *restrict from, size_t n);
 void *memmove(void *to, const void *from, size_t n);
 ```
 
-The only difference is `restrict`. It is a **promise of the caller**: "what I reach through this pointer, I do not reach through any other one at the same time." In short: these areas do not overlap.
+The only difference is `restrict`. It is a **promise of the caller**: "what I reach through this pointer, I do not reach through any other one at the same time." In short: these areas do not overlap, not even partly.
 
 For the compiler, that is valuable. Look at this function:
 
@@ -417,16 +422,16 @@ int main(void)
 11 12 13
 ```
 
-Without `restrict`, the compiler must reckon with `amount` pointing to an element of `list`. Then `*amount` could change in the middle of the loop, and it has to read it again each time. With `restrict`, it may read it once.
+Without `restrict`, it would be possible that `amount` points to an element of `list`, and the compiler must be prepared for that. Then `*amount` could change in the middle of the loop, and it has to read it again each time. With `restrict`, it may read it once.
 
-If you break the promise, for example with `add_to_all(3, a, &a[0])`, the behaviour is undefined. GCC can warn in simple cases (`-Wrestrict`, contained in `-Wall`). In your own functions, you hardly need the word. But you should be able to read it: in a prototype, it means "do not hand over the same thing twice". [Part 13](13-08-restrict-and-inline-rules.md) goes into the details.
+If you break the promise, for example with `add_to_all(3, a, &a[0])`, the behaviour is undefined. GCC can warn in simple cases (`-Wrestrict`, contained in `-Wall`). In your own functions, you hardly need the word. But you should be able to read it: in a prototype, it means "the areas that you hand over must not overlap". [Part 13](13-08-restrict-and-inline-rules.md) goes into the details.
 
 ## Details for the curious [Expert]
 
-- With the optimiser, a `memset` can disappear. If you overwrite a password in memory and nobody reads the array afterwards, the compiler sees a useless action and removes it. For secrets, C23 has the function `memset_explicit`, which must not be removed. glibc offers `explicit_bzero`.
-- `memccpy(to, from, c, n)` copies until the byte `c` has been copied, at most `n` bytes, and hands back the address behind it. It has been part of standard C since C23, and with it, one can build a good function for copying strings.
+- With the optimiser, a `memset` can disappear. If you overwrite a password in memory and nobody reads the array afterwards, the compiler sees a useless action and removes it. For secrets, C23 has the function `memset_explicit`, which must not be removed. The C library of Linux offers `explicit_bzero`.
+- `memccpy(to, from, c, n)` copies until the byte `c` has been copied, at most `n` bytes. It hands back the address behind this byte in the target, or `NULL` if there was no `c`. It has been part of standard C since C23, and with it, one can build a good function for copying strings.
 - `memcmp` compares as `unsigned char`. How long it takes depends on where the first difference is. So it is not suitable for passwords and signatures, for the reason that you know from [Strings by hand](05-06-strings-by-hand.md).
-- A program that runs without an operating system may do without the standard library. But even there, GCC may generate calls to `memcpy`, `memmove`, `memset` and `memcmp` by itself. So these four must always exist. You will notice that in Part 16.
+- A program that runs without an operating system may do without the standard library. But even there, GCC may generate calls to `memcpy`, `memmove`, `memset` and `memcmp` by itself. So these four must always exist, and in such a program, you have to write or bring them yourself. You will notice that in Part 16.
 - For structures, which you will meet in Part 8, `memcmp` is not suitable either, because there can be unused bytes in them. More about it in [Struct layout](08-06-struct-layout.md).
 
 ## Exercises [Core]
@@ -505,7 +510,7 @@ CD34**9
 :::
 
 ::: exercise 2 Complete the deletion
-`remove_at` should delete the element with the index `where` and let the rest move up. It hands back the new number of elements. Save the program as `ex2.c`, and complete the function without a loop.
+`remove_at` should delete the element with the index `where` and move all elements behind it one place to the left. It hands back the new number of elements. Save the program as `ex2.c`, and complete the function without a loop.
 
 ```c file=ex2-starter.c starter
 #include <assert.h>
@@ -662,7 +667,7 @@ This is one of the rare cases in which a text is copied *without* its end mark o
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` that keeps a sorted list. It reads up to 10 whole numbers, until the input ends or something else comes, and puts each one *immediately* in the right place: find the place, make room with `memmove`, and put it in. At the end, it prints the list.
+Write a program `ex4.c` that keeps a sorted list. It reads up to 10 whole numbers, until the input ends or something else comes, and puts each one *immediately* in the right place: find the place, make room with `memmove`, and put it in. At the end, it prints the list. (`Numbers: ` is printed by the program, and the user types the rest of the line.)
 
 ```
 Numbers: 5 2 9 1 x
@@ -751,9 +756,9 @@ This method is called *insertion sort*. It is what you do with playing cards in 
 ::: challenge 5 Your own memmove
 Write `void move_bytes(void *to, const void *from, size_t n)`, which behaves like `memmove`, without using it. It must decide whether to copy from the front or from the back.
 
-Strictly speaking, you must not compare two pointers with `<` if they belong to different arrays. So convert both to `uintptr_t` and compare the numbers.
+Strictly speaking, you must not compare two pointers with `<` if they belong to different arrays. So convert both to `uintptr_t` from `stdint.h`, which you know from [Void pointers](06-09-void-pointers.md), and compare the numbers.
 
-Test it by comparing it with the real one: for an array of 10 bytes, try *all* combinations of source, target and number that lie inside of the array. For each one, fill two arrays in the same way, call `memmove` on one and `move_bytes` on the other, and compare them with `memcmp`. Print how many combinations were tested.
+Test it by comparing it with the real one: for an array of 10 bytes, try *all* combinations of source, target and number that lie inside of the array. Source and target always lie in the *same* array. For each combination, create two arrays with the same content, `"0123456789"`, so that every byte is different. Call `memmove` in one and `move_bytes` in the other, and compare the two arrays with `memcmp`. Print how many combinations were tested.
 
 ::: hint
 If the target lies *behind* the source, copy from the back to the front. Otherwise from the front to the back.
@@ -858,7 +863,7 @@ why: Tests show what happens today. The standard says what you may rely on.
 | To do this | Write this |
 |---|---|
 | copy an array | `memcpy(to, from, sizeof to);` |
-| make room at the front | `memmove(a + 1, a, n * sizeof a[0]);` |
+| make room at the front, for `n` elements (the array needs one more place) | `memmove(a + 1, a, n * sizeof a[0]);` |
 | delete element i | `memmove(&a[i], &a[i + 1], (n - i - 1) * sizeof a[0]);` |
 | set to zero | `memset(a, 0, sizeof a);` |
 | equal? | `memcmp(a, b, sizeof a) == 0` |
