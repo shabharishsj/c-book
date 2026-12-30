@@ -253,6 +253,16 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | UTF-8 | trains with a label on the engine | a text can be cut between engine and wagon | 06-14 |
 | wchar_t | boxes of equal size | on Windows, the boxes are too small | 06-15 |
 | table of words | a box of index cards | a program looks through all cards | 06-99 |
+| areas of memory | a workshop: book, wall, fixed tools, workbench, store room | nobody clears the shelves for you | 07-01 |
+| malloc and free | a store room with numbered shelves | the heap believes everything you say | 07-02 |
+| realloc | moving to a larger flat | nobody gives up the old flat first | 07-03 |
+| ownership | a library book, borrowed or given away | copies of a pointer all look the same | 07-04 |
+| stack frames | open books with bookmarks | a closed book keeps its content | 07-05 |
+| heap blocks | a parking lane with signs | drivers do not park on somebody's sign | 07-06 |
+| alignment | eggs in boxes of six | a person takes eggs from anywhere | 07-07 |
+| cache | kitchen cupboard and supermarket | the hardware decides what is in the cupboard | 07-08 |
+| hex dump | a contact sheet of photographs | one must know what to expect | 07-99 |
+| structure | a printed index card, filled in | no notes in the margin | 08-01 |
 | fixing the first error | following directions through a town; after one wrong turn all later steps look wrong | GCC tries to find its way back | 01-05 |
 | binary | light switches with 8, 4, 2, 1 painted above | memory loses its bits without power; bits do not say what they mean | 01-06 |
 | planning | a drawing before the house | code is easier to change than a house | 01-07, 01-99 |
@@ -327,6 +337,16 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 06-14 | Unicode, code point, encoding, UTF-8, continuation byte, `\r\n`, BOM, [Expert] UTF-16, UTF-32 |
 | 06-15 | `wchar_t`, `L""`, locale, `setlocale`, `mbstowcs`, `wcstombs`, `towupper`, [Deeper] `uchar.h` |
 | 06-99 | command-line tool, options, streaming |
+| 07-01 | code, read-only data, data, BSS, heap, stack, `size`, [Deeper] `/proc/self/maps` |
+| 07-02 | `malloc`, `calloc`, `free`, `stdlib.h`, states of memory, `copy_of`, merge sort |
+| 07-03 | `realloc`, capacity, doubling, size overflow, `reallocarray` |
+| 07-04 | owner, borrow, give away, take; leak, use after free, double free; Valgrind report, `goto cleanup` |
+| 07-05 | stack frame, return address, stack pointer, calling convention, `-fstack-usage`, `alloca`, high-water mark, [Deeper] canary, ASLR, guard page |
+| 07-06 | header, first fit, splitting, joining, fragmentation, arena, pool (named) |
+| 07-07 | alignment, `_Alignof`, `_Alignas`, `max_align_t`, `aligned_alloc`, `-Wcast-align=strict`, `read_u16`, `read_u32` |
+| 07-08 | cache, cache line, locality, virtual and physical address, page, `clock()` |
+| 07-99 | hex dump, `fread` (first use) |
+| 08-01 | `struct`, member, tag, dot, array of structures |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -391,6 +411,15 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 06-13 | first the line, then its content | `atoi` reports errors | question |
 | 06-14 | a `char` is a byte; bytes with `10` continue | `strlen` counts letters | question |
 | 06-15 | wide functions count elements | `wchar_t` is the same everywhere | true story |
+| 07-01 | static in data or BSS, local on the stack, malloc on the heap | the pointer lives on the heap | question |
+| 07-02 | `malloc(n * sizeof *p)`, check, exactly one `free` | `free(p)` changes `p` | demo |
+| 07-03 | realloc into a second variable; double, do not add | `p = realloc(p, n)` is right | broken program |
+| 07-04 | each piece has one owner | no crash means no mistake | broken program |
+| 07-05 | a return fetches the return address; nothing is deleted | the stack is as large as the memory | question |
+| 07-06 | header in front; free memory can be scattered | `malloc(1)` costs one byte | question |
+| 07-07 | read numbers from bytes with memcpy or shifts | it works on my PC, so it is right | broken program |
+| 07-08 | neighbours come along for free | addresses in a program are real | demo |
+| 08-01 | what belongs together goes into one type | two arrays side by side stay together | broken program |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
