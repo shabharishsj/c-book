@@ -364,8 +364,8 @@ Before finishing a chapter, check its text against its lines here and update the
 09-05 | reviewed | what runs before main
 09-05 | reviewed | debug vs release builds
 09-05 | reviewed | incremental builds
-09-06 | todo | inline basics, before headers
-09-06 | todo | static inline
+09-06 | reviewed | inline basics, before headers
+09-06 | reviewed | static inline
 09-07 | todo | why headers exist
 09-07 | todo | declaration vs definition
 09-07 | todo | what #include really does (text copy)

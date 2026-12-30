@@ -22,7 +22,7 @@ int main(void)
 Everything in this program is familiar, except for one word: `inline`. Ask ten programmers what it means, and nine will say: "It makes the function faster." That is nearly always wrong. The tenth one says: "It allows me to write the function into a header file." That is the answer that you need for the next chapter.
 
 ::: goals
-- Say what a function call costs, and when the compiler saves it
+- Say what a function call costs, and when the compiler avoids it
 - Know what `static inline` really means
 - Know the trap with `inline` alone
 - Decide which functions are suitable for it
@@ -59,7 +59,7 @@ $ gcc -std=c17 -O2 -S -masm=intel -fno-asynchronous-unwind-tables -o - add-tax.c
 	ret
 ```
 
-Without optimisation, there is a `call`. With `-O2`, there is none. The two functions have grown together into a single instruction: `rdi + rdi + 1`. And `twice` does not exist in the program at all any more.
+Without optimisation, there is a `call`. With `-O2`, there is none. The two functions have grown together into a single instruction: `lea` calculates `rdi + rdi + 1` here, and `rdi` is the register in which `x` arrives. Nobody calls `twice` any more, and so it has been left out completely.
 
 Look closely: in this example, the word `inline` does *not* appear. The compiler has decided this by itself. With `-O2`, it does so for small functions, and for `static` ones that are called at only one place. And with `-O0`, it does not do it, even if `inline` is written there.
 
@@ -98,7 +98,7 @@ Only the one without `inline` is reported. So this is what **`static inline`** m
 
 Remember the two words as a fixed expression. In this form, there are no traps.
 
-```c file=limits.h
+```c file=larger.h
 static inline int larger(int a, int b)
 {
     return a > b ? a : b;
@@ -107,7 +107,7 @@ static inline int larger(int a, int b)
 
 ```c file=first.c with="second.c"
 #include <stdio.h>
-#include "limits.h"
+#include "larger.h"
 
 int largest_of_three(int a, int b, int c);
 
@@ -119,7 +119,7 @@ int main(void)
 ```
 
 ```c file=second.c part
-#include "limits.h"
+#include "larger.h"
 
 int largest_of_three(int a, int b, int c)
 {
@@ -151,11 +151,11 @@ why: It is about the *place* where the function stands, and only indirectly abou
 
 ## What is suitable? [Core]
 
-- **Very small functions**, with one to three lines: `clamp`, `larger`, converting units, reading a bit of a register.
+- **Very small functions**, with one to three lines: `clamp`, `larger`, converting units, testing one bit of a number.
 - **That are called very often**, or from many files.
 - **Whose content is hardly ever going to change.** Because if it changes, all files that include the header must be translated again.
 
-And what is not? Everything that is longer. If a function with fifty lines is inserted at a hundred places, the program becomes large. And large programs are often *slower*, because the machine code no longer fits into the fast instruction cache of the processor.
+And what is not? Everything that is longer. If a function with fifty lines is inserted at a hundred places, the program becomes large. And large programs are often *slower*, because the machine code no longer fits into the [cache](07-08-virtual-memory-and-cache.md), the small fast memory of the processor.
 
 ```flow alt="Is the function needed in several files? If no, write static, without inline. If yes: is it only one to three lines long? If yes, static inline in the header file. If no, a normal function in a .c file with a prototype in the header file."
 is it needed in more than one file? -no-> static, in the .c file
@@ -166,7 +166,7 @@ only one to three lines? -no-> normal function, prototype in the .h file
 And why not a macro, `#define CLAMP(x) ...`? Because a function checks its types, evaluates each parameter exactly once, and can be looked at in the debugger. In [Macros](09-10-macros.md), you will see what goes wrong otherwise.
 
 ::: in-firmware Access without a detour
-In firmware, one often wants to set one single bit in the hardware. As a normal function, with a call, this costs perhaps ten steps of the processor. Inserted, it is only two or three. So the header files of chip manufacturers are full of `static inline` functions such as `GPIO_SetPin(...)`. One reads the code like normal functions, and gets the speed of handwritten assembly. But also here: only with optimisation switched on. With `-O0`, each of them is a real call, and some programs that have to be very fast then miss their deadlines.
+In firmware, one often wants to set one single bit in a memory cell of the hardware, for example to switch on a lamp. As a normal function, with a call, this costs perhaps ten steps of the processor. Inserted, it is only two or three. So the header files of chip manufacturers are full of `static inline` functions such as `GPIO_SetPin(...)`. One reads the code like normal functions, and gets the speed of handwritten assembly. But also here: only with optimisation switched on. With `-O0`, each of them is a real call, and some programs that have to be very fast then miss their deadlines.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -240,7 +240,7 @@ Arjan van de Ven then suggested a new section for the coding rules of the kernel
 
 ## The three forms [Deeper]
 
-For the sake of completeness, here are all the forms that C knows:
+You can write programs for a whole life with `static inline` alone. But in other people's code, you will meet the other forms. Here are all that C knows (`extern` means "visible for the other files"):
 
 | Written | The compiler produces |
 |---|---|
@@ -284,7 +284,7 @@ It works with and without optimisation. But it is so easy to get wrong that most
 
 - `inline` suggests that calls should be as fast as possible. To what extent this has an effect is implementation-defined.
 - If all declarations of a function in a translation unit contain `inline` without `extern`, the definition is an *inline definition*. It provides no external definition, and it is unspecified whether a call uses it or the external one.
-- An inline definition with external linkage may not contain a modifiable `static` variable, and may not refer to a name with internal linkage.
+- A function with only `inline` may not contain a modifiable `static` variable, and may not use anything that is `static` in its file. (GCC warns about it.)
 - `main` must not be `inline` on normal systems.
 - `_Noreturn` (in C23 `[[noreturn]]`) stands at the same place, and says that a function never returns, such as `exit`.
 
@@ -455,7 +455,7 @@ All tests passed.
 :::
 
 ::: exercise 3 Repair the ticket machine
-Three files, in the folder `ex3`: `main.c`, `office.c` and `ticket.h`. Every call of `next_ticket` should give the next number, no matter from which file. The program should print `1 2 3 4`. There are two mistakes: one that the linker reports without optimisation, and one that nobody reports.
+Three files, in the folder `ex3`: `main.c`, `office.c` and `ticket.h`. Every call of `next_ticket` should give the next number, no matter from which file. The program should print `1 2 3 4`. There are two mistakes. The linker reports the first one, if you translate without optimisation. The second one shows only in the output, after you have repaired the first.
 
 ```c file=ex3-ticket-starter.h
 inline int next_ticket(void)
@@ -499,7 +499,7 @@ Write `static inline` first. Now it can be linked. What does the program print, 
 :::
 
 ::: hint
-How many variables `number` are there now? For a function with a memory, there must be exactly one. So it does not belong into a header file at all.
+How many variables `number` are there now? For a function with a memory, there must be exactly one. So it does not belong into a header file at all. Put it into one of the `.c` files, and leave only its prototype in `ticket.h`.
 :::
 
 ::: solution
