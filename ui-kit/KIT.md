@@ -67,7 +67,7 @@ the right answer in a different place each time.
 
 ```` ```step-through for=swap.c vars="main::a, *x, temp" ````: rows `LINE | note`; --fill adds
 the values just before that line runs. Lines are stops in running order, so repeat a line for
-each turn of a loop. `main::a` is `a` in the caller. Write `temp = ?` where a variable has no
+each turn of a loop, also the line with its condition. `main::a` is `a` in the caller. Write `temp = ?` where a variable has no
 value yet; it stays. `-` means it does not exist there. Takes args= input= env=.
 
 ```` ```memory-diagram title="..." ````: stages `# Caption`, groups `[main]`, rows

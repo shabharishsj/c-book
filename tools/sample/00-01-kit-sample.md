@@ -145,6 +145,36 @@ p | 1008 | 1000 -> a
 8 | Both have changed. | main::a = 5 ; main::b = 3 ; *x = 5 ; *y = 3 ; temp = 3
 ```
 
+A loop stops at its condition each time round:
+
+```c file=loop.c
+#include <stdio.h>
+
+int main(void)
+{
+    int n = 2;
+
+    while (n > 0) {
+        n--;
+    }
+    printf("%d\n", n);
+    return 0;
+}
+```
+
+```output for=loop.c
+0
+```
+
+```step-through for=loop.c vars="n"
+7 | The first test. | n = 2
+8 |  | n = 2
+7 | The second test. | n = 1
+8 |  | n = 1
+7 | The last test. | n = 0
+10 |  | n = 0
+```
+
 ## Bits [Core]
 
 ```bits

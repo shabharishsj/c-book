@@ -145,7 +145,7 @@ Your age: cat
 In ten years, you will be 10.
 ```
 
-It looks like a result, but it is nonsense. And if `age` had no first value, reading it would even be undefined behaviour. GCC does not complain about the missing check, at least not always: with the option `-O2`, it does on Ubuntu.
+It looks like a result, but it is nonsense. And if `age` had no first value, reading it would even be undefined behaviour. With the options of this book, GCC does not complain about the missing check.
 
 **Check every `scanf`.** It is one line, and it tells you at once when something goes wrong.
 
@@ -211,7 +211,7 @@ Somebody had used a possible *value* as the sign for "nothing". That is exactly 
 
 ## Input that is left over [Core]
 
-Where is the input between the moment when the user types it and the moment when you read it? It waits in a line, character by character. `scanf` takes from the front only what it can use. **Everything else stays there and waits for the next `scanf`.**
+Where is the input between the moment when the user types it and the moment when you read it? It waits in a queue, character by character, like people in front of a ticket office. `scanf` takes from the front only what it can use. **Everything else stays there and waits for the next `scanf`.**
 
 Suppose that the user types `42 7` and Enter:
 
@@ -221,7 +221,7 @@ Suppose that the user types `42 7` and Enter:
 | the first `scanf("%d", ...)` reads 42 | ` ` `7` `\n` |
 | the second `scanf("%d", ...)` skips the space and reads 7 | `\n` |
 
-The Enter key counts as a character, too. It is the `\n` at the end, and it stays in the line. For numbers, that does no harm, because the next `%d` skips white space. But `%c` takes *any* character, and a new line is one:
+The Enter key counts as a character, too. It is the `\n` at the end, and it stays in the queue. For numbers, that does no harm, because the next `%d` skips white space. But `%c` takes *any* character, and a new line is one:
 
 ```c file=leftover.c broken input="5\ny\n"
 #include <stdio.h>
@@ -284,10 +284,10 @@ count 5, answer y
 5 and Enter -> %d takes the 5 -> the new line is left -> " %c" skips it -> waits for y
 ```
 
-There is a second case. If the user types `cat` where you want a number, all of `cat` stays in the line, and the next `%d` fails on the same letters again. In this chapter, your programs end after a wrong input, so it does not matter. In [the chapter on `while`](03-05-repeating-with-while.md), you will learn how to throw the rest away.
+There is a second case. If the user types `cat` where you want a number, all of `cat` stays in the queue, and the next `%d` fails on the same letters again. In this chapter, your programs end after a wrong input, so it does not matter. In [the chapter on `while`](03-05-repeating-with-while.md), you will learn how to throw the rest away.
 
 ::: tip Test like a mean user
-Try more than the friendly input. Type letters, nothing but Enter, a negative number, two numbers in place of one, `3.7` for an `int`, and Ctrl+D. A good program does not get confused by any of these.
+Try more than the friendly input. Type letters, nothing but Enter, a negative number, two numbers in place of one, `3.7` for an `int`, and Ctrl+D. Decide for each whether the behaviour is acceptable. (After nothing but Enter, `%d` goes on waiting, because a new line is white space. That is normal.)
 :::
 
 ::: in-firmware Bytes that arrive when they want
@@ -369,7 +369,7 @@ wrong-letter.c:7:17: warning: format ‘%f’ expects argument of type ‘float 
 
 Some shorter ones:
 
-- **`scanf("%d\n", &n)`.** A white space at the *end* of the format string makes `scanf` wait until the user types something else. The program seems to hang. The format string ends with the last letter.
+- **`scanf("%d\n", &n)`.** White space in the format string means "skip white space until something else comes". At the *end*, that has a bad effect: `scanf` waits until the user types something else. The program seems to hang. The format string ends with the last letter.
 - **Text in the format string**, as in `scanf("Age: %d", &age)`. Then the user would have to type `Age: ` as well. Questions belong into a `printf`.
 - **A comma between two numbers.** `"%d %d"` does not accept `12,30`. The comma does not fit, and only one value is read.
 - **`%.2f` for reading.** The precision exists only for `printf`.
@@ -385,7 +385,7 @@ Some shorter ones:
 
 ## Testing without typing [Deeper]
 
-If you test a program twenty times, you do not want to type the input twenty times. The shell can do it for you. `echo` prints the text, and the sign `|` sends it to the next program as if somebody had typed it:
+If you test a program twenty times, you do not want to type the input twenty times. The shell can do it for you, in the same Ubuntu terminal in which you compile. `echo` prints the text, and the sign `|` sends it to the next program as if somebody had typed it:
 
 ```console setup="gcc two.c -o two"
 $ echo "12 30" | ./two
@@ -402,7 +402,7 @@ This is how the script `try.py` tests your answers. In this book, however, the o
 
 What if the user types 99999999999, a number that does not fit into an `int`? For `scanf`, the standard says that the behaviour is undefined. With the library on Linux, you usually get some other number, and `scanf` hands back 1 as if nothing had happened.
 
-So `scanf` with `%d` cannot be made completely safe. You can limit the number of digits with a width, `%9d`, because every number with nine digits fits. The clean solution is the function `strtol`. It reports such cases, and it is part of [the chapter on safe input](06-13-safe-input.md).
+So `scanf` with `%d` cannot be made completely safe. You can limit the number of digits with a width, as in `%9d`. Then `scanf` reads at most nine digits, and every such number fits. The other digits stay in the queue, so a longer number is cut without a message. The clean solution is the function `strtol`. It reports such cases, and it is part of [the chapter on safe input](06-13-safe-input.md).
 
 ## Exercises [Core]
 
@@ -622,7 +622,7 @@ The mistakes: the missing `&`; `= 0` in the second check (`!= 1` also catches th
 :::
 
 ::: exercise 4 From an empty file
-Write a program `ex4.c` for a garden. It asks for the length and the width in metres, which may have a decimal point. It accepts only numbers above 0. Then it prints the area and the length of the fence around it:
+Write a program `ex4.c` for a garden. It asks for the length and the width in metres, which may have a decimal point. It accepts only numbers above 0. Then it prints the area and the length of the fence around it, both with one digit after the point. (There are two spaces after `Area:`.)
 
 ```
 Length and width: 12.5 8

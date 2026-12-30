@@ -61,6 +61,9 @@ for 03-04, Zune 30 on 31 December 2008 for 03-05, Ariane 5 for 04-08.
 - 2026-12-30: .claude/launch.json serves tools/tmp/html for browser checks, because the
   app's preview does not run scripts on pages opened from disk.
 
+- 2026-12-30: step-through falls back to walking line by line with GDB's Python when a breakpoint misses
+  a stop, because GDB stops only once at the condition of a loop.
+
 ## Tool versions (checked 2026-12-30)
 Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is missing.
 | Tool | Version | Probe |
@@ -252,7 +255,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 ### Part 3: Control flow
 - 03-01-making-decisions-with-if | Making decisions with if | reviewed
 - 03-02-combining-conditions | Combining conditions | reviewed
-- 03-03-reading-input-with-scanf | Reading input with scanf | todo
+- 03-03-reading-input-with-scanf | Reading input with scanf | reviewed
   - Note: Teach checked scanf with `if`; fgets + strtol wait until after pointers (06-13).
 - 03-04-choosing-with-switch | Choosing with switch | todo
 - 03-05-repeating-with-while | Repeating with while | todo

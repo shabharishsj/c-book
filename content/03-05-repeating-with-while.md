@@ -74,17 +74,17 @@ n > 0? -no-> print Go!
 Follow every step. Notice how often line 7 comes up:
 
 ```step-through for=countdown.c vars="n"
-7 | 3 > 0 is true. |
-8 | Prints 3. |
-9 | Now `n` gets smaller. |
-7 | Back to the condition: 2 > 0. |
-8 | Prints 2. |
-9 | |
-7 | 1 > 0 |
-8 | Prints 1. |
-9 | |
-7 | 0 > 0 is false. The loop ends. |
-12 | The program goes on here. |
+7 | 3 > 0 is true. | n = 3
+8 | Prints 3. | n = 3
+9 | Now `n` gets smaller. | n = 3
+7 | Back to the condition: 2 > 0. | n = 2
+8 | Prints 2. | n = 2
+9 |  | n = 2
+7 | 1 > 0 | n = 1
+8 | Prints 1. | n = 1
+9 |  | n = 1
+7 | 0 > 0 is false. The loop ends. | n = 0
+12 | The program goes on here. | n = 0
 ```
 
 The body ran three times, but the condition was tested four times. The last test is the one that says no.
@@ -191,7 +191,7 @@ Look at the last line of the loop. After this `while (...)`, there **is** a semi
 
 ## Ask until it is right [Core]
 
-In [the chapter on input](03-03-reading-input-with-scanf.md), your programs gave up after the first wrong input. Now you can do better. But there is a trap, and you know it already: a wrong input stays in the line. If the user types `cat`, the next `scanf` finds the same `cat` again, and again, and again.
+In [the chapter on input](03-03-reading-input-with-scanf.md), your programs gave up after the first wrong input. Now you can do better. But there is a trap, and you know it already: a wrong input stays in the queue. If the user types `cat`, the next `scanf` finds the same `cat` again, and again, and again.
 
 So you first have to throw away the rest of the line. For that, there is the function `getchar`. It takes the next single character out of the input, whatever it is, and hands it back. You repeat this until you have got the new line:
 
@@ -239,16 +239,16 @@ You will need this piece of code often. It is called an *input validation loop*.
 ```quiz
 Q: What happens in `ask.c` if you leave out lines 9 to 15 and the user types `cat`?
 - [x] It prints "Please type a number: " without end :: Yes. Each `scanf` finds the same `cat` again.
-- [ ] The program asks again and waits :: It would like to. But `cat` is still in the line, so there is nothing to wait for.
+- [ ] The program asks again and waits :: It would like to. But `cat` is still in the queue, so there is nothing to wait for.
 - [ ] The program ends :: Nothing in the loop would end it.
 why: `scanf` leaves what it cannot use. Somebody has to take it away.
 ```
 
 ## Loops that never end [Core]
 
-If the condition never becomes false, you have an **endless loop**. Here the step is missing:
+If the condition never becomes false, you have an **endless loop**. Here the step is missing. **BROKEN - do not copy:**
 
-```c file=endless.c broken build-only
+```c file=endless.c build-only
 #include <stdio.h>
 
 int main(void)
@@ -794,7 +794,7 @@ why: Start, condition, step. In endless loops, the step is usually missing or wr
 
 Q: Why must a program throw away the rest of the line after a wrong input?
 - [ ] To save memory :: A few characters do not matter.
-- [x] Because the next `scanf` would find the same wrong characters again :: Yes. They wait at the front of the line.
+- [x] Because the next `scanf` would find the same wrong characters again :: Yes. They wait at the front of the queue.
 - [ ] Because `scanf` prints them again :: `scanf` prints nothing.
 why: `scanf` takes only what fits and leaves the rest.
 ```

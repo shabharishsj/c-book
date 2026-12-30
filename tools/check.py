@@ -25,6 +25,15 @@ BLANK = "blank: run with --fill"
 SANITIZE = ["-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
 REPORTS = ("ERROR: AddressSanitizer", "ERROR: LeakSanitizer", "runtime error:",
            "WARNING: ThreadSanitizer")
+WALK = """import gdb
+
+def walk(file, line):
+    for _ in range(20000):
+        gdb.execute("step", to_string=True)
+        here = gdb.selected_frame().find_sal()
+        if here.symtab and here.symtab.filename.endswith(file) and here.line == line:
+            return
+"""
 CONSOLE_TOOLS = re.compile(r"(?:^|[|&;]\s*)(gcc|g\+\+|make|cmake|ctest|ninja|gdb|gdb-multiarch|"
                            r"valgrind|objdump|nm|readelf|size|strace|git|cppcheck|clang-tidy|"
                            r"clang-format|gcov|qemu-system-arm|arm-none-eabi-[\w+]+)\b", re.M)
@@ -433,15 +442,30 @@ class Checker:
         return self.fill_memory(node, program, folder)
 
     def gdb(self, node, program, folder, stops):
-        """Stop at each (line, [expression]) in order. Returns [{expression: value}]."""
+        """Stop at each (line, [expression]) in order. Returns [{expression: value}].
+
+        Breakpoints are quick, but GDB sets only one for the condition of a loop. If they
+        miss a stop, run again and walk there line by line."""
+        try:
+            return self.gdb_run(node, program, folder, stops, walk=False)
+        except BookError:
+            return self.gdb_run(node, program, folder, stops, walk=True)
+
+    def gdb_run(self, node, program, folder, stops, walk):
         opts = lib.run_opts(program, node)
         (folder / "input.tmp").write_text(str(opts.get("input", "")))
         cmds = ["set confirm off", "set width 0", "set debuginfod enabled off",
                 "set print symbol off", "set print repeats 200",
                 f"set args {opts.get('args', '')} < input.tmp > output.tmp 2>&1"]
+        if walk:
+            (folder / "walk.tmp.py").write_text(WALK)
+            cmds.append("source walk.tmp.py")
         for i, (line, names) in enumerate(stops):
-            cmds += [f"tbreak {program.file}:{line}", "continue" if i else "run",
-                     f"echo \\n@@stop {i}\\n", "frame"]
+            if walk and i:
+                cmds.append(f"python walk({program.file!r}, {line})")
+            else:
+                cmds += [f"tbreak {program.file}:{line}", "continue" if i else "run"]
+            cmds += [f"echo \\n@@stop {i}\\n", "frame"]
             for name in names:
                 cmds += [f"echo \\n@@value {name}\\n", f"output {name}"]
             cmds.append("echo \\n@@end\\n")
