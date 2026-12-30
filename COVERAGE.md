@@ -89,10 +89,10 @@ Before finishing a chapter, check its text against its lines here and update the
 03-04 | reviewed | switch
 03-04 | reviewed | fall-through
 03-04 | reviewed | default
-03-05 | todo | while
-03-05 | todo | do-while
-03-05 | todo | endless loops
-03-05 | todo | input validation loop
+03-05 | reviewed | while
+03-05 | reviewed | do-while
+03-05 | reviewed | endless loops
+03-05 | reviewed | input validation loop
 03-06 | todo | for
 03-06 | todo | off-by-one errors
 03-06 | todo | choosing a loop

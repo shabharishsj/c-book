@@ -83,6 +83,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 03-07, largest known prime, October 2024: mersenne.org/primes/press/M136279841.html
+- 03-08 (planned), Dijkstra 1968 and its title by Wirth: cs.utexas.edu/~EWD (EWD215), en.wikipedia.org/wiki/Considered_harmful
 - 03-06, Roman leap years: penelope.uchicago.edu/encyclopaedia_Romana/calendar/romancalendar.html
 - 03-02, Excel and 1900: learn.microsoft.com/office/troubleshoot/excel/wrongly-assumes-1900-is-leap-year
 - 03-03, number plate NULL, 2019: ioactive.com (how-a-null-license-plate-landed-one-hacker-in-ticket-hell),
@@ -259,7 +261,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 03-03-reading-input-with-scanf | Reading input with scanf | reviewed
   - Note: Teach checked scanf with `if`; fgets + strtol wait until after pointers (06-13).
 - 03-04-choosing-with-switch | Choosing with switch | reviewed
-- 03-05-repeating-with-while | Repeating with while | todo
+- 03-05-repeating-with-while | Repeating with while | reviewed
 - 03-06-counting-with-for | Counting with for | todo
 - 03-07-nested-loops-break-continue | Nested loops, break and continue | todo
 - 03-08-loops-you-can-trust | Loops you can trust | todo

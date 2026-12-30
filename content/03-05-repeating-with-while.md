@@ -147,9 +147,9 @@ Number (0 to stop): 0
 Total: 42
 ```
 
-`total` collects the result. Such a variable starts *before* the loop, and for a sum it starts with 0. If you declared it inside, it would begin at 0 again in each iteration.
+`total` collects the result. Such a variable starts *before* the loop, and for a sum it starts with 0. If you declared it inside, it would begin at 0 again in each iteration, and after the closing brace it would no longer exist. (A variable lives only in the block in which it is declared.)
 
-`number` begins with 1 only so that the condition is true at the first test. Any value except 0 would do. That is a little trick, and it is a sign that another kind of loop would fit better here.
+`number` begins with 1 only so that the condition is true at the first test. Any value except 0 would do. That is a little trick, and it is a sign that another kind of loop would fit better here: the one in the next section.
 
 ## At least once: do and while [Core]
 
@@ -263,7 +263,7 @@ int main(void)
 }
 ```
 
-The program prints 3, and 3, and 3. To look at it safely, let the shell show only the first lines. The command `head -n 4` passes on four lines and then stops the program:
+The program prints 3, and 3, and 3. To look at it safely, let the shell show only the first lines. The sign `|` sends the output of our program to the command `head -n 4`. That one prints four lines and ends, and then Linux stops our program as well, because nobody reads its output any more:
 
 ```console setup="gcc endless.c -o endless"
 $ ./endless | head -n 4
@@ -280,7 +280,7 @@ GCC gives no warning. **If your program does not stop, press Ctrl+C.** Then look
 3. The step jumps over the end: `while (n != 10)` with `n += 3` goes 0, 3, 6, 9, 12, and never meets 10. `while (n < 10)` would stop.
 4. There is a semicolon after the condition.
 
-A loop that prints nothing just seems to hang. Then put a `printf` with the most important variables into the body. After one look at the output, you usually know the reason.
+A loop that prints nothing just seems to hang. First check that there is no semicolon after the condition. Then put a `printf` with the most important variables into the body. After one look at the output, you usually know the reason.
 
 ::: bug-story The day the music players stood still
 On 31 December 2008, thousands of music players of the type Zune 30, made by Microsoft, stopped working in the same night. They showed their start screen and nothing else. A day later, they worked again, as if nothing had happened.
@@ -314,6 +314,8 @@ while (true) {
     /* measure, decide, switch */
 }
 ```
+
+(As always, `true` needs `#include <stdbool.h>`. Many programmers write `while (1)`, which means the same.)
 
 What must *not* happen is that an inner loop hangs, for example while it waits for a sensor that is broken. That is why devices have a *watchdog*, a small clock that restarts the chip if the main loop does not report in time. You will use one in [Part 18](18-12-staying-alive.md).
 :::
@@ -388,7 +390,7 @@ int main(void)
 Some shorter ones:
 
 - **`total` declared inside the body.** It starts again at 0 in each iteration. What has to survive the loop belongs in front of it.
-- **Using the variable after the loop with the wrong idea.** After `while (n > 0)`, `n` is 0, not 1. The loop ends only when the condition is false.
+- **Using the variable after the loop with the wrong idea.** After `while (n > 0)` with steps of 1, `n` is 0, not 1. The loop ends only when the condition is false.
 - **`while (x = 5)`.** One `=` stores 5, and 5 is true, so the loop is endless. GCC warns you.
 - **`while (sum != 1.0)` with `double`s.** Because of the rounding, the sum may never be exactly 1.0. Use `<`.
 
@@ -438,10 +440,10 @@ The loop ends at the end of the input, or at the first thing that is not a numbe
 
 ## Loops without an effect [Expert]
 
-May a compiler remove an endless loop? The standard has a surprising rule. If a loop has a condition that is *not* a constant, and its body does nothing that can be seen from outside, no output and nothing similar, the compiler may assume that it ends at some point. So a loop such as `while (n != 1) { ... }` that only calculates may be removed if nobody uses the
+May a compiler remove an endless loop? The standard has a surprising rule. If the condition of a loop is *not* a fixed value such as `1` or `true`, and its body does nothing that can be seen from outside, no output and nothing similar, the compiler may assume that it ends at some point. So a loop such as `while (n != 1) { ... }` that only calculates may be removed if nobody uses the
 result, even if it would never end.
 
-A loop with a constant condition, such as `while (1)`, is excluded. It stays. That is important for firmware, where such a loop is often used to stop a program on purpose. In C++, the rules are a little different, and there compilers have indeed removed such loops.
+A loop whose condition is a fixed value, such as `while (1)`, is excluded. It stays. That is important for firmware, where such a loop is often used to stop a program on purpose. In C++, the rules are a little different, and there compilers have indeed removed such loops.
 
 ## Exercises [Core]
 
@@ -572,7 +574,7 @@ int main(void)
 :::
 
 ::: exercise 3 Repair the sum
-This program should add up the numbers from 1 to 10 and print `Sum: 55`. As it is, it never ends. It has three mistakes. Find them by *reading* and tracing before you run it. Save it as `ex3.c`.
+This program should add up the numbers from 1 to 10 and print `Sum: 55`. It has three mistakes. GCC reports only one of them. If you repair just that one, the program never ends. So find the others by *reading* and tracing before you run it. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdio.h>
