@@ -23,7 +23,7 @@ bool capitalise(char *to, size_t size, const char *text)
     size_t written = wcstombs(narrow, wide, sizeof narrow);
 
     if (written == (size_t)-1 || written >= size) {
-        return false;    /* does not fit into to */
+        return false;    /* no room in the target */
     }
     strcpy(to, narrow);
     return true;

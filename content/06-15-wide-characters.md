@@ -2,7 +2,7 @@
 
 For many years, one could play a trick on friends who used Windows. Open the program Notepad, type exactly these words, save the file, close it, and open it again: `this app can break`. In place of the sentence, there were nine Chinese characters.
 
-Nothing was broken. The file contained the right 18 bytes. But no file says in which encoding it was written. So Notepad guessed, and here it guessed wrongly. It took each *two* bytes for one character: `t` is `74` and `h` is `68`, and together they became the character with the number 6874. (Windows puts the lower byte first, as your processor does.)
+Nothing was broken. The file contained the right 18 bytes. But no file says in which encoding it was written. So Notepad had to guess. It looked for patterns that are typical for the different encodings, and with this sentence, it guessed wrongly. It took each *two* bytes for one character: `t` is `74` and `h` is `68`, and together they became the character with the number 6874. (Windows puts the lower byte first, as your processor does.)
 
 ```layers alt="The first six bytes: 74, 68, 69, 73, 20, 61. In ASCII, they are t, h, i, s, a space and a. Notepad took them in pairs: 74 and 68 became 6874, 69 and 73 became 7369, and 20 and 61 became 6120, one Chinese character each."
 Bytes in the file | 74 68 | 69 73 | 20 61
@@ -53,7 +53,7 @@ In this program, there are some things that you have not seen yet: `wchar_t`, `L
 - Know the types from `uchar.h`
 :::
 
-## wchar_t: one element per character [Core]
+## wchar_t: wider elements [Core]
 
 In [UTF-8](06-14-unicode-and-utf-8.md), a character has one to four bytes. The idea of the *wide* characters is a different one: take a type that is large enough for *every* character. Then each element of the array is exactly one character again, and counting and cutting are easy.
 
@@ -134,9 +134,9 @@ int main(void)
 result: -1
 ```
 
-`printf` hands back -1, an error, and the name is missing. Most programs do not look at the result of `printf`, and so the text simply disappears.
+Normally, `printf` hands back the number of bytes that it has printed. Here, it hands back -1, which means an error, and the name is missing. Most programs do not look at the result of `printf`, and so the text simply disappears.
 
-The empty text `""` can fail as well, for example on a system without the right language files. Then the result is `NULL`. (What else the locale changes, such as the decimal comma, comes in [Part 10](10-09-locale-and-wide-text.md).)
+`setlocale` itself can fail, too, for example on a system without the right language files. Then it hands back `NULL`, and the setting stays as it was. (What else the locale changes, such as the decimal comma, comes in [Part 10](10-09-locale-and-wide-text.md).)
 
 ## The relatives [Core]
 
@@ -152,7 +152,7 @@ For nearly every function that you know, there is one for wide texts. The names 
 | `strtol` | `wcstol` | `wchar.h` |
 | `%s`, `%c` in `printf` | `%ls`, `%lc` | |
 
-`wcs` stands for "wide character string".
+`wcs` stands for "wide character string", and the `w` in the other names for "wide".
 
 `towupper` knows more letters than `toupper`. (And `towlower` turns them into small ones.)
 
@@ -179,16 +179,16 @@ int main(void)
 CRÊPE ЖУК
 ```
 
-This is the most frequent reason to use wide characters on Linux at all: for a moment, one converts a text, changes letters, and converts it back.
+Changing letters like this is the most frequent reason to use wide characters on Linux at all. Normally, the text is there in UTF-8. So one converts it to wide characters, changes the letters, and converts it back. That comes next.
 
 ## There and back [Core]
 
-Two functions from `stdlib.h` convert whole texts between the encoding of the user (UTF-8) and `wchar_t`:
+Two functions from `stdlib.h` convert whole texts between the encoding of the locale and `wchar_t`. So `setlocale(LC_ALL, "")` must come first, and then the encoding is normally UTF-8. A text in which a character may have several bytes is called *multibyte* here:
 
 - `mbstowcs(wide, narrow, n)`: "multibyte string to wide character string"
 - `wcstombs(narrow, wide, n)`: the way back
 
-`n` is the room in the target, in elements. Both hand back how many were written, without the end mark, or `(size_t)-1` if the text is not valid:
+`n` is the room in the target, in elements of the target: `wchar_t`s for the first function, and bytes for the second one. Both hand back how many elements they have written, without the end mark, or `(size_t)-1` if the text is not valid:
 
 ```c file=convert.c
 #include <locale.h>
@@ -216,7 +216,7 @@ bool capitalise(char *to, size_t size, const char *text)
     size_t written = wcstombs(narrow, wide, sizeof narrow);
 
     if (written == (size_t)-1 || written >= size) {
-        return false;    /* does not fit into to */
+        return false;    /* no room in the target */
     }
     strcpy(to, narrow);
     return true;
@@ -246,7 +246,12 @@ Plain
 word 3 cannot be converted
 ```
 
-Limits need special care here. With `mbstowcs`, a result that is equal to the room means: the text was cut off, and the end mark is missing. With `wcstombs`, it is worse. If a character with 2 bytes no longer fits into the last place, the function stops *before* it, and hands back a smaller number. You cannot tell from it that something is missing. So `capitalise` first converts into an array that is certainly large enough, and only then compares with the room in `to`.
+What if the target is too small?
+
+- **`mbstowcs`** fills all `n` elements and hands back `n`. So a result that is equal to `n` means: there was no room for the end mark, and perhaps something was cut off.
+- **`wcstombs`** is more difficult. Suppose that there is room for 5 bytes, 4 are already written, and the next character needs 2. Only one byte is free, so the function stops and hands back 4. There is no end mark, and since 4 is smaller than 5, it looks as if everything had fitted.
+
+That is why `capitalise` first converts into the array `narrow`, which is certainly large enough, and only then compares with the room in `to`.
 
 ```flow alt="UTF-8 text comes in. mbstowcs makes wide characters out of it. The program changes them. wcstombs makes UTF-8 out of them again. In case of invalid bytes, the conversion fails."
 A text in UTF-8 comes in -> Can `mbstowcs` turn it into wide characters? -yes-> Change the wide characters, for example with `towupper` -> `wcstombs` turns them into UTF-8 again -> The text goes out in UTF-8 [good]
@@ -268,7 +273,7 @@ For your own programs: **UTF-8 in `char`**, everywhere. With the functions of th
 - if you want to change or classify letters outside of ASCII (`towupper`, `iswalpha`),
 - if you call functions of Windows. They expect `wchar_t` with UTF-16. In such programs, you will also find names such as `LPCWSTR`, which is nothing but a `const wchar_t *`.
 
-For sorting names correctly, for Arabic, or for Thai without spaces between the words, neither of them is enough. Then a library such as ICU is needed.
+Some tasks need more than that, whether you use UTF-8 or `wchar_t`: sorting names by the rules of a language, drawing Arabic letters, whose form depends on their neighbours, or finding the words in Thai, which is written without spaces between them. For these, take a library such as ICU.
 
 ::: in-firmware Rather not
 On a chip, one hardly ever uses `wchar_t`. An array of 20 characters would need 80 bytes in place of 20, and the functions for it bring along large tables. Texts are stored in UTF-8. For the display, one decodes one character after the other, as in [the last chapter](06-14-unicode-and-utf-8.md), and looks up its picture by its code point.
@@ -346,16 +351,16 @@ no, for 8
 Some shorter ones:
 
 - **Forgetting `setlocale`.** Then everything outside of ASCII fails.
-- **`printf` and `wprintf` in the same program.** The first call decides whether the output is narrow or wide. The others then fail. Stay with `printf` and `%ls`.
+- **`printf` and `wprintf` in the same program.** The first call decides whether the output is narrow or wide. After that, all calls of the other kind fail. Stay with `printf` and `%ls`.
 - **`wchar_t c = getchar();`.** `getchar` reads a *byte*. The wide relative is called `getwchar`.
 - **Relying on "one element, one character".** On Windows, this is wrong for `😀`. And an `ë` that consists of an `e` and two separate dots has two elements everywhere.
 
 ::: wondering
-**Is `wchar_t` a type of its own?** In C, it is a second name for a whole-number type, on Linux for `int`. In C++, it is a type of its own.
+**Is `wchar_t` a type of its own?** In C, it is a second name for a whole-number type, on Linux for `int`. In the related language C++, it is a type of its own.
 
 **Why does Windows still use it?** Because all its functions were built with it in the 1990s, and old programs must go on working. Newer versions of Windows also accept UTF-8 if a program asks for it.
 
-**Is there also an `EOF` for wide characters?** Yes, it is called `WEOF`, and it fits into a `wint_t`, but not certainly into a `wchar_t`.
+**Is there also an `EOF` for wide characters?** Yes, it is called `WEOF`. Store it in a `wint_t`, because a `wchar_t` may be too small for it.
 :::
 
 ::: tip Convert at the border
@@ -363,9 +368,9 @@ If you have to deal with both worlds, convert as far out as possible: directly w
 :::
 
 ::: fun-fact Two bytes that shaped a decade
-In 1991, the first version of Unicode was published, with the firm belief that 16 bits would be enough for all writings. Those who were early and did everything right followed it: Windows NT, Java, JavaScript. Then, in 1996, Unicode was extended to more than a million places, and all of them had to make do with pairs of 16 bits.
+In 1991, the first version of Unicode was published, with the firm belief that 16 bits would be enough for all writings. Those who began early built their texts with 16 bits: the system Windows NT and the programming languages Java and JavaScript. Then, in 1996, Unicode was extended to more than a million places. All of them had to add pairs of 16 bits for the new characters, and they still work in this way. If you ask JavaScript for the length of the text "😀", it says 2.
 
-The Unix world was late. When it had to decide, UTF-8 was already there. So those who had been slower got the simpler solution. That is why, still today, `"😀".length` gives the number 2 in JavaScript.
+The Unix systems, and later Linux, changed over more slowly. When they had to decide, UTF-8 was already there. So those who had been slower got the simpler solution.
 :::
 
 ## uchar.h: characters with a fixed width [Deeper]
@@ -374,7 +379,7 @@ Because the size of `wchar_t` is not certain, C11 brought two types whose width 
 
 | Literal | Type of the elements | Encoding |
 |---|---|---|
-| `"text"` | `char` | that of the program, normally UTF-8 |
+| `"text"` | `char` | depends on the compiler, with GCC normally UTF-8 |
 | `u8"text"` | `char` (C23: `char8_t`) | always UTF-8 |
 | `u"text"` | `char16_t` | UTF-16 |
 | `U"text"` | `char32_t` | UTF-32 |
@@ -413,7 +418,7 @@ The library has hardly anything for these types: no `strlen`, and no output. The
 
 ## Converting character by character [Expert]
 
-`mbstowcs` converts a whole text at once. If the text arrives in pieces, for example from a network, a character may be cut in the middle: its first byte is in one piece, and its second one in the next. For that, there are versions with an `r` ("restartable"). They remember in a variable of the type `mbstate_t` where they have stopped:
+`mbstowcs` converts a whole text at once. If the text arrives in pieces, for example from a network, a character may be cut in the middle: its first byte is in one piece, and its second one in the next. For that, there are functions that convert only one character per call, and that can go on where they have stopped. They remember this in a variable of the type `mbstate_t`. At the start, all its bytes must be zero, which means "nothing has been read yet". One of these functions is `mbrtoc32`: "multibyte, restartable, to `char32_t`":
 
 ```c file=mbrtoc32.c
 #include <locale.h>
@@ -453,10 +458,11 @@ U+20AC from 3 byte(s)
 ```
 
 - The arguments are: where the character goes, where the bytes are, how many bytes there still are, and the state. The result is the number of bytes used.
-- `(size_t)-1` means "not valid", and `(size_t)-2` means "correct so far, but more bytes are missing". With `mbrtoc16`, there is also `(size_t)-3`, for the second half of a pair.
-- These functions use the encoding of the *locale*, and not UTF-8 in any case. C23 has added `mbrtoc8` and `c8rtomb` for `char8_t`.
-- Whether `wchar_t` contains Unicode code points at all, a compiler says with the macro `__STDC_ISO_10646__`. In practice, this is so on all common systems.
-- `mbstowcs` is not guaranteed to be safe if several parts of a program run at the same time. `mbsrtowcs` with a state of its own is.
+- `(size_t)-1` means "not valid", and `(size_t)-2` means "correct so far, but more bytes are missing". Here, the whole text is there from the beginning, so this is an error. With a text in pieces, you would call the function again with the next piece and the same `state`. It has remembered the first bytes of the character.
+- The relative `mbrtoc16` stores UTF-16. If a character needs a pair, the first call stores the first half. The next call stores the second half, uses no bytes, and hands back `(size_t)-3`.
+- These functions use the encoding of the *locale*, and not UTF-8 in any case. C23 has added two such functions for `char8_t`, `mbrtoc8` and, for the way back, `c8rtomb`.
+- The standard does not say that a `wchar_t` contains Unicode code points. If it does, the macro `__STDC_ISO_10646__` is defined, as with GCC on Linux.
+- `mbstowcs` is not guaranteed to be safe if several parts of a program run at the same time. `mbsrtowcs` does the same with an `mbstate_t` of your own, and then it is safe.
 
 ## Exercises [Core]
 
@@ -753,7 +759,7 @@ It gets the raw bytes of a file and hands back one of these texts:
 (A *BOM* is a mark at the beginning of a file that tells the encoding. "Little endian" means that the lower byte of each pair comes first, and "big endian" that it comes second.) The order of the questions is important. Print the guess for these six arrays of bytes, one per line, in this order: the sentence `this app can break`, `Zoë`, `ef bb bf 61`, `ff fe 61 00`, `fe ff 00 61`, and `5a 6f eb`.
 
 ::: hint
-For question 4, you need `bytes_in_character` from exercise 2 of the last chapter. It must not go beyond the end: does a character that needs three bytes still have two after it?
+For question 4, you need `bytes_in_character` from exercise 2 of [the last chapter](06-14-unicode-and-utf-8.md). It gets the first byte of a character and hands back how many bytes the character has, or 0 if none can begin with this byte. It must not go beyond the end: does a character that needs three bytes still have two after it?
 :::
 
 ::: hint
@@ -897,9 +903,9 @@ why: Convert only where it is really necessary.
 ## Summary [Core]
 
 ::: summary
-- `wchar_t` holds a character in one element: 4 bytes on Linux, and 2 bytes with UTF-16 on Windows.
+- On Linux, a `wchar_t` has 4 bytes and holds every character. On Windows, it has 2 bytes with UTF-16, and some characters need two elements.
 - `setlocale(LC_ALL, "")` at the start of the program, otherwise only ASCII works.
-- The relatives begin with `wcs` or `isw`, and count elements, not bytes.
+- The relatives have a `w` in their names (`wcslen`, `iswalpha`, `towupper`), and count elements, not bytes.
 - `mbstowcs` and `wcstombs` convert. `(size_t)-1` means "not valid".
 - For new programs, UTF-8 in `char` is the right choice.
 
