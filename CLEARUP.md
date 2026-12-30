@@ -42,7 +42,7 @@ Open them in a browser. The colours and sizes are in the <style> of each file.
 4. Diagrams: redo the old ones, and add one wherever a picture helps: where something is, what
    happens in which order, how something changes, a story with several steps. No quota.
 5. Check with --fill, build, tick it here, commit ("Clear up 01-01"). Then go on to the next one.
-- One review at a time. (Whether four may run side by side was asked, and not clearly answered.)
+- Part 1 took about 1 review of 1 minute for each chapter, and most of the time went into the repairs. One review at a time. (Whether four may run side by side was asked, and not clearly answered.)
 - Several chapters in one session are fine. Note the time for the first ones, and tell the reader.
 - Never drop a topic. Verify any new fact in a true story with a web search.
 
