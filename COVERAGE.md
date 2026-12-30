@@ -635,7 +635,7 @@ Before finishing a chapter, check its text against its lines here and update the
 13-22 | reviewed | tag compatibility
 13-22 | reviewed | two's complement in the standard
 13-22 | reviewed | IEEE floating-point changes
-13-99 | todo | part project and mixed revision quiz
+13-99 | reviewed | part project and mixed revision quiz
 
 ## Part 14: Data structures
 14-01 | todo | Big-O
