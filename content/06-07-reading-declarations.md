@@ -28,18 +28,17 @@ So on the left stands the type that you get at the end. On the right stands the 
 ## The rule [Core]
 
 1. Find the **name**. Say: "(name) is ..."
-2. Look to the **right**. `[5]` means "an array of 5 ...". `(...)` means "a function that takes ... and hands back ...". Go on to the right until you come to a closing bracket or to the end.
-3. Now look to the **left**. `*` means "a pointer to ...". Go on to the left until you come to an opening bracket or to the type.
+2. Look to the **right**. `[5]` means "an array of 5 ...". `(...)` means "a function that takes ... and hands back ...". Go on to the right until you come to the end, or to a `)` whose partner stands to the *left* of the name. (Pairs such as `[5]` or `(void)` belong together and are read as a whole.)
+3. Now look to the **left**. `*` means "a pointer to ...". Go on to the left until you come to a `(` or to the type.
 4. If there were brackets around it, go **out of them**, and begin again at step 2.
 5. At the very end, say the **type** on the left.
 
 In short: *right as far as possible, then left, then out.* It is called the **right-left rule**, or the spiral rule, because the path goes round the name like a spiral.
 
-```flow alt="Begin at the name. Is there something on the right, square or round brackets? Read it. If not, read the stars on the left. Was all of this inside brackets? Go out, and look to the right again. If not, read the type. Finished."
-start at the name -> something on the right? -yes-> read [ ] or ( )
-something on the right? -no-> read the stars on the left -> inside of brackets?
-inside of brackets? -yes-> go out of them -> something on the right?
-inside of brackets? -no-> read the type: finished
+```flow alt="Begin at the name. First read everything on the right, square or round brackets. Then read the stars on the left. Is there a round bracket around all of this? Then go out of it, and look to the right again. If not, read the type. Finished."
+start at the name -> right: read [ ] and ( ) -> left: read the stars -> brackets around all this?
+brackets around all this? -yes-> go out of them -> right: read [ ] and ( )
+brackets around all this? -no-> read the type: finished
 ```
 
 Try it with these, from easy to difficult:
@@ -160,7 +159,9 @@ int main(void)
 
 `typedef` creates no new type and no memory. It is only a second name. In this book, such names begin with a capital letter.
 
-When is it worth it? As soon as a declaration needs *more than one step to the outside*, so if it has round brackets around a star. For a simple `int *`, on the other hand, one should not hide the star. A reader has to see that it is a pointer.
+(`steps[0](3, 4)` calls the function without a star. For functions, C allows it, because it is easier to read. The next chapter says more about it.)
+
+When is it worth it? Nearly always for pointers to functions, and for arrays that have a meaning of their own, such as a row or a board. For a simple `int *`, on the other hand, one should not hide the star. A reader has to see that it is a pointer.
 
 ::: in-firmware The table of interrupts
 At the beginning of the memory of a small chip lies a table with the addresses of functions. If a button is pressed or a timer runs out, the hardware takes an address from there and calls the function. In the source code, you find something like this:
@@ -175,12 +176,12 @@ Right-left: *vectors is an array of constant pointers to functions that take not
 `void (*signal(int sig, void (*func)(int)))(int);`
 
 1. The name is `signal`.
-2. On the right, `(int sig, void (*func)(int))`: "a function that takes an `int`, and a second thing". What is this second thing? The name `func`, on the left a star: "a pointer to". Out of the brackets, on the right `(int)`: "a function that takes an int". On the left: "and hands back nothing".
+2. On the right, `(int sig, void (*func)(int))`: "a function that takes an `int`, and a second thing". What is this second thing? For it, the rule begins anew, as if it were a declaration of its own. The name is `func`, on the left stands a star: "a pointer to". Out of the brackets, on the right `(int)`: "a function that takes an int". On the left: "and hands back nothing".
 3. Back to `signal`. On the left, a star: "it hands back a pointer to".
 4. Out of the brackets. On the right, `(int)`: "a function that takes an int".
 5. On the left, the type `void`: "and hands back nothing".
 
-So all together: *signal is a function. It takes a number and a pointer to a function, and it hands back a pointer to a function of the same kind.*
+So all together: *signal is a function. It takes a number and a pointer to a function, and it hands back a pointer to a function, of the same type as `func`.*
 
 With `typedef`, it looks like this, and it means exactly the same:
 
@@ -257,7 +258,7 @@ Some shorter ones:
 
 - **`int* a, b;`.** This looks like two pointers. The star belongs to `a` only.
 - **`char *f()[5]`.** A function cannot hand back an array. The compiler reports it. It can hand back a pointer to one.
-- **`typedef int *IntPtr;`.** It hides the star, and `const IntPtr` then protects the wrong thing.
+- **`typedef int *IntPtr;`.** It hides the star. And `const IntPtr p` is then `int *const p`: the pointer is protected, and not the target, as most people would think.
 - **`int *(*f)(void)` and `int (*f)(void)`.** The first one points to a function that hands back an *address*.
 
 ::: wondering
@@ -583,7 +584,7 @@ In real life, `int row_sum(const int row[], int count)` would be simpler. This e
 ::: exercise 4 From an empty file
 Write a program `ex4.c` in which you name three types with `typedef`:
 
-- `Text`: a pointer to `const char`
+- `Text`: a pointer to `const char` (only for practice, because normally one does not hide this star)
 - `Board`: an array of 3 rows with 3 `char` each
 - `Test`: a pointer to a function that takes an `int` and hands back a `bool`
 
@@ -652,7 +653,7 @@ tic-tac-toe
 :::
 
 ::: challenge 5 A small translator
-Write a program that explains simple declarations. It reads one line without spaces around the name, in a simplified form: first the type as one word, then a space, then stars, a name of one letter, and at most one pair of `[number]` or `()`. It prints the sentence:
+Write a program that explains simple declarations. It reads one line without spaces around the name, in a simplified form: first the type as one word, then a space, then stars, a name of one letter, and at most one pair of `[number]` or `()`. The program prints the prompt `Declaration: `, the user types the declaration, and the program answers with a sentence. Behind the number, always write `pointer to`, and always `a`, even if that is not perfect English:
 
 ```
 Declaration: int **p[7]

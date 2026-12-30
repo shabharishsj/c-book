@@ -226,9 +226,9 @@ Before finishing a chapter, check its text against its lines here and update the
 06-06 | reviewed | double pointers
 06-06 | reviewed | arrays of strings with pointers
 06-06 | reviewed | ragged vs 2D
-06-07 | todo | reading declarations
-06-07 | todo | pointer to array vs array of pointers
-06-07 | todo | variably modified types
+06-07 | reviewed | reading declarations
+06-07 | reviewed | pointer to array vs array of pointers
+06-07 | reviewed | variably modified types
 06-08 | todo | function pointers
 06-08 | todo | callbacks
 06-08 | todo | tables of functions
