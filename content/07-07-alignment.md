@@ -35,10 +35,10 @@ What is wrong? The bytes are right. But the number lies at the wrong *address*. 
 Memory looks like a row of single bytes. In truth, the processor fetches it in groups, for example of 4 or 8 bytes. Such groups begin at 0, 4, 8, 12 and so on. If an `int` lies exactly on such a group, one access is enough. If it lies across the border, *two* are needed, and the pieces have to be put together:
 
 ```layers alt="Memory in groups of four bytes. An int at address 4 fills one group. An int at address 9 lies in two groups, so two accesses are needed."
-address 0 to 3 | . . . . |
-address 4 to 7 | A A A A | an int at address 4: one access
-address 8 to 11 | . B B B | an int at address 9: this group ...
-address 12 to 15 | B . . . | ... and this one: two accesses
+Group | addresses | what lies there | to read it
+1 | 4 to 7 | A A A A | A at address 4: one access, group 1
+2 | 8 to 11 | . B B B | B at address 9: two accesses, group 2 ...
+3 | 12 to 15 | B . . . | ... and group 3
 ```
 
 This rule is called **alignment**: an object of a certain type may lie only at addresses that are divisible by a certain number. For the simple types, this number is mostly equal to their size:
@@ -201,8 +201,8 @@ divisible by 64: 1
 The alignment must be a power of two that the system supports. The size should be a multiple of it. C11 demanded this, and later the rule was relaxed. Whoever keeps to it is always right. You give the memory back with the normal `free`.
 
 ```flow alt="Do you have an address and want to read a number of a certain type there? Does it come from a variable, an array or malloc of this type? Then read directly. If it comes from a row of bytes, copy with memcpy or put it together with shifts."
-an int is to be read at p -> does an int really live there? -yes-> *p is fine
-does an int really live there? -no, only bytes-> memcpy, or shifts
+You want to read an `int` at the address `p` -> Has a real `int` been stored there, in a variable, an array of `int` or memory from `malloc`? -yes-> `*p` is fine [good]
+Has a real `int` been stored there, in a variable, an array of `int` or memory from `malloc`? -no, only a row of bytes-> Copy it with `memcpy`, or put it together with shifts
 ```
 
 ::: in-firmware The hard fault after the update
