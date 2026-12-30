@@ -121,9 +121,9 @@ Before finishing a chapter, check its text against its lines here and update the
 04-04 | reviewed | assert, first use
 04-04 | reviewed | __func__
 04-04 | reviewed | _Noreturn
-04-05 | todo | recursion
-04-05 | todo | call stack, first look
-04-05 | todo | recursion vs loops
+04-05 | reviewed | recursion
+04-05 | reviewed | call stack, first look
+04-05 | reviewed | recursion vs loops
 04-06 | todo | types and sizes
 04-06 | todo | limits.h
 04-06 | todo | stdint.h

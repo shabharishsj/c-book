@@ -187,7 +187,7 @@ Everything you can do with a loop, you can also do with recursion, and the other
 | How deep? | as many iterations as you like | limited by the size of the stack |
 | Good for | counting, adding up, going through a list | problems that consist of smaller problems of the same kind |
 
-For a sum or a factorial, a loop is better: it is just as short, and it needs hardly any memory. These examples are only for learning.
+For a sum such as 4 + 3 + 2 + 1 or a product such as 4 * 3 * 2 * 1, a loop is better: it is just as short, and it needs hardly any memory. These examples are only for learning.
 
 Recursion shows its strength when a problem *branches*: when it falls into *several* smaller ones. A folder contains files and other folders, and those contain folders again. In Part 14, you will work with trees, where each branch is a small tree. There, a loop is complicated, and recursion is a few lines.
 
@@ -227,7 +227,7 @@ fibonacci(30) = 832040 with 1664079 calls
 More than a million calls for a result that you can find with 28 additions on paper. The reason: the same values are worked out again and again. `fibonacci(30)` needs `fibonacci(28)` twice, `fibonacci(27)` three times, and so on. With a loop that remembers the last two values, it is done at once.
 
 ::: in-firmware Usually forbidden
-On a PC, the stack is normally 8 MiB in size, enough for many thousands of layers. On a small chip, it may be only 1 KiB. If a function calls itself as often as the input demands, nobody can say in advance how much memory it needs. If the stack grows into other data, the device fails in strange ways. For this reason, many rules for safe firmware, such as MISRA C, forbid recursion altogether.
+On a PC, the stack is normally about 8 million bytes in size, enough for many thousands of layers. On a small chip, it may be only about 1,000 bytes. If a function calls itself as often as the input demands, nobody can say in advance how much memory it needs. If the stack grows into other data, the device fails in strange ways. For this reason, many rules for safe firmware, such as MISRA C, forbid recursion altogether.
 :::
 
 ## The towers [Core]
@@ -269,6 +269,8 @@ disc 1: B -> A
 disc 2: B -> C
 disc 1: A -> C
 ```
+
+Look at the arguments of the two inner calls. The parameters always mean "from here, to there, with this one as a spare". In the first inner call, the smaller tower has to go to the *spare* peg, so `spare` stands in the second place, and `to` becomes the spare one. For our three discs, the first call is `move_tower(3, 'A', 'C', 'B')`, and it calls `move_tower(2, 'A', 'B', 'C')`: two discs from A to B, with C as a help. In the second inner call, they go from there to C, and now A is the free one.
 
 Check it with three coins of different sizes. It works, and nobody had to think about more than one step.
 
@@ -362,7 +364,7 @@ Some shorter ones:
 - **Using a global variable for the result.** Each call should hand back its own part. That is the whole idea.
 
 ::: wondering
-**How deep can I go?** It depends on how many variables the function has. On a PC, some ten thousand layers are usually no problem, and a million often are. If the depth grows with the input, use a loop.
+**How deep can I go?** It depends on how many variables the function has. On a PC, ten thousand layers are usually fine. A million are often too many, and the program crashes. If the depth grows with the input, use a loop.
 
 **Can two functions call each other?** Yes. That is called *mutual recursion*. One of them needs a [prototype](04-02-prototypes-and-copies.md), because it is used before it is defined.
 
@@ -377,7 +379,7 @@ When you write a recursive function, do not follow the calls into the depth. Say
 
 In `down`, the recursive call is the very last thing that the function does. After it, there is nothing left to do, so the layer on the stack is no longer needed. This is called a *tail call*. A compiler may use the same layer again, and then the recursion becomes a loop.
 
-GCC does this with `-O2`, but the C standard does not require it. So do not rely on it: a program that works only with a certain option has a problem. In `sum_up_to`, the call is *not* the last step, because `n +` is still to be done.
+GCC does this with `-O2`, the option for faster programs, but the C standard does not require it. So do not rely on it: a program that works only with a certain option has a problem. In `sum_up_to`, the call is *not* the last step, because `n +` is still to be done.
 
 Euclid's algorithm from [the chapter on `while`](03-05-repeating-with-while.md) is a beautiful example of a tail call:
 

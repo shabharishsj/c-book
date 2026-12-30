@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 04-06** (Integer types and limits), after the newbie review of 04-05 (drafted, passes the check).
+**Write 04-07** (How integers are stored), after the newbie review of 04-06 (drafted, passes the check).
 The thermostat project of 04-99 starts from the solution of 03-99. No warm-up; include true stories.
 
 ## Approvals and feedback
@@ -88,7 +88,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - 04-01, David Wheeler, EDSAC and subroutines: computerhistory.org/profile/david-john-wheeler, history.computer.org/pioneers/wheeler.html
 - 04-03, Toyota, more than 11,000 global variables, 2013: users.ece.cmu.edu/~koopman/toyota (experts for the
   other side disagreed; say "an expert testified")
-- 04-06 (planned), Gangnam Style counter, December 2014 (partly a joke by YouTube): techcrunch.com/2014/12/03,
+- 04-06, Gangnam Style counter, December 2014 (partly a joke by YouTube): techcrunch.com/2014/12/03,
   guinnessworldrecords.com/world-records/381953
 - 04-07 (planned), Boeing 787, 248 days, 2015: federalregister.gov/documents/2015/05/01/2015-10066
 - 03-07, largest known prime, October 2024: mersenne.org/primes/press/M136279841.html
@@ -297,7 +297,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 04-02-prototypes-and-copies | Prototypes and copies | reviewed
 - 04-03-scope-and-lifetime | Scope and lifetime | reviewed
 - 04-04-small-functions-and-assert | Small functions and assert | reviewed
-- 04-05-recursion | Recursion | todo
+- 04-05-recursion | Recursion | reviewed
 - 04-06-integer-types-and-limits | Integer types and limits | todo
   - Note: Pass 2 starts here, after functions: limits, representation, conversions, evaluation order, bitwise, floating-point detail, storage durations.
 - 04-07-how-integers-are-stored | How integers are stored | todo
