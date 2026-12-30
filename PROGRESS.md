@@ -1,9 +1,9 @@
 # Progress
 
 ## Next step
-**Part 9 wrap-up** 09-99 (thermostat v5: several files with saved settings, from the solution of 08-99). In the wrap-up session also: Recall bank rows for 09-01 to 09-18, and a browser check of 09-18 to 09-99.
+**Write 10-01** (map of the library).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
-07-99 is a hex dump tool (stand-alone). The next thermostat (v5, 09-99) starts from the solution of 08-99. No warm-up; include true stories.
+The next thermostat (v6, 10-99: timestamps and a statistics report) starts from the solution of 09-99, which has five modules. No warm-up; include true stories.
 
 ## Approvals and feedback
 - 2026-12-30: After 09-19: "do several chapters in a row". Same rule: each one checked, reviewed
@@ -207,7 +207,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 - Kit: only Edge was tried with pages opened from disk; Firefox, Safari and a screen reader
   were not. QEMU has not run a program yet (needed before Part 16).
 
-- Browser checks of Parts 1 to 8 and 09-01 to 09-17, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
+- Browser checks of Parts 1 to 9, 2026-12-30: links, quiz button, reorder, bit playground, light and dark
   mode and phone width were fine in the built-in browser.
 - 06-14: line endings and encodings on Windows and the MSVC option /utf-8 are described, not run.
 - 01-08: Clang and MSVC are described, not run (not installed).
@@ -521,8 +521,27 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 08-08 | remember `next`, then free | `sizeof` works on an announced type | question |
 | 08-09 | request `sizeof *p + n`; back with `offsetof` in bytes | `*b = *a` copies the flexible part | code to read |
 | 08-10 | free blocks remember each other | sanitizers find mistakes in a pool | scenario |
+| 09-01 | tokens, tree, types, improving, assembly; an error message names where the parser noticed | "it compiles, so it is right" | code to read |
+| 09-02 | the program only has to behave as if; undefined behaviour is assumed never to happen | the compiler is broken if `-O2` changes the result | demo |
+| 09-03 | four tools one after the other; the compiler sees one translation unit | including a `.c` file joins two files; the linker reads source text | demo |
+| 09-04 | each public name has exactly one definition | the linker checks types | broken program |
+| 09-05 | the loader and `_start` come before `main` | `-L` helps at the start of the program as well | question |
+| 09-06 | `static inline` for tiny functions in headers | `inline` makes a function fast | code to read |
+| 09-07 | `#include` copies text; declarations in `.h`, memory in `.c` | the guard prevents double definitions in two files | demo |
+| 09-08 | a forward declaration is enough for pointers; each header stands alone | swapping the includes repairs a circle | broken program |
+| 09-09 | external, internal, none; `extern` in the header, one definition | the same name always means the same variable | question |
+| 09-10 | macros replace text: brackets round everything | a macro is a fast function | question |
+| 09-11 | `#` and `##` need a second macro if the argument is to be replaced first | one step is enough | demo |
+| 09-12 | the other branch is cut out before the compiler sees it | an unknown name in `#if` is an error | broken program |
+| 09-13 | cut around decisions that can change | cut along the steps of the program | comparison |
+| 09-14 | who needs something stands in front of who delivers it | the order of libraries does not matter | question |
+| 09-15 | first the return value, then `errno`, at once | `errno` is 0 after a success | demo |
+| 09-16 | open, check, use, close; the result of reading is the condition | `feof` tells whether the next reading works | demo |
+| 09-17 | output waits in a buffer | the last line on the screen is the last one carried out | broken program |
+| 09-18 | write a new file, check, rename | `"w"` keeps the old content until something is written | numbers |
 | 09-19 | store values byte by byte, not memory; a length from outside is a claim | reading numbers needs to know the byte order of your own computer | question |
 | 09-20 | the program gets finished texts; argument beats environment beats file | the program sees `*` and quotes; a program can change the variables of its shell | demo |
+| 09-99 | what must survive a restart gets its own structure; reading has five results | a damaged file means: stop | true story |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -679,7 +698,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 09-18-binary-files-and-positions | Binary files and positions | reviewed
 - 09-19-saving-data-that-travels | Saving data that travels | reviewed
 - 09-20-arguments-and-environment | Arguments and environment | reviewed
-- 09-99 Part 9 wrap-up - todo
+- 09-99 Part 9 wrap-up - reviewed
   - Project: thermostat v5: several files with saved settings
 
 ### Part 10: Standard library tour

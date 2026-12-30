@@ -427,7 +427,7 @@ Before finishing a chapter, check its text against its lines here and update the
 09-19 | reviewed | file format versions
 09-20 | reviewed | command-line arguments
 09-20 | reviewed | environment variables
-09-99 | todo | part project and mixed revision quiz
+09-99 | reviewed | part project and mixed revision quiz
 
 ## Part 10: Standard library tour
 10-01 | todo | every standard header at least briefly
