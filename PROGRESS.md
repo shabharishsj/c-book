@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 14-10 (Searching)**: see COVERAGE.
+**Write 14-11 (Sorting)**: see COVERAGE.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -121,6 +121,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 14-10, nine of ten binary searches wrong, and the overflow in Jon Bentley's own version (read): en.wikipedia.org/wiki/Binary_search (section Implementation issues)
 - 14-09, the colours of the red-black tree, Guibas and Sedgewick, 1978 (read): en.wikipedia.org/wiki/Red%E2%80%93black_tree; AVL 1962: en.wikipedia.org/wiki/AVL_tree
 - 14-08, binary search trees, Conway Berners-Lee and David Wheeler, 1960, labels on magnetic tape (read): en.wikipedia.org/wiki/Binary_search_tree
 - 14-07, colliding keys as an attack, Alexander Klink and Julian Wälde, 28C3, December 2011 (search result): kb.cert.org/vuls/id/903934, bugzilla.redhat.com/show_bug.cgi?id=770929
@@ -520,6 +521,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | hash table | a cloakroom with calculated hooks | in a cloakroom, one can look for a red coat | 14-07 |
 | search tree | signposts in the woods | one cannot walk across from hut to hut | 14-08 |
 | rotation | a mobile that is hung up at another point | a mobile goes by weight, the tree by height | 14-09 |
+| binary search | two fences around a field with a sheep | the sheep can run away | 14-10 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -692,6 +694,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 14-07 | key, value, hash, hash function, FNV-1a, collision, chaining, load factor, growing with new places, seed, perfect hash, `gperf`, [Deeper] open addressing, linear probing, tombstone |
 | 14-08 | binary tree, root, child, parent, leaf, inner node, height, subtree, binary search tree, traversal (pre-order, in-order, post-order), sibling, `child` and `sibling`, B-tree (named), [Deeper] walk with an own stack |
 | 14-09 | balanced, AVL tree, rotation, red-black tree, heap (as a tree in an array), rising, sinking, priority queue, the k largest, [Deeper] heapsort, [Expert] timer wheel |
+| 14-10 | linear search, invariant of a search, half-open range, `first_at_least` (`lower_bound`), searching over possible answers, interpolation in a table, [Deeper] interpolation search, galloping, `strstr` by hand, [Expert] Eytzinger order |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -861,6 +864,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 14-07 | the hash says where to look, the comparison says whether it is there; no order | equal hash means equal key | scenario: a cloakroom without numbers |
 | 14-08 | the rule holds for whole subtrees; sorted input makes a list | the left child smaller and the right one larger is enough | game: guess a number with ten questions |
 | 14-09 | a heap knows only the first one; sink to the smaller child | the array of a heap is sorted | question: 10,000 timers, which one is next? |
+| 14-10 | look for the border between "no" and "yes"; the range must become smaller | `high = middle - 1` belongs to every binary search | true story: nine of ten programs were wrong |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1100,7 +1104,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 14-07-hash-table | Hash table | reviewed
 - 14-08-trees | Trees | reviewed
 - 14-09-balanced-trees-and-heaps | Balanced trees and heaps | reviewed
-- 14-10-searching | Searching | todo
+- 14-10-searching | Searching | reviewed
 - 14-11-sorting | Sorting | todo
 - 14-12-graphs | Graphs | todo
 - 14-99 Part 14 wrap-up - todo
