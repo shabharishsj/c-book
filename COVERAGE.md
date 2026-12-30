@@ -663,8 +663,8 @@ Before finishing a chapter, check its text against its lines here and update the
 14-09 | reviewed | heap (priority queue)
 14-10 | reviewed | searching: linear and binary
 14-10 | reviewed | the overflow bug in the midpoint
-14-11 | todo | sorting: insertion, merge, quick
-14-11 | todo | stability
+14-11 | reviewed | sorting: insertion, merge, quick
+14-11 | reviewed | stability
 14-12 | todo | graph basics
 14-12 | todo | breadth-first and depth-first search
 14-99 | todo | part project and mixed revision quiz
