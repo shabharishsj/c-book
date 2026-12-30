@@ -282,9 +282,9 @@ int main(void)
 The `return -1` stands *after* the loop. Only when all elements have been looked at do you know that it is missing. Before you use the result as an index, ask whether it is -1.
 
 ```flow alt="Search. Is there another element? If no, hand back -1. If yes: is it the wanted one? If yes, hand back the index. If no, go to the next one."
-is there one more element? -no-> hand back -1
-is there one more element? -yes-> is it the one? -yes-> hand back its index
-is it the one? -no-> go to the next one -> is there one more element?
+Is there one more element? -no-> Hand back -1: all were looked at
+Is there one more element? -yes-> Is it the one I want? -yes-> Hand back its index
+Is it the one I want? -no-> Go to the next element -> Is there one more element?
 ```
 
 ### Count, and filter
@@ -326,6 +326,15 @@ int main(void)
 
 ```output for=filter.c
 4 good values: 21 22 20 23
+```
+
+This is how the two indexes move. `i` goes through all six places of `from`. `used` goes one step further only when a value has been copied:
+
+```layers alt="from holds 21, 999, 22, 20, minus 300, 23 at the indexes 0 to 5. 21 goes to place 0 of to, 999 is left out, 22 goes to place 1, 20 to place 2, minus 300 is left out, and 23 goes to place 3. At the end, used is 4."
+`i` | 0 | 1 | 2 | 3 | 4 | 5
+`from[i]` | 21 | 999 | 22 | 20 | -300 | 23
+goes to | `to[0]` | - | `to[1]` | `to[2]` | - | `to[3]`
+`used` after it | 1 | 1 | 2 | 3 | 3 | 4
 ```
 
 ::: in-firmware Buffer and length
@@ -437,6 +446,8 @@ For each function with an array, ask: what should happen if `count` is 0? The su
 
 ::: fun-fact C's biggest mistake?
 If you ask experienced programmers for the greatest mistake in the design of C, you will hear different answers. Walter Bright, who has written C compilers himself and invented the language D, published his in 2009. It is not the missing check of the index. It is that an array *forgets its length* when it is handed to a function.
+
+In `count_elements` above, you saw what he means: the function gets the address, and cannot find out how long the array is.
 
 He suggested a tiny addition to the language, with which address and length would travel together as one thing. It never came into C. Many newer languages, among them D, Go and Rust, do exactly this. In C, you are the one who keeps the two together. Not everyone agrees with Bright that it is the *biggest* mistake. But nearly every C programmer has paid for it at some time.
 :::
