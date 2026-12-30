@@ -82,6 +82,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 04-02, prototypes from C++: Ritchie, The Development of the C Language, csapp.cs.cmu.edu/2e/docs/chistory.html
 - 04-01, David Wheeler, EDSAC and subroutines: computerhistory.org/profile/david-john-wheeler, history.computer.org/pioneers/wheeler.html
 - 04-03 (planned), Toyota, more than 11,000 global variables, 2013: users.ece.cmu.edu/~koopman/toyota (experts for the
   other side disagreed; say "an expert testified")
@@ -290,7 +291,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Project: thermostat v1: menu loop
 
 ### Part 4: Functions, then basics (second pass)
-- 04-01-writing-functions | Writing functions | todo
+- 04-01-writing-functions | Writing functions | reviewed
 - 04-02-prototypes-and-copies | Prototypes and copies | todo
 - 04-03-scope-and-lifetime | Scope and lifetime | todo
 - 04-04-small-functions-and-assert | Small functions and assert | todo

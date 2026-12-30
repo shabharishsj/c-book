@@ -105,10 +105,10 @@ Before finishing a chapter, check its text against its lines here and update the
 03-99 | reviewed | part project and mixed revision quiz
 
 ## Part 4: Functions, then basics (second pass)
-04-01 | todo | functions: define and call
-04-01 | todo | parameters
-04-01 | todo | return
-04-01 | todo | void functions
+04-01 | reviewed | functions: define and call
+04-01 | reviewed | parameters
+04-01 | reviewed | return
+04-01 | reviewed | void functions
 04-02 | todo | prototypes
 04-02 | todo | f() vs f(void)
 04-02 | todo | pass by value

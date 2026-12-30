@@ -96,7 +96,7 @@ int main(void)
 ******
 ```
 
-`int count` between the brackets is a parameter. It is a variable that belongs to the function, and it gets its value from the call. In the first call it is 3, in the second one 8, and in the third one 6.
+`int count` between the brackets is a parameter. It is a variable that belongs to the function, and it gets its value from the call. `main` cannot use `count`, and `print_stars` cannot use the variable `width` from `main`. Each function has only its own variables, and the arguments are the way from one to the other. In the first call it is 3, in the second one 8, and in the third one 6.
 
 The value that you write in the call is an **argument**. You know this word from `printf` and from the shell. The two words are easy to mix up:
 
@@ -239,6 +239,8 @@ int main(void)
 Room 18.0, target 20.0, heating off
 Room 20.6, target 20.0, heating on
 ```
+
+(`print_tenths` works for temperatures from 0 upwards. For -15, it would print `-1.-5`. The room in our project never gets that cold.)
 
 `print_status` calls `print_tenths`. That is normal: functions use other functions, in as many layers as you like.
 
@@ -452,7 +454,7 @@ The first lines of `average` show a common form: test the special cases at the t
 
 In `larger(f(), g())`, C does not say whether `f` or `g` is called first. That is unspecified, as you know from [Part 2](02-08-when-c-makes-no-promise.md). What C does promise: both have completely finished before `larger` begins. And two function calls are never mixed with each other. One runs to its end before the other begins.
 
-For a function with a return type other than `void` that reaches its closing brace, there is a subtle rule. In C, this alone is not yet undefined. It becomes undefined when the caller *uses* the value. In C++, reaching the brace is already enough. `main` is an exception: there, the closing brace means `return 0;`.
+For a function with a return type other than `void` that reaches its closing brace, there is a subtle rule. In C, this alone is not yet undefined. It becomes undefined when the caller *uses* the value. In the related language C++, reaching the brace is already enough. `main` is an exception: there, the closing brace means `return 0;`.
 
 ## Exercises [Core]
 
@@ -628,7 +630,7 @@ int main(void)
 ```
 
 ::: hint
-Begin with the first lines of the two functions. One has something too much, and in the other one, something is missing.
+Begin with the first lines of the two functions. One has a sign too many, and in the other one, a parameter has no type.
 :::
 
 ::: hint
