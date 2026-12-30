@@ -24,7 +24,7 @@ int main(void)
 
 You already know why. The preprocessor does not calculate. It replaces *text*. After it, there is `16 / 2 * 2` in the program, and `1 + 2 * 1 + 2`. The compiler has worked out both correctly.
 
-Macros are the oldest tool in C, and the sharpest one. Everybody has cut themselves on it. In this chapter, you learn how to hold the knife. And above all, when to take a different one.
+Macros are one of the oldest tools in C, and a dangerous one. In this chapter, you learn how to use them safely. And above all, when to take a different tool.
 
 ::: goals
 - Write macros without and with parameters, with all the necessary round brackets
@@ -35,7 +35,7 @@ Macros are the oldest tool in C, and the sharpest one. Everybody has cut themsel
 
 ## Two kinds [Core]
 
-**Object-like macros** are a name for a text:
+**Object-like macros** are a name for a text. The preprocessor puts the text in the place of the name. This is called *expanding* the macro, and GCC speaks of an "expansion" in its messages.
 
 ```c part
 #define BUFFER_SIZE 128
@@ -52,7 +52,7 @@ Macros are the oldest tool in C, and the sharpest one. Everybody has cut themsel
 
 Three properties hold for all of them:
 
-- A macro has no type, and the compiler has never heard its name.
+- A macro has no type. The compiler itself works with the replaced text. (GCC only remembers where a text came from, so that it can name the macro in a message.)
 - It holds from its line on to the end of the translation unit, no matter in which block. There is no scope.
 - In string literals, nothing is replaced: `"BUFFER_SIZE"` stays as it is.
 
@@ -83,9 +83,9 @@ int main(void)
 60
 ```
 
-Why both? The inner ones protect the *argument* from its new surroundings: `1 + 2 * 1 + 2`. The outer ones protect the *result* from the surroundings of the call: `16 / 2 * 2`. If you leave one of them out, there is always somebody who calls the macro just so that it goes wrong.
+Why both? The inner ones protect the *argument* from its new surroundings: `1 + 2 * 1 + 2`. The outer ones protect the *result* from the surroundings of the call: `16 / 2 * 2`. If you leave one of them out, it goes wrong sooner or later, in a call that you did not think of.
 
-Even for object-like macros: `#define LIMIT -1` belongs in brackets, `(-1)`. And `#define SECONDS 60 * 60` does as well.
+This is true for object-like macros, too. With `#define HOUR 60 * 60`, `7200 / HOUR` becomes `7200 / 60 * 60`, and that is 7200 and not 2. So write `(60 * 60)`. With `#define LIMIT (-1)`, the brackets are hardly ever really needed. But it is a good habit to put them around everything that is more than a single number.
 
 ## Trap 2: calculated twice [Core]
 
@@ -123,7 +123,7 @@ With `SQUARE(i++)`, it becomes even worse: `((i++) * (i++))` changes `i` twice w
 
 There is *no* pair of brackets against this. It lies in the nature of the replacement: whatever is written in there twice is calculated twice. So:
 
-- Never hand over anything to a macro that has an effect: no `++`, no `=`, no function call.
+- When you call a macro, the argument should only *read* something. It should not change anything: no `++`, no `=`, and no function that changes something. (If you know for certain that the macro uses its parameter only once, it is all right.)
 - And if you write a macro yourself, ask: does each parameter appear exactly once? If not: is an inline function not better?
 
 ## Trap 3: several statements [Core]
@@ -178,9 +178,9 @@ swap-bad.c:11:9: note: in expansion of macro ‘SWAP’
       |         ^~~~
 ```
 
-The compiler does not even accept it, and that is lucky. A declaration may not stand alone behind an `if`. Without the word `int`, with a `t` that was declared before, it would be worse: it could be translated, but the `if` without braces would take only the *first* of the three statements, and the others would always be executed. GCC's warning says exactly this: "macro expands to multiple statements".
+The compiler does not even accept it, and that is lucky. A declaration may not stand alone behind an `if`. (GCC then ignores the declaration, and so `t` is unknown a moment later.) Without the word `int`, with a `t` that was declared before, it would be worse: it could be translated, but the `if` without braces would take only the *first* of the three statements, and the others would always be executed. GCC's warning says exactly this: "macro expands to multiple statements".
 
-So put braces around it? `{ int t = ...; }`. Then a different trap appears: `if (...) SWAP(x, y); else ...`. The semicolon behind the call ends the `if`, and the `else` has lost its partner.
+So put braces around it? `{ int t = ...; }`. Then a different trap appears: `if (...) SWAP(x, y); else ...`. After the closing brace, the `if` is already complete. The semicolon behind it is one more statement, an empty one. Then comes the `else`, and there is no `if` directly in front of it. GCC reports: "`else` without a previous `if`".
 
 The solution looks strange the first time, and you will see it in every C project:
 
@@ -212,9 +212,9 @@ int main(void)
 2 9
 ```
 
-**`do { ... } while (0)`** is a loop that runs exactly once. The point is a different one: it is *one single statement*, and it *needs* a semicolon at the end. So the macro behaves in every place like a function call. (The backslashes at the ends of the lines continue the line. There must be nothing behind them, not even a space.)
+**`do { ... } while (0)`** is a loop that runs exactly once. It is not there to repeat something. It is there because it is *one single statement*, and *needs* a semicolon at the end. So you can write the macro wherever you could write the call of a `void` function as a statement. (The backslashes at the ends of the lines continue the line. There must be nothing behind them, not even a space.)
 
-And why `swap_t` and not `t`? Because of this: `SWAP_INT(t, x)` with a variable of the user that is called `t` would become `int t = (t);`. So give variables in macros names that nobody else uses.
+And why `swap_t` and not `t`? Because of this: `SWAP_INT(t, x)` with a variable of the user that is called `t` would become `int t = (t);`. The new `t` hides the one of the user, and begins with its own value, which nobody has set. So give variables in macros names that nobody else uses.
 
 ```quiz
 Q: `#define TRIPLE(x) (x * 3)`. What is `TRIPLE(1 + 2)`?
@@ -243,14 +243,14 @@ Most macros in old programs are superfluous today. There is a better tool for ne
 | a tiny calculation | `#define SQUARE(x) ...` | `static inline int square(int x)` |
 | a type name | `#define BYTE unsigned char` | `typedef unsigned char Byte;` |
 
-The advantages are the same each time: types are checked, the debugger knows the name, there is a scope, and nothing is calculated twice.
+The advantages are nearly the same each time: types are checked, the debugger knows the name, and there is a scope. And a function calculates each argument only once.
 
-`#define` still has its place for constants, though: if a constant is needed in a condition of the preprocessor (`#if`), or if it should be possible to set it from the command line (`gcc -DSIZE=10`). Both come in [Conditional compilation](09-12-conditional-compilation.md). And many people use it for plain numbers out of habit. That is harmless. Only *one* thing should be avoided: a function-like macro where an inline function would do.
+`#define` still has its place for constants, though: if it should be possible to set a constant from the command line (`gcc -DSIZE=10`), or if the preprocessor itself must know it. It can leave out parts of the program with `#if`, for example with `#if SIZE > 100`. Both come in [Conditional compilation](09-12-conditional-compilation.md). And many people use it for plain numbers out of habit. That is harmless. Only *one* thing should be avoided: a function-like macro where an inline function would do.
 
 And when does one really need a function-like macro? If something is to be done that a function *cannot* do:
 
 - handing over a **type**, as in `container_of(p, struct person, link)` from [Flexible members and container_of](08-09-flexible-members-and-container-of.md),
-- the **text** or the **place** of the call, as with `assert`,
+- using the **text** or the **place** of the call. `assert(x > 0)` can print the text `x > 0`, the file and the number of the line. A function only gets the value,
 - something that works for **every type**: `ARRAY_SIZE(a)`,
 - leaving something out completely while translating, as `assert` does in a release build.
 
@@ -273,7 +273,7 @@ int main(void)
 3 2
 ```
 
-This one is safe: `sizeof` does not calculate its operand. And a function could not do it, because an array arrives there as an address.
+This one is safe although `a` appears twice: `sizeof` does not calculate its operand. And a function could not do it, because an array arrives there as an address. For the same reason, use `ARRAY_SIZE` only where the array itself is visible, and never with a parameter or a pointer. There, the result is wrong. (GCC warns about it with `-Wall`.)
 
 ```flow alt="Do I need a macro? Is it a constant? Then enum or static const, or define for if-directives. Is it a calculation that a function can do? Then static inline. Does it need a type, the text of the call, or must it work for any type? Then a macro, with all brackets."
 Is it a constant for `#if`, or for the option `-D`? -no-> Is it another constant? -no-> Can a function do it? -no-> A macro, with all brackets
@@ -283,7 +283,7 @@ Can a function do it? -yes-> `static inline` [good]
 ```
 
 ::: in-firmware Registers are macros
-In the header files of chip manufacturers, you will find thousands of lines like this: `#define PORTA (*(volatile uint8_t *)0x3B)`. This is a macro that looks like a variable. `PORTA = 5;` becomes "write 5 to the address 0x3B". No variable, no memory, only an address with a readable name. Every bracket in it has a purpose, and `volatile` makes sure that the compiler really writes each time. In [Registers and bit masks](16-03-registers-and-bit-masks.md), you will write such lines yourself.
+In the header files of chip manufacturers, you will find thousands of lines like this: `#define PORTA (*(volatile uint8_t *)0x3B)`. This is a macro that looks like a variable. Read it from the inside. `0x3B` is a number. The cast makes an address of it, "pointer to a `uint8_t`". The `*` in front means "what is at this address". So `PORTA = 5;` becomes "write 5 to the address 0x3B". At this address, there is no normal memory, but a part of the hardware, for example eight wires that can be switched on and off. And [`volatile`](09-02-what-the-optimiser-may-do.md) makes sure that the compiler really writes each time. In [Registers and bit masks](16-03-registers-and-bit-masks.md), you will write such lines yourself.
 :::
 
 ## Mistakes everyone makes [Core]
@@ -316,13 +316,13 @@ semicolon.c:9:5: error: ‘values’ undeclared (first use in this function)
 [...]
 ```
 
-**What you see:** an error in the line with `values`, in which everything looks right. GCC then says "in expansion of macro `LIMIT`" and shows the line with `#define`.
+**What you see:** an error "before `;`", although no `;` is wrong in the line with `values`. GCC first shows the line with `#define`, and then says with "in expansion of macro `LIMIT`" where the macro was used.
 
 **Why:** the semicolon belongs to the text. So it says `int values[10;];`.
 
 **Fixed:** `#define LIMIT 10`
 
-**How to avoid it:** no semicolon at the end of a `#define`. And if a message contains "in expansion of macro", look at the macro, and not at the line.
+**How to avoid it:** no semicolon at the end of a `#define`. And if a message contains "in expansion of macro", look at the macro first, and then at the line that uses it.
 :::
 
 ::: mistake A space before the bracket
@@ -361,10 +361,10 @@ space.c:7:20: note: in expansion of macro ‘HALF’
 Some shorter ones:
 
 - **`#define PRICE = 5`.** Then `= 5` is in the text. No equals sign.
-- **Small names such as `#define max(a, b)`.** Then nobody can call a variable or a member `max` any more, not even in foreign header files.
-- **A comment with `//` at the end of a macro line** that is continued with a backslash. It swallows the rest.
+- **Small names such as `#define max(a, b)`.** Then nobody can write a function `max(a, b)` any more, not even in the header files of others: its prototype would be replaced, too. With `#define max 100`, not even a variable or a member can have this name.
+- **A comment with `//` at the end of a macro line** that is continued with a backslash. The backslash makes one long line of all of them, and so the rest of the macro becomes part of the comment.
 - **Changing a macro by a second `#define`** without `#undef`. GCC warns: "redefined".
-- **`#define TRUE 1` and `if (x == TRUE)`.** Then 2 is not true. Take `stdbool.h`.
+- **`#define TRUE 1` and `if (x == TRUE)`.** If `x` is 2, `if (x)` is true, but `x == TRUE` is false. Take `stdbool.h`.
 
 ::: wondering
 **Why do macros exist at all?** When C came into being, there was no `const`, no `enum`, and no `inline`. Macros were the only way to give a number a name and to avoid the cost of a call.
@@ -375,7 +375,7 @@ Some shorter ones:
 :::
 
 ::: tip Look with -E
-If a macro does something incomprehensible, let GCC show you its result: `gcc -E file.c | tail -n 20`. What you see there is what the compiler really gets. In nine out of ten cases, you recognise the mistake at once.
+If a macro does something incomprehensible, let GCC show you its result: `gcc -E file.c | tail -n 20`. (`tail` shows the last lines. Before them is only the text of the header files.) What you see there is what the compiler really gets. In nine out of ten cases, you recognise the mistake at once.
 :::
 
 ::: fun-fact Bournegol
@@ -383,9 +383,9 @@ In the 1970s, Steve Bourne wrote the shell of Unix at Bell Labs. You use its des
 
 After that, the source text of the shell looked like ALGOL. The preprocessor turned it into C, the compiler was satisfied, and everybody else who had to read it was in despair. The dialect was given the nickname "Bournegol".
 
-This example, together with another Unix program of the time, gave some programmers an idea: a contest for the *most unreadable* C program. The International Obfuscated C Code Contest has existed since the 1980s, and the preprocessor plays a leading role in many entries.
+This example, together with the source text of `finger`, another Unix program that was hard to read, gave two programmers an idea: a contest for the *most unreadable* C program. The International Obfuscated C Code Contest has existed since the 1980s, and the preprocessor plays a leading role in many entries.
 
-When the shell was revised later, Rob Pike removed all these macros, with Bourne's blessing. If you ever feel like improving the language with `#define`: think of your readers.
+When the shell was revised for a later version of Unix, the macros were taken out again. If you ever feel like improving the language with `#define`: think of your readers.
 :::
 
 ## Safe macros with GCC [Deeper]
@@ -418,7 +418,7 @@ int main(void)
 1.5
 ```
 
-`({ ... })` is a *statement expression*: a block whose value is its last line. And `__typeof__(a)` is the type of `a`. So the macro works for every type, and `i++` happens only once. The Linux kernel is full of it. It is no standard C, but GCC and Clang know it. (`typeof` alone has been in the standard since C23.)
+`({ ... })` is a *statement expression*: a block whose value is its last line. And `__typeof__(a)` is the type of `a`. So the macro works for every type, and `i++` happens only once. The Linux kernel is full of it. It is no standard C, and so GCC warns about it with `-Wpedantic`. (This example was compiled without this option.) GCC and Clang know it. (`typeof` alone has been in the standard since C23.)
 
 In standard C since C11, there is **`_Generic`**: a selection by type while translating.
 
@@ -444,16 +444,16 @@ int main(void)
 3 4 2.5
 ```
 
-`_Generic` chooses *one* entry of its list, by the type of `x`. The result is the name of a function: `abs` for an `int`, `labs` for a `long`, `fabsf` for a `float`, and `fabs` for everything else. The `(x)` behind it then calls this function. The argument is calculated only once, because the selection only looks at the type. The header file `tgmath.h` works in this way.
+`_Generic` chooses *one* entry of its list, by the type of `x`. The result is the name of a function: `abs` for an `int`, `labs` for a `long`, `fabsf` for a `float`, and `fabs` for everything else. The `(x)` behind it then calls this function. The argument is calculated only once, because the selection only looks at the type. The standard library has a header file that works in this way: with `tgmath.h`, you can write `sqrt(x)` for a `float` and a `double`, and get the right function each time.
 
 ## The exact rules [Expert]
 
-- When replacing, the arguments are first expanded completely themselves (except next to `#` and `##`). Then they are inserted. After that, the result is searched through once more, together with the rest of the text.
+- When replacing, the arguments are first expanded completely themselves (except next to the operators `#` and `##` from the next chapter). Then they are inserted. After that, the result is searched through once more, together with the rest of the text.
 - A macro whose name turns up in its own replacement is not replaced there.
 - A function-like macro without a bracket behind it is not replaced. That is why `(getchar)()` calls the real function, even if `getchar` is also a macro.
 - Every function of the standard library may additionally be a macro. The standard then guarantees that each argument is calculated exactly once. The exceptions are `getc` and `putc`.
 - A second `#define` of the same name is allowed only if the text is exactly the same (apart from the amount of white space).
-- Names that begin with an underscore and a capital letter, or with two underscores, belong to the implementation.
+- Names that begin with an underscore and a capital letter, or with two underscores, belong to the compiler and its library. Do not define any yourself.
 - The result of a macro is never treated as a directive, even if it looks like `#include`.
 
 ## Exercises [Core]
@@ -641,7 +641,7 @@ Look at the result with `gcc -E ex3.c | tail -n 12`.
 :::
 
 ::: hint
-There are five things: missing brackets in two macros (once also around the parameter), a semicolon, and a space.
+There are five things: `TO_FAHRENHEIT` has three mistakes, and `HOUR` and `IS_DIGIT` have one each.
 :::
 
 ::: solution
@@ -753,7 +753,7 @@ With `LARGER(highest, TO_VOLTS(raw[i]))`, the conversion was calculated up to tw
 :::
 
 ::: challenge 5 The macro inspector
-Write a program that reads `#define` lines of function-like macros from the standard input and reports the typical mistakes. (For any other line, print `not a macro with one parameter`.) For each line, it prints the name and all the problems found, separated by commas, or `ok`:
+Write a program that reads `#define` lines of function-like macros from the standard input and reports the typical mistakes. (For any other line, print `not a macro with one parameter`.) For each line, it prints the name and all the problems found, separated by commas, or `ok`. For this input:
 
 ```
 #define SQUARE(x) x * x
@@ -767,11 +767,11 @@ DOUBLE: semicolon at the end, used twice
 HALF: ok
 ```
 
-The rules (there is always exactly one parameter, with one or more letters):
+The second box is the output. In the rules, "the text" is everything behind the bracket with the parameter, without the spaces at the beginning. There is always exactly one parameter, with one or more letters:
 
 1. *semicolon at the end*: the text ends with `;`. (For the other checks, leave the semicolon out.)
 2. *parameter without brackets*: at one place, the parameter does not have a `(` directly before it and a `)` directly after it.
-3. *no brackets around the whole*: the text does not begin with a `(` whose partner is the very last character.
+3. *no brackets around the whole*: the text does not begin with a `(` that is closed only by the very last character.
 4. *used twice*: the parameter appears more than once.
 
 Print the problems in the order: semicolon, parameter, whole, twice. Lines have at most 200 characters.
@@ -781,7 +781,7 @@ A function that finds the next *whole word* in the text: the character before it
 :::
 
 ::: hint
-For rule 3: count the brackets. If the depth reaches 0 before the last character, the first bracket does not enclose everything. `(x) * (x)` is an example.
+For rule 3: count the brackets: +1 for each `(`, and -1 for each `)`. If the result is 0 before the last character, the first bracket does not enclose everything. `(x) * (x)` is an example.
 :::
 
 ::: solution
