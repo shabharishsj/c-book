@@ -18,8 +18,10 @@ Open them in a browser. The colours and sizes are in the <style> of each file.
 2. **Memory block.** A new block type for 07-01, 07-05 and 07-06 (they use grey `layers` rows now).
    Stack is always blue, heap always orange, everything static grey. "Grows down", "grows up",
    and arrows from code to its place. In 07-02, also an arrow from `p` in the stack to its bytes.
-3. **Every other kind of diagram gets the same style** (confirmed by the reader): the `layers` that stay,
-   `timeline`, and the `memory-diagram` tables with their arrows. Same soft fills, thin outlines,
+3. **Everything visual gets the same style** (the reader's rule, 2026-12-30: "any kind of visual
+   representation should follow version A"): the `layers` that stay, `timeline`, the `memory-diagram`
+   tables with their arrows, `step-through`, the `bits` playground, and pictures drawn with
+   characters in plain text blocks (redraw those as real diagrams). Not program output or code. Same soft fills, thin outlines,
    dark arrows, and the same meaning of the colours: blue question or stack, orange heap, grey
    neutral, red wrong, green right. New types follow it, too. The style is in build.py and
    style.css, so Part 10 and all later parts get it as well.
