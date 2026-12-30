@@ -568,9 +568,9 @@ Before finishing a chapter, check its text against its lines here and update the
 13-04 | reviewed | -fno-strict-aliasing
 13-05 | reviewed | compatible and composite types
 13-05 | reviewed | _Generic
-13-06 | todo | advanced bitwise work
-13-06 | todo | fields, counts and rotations
-13-06 | todo | power-of-two tricks
+13-06 | reviewed | advanced bitwise work
+13-06 | reviewed | fields, counts and rotations
+13-06 | reviewed | power-of-two tricks
 13-07 | todo | volatile
 13-07 | todo | const volatile
 13-07 | todo | what volatile does not do
