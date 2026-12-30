@@ -34,7 +34,16 @@ int main(void)
 3. Mia 14.2
 ```
 
-Ada has won? She was the slowest! The sorting works: the times are in the right order. But *only* the times were sorted. The names stayed where they were. What belongs together was in two different arrays, and has fallen apart.
+Ada has won? She was the slowest! The sorting works: the times are in the right order. But *only* the times were sorted. The names stayed where they were:
+
+```layers alt="Before sorting: index 0 is Ada with 14.2, 1 is Bob with 12.9, 2 is Mia with 13.5. After sorting, the names are still Ada, Bob, Mia, but the times are 12.9, 13.5, 14.2."
+Index | 0 | 1 | 2
+`names`, before and after | Ada | Bob | Mia
+`seconds` before | 14.2 | 12.9 | 13.5
+`seconds` after | 12.9 | 13.5 | 14.2
+```
+
+What belongs together was in two different arrays, and has fallen apart.
 
 One could exchange the names as well each time. And if the club, the year of birth and the start number come on top of it? Then there are five arrays and five exchanges, and one day, somebody forgets one. It would be better if a runner were *one thing*.
 
@@ -184,8 +193,9 @@ A structure is a decision about *meaning*. These questions help:
 - **Does one of them not make any sense without the others?** A list without its length, for example. Pointer, count and capacity from [Growing memory safely](07-03-growing-memory-safely.md) are the best example.
 
 ```flow alt="Do several values describe the same thing? If yes, make a structure out of them. If no, leave them apart. Are there many such things? Then an array of structures and not several arrays."
-do the values describe the same thing? -yes-> a structure -> are there many of them? -yes-> an array of structures
-do the values describe the same thing? -no-> leave them apart
+Do the values describe one and the same thing? -yes-> Make a structure out of them -> Do you need many of these things? -yes-> An array of structures
+Do you need many of these things? -no-> A single variable
+Do the values describe one and the same thing? -no-> Leave them apart
 ```
 
 ::: in-firmware One structure per sensor
@@ -284,7 +294,15 @@ Some shorter ones:
 ::: bug-story One line too low
 In medical research, around 2006, scientists at a well-known university in the USA had found something that gave hope: from the activity of the genes in a tumour, they wanted to predict which drug would help. Soon, the first patients were being treated on the basis of it.
 
-Two statisticians, Keith Baggerly and Kevin Coombes, tried to repeat the calculation. The results did not match. After a long search, they found one of the reasons. The names of the genes were in one list and the measurements in another. One of the lists had a heading, and the program did not expect it. So everything was shifted by *one line*. Each gene had the values of its neighbour.
+Two statisticians, Keith Baggerly and Kevin Coombes, tried to repeat the calculation. The results did not match. After a long search, they found one of the reasons. The names of the genes were in one list and the measurements in another. One of the lists had a heading, and the program did not expect it. So everything was shifted by *one line*:
+
+```layers alt="The list of names begins with a heading, then gene A, gene B. The list of measurements begins directly with the values of gene A, then of gene B. Put side by side, gene A gets the values of gene B."
+Line | 1 | 2 | 3
+List of names | heading | gene A | gene B
+List of measurements | values of A | values of B | values of C
+```
+
+The program put line 2 next to line 2. So gene A got the values of gene B, and each gene had the values of its neighbour.
 
 It was not the only mistake, and in the end, the studies were stopped. What belongs together should be stored together. Two lists that match only by their position fall apart silently, as in the first program of this chapter.
 :::
