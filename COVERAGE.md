@@ -659,8 +659,8 @@ Before finishing a chapter, check its text against its lines here and update the
 14-08 | reviewed | tree
 14-08 | reviewed | binary search tree
 14-08 | reviewed | traversal
-14-09 | todo | balanced tree overview
-14-09 | todo | heap (priority queue)
+14-09 | reviewed | balanced tree overview
+14-09 | reviewed | heap (priority queue)
 14-10 | todo | searching: linear and binary
 14-10 | todo | the overflow bug in the midpoint
 14-11 | todo | sorting: insertion, merge, quick

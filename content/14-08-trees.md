@@ -566,7 +566,7 @@ The advantage: you know how much memory it needs, and a tree that is too high gi
 ## Numbers about trees [Expert]
 
 - A binary tree with the height h has at most 2ʰ - 1 nodes: 1, 3, 7, 15 and so on.
-- If a million different values are inserted in random order, the tree is about 50 levels high in place of 20. But an average node is only about 24 levels deep.
+- If a million different values are inserted in random order, the tree is about 50 levels high in place of 20. But an average node is only about 25 levels deep.
 - If one always replaces a removed node by the smallest one of its right subtree, as here, and inserts and removes for a long time, the tree slowly becomes lopsided. It helps to take the largest one of the left subtree every second time.
 - There is a way to walk through a tree without a stack *and* without recursion, by bending arrows for a while and repairing them afterwards (Morris, 1979). It needs O(1) memory. But during the walk, nobody else may look at the tree.
 
