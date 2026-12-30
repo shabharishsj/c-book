@@ -1,6 +1,6 @@
 # Struct layout
 
-A weather station has collected a million measurements, and they need 24 MB of memory. Somebody moves *one line* in the source code. The program does the same as before, and now needs 16 MB.
+A weather station has collected a million measurements, and they need 24 MB of memory. Somebody moves *one line* in the source code, the one with `degrees`. The program does the same as before, and now needs 16 MB. (1 MB is a million bytes here. That is why the program divides by 1000000 at the end.)
 
 ```c file=two-orders.c
 #include <stdint.h>
@@ -33,7 +33,7 @@ before: 24 bytes, a million: 24 MB
 after:  16 bytes, a million: 16 MB
 ```
 
-The members are the same: 1 + 8 + 1 = 10 bytes. So neither 24 nor 16 is what one expects. The rest is air. In this chapter, you learn where the air comes from, how to see it, and when it is worthwhile to let it out.
+The members are the same: 1 + 8 + 1 = 10 bytes. So neither 24 nor 16 is what one expects. The rest are bytes that nobody uses. In this chapter, you learn where they come from, how to see them, and when it is worth the trouble to get rid of them.
 
 ::: goals
 - Work out the size of a structure on paper
@@ -50,7 +50,7 @@ There are three rules, and with them, you can calculate every structure on the P
 
 1. The first member begins at 0.
 2. Each further one begins at the next place that can be divided by *its* alignment.
-3. In the end, the whole size is rounded up to a multiple of the *largest* alignment among all members.
+3. After the last member, the whole size is rounded up to a multiple of the *largest* alignment among all members.
 
 For `struct before`:
 
@@ -69,17 +69,17 @@ Bytes | 0 to 7 | 8 to 15 | 16 to 23
 `struct after` | `degrees` | `station`, `humidity`, 6 empty | not needed
 ```
 
-Why the padding at the *end*? Because of arrays. In `struct before a[2]`, the second element comes directly after the first one. If the size were 17, its `degrees` would lie at 17 + 8 = 25, and this cannot be divided by 8. With 24, every element is right.
+Why the padding at the *end*? Because of arrays. In `struct before a[2]`, the second element comes directly after the first one. If the size were 17, the second element would begin at 17. Its member `degrees` lies 8 bytes further, so at 17 + 8 = 25, and this cannot be divided by 8. With 24, it lies at 24 + 8 = 32, and every further element is right as well.
 
 ::: mental-model Suitcases in a train
 The members are suitcases that you put on a long shelf. A large suitcase may stand only at certain marks, every 80 centimetres. A small bag may stand anywhere. If you put bag, suitcase, bag, suitcase onto the shelf, there is a gap after each bag. If you put the large ones first and the small ones after them, everything stands close together.
 
-**Where this breaks down:** a traveller would simply move the bags closer. The C compiler never does this. It leaves the members in *your* order, even if it is a bad one.
+**Where this breaks down:** a traveller would see the gaps and put the bags somewhere else. The C compiler never does this. It leaves the members in *your* order, even if it is a bad one.
 :::
 
 ## Look at it: offsetof [Core]
 
-You need not calculate everything in your head. `offsetof` from `stddef.h` says at which place a member begins:
+You need not calculate everything in your head. `offsetof(type, member)` from `stddef.h` says at which place a member begins, in bytes from the beginning of the structure. It is not a normal function, because you hand over the name of a type and the name of a member. The compiler puts in the number, as with `sizeof`:
 
 ```c file=offsets.c
 #include <stddef.h>
@@ -179,7 +179,7 @@ But do not overdo it. **When does it pay off?**
 - With *many* pieces: arrays with thousands of elements, nodes of a tree, entries of a cache. Smaller elements also mean that more of them fit into one [cache line](07-08-virtual-memory-and-cache.md).
 - With little memory, so in firmware.
 
-And when not? If a structure exists three times in the program, then the most important thing is that a person understands it. Then `min` stands beside `max`, and `name` at the top. 12 bytes saved are not worth a confusing order.
+And when not? If a structure exists three times in the program, then the most important thing is that a person understands it. Then put next to each other what belongs together, for example the smallest and the largest value that are allowed, and the name at the top. A few bytes are not worth a confusing order.
 
 ```flow alt="Are there thousands of them, or is the memory small? If no, order the members by meaning. If yes, order them by alignment, largest first, and check the result with sizeof."
 Are there thousands of them, or is there very little memory? -yes-> Put the members with the largest alignment first -> Check the result with `sizeof`
@@ -188,15 +188,15 @@ Are there thousands of them, or is there very little memory? -no-> Order the mem
 
 ## A structure is not a file format [Core]
 
-It is tempting: one single `fwrite(&record, sizeof record, 1, file)`, or one call to send the bytes through a cable, and everything is stored. If the same program on the same computer reads them again, it even works. But the layout depends on
+Suppose that you want to store a structure in a file, or send it to another computer. There are functions that write any row of bytes at once, given an address and a size. So it is tempting to hand over the address and the `sizeof` of the whole structure. If the same program on the same computer reads the bytes again, it even works. But how these bytes look depends on
 
 - the compiler and its options,
 - the processor: on some chips, a `double` has the alignment 4, and pointers have 4 bytes in place of 8,
-- the byte order.
+- the order of the bytes within each number.
 
-If the other side is a different computer, the members are suddenly in other places. And the content of the gaps goes with it, whatever was there.
+If a different computer reads them, it looks for the members in other places. And the content of the gaps goes with it, whatever was there.
 
-The safe way: write each member *by itself*, into fixed places, with a fixed byte order. You know this for reading from [Alignment](07-07-alignment.md): `read_u16` and `read_u32` put a number together with shifts. Writing is the same thing backwards: cut the number into bytes.
+The safe way: write each member *by itself*, into fixed places, with a fixed byte order. You know this for reading from [Alignment](07-07-alignment.md): `read_u16` and `read_u32` put a number together with shifts. Writing is the same thing backwards: cut the number into bytes. (`s->time >> 8 & 0xff` first shifts to the right by 8 bits, and then keeps only the lowest 8. This program writes the lowest byte first.)
 
 ```c file=serialise.c
 #include <stdint.h>
@@ -244,7 +244,7 @@ in memory: 12 bytes, sent: 7 bytes
 It is more to write, but it gives the same seven bytes on every computer in the world.
 
 ::: in-firmware Where the layout must be right
-There is one place at which a structure must have *exactly* a certain layout: when it describes the hardware. The documentation of a chip says: "The control register is at 0, the status register at 4, the data register at 8." A structure of three `uint32_t` has exactly this layout, without gaps, because all members have the same size. (A *register* here is a small memory cell inside a part of the chip, with an address of its own.) In addition, good projects secure it with a line that already fails when translating if somebody inserts something, for example `_Static_assert(offsetof(struct serial_port, data) == 8, "layout");`.
+There is one place at which a structure must have *exactly* a certain layout: when it describes the hardware. The parts of a chip are controlled through special places in memory, called *registers*. The manual says, for example, about the part that sends data: "It begins at the address 0x40011000. The control register is at 0 from there, the status register at 4, the data register at 8." So one writes a structure `struct serial_port` with three members of the type `uint32_t`, `control`, `status` and `data`, and uses a pointer to it with this address. By the three rules, it has exactly this layout, without gaps. In addition, good projects make sure of it with a line such as `_Static_assert(offsetof(struct serial_port, data) == 8, "layout");`. If somebody inserts a member later, the program can no longer be compiled. You will do this yourself in [Part 16](16-05-register-structs-and-vendor-headers.md).
 :::
 
 ## Mistakes everyone makes [Core]
@@ -285,7 +285,7 @@ different
 
 **Fixed:** `a.letter == b.letter && a.number == b.number`
 
-**How to avoid it:** never use `memcmp` for structures. The mean thing about it is that it often works in the test, because fresh memory is frequently 0.
+**How to avoid it:** never use `memcmp` for structures. The danger is that it often works in the test, because fresh memory is frequently 0.
 :::
 
 ::: mistake Counting offsets by hand
@@ -321,7 +321,7 @@ int main(void)
 
 **What you see:** a length that nobody has written there.
 
-**Why:** "`kind` has one byte, so `length` begins at 1." But it begins at 4. So the program reads three bytes of padding and the first byte of the number, and makes an `int` out of these four.
+**Why:** "`kind` has one byte, so `length` begins at 1." But it begins at 4. So the program reads three bytes of padding and the first byte of the number. The padding is `00 00 00` here, and the first byte of 1000 is `e8`. The last byte counts most on a PC, so these four give the number `e8000000` in hex. Its highest bit is set, and so it is negative.
 
 **Fixed:** use `offsetof(struct packet, length)` for reading, too.
 
@@ -330,15 +330,15 @@ int main(void)
 
 Some shorter ones:
 
-- **`malloc(sizeof(int) + sizeof(char))`** for a structure with these two. It is too small. Always `sizeof *p`.
-- **Silently relying on a size**, for example with `read(..., 16)`. On another computer, it can be 12. If you rely on it, write it down as a `_Static_assert`. Then the compiler reports it there, and not a user.
+- **`malloc(sizeof(int) + sizeof(char))`** for a structure with these two members. These are 5 bytes, but with its padding, the structure has 8. Always write `struct thing *p = malloc(sizeof *p);`.
+- **Silently relying on a size**, for example by writing the number 16 in place of `sizeof(struct book)`. On another computer, the structure can have 12 bytes. If you rely on it, write it down as a `_Static_assert`. Then the compiler reports it there, and not a user.
 - **Reordering a structure whose bytes are already stored in files or used by other programs.** Then all old files are unreadable.
-- **Sending padding out.** Old memory content can contain passwords. Set the structure to 0 with `memset` first, or better, write the members one by one.
+- **Sending padding out.** Old memory content can contain passwords. So write the members one by one. (Setting the structure to 0 with `memset` first helps in practice, but the standard does not promise that the gaps stay 0.)
 
 ::: wondering
 **Why does the compiler not sort the members itself?** The standard says that later members have higher addresses. Many programs rely on it, for example for hardware or for formats. Other languages, such as Rust, do sort them.
 
-**Is it slow if a structure has gaps?** For a single one: no. The gaps are even there so that every access is fast. For an array of a million: a little, because fewer elements fit into a cache line.
+**Is it slow if a structure has gaps?** For a single one: no. On the contrary, the gaps are there so that every access is fast. For an array of a million: a little, because fewer elements fit into a cache line.
 
 **How large is a structure without members?** That is not allowed in standard C. In GCC, it has 0 bytes, and in C++ 1.
 :::
@@ -348,16 +348,18 @@ The program `pahole` (package `dwarves` in Ubuntu) reads a program that was tran
 :::
 
 ::: bug-story Poking for holes
-In 2006, Arnaldo Carvalho de Melo, a developer of the Linux kernel, wrote a small tool that looked for unused bytes in structures. He called it `pahole`, from "poke a hole". Then he let it loose on the kernel itself, which many of the best C programmers in the world had been working on for fifteen years.
+In 2006, Arnaldo Carvalho de Melo, a developer of the Linux kernel, wrote a small tool that looked for unused bytes in structures. He called it `pahole`, short for "poke a hole". Then he used it on the kernel itself, on which many of the best C programmers in the world had been working for fifteen years.
 
-It was full of holes. The structure that describes a network card, for example, had 1664 bytes. With the same members in a different order, 1448 were enough. 216 bytes of air! Nobody had done anything wrong. The structure had simply grown over the years, and everybody had added their new member where it seemed to fit.
+The structures of the kernel were full of holes. The one that describes a network card, for example, had 1664 bytes. With the same members in a different order, 1448 were enough. 216 bytes were unused. For a single network card, that hardly matters. But the kernel also has structures of which there are hundreds of thousands at the same time, for example one for each file about which it remembers something. There, every byte counts, and smaller structures also mean that more of them fit into the cache. So the developers began to look for such holes and to close them.
+
+Nobody had done anything wrong. The structure had simply grown over the years, and everybody had added their new member where it seemed to fit.
 
 Since then, the tool has been part of the everyday life of the kernel developers. When somebody proposes a change to an important structure today, it is quite common that they show the output of `pahole` along with it.
 :::
 
 ## Packed structures [Deeper]
 
-GCC and Clang can leave out all padding, with an extension:
+GCC and Clang can leave out all padding. This is an addition that does not belong to standard C. One writes `__attribute__((packed))` between the word `struct` and the tag. (The tag is `tight` here.)
 
 ```c file=packed.c
 #include <stdint.h>
@@ -368,16 +370,16 @@ struct normal {
     uint32_t length;
 };
 
-struct __attribute__((packed)) packed {
+struct __attribute__((packed)) tight {
     uint8_t kind;
     uint32_t length;
 };
 
 int main(void)
 {
-    struct packed p = {.kind = 1, .length = 1000};
+    struct tight p = {.kind = 1, .length = 1000};
 
-    printf("%zu %zu\n", sizeof(struct normal), sizeof(struct packed));
+    printf("%zu %zu\n", sizeof(struct normal), sizeof(struct tight));
     p.length++;
     printf("%u\n", (unsigned int)p.length);
     return 0;
@@ -389,13 +391,13 @@ int main(void)
 1001
 ```
 
-That looks like the solution for network packets, and you will see it in much code. But there is a trap in it: `length` now lies at place 1, so it is *not aligned*. As long as you write `p.length`, the compiler knows this and uses suitable instructions. But as soon as you take the *address*, `uint32_t *q = &p.length;`, this knowledge is lost, and reading `*q` is undefined. GCC warns about it (`-Waddress-of-packed-member`).
+That looks like the solution for network packets, and you will see it in much code. But there is a trap in it: `length` now lies at place 1, so it is *not aligned*. As long as you write `p.length`, the compiler knows this, and reads the number carefully, byte by byte if necessary. But look at `uint32_t *q = &p.length;`. A `uint32_t *` always promises that a properly aligned number lies at this address. Here, that is not true, so reading `*q` is undefined. GCC warns about it (`-Waddress-of-packed-member`).
 
 So the rule is: `p.length` is fine, `&p.length` is not. Many teams go one step further: they use a packed structure only for a moment, when bytes arrive or are sent, and copy the members into a normal one at once. The byte order remains your job in any case. The way with single bytes from above needs no extension, and has none of these problems.
 
 ## Structures and the cache [Deeper]
 
-If a loop needs only *one* member of a large structure, the cache still loads complete lines with all the others. An array of a thousand `struct player` with 200 bytes each, of which you only need the `x` coordinate, wastes nearly the whole cache.
+If a loop needs only *one* member of a large structure, the cache still loads complete lines with all the others. Think of a game with a thousand players. Each one is a structure of 200 bytes, and a loop needs only its member `x`. Then nearly everything that is loaded into the cache is useless.
 
 Two remedies are known. The first: put the members that are used together next to each other, and at the beginning. The second: in place of an *array of structures*, take a *structure of arrays*:
 
@@ -415,8 +417,8 @@ The two forms are known under the abbreviations AoS (*array of structures*) and 
 - If a structure is assigned or a member is written, the padding bytes take on unspecified values. So even `memset` in advance is no guarantee that they stay 0.
 - `offsetof(type, member)` is a constant expression of the type `size_t`. It is not allowed for bit-fields, the topic of the next chapter.
 - `_Alignas` can raise the alignment of a member: `_Alignas(64) int counter;` puts it at the beginning of a cache line. The whole structure then also gets the alignment 64.
-- `__attribute__((packed))` and `#pragma pack` are extensions. Neither is part of any C standard.
-- The alignment of a structure is that of its strictest member. A nested structure therefore begins at a place that suits its own largest member.
+- `__attribute__((packed))` is not part of any C standard. Other compilers have the line `#pragma pack(1)` for the same purpose, and GCC knows it, too.
+- The alignment of a structure is the largest one among its members. A nested structure therefore begins at a place that suits its own largest member.
 
 ## Exercises [Core]
 
@@ -702,7 +704,7 @@ struct message {
 };
 ```
 
-Create a table with an entry for each member: a letter, the place (with `offsetof`) and the size. A function `void draw(const struct member *members, size_t count, size_t size)` fills an array of characters with `.`, enters the letters, and prints it, with a space after every 8 bytes.
+Create a second structure for the entries of a table, `struct member { char letter; size_t place; size_t size; };`, and a table with one entry for each member of `struct message`. The place comes from `offsetof`. A function `void draw(const struct member *members, size_t count, size_t size)` fills an array of characters with `.`, enters the letters, and prints it, with a space after every 8 bytes.
 
 ```
 k...llll ppf..... tttttttt
@@ -710,7 +712,7 @@ k...llll ppf..... tttttttt
 ```
 
 ::: hint
-The size of a member without a variable: `sizeof(((struct message *)0)->length)` is a trick that you will see in other people's code. Nothing is read there, because `sizeof` only looks at the type. Simpler: create a variable `m`, and take `sizeof m.length`.
+For the size of a member, create a variable `struct message m = {0};`, and take `sizeof m.length`.
 :::
 
 ::: hint
@@ -792,7 +794,7 @@ Now move `flag` behind `kind` in the structure, and look at the picture again.
 ::: challenge 5 Pack and unpack
 Extend `serialise.c` to a pair of functions. A `struct sample` has the channel (0 to 255), the time (32 bits), the value (*signed*, 16 bits) and a flag `valid`.
 
-- `size_t sample_pack(const struct sample *s, uint8_t *out, size_t size)` writes 8 bytes: channel, time, value (both with the *highest* byte first), and `valid` as 0 or 1. It returns 8, or 0 if there is not enough room.
+- `size_t sample_pack(const struct sample *s, uint8_t *out, size_t size)` writes 8 bytes: channel, time, value (both with the *highest* byte first, so the other way round than in `serialise.c`), and `valid` as 0 or 1. It returns 8, or 0 if there is not enough room.
 - `bool sample_unpack(struct sample *s, const uint8_t *in, size_t size)` reads them again. It returns `false` if there are fewer than 8 bytes, or if the last byte is neither 0 nor 1.
 
 Test with `assert`: the value -2 must survive the way there and back, and the bytes for channel 1, time 0x01020304, value -2 and valid must be exactly `01 01 02 03 04 ff fe 01`. Then the program prints these bytes.
@@ -946,4 +948,4 @@ why: The layout in memory is a private matter of your compiler.
 | compare | a function, member by member |
 :::
 
-Up to now, the smallest unit was a byte. But a `bool` needs only one bit, a day of the week three, and a month four. In a structure, one can also ask for members that are only a few *bits* wide. It looks elegant, and it has more small print than nearly everything else in C. More in the next chapter.
+Up to now, the smallest member of a structure had one byte. But a `bool` needs only one bit, a day of the week three, and a month four. In a structure, one can also ask for members that are only a few *bits* wide. It looks elegant, and it has more small print than nearly everything else in C. More in the next chapter.
