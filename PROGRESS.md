@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 10-11** (rare numeric headers).
+**Write the Part 10 wrap-up** (10-99, thermostat v6).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 The next thermostat (v6, 10-99: timestamps and a statistics report) starts from the solution of 09-99, which has five modules. No warm-up; include true stories.
 
@@ -85,6 +85,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 10-11, the printer driver and the floating-point exceptions, Raymond Chen, 3 July 2008: devblogs.microsoft.com/oldnewthing/20080703-00/?p=21753
 - 10-10, WU-FTPD, SITE EXEC and format strings, 2000 (in the code since 1993, according to CERT): nvd.nist.gov/vuln/detail/CVE-2000-0573, diswww.mit.edu/menelaus/bt/15690, kb.cert.org/vuls/id/29823
 - 10-09, PHP, Turkish and class names, bug 18556, July 2002 (read): bugs.php.net/bug.php?id=18556
 - 10-08, Netgear routers and the semicolon, CVE-2016-6277, December 2016: kb.cert.org/vuls/id/582384, nvd.nist.gov/vuln/detail/CVE-2016-6277
@@ -350,6 +351,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | ways to end a program | leaving a holiday home with a list on the door | the operating system tidies up after a program | 10-08 |
 | locale | table manners of the guest's country, but not in the kitchen | `setlocale` changes the whole program | 10-09 |
 | variadic arguments | a conveyor belt with parcels in brown paper | no way to look into a parcel first, and no way back | 10-10 |
+| complex numbers | a pin on a round map on a turntable | multiplying also stretches the map | 10-11 |
 | fixing the first error | following directions through a town; after one wrong turn all later steps look wrong | GCC tries to find its way back | 01-05 |
 | binary | light switches with 8, 4, 2, 1 painted above | memory loses its bits without power; bits do not say what they mean | 01-06 |
 | planning | a drawing before the house | code is easier to change than a house | 01-07, 01-99 |
@@ -473,6 +475,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 10-08 | `exit` in full, `atexit`, order at the end, `abort`, `quick_exit`, `_Exit`, `system` in full, `WIFEXITED`, `WEXITSTATUS`, command injection, safe state, `"wx"`, [Expert] `_Noreturn` |
 | 10-09 | `setlocale` categories, `localedef`, `LOCPATH`, `LC_ALL`, `LC_NUMERIC`, `strcoll`, `strxfrm`, `wctype.h`, `iswctype`, `wcs...` functions, `wcstok`, `swprintf`, `%*s`, [Deeper] `localeconv`, `newlocale`, `uselocale` |
 | 10-10 | variadic function, `va_list`, `va_start`, `va_arg`, `va_end`, default argument promotions, end mark, `vprintf`, `vfprintf`, `vsnprintf`, attribute `format`, `%n`, foreign format, [Deeper] `va_copy`, `asprintf` |
+| 10-11 | complex number, `double complex`, `I`, `creal`, `cimag`, `cabs`, `carg`, `conj`, `csqrt`, `cexp`, floating-point environment, `feclearexcept`, `fetestexcept`, `FE_DIVBYZERO`, `fesetround`, `fegetround`, interval arithmetic, `tgmath.h`, [Deeper] discrete Fourier transform |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -586,6 +589,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 10-08 | `exit` for a planned failure, `abort` for a broken program; only 8 bits arrive | cleaning up at the end always happens; the exit status can be a count | question |
 | 10-09 | the user's settings for people, fixed settings for files | `strtod` always reads a point; `printf` widths count letters | demo |
 | 10-10 | the function believes the caller; a format always comes from your own source code | the function can count its arguments; a `float` arrives as a `float` | broken program |
+| 10-11 | clear, calculate, ask; put back what you change for the whole program | a set flag interrupts the program; `FE_INEXACT` is an error | true story |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -756,7 +760,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 10-08-ending-a-program | Ending a program | reviewed
 - 10-09-locale-and-wide-text | Locale and wide text | reviewed
 - 10-10-variadic-functions | Variadic functions | reviewed
-- 10-11-rare-numeric-headers | Rare numeric headers | todo
+- 10-11-rare-numeric-headers | Rare numeric headers | reviewed
 - 10-99 Part 10 wrap-up - todo
   - Project: thermostat v6: timestamps and a statistics report
 

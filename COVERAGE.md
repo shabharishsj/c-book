@@ -466,9 +466,9 @@ Before finishing a chapter, check its text against its lines here and update the
 10-10 | reviewed | variadic functions
 10-10 | reviewed | vprintf family
 10-10 | reviewed | format attribute
-10-11 | todo | complex
-10-11 | todo | fenv
-10-11 | todo | tgmath
+10-11 | reviewed | complex
+10-11 | reviewed | fenv
+10-11 | reviewed | tgmath
 10-99 | todo | part project and mixed revision quiz
 
 ## Part 11: Build tools
