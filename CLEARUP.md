@@ -142,7 +142,7 @@ Part 10 has clear text already, and its missing diagrams are done. Go on with 11
 - [x] 07-03-growing-memory-safely (1)
 - [x] 07-04-ownership-and-memory-bugs (1)
 - [x] 07-05-the-stack-up-close (2)
-- [ ] 07-06-how-a-heap-works (2)
+- [x] 07-06-how-a-heap-works (2)
 - [ ] 07-07-alignment (2)
 - [ ] 07-08-virtual-memory-and-cache (2)
 - [ ] 07-99-wrap-up (1)

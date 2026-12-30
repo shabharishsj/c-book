@@ -1,6 +1,6 @@
 # How a heap works
 
-How much memory does `malloc(1)` cost? One byte, one would think. This program asks for two small pieces, one after the other, and looks at how far apart they are:
+How much memory does `malloc(1)` cost? One byte, one would think. This program asks for two pieces of the same size, one after the other. Here, the heap puts them directly next to each other. So the distance between their addresses is what one piece really costs:
 
 ```c file=cost.c sanitize-off="the sanitizers use a heap of their own"
 #include <stdint.h>
@@ -40,7 +40,7 @@ malloc( 41) takes 64
 malloc(100) takes 112
 ```
 
-A single byte costs 32. And 24 bytes cost just as much, while 25 cost 48. Where does the rest go? Who decides that? And how does `free` know how much it gets back, if you hand over only an address?
+(`%ju` prints the largest whole-number type, `uintmax_t`.) A single byte costs 32. And 24 bytes cost just as much, while 25 cost 48. Where does the rest go? Who decides that? And how does `free` know how much it gets back, if you hand over only an address?
 
 `malloc` is not magic. It is a normal C function that manages a large area of memory. In this chapter, you write one yourself, in about 80 lines. After that, you know what it can do, and what it cannot.
 
@@ -48,7 +48,7 @@ A single byte costs 32. And 24 bytes cost just as much, while 25 cost 48. Where 
 - Explain how a heap keeps track of what is free
 - Write a simple `malloc` and `free` of your own
 - Say what fragmentation is, and how it arises
-- Give reasons why safety-critical programs often do without a heap
+- Give reasons why programs on which lives depend often do without a heap
 :::
 
 ## The note in front of each block [Core]
@@ -56,13 +56,13 @@ A single byte costs 32. And 24 bytes cost just as much, while 25 cost 48. Where 
 The heap must know for each piece: how large is it, and is it free? The simplest solution is to write this down *directly in front of the piece*. This note is called a **header**. `malloc` hands back the address behind it:
 
 ```memory-map top="the heap begins here" bottom="the heap ends here" alt="The heap as a row of blocks. Each block consists of a header with its size and whether it is used, followed by the data. The arrow shows that malloc hands back the address behind the header."
-heap | header | 24 bytes, used
+heap | header | 24 bytes of data, used
 heap | data | your 24 bytes | | malloc hands back this address
-heap | header | 40 bytes, free
+heap | header | 40 bytes of data, free
 free | nobody uses this
-heap | header | 16 bytes, used
+heap | header | 16 bytes of data, used
 heap | data | your 16 bytes | | malloc hands back this address
-heap | header | 900 bytes, free
+heap | header | 900 bytes of data, free
 free | nobody uses this
 ```
 
@@ -71,7 +71,7 @@ If you know where a block begins and how large it is, you also know where the ne
 This answers the questions from the beginning:
 
 - `free(p)` looks at the header directly in front of `p`. There, it finds the size.
-- `malloc(1)` needs a header (in glibc, 8 bytes), and it rounds up. All its addresses are divisible by 16, so that every type fits there. That makes at least 32.
+- `malloc(1)` needs a header (in glibc, 8 bytes), and it rounds up to a multiple of 16, because all its addresses must be divisible by 16, so that every type fits there. And no block may be smaller than 32 bytes: when it is free, glibc stores its own notes in it, and they need this room.
 - If you write beyond the end of your piece, you destroy the header of the *next* block. The crash comes when somebody calls `malloc` or `free` later and walks over it.
 
 ::: mental-model A row of parking spaces for buses and cars
@@ -82,7 +82,7 @@ A long parking lane without any marks. At the front of each occupied piece stand
 
 ## A heap of your own [Core]
 
-Our heap is a fixed array. For simplicity, we do not count in bytes, but in *words* of 8 bytes (`size_t`). A header is one word. In it stands the size of the block, including the header, multiplied by 2. The lowest bit says whether the block is used:
+Our heap does not lie in the area "heap" of the memory map. It manages a fixed array, and hands out pieces of it. The method is the same. For simplicity, we do not count in bytes, but in *words* of 8 bytes (`size_t`). A header is one word. It has to contain two things: the size of the block (here *including* the header), and whether it is used. Both fit into one number: the size is multiplied by 2, so that the lowest bit becomes free, and this bit says whether the block is used. So a used block of 4 words has the header 4 * 2 + 1 = 9:
 
 ```c file=my-heap.c
 #include <assert.h>
@@ -215,10 +215,12 @@ The four steps of `heap_malloc`:
 
 1. **Round up** to whole words, and add one for the header.
 2. **Search** from the front for the first free block that is large enough (*first fit*).
-3. **Split** it: what is left over becomes a free block of its own.
+3. **Split** it: what is left over becomes a free block of its own. This needs at least 2 words, one for the header and one for data. If only one word is left, it is simply given to the caller as well.
 4. Mark it as used, and hand back the address *behind* the header.
 
-And `heap_free` does two things: it marks the block as free, and then **joins** it with free neighbours. Without joining, the heap would soon consist of nothing but tiny pieces.
+And `heap_free` does two things: it marks the block as free, and then **joins** free neighbours. For this, it walks through the whole heap from the front. If a block is free, and the next one is free as well, the first one gets the size of both together. So the header in the middle no longer counts. It does this in a `while`, because behind them there may be a third free one. (The condition in the middle checks that there is a next block at all.) Without joining, the heap would soon consist of nothing but tiny pieces.
+
+`heap_start` must be called first. It writes the first header. Without it, all headers are 0, and a loop that goes on by the size 0 never moves forward.
 
 ```quiz
 Q: How does `free(p)` find out how large the piece is?
@@ -247,27 +249,27 @@ heap | used | 4 words
 free | gap of 4 words | too small for 8
 ```
 
-A request for 8 words fails, although twice as many are free. No single gap is larger than 4. This is called **fragmentation**. (More exactly: *external* fragmentation. If a block is larger than what was requested, because of rounding, this is called *internal* fragmentation.)
+A request for a block of 8 words (header included) fails, although twice as many are free. No single gap is larger than 4. This is called **fragmentation**. (More exactly: *external* fragmentation. If a block is larger than what was requested, because of rounding, this is called *internal* fragmentation.)
 
 Could one not simply push everything together? No. The program has stored the addresses in its pointers. If the heap moved a block, all these pointers would be wrong, and the heap does not know where they are.
 
 What helps:
 
 - **Few different sizes.** Then every gap fits for the next request. If all blocks are equally large, there is no fragmentation at all. This is the idea of the [memory pool](08-10-memory-pools.md).
-- **Things that live equally long, together.** What was requested together is given back together.
+- **Keep things together that live equally long.** If you request them one after the other and give them all back at the same time, one large gap remains, and not many small ones.
 - **Few requests.** One array of 1000 elements is better than 1000 single pieces.
 
 ::: in-firmware The rule with no malloc
-In 2006, Gerard Holzmann of NASA's Jet Propulsion Laboratory wrote down ten rules for programs on which lives or space probes depend. One of them says: do not request any memory dynamically after the start.
+In 2006, Gerard Holzmann of NASA's Jet Propulsion Laboratory wrote down ten rules for programs on which lives or space probes depend. One of them says: after the start of the program, do not call `malloc` any more.
 
-The reasons are those that you have just seen: how long `malloc` takes depends on how the heap looks at this moment. Whether it succeeds, depends on everything that has happened before. After three years in space, nobody can say in advance what that will be. Medical devices, aeroplanes and cars have similar rules. (The standard MISRA C, for example, forbids `malloc` and `free` as well.)
+The reasons are those that you have just seen: how long `malloc` takes depends on how the heap looks at this moment. Whether it succeeds, depends on everything that has happened before. And nobody can say in advance what the heap of a probe will look like after three years in space. Medical devices, aeroplanes and cars have similar rules. (MISRA C, a well-known collection of rules for programs in cars and machines, forbids `malloc` and `free` altogether.)
 
-With fixed arrays and pools, one can *prove* before the start that the memory is enough. That is worth more than flexibility there.
+With fixed arrays and pools, one can *prove* before the start that the memory is enough. For such programs, that is worth more than being able to change the sizes later.
 :::
 
 ```flow alt="Does this program need a heap? Are all largest sizes known, and must it run for months without failure? Then fixed arrays or pools. If sizes are open and a failure is bearable, malloc."
-Do you know the largest sizes in advance? -yes-> Fixed arrays, or a pool
-Do you know the largest sizes in advance? -no-> May a request for memory fail? -yes-> `malloc`, with a plan for `NULL`
+Do you know in advance how much you need at most? -yes-> Fixed arrays, or a pool
+Do you know in advance how much you need at most? -no-> May a request for memory fail? -yes-> `malloc`, with a plan for `NULL`
 May a request for memory fail? -no-> Set an upper limit yourself, and refuse larger input
 ```
 
@@ -316,7 +318,7 @@ useful 2000, real 32000
 ::: mistake Expecting free to make the program smaller
 You look at a program in the task manager. It has requested 500 MB and given everything back, and still it occupies 500 MB.
 
-**Why:** the heap keeps freed memory for the next request, because asking the system is slow. In addition, it can return memory only in large units, and one single used block at a bad place is enough to keep a lot of it.
+**Why:** the heap keeps freed memory for the next request, because asking the system is slow. In addition, it can mostly give back only the end of the heap. If one single used block lies near the end, everything in front of it has to stay.
 
 **How to recognise a real leak:** the memory grows *again and again*, with every repetition of the same work. If it grows once and then stays, that is mostly normal.
 :::
@@ -325,7 +327,7 @@ Some shorter ones:
 
 - **Writing a heap of your own for a normal program.** The one of the system is better: faster, tested for decades, and with protection against mistakes.
 - **Relying on the address.** That `d == b` in our example says something about *our* heap. With another one, it can be different.
-- **Measuring the speed with a fresh heap.** After an hour with a million blocks, it looks different.
+- **Measuring the speed with a fresh heap.** After an hour with a million blocks, a search can take much longer. So measure with a program that has already been running for some time.
 
 ::: wondering
 **Where does the heap itself get its memory from?** From the operating system. On Linux, there are two ways: `sbrk` moves the end of the heap upwards, and `mmap` provides new areas. `malloc` fetches large portions and divides them.
@@ -336,13 +338,13 @@ Some shorter ones:
 :::
 
 ::: tip Think in lifetimes
-Before you call `malloc` a hundred times, ask: when will all these things be given back? If the answer is "all together at the end", you need only *one* large piece, from which you cut off slices from the front. Requesting is then an addition, and giving back a single `free`. This is called an *arena*, and you will build it in challenge 5.
+Before you call `malloc` a hundred times, ask: when will all these things be given back? If the answer is "all together at the end", you need only *one* large piece, from which you cut off slices from the front. Then a request only has to add a number to an address, and at the end, a single `free` is enough. This is called an *arena*, and you will build it in challenge 5.
 :::
 
 ::: fun-fact A heap in a famous book
-In 1978, the book "The C Programming Language" was published, by Brian Kernighan and Dennis Ritchie. Towards the end, there is a complete heap, very similar to ours, with an explanation of a few pages. For many people, it was the moment in which they understood that there is no secret layer in C below which one may not look. The functions of the library are written in the same language as your own programs.
+In 1978, the book "The C Programming Language" was published, by Brian Kernighan and Dennis Ritchie. Towards the end, there is a complete heap, very similar to ours, with an explanation of a few pages. For many people, it was the moment in which they understood that there is no magic in C. The functions of the library are written in the same language as your own programs.
 
-A well-known successor comes from Doug Lea, who began it in 1987 and gave it away. The heap of glibc, which your programs use, is derived from it.
+A well-known later heap was written by Doug Lea, who began it in 1987 and let everybody use it for free. The heap of glibc, which your programs use, is derived from it.
 :::
 
 ## Looking inside glibc [Deeper]
@@ -357,19 +359,19 @@ With `malloc_usable_size`, you can see how glibc rounds up. The rule on 64-bit s
 | 40 | 48 | 48 |
 | 41 | 49 | 64 |
 
-So for a structure with 24 bytes, you pay for 32, and for one with 25, you pay for 48.
+So for 24 bytes, you pay for 32, and for 25, you pay for 48.
 
 Large requests, from about 128 KB on, go directly to the system with `mmap`. They get an area of their own, and with `free`, it really goes back at once.
 
-There are other heaps, for example *jemalloc*, *tcmalloc* and *mimalloc*. One can put them in the place of the one from glibc without changing the program. Large servers do that because they are faster if many things happen at once.
+There are other heaps, for example *jemalloc*, *tcmalloc* and *mimalloc*. One can put them in the place of the one from glibc without changing the program. Large servers use such a heap because it is faster if many things happen at once.
 
 ## What our heap lacks [Expert]
 
 - **Alignment.** Our addresses are divisible by 8. A real `malloc` must be suitable for *every* basic type, and on a 64-bit PC, that means 16. The next chapter explains it.
-- **Types.** Our heap is good for texts. For other types, it is not quite legal: by the strict rules of C, one must not store a `double` in an array that was declared as `size_t`. ([Strict aliasing](13-04-strict-aliasing.md)) Those who write a real heap get their memory from the system, and not from an array.
-- **Speed.** Our `heap_free` walks through everything. With a copy of the size at the *end* of each block (*boundary tag*), one finds the neighbour in front at once.
-- **Protection.** Modern heaps check whether their lists are still plausible, and hide addresses in them (*safe linking*). The message "double free detected" comes from such a check.
-- **Several threads.** Two calls at the same time would destroy the headers. glibc uses locks, and a small supply for each thread.
+- **Types.** Our heap is good for texts, because every piece of memory may be used as single `char`s. For other types, it is not quite legal: by the strict rules of C, one must not store a `double` in an array that was declared as `size_t`. ([Strict aliasing](13-04-strict-aliasing.md)) Those who write a real heap get their memory from the system, and not from an array.
+- **Speed.** From a block, we can only get to the *next* one, because we know its size. How large the block *before* it is, we do not know. That is why our `heap_free` walks through everything from the front. If each block has a copy of its size at its *end* as well (*boundary tag*), one can look directly in front of the own header and find the previous block at once.
+- **Protection.** Modern heaps have lists of their free blocks. They check whether these lists still make sense, and store the addresses in them in a changed form, so that an attacker cannot easily forge them (*safe linking*). The message "double free detected" comes from such a check.
+- **Several things at once.** A program can have several parts that run at the same time (*threads*, in [Part 13](13-11-threads.md)). If two of them called our `heap_malloc` at the same moment, both could get the same block. glibc makes sure that only one at a time changes the lists.
 - The time of a call has no fixed upper limit with first fit. There are heaps with a guaranteed time, for example TLSF ("two-level segregated fit"), for systems that have to react in time.
 
 ## Exercises [Core]
@@ -399,7 +401,7 @@ int main(void)
 2 2 3 14
 ```
 
-Save it as `ex1.c`, and change the function so that it calculates the *bytes* that glibc needs: add 8, round up to a multiple of 16, at least 32. For the same four requests, the result is `32 32 32 112`.
+Save it as `ex1.c`, and change the function so that it calculates the *bytes* that glibc needs (keep its name, although it does not fit any more): add 8, round up to a multiple of 16, at least 32. For the same four requests, the result is `32 32 32 112`.
 
 ::: hint
 Rounding up to a multiple of 16: `(n + 15) / 16 * 16`.
@@ -431,7 +433,7 @@ int main(void)
 32 32 32 112
 ```
 
-(The function should now have a different name, `bytes_for`, for example.)
+(In a real program, you would now give it a better name, `bytes_for`, for example.)
 :::
 :::
 
@@ -543,7 +545,7 @@ If the two numbers are far apart, the heap is fragmented. On devices, exactly th
 :::
 
 ::: exercise 3 Repair the joining
-In this small heap, only the joining of neighbours is of interest. After giving back all three blocks, there should be *one* free block again, and the program should print `1 block of 16`. It prints something else, or never ends. There are three mistakes. Save it as `ex3.c`.
+In this small heap, only the joining of neighbours is of interest. After giving back all three blocks, there should be *one* free block again, and the program should print `1 block of 16`. It prints something else, or never ends. There are three mistakes, one in `release` and two in `join_all`. Save it as `ex3.c`.
 
 ```c file=ex3-starter.c starter
 #include <stdbool.h>
@@ -675,7 +677,7 @@ G: -1, but 12 are free
 Save it as `ex4.c`.
 
 ::: hint
-For `take`: count how many points have come in a row. A letter sets the counter back to 0. If it reaches `size`, the gap begins at `i - size + 1`.
+For `take`: count how many points have come in a row. A letter sets the counter back to 0. If it reaches `size` at the place `i`, the gap begins at `i - size + 1`.
 :::
 
 ::: hint
@@ -755,7 +757,7 @@ Build the simplest and fastest memory manager that there is. An *arena* is one l
 - `void arena_end(void)` gives the large piece back.
 - `char *arena_text(const char *text)` copies a text into the arena.
 
-The state may be `static` at the top of the file. Use it to read any number of lines from the input and to print them in reverse order. Store the addresses of the lines in an array with 100 places. If there is no room left in the arena (4096 bytes) or in the array, stop reading. Then print how many bytes of the arena were used:
+The state may be `static` at the top of the file. Use it to read lines until the end of the input (`fgets` hands back `NULL`, after Ctrl+D), and to print them in reverse order. Store the addresses of the lines in an array with 100 places. If there is no room left in the arena (4096 bytes) or in the array, stop reading. Then print how many bytes of the arena were used:
 
 ```
 one
@@ -770,11 +772,11 @@ one
 (The first three lines are typed.) How many calls of `free` does your program need?
 
 ::: hint
-The state consists of three things: the beginning, the size, and how much is used. `arena_take` is then only a check, an addition, and the address `start + old_used`.
+The state consists of three things: the beginning, the size, and how much is used. `arena_take` is then only a check, the address `start + used`, and an addition to `used`. `start` must be an `unsigned char *`, so that `+` counts in bytes.
 :::
 
 ::: hint
-Check without an overflow: first `bytes > size - used`, and only round up afterwards, or refuse absurdly large requests at the beginning.
+Two checks are needed. First refuse everything that is larger than the whole arena, so that the rounding cannot overflow. Then round up, and compare the *rounded* number with the room that is left.
 :::
 
 ::: solution
@@ -924,7 +926,6 @@ why: What can be proven before the start need not be feared afterwards.
 | many things that end together | an arena |
 | the largest number is known | a fixed array |
 | a row of numbers | one piece for the whole row |
-| look at the real size (glibc) | `malloc_usable_size(p)` |
 :::
 
 "Divisible by 16, so that every type fits there": you have read sentences like this several times now. What does it matter to an `int` at which address it lies? For your PC, not much. For many other processors, very much. The next chapter explains it.

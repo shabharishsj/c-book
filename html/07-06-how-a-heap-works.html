@@ -23,7 +23,7 @@
 <main id="main">
 <p class="chapter-id">Chapter 07-06</p>
 <h1>How a heap works</h1>
-<p>How much memory does <code class="whole">malloc(1)</code> cost? One byte, one would think. This program asks for two small pieces, one after the other, and looks at how far apart they are:</p>
+<p>How much memory does <code class="whole">malloc(1)</code> cost? One byte, one would think. This program asks for two pieces of the same size, one after the other. Here, the heap puts them directly next to each other. So the distance between their addresses is what one piece really costs:</p>
 
 <div class="pair"><div><figure class="code"><figcaption><span class="file">cost.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
 </span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
@@ -57,26 +57,26 @@ malloc( 25) takes 48
 malloc( 40) takes 48
 malloc( 41) takes 64
 malloc(100) takes 112</samp></pre></figure></div></div></div>
-<p>A single byte costs 32. And 24 bytes cost just as much, while 25 cost 48. Where does the rest go? Who decides that? And how does <code class="whole">free</code> know how much it gets back, if you hand over only an address?</p>
+<p>(<code class="whole">%ju</code> prints the largest whole-number type, <code class="whole">uintmax_t</code>.) A single byte costs 32. And 24 bytes cost just as much, while 25 cost 48. Where does the rest go? Who decides that? And how does <code class="whole">free</code> know how much it gets back, if you hand over only an address?</p>
 <p><code class="whole">malloc</code> is not magic. It is a normal C function that manages a large area of memory. In this chapter, you write one yourself, in about 80 lines. After that, you know what it can do, and what it cannot.</p>
 
 <section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
 <li>Explain how a heap keeps track of what is free</li>
 <li>Write a simple <code class="whole">malloc</code> and <code class="whole">free</code> of your own</li>
 <li>Say what fragmentation is, and how it arises</li>
-<li>Give reasons why safety-critical programs often do without a heap</li>
+<li>Give reasons why programs on which lives depend often do without a heap</li>
 </ul>
 </section>
 
 <h2 id="the-note-in-front-of-each-block">The note in front of each block</h2>
 <p>The heap must know for each piece: how large is it, and is it free? The simplest solution is to write this down <em>directly in front of the piece</em>. This note is called a <strong>header</strong>. <code class="whole">malloc</code> hands back the address behind it:</p>
 
-<figure class="diagram memory-map" role="img" aria-label="The heap as a row of blocks. Each block consists of a header with its size and whether it is used, followed by the data. The arrow shows that malloc hands back the address behind the header."><div aria-hidden="true"><div class="areas"><div class="edge">the heap begins here</div><div class="area heap"><b>header</b><small>24 bytes, used</small></div><div class="area heap"><b>data</b><small>your 24 bytes</small></div><i class="line"></i><div class="from">malloc hands back this address</div><div class="area heap"><b>header</b><small>40 bytes, free</small></div><div class="area free"><b>nobody uses this</b><small></small></div><div class="area heap"><b>header</b><small>16 bytes, used</small></div><div class="area heap"><b>data</b><small>your 16 bytes</small></div><i class="line"></i><div class="from">malloc hands back this address</div><div class="area heap"><b>header</b><small>900 bytes, free</small></div><div class="area free"><b>nobody uses this</b><small></small></div><div class="edge">the heap ends here</div></div></div></figure>
+<figure class="diagram memory-map" role="img" aria-label="The heap as a row of blocks. Each block consists of a header with its size and whether it is used, followed by the data. The arrow shows that malloc hands back the address behind the header."><div aria-hidden="true"><div class="areas"><div class="edge">the heap begins here</div><div class="area heap"><b>header</b><small>24 bytes of data, used</small></div><div class="area heap"><b>data</b><small>your 24 bytes</small></div><i class="line"></i><div class="from">malloc hands back this address</div><div class="area heap"><b>header</b><small>40 bytes of data, free</small></div><div class="area free"><b>nobody uses this</b><small></small></div><div class="area heap"><b>header</b><small>16 bytes of data, used</small></div><div class="area heap"><b>data</b><small>your 16 bytes</small></div><i class="line"></i><div class="from">malloc hands back this address</div><div class="area heap"><b>header</b><small>900 bytes of data, free</small></div><div class="area free"><b>nobody uses this</b><small></small></div><div class="edge">the heap ends here</div></div></div></figure>
 <p>If you know where a block begins and how large it is, you also know where the next one begins. So the whole heap can be walked through, from block to block, without any further list.</p>
 <p>This answers the questions from the beginning:</p>
 <ul>
 <li><code class="whole">free(p)</code> looks at the header directly in front of <code class="whole">p</code>. There, it finds the size.</li>
-<li><code class="whole">malloc(1)</code> needs a header (in glibc, 8 bytes), and it rounds up. All its addresses are divisible by 16, so that every type fits there. That makes at least 32.</li>
+<li><code class="whole">malloc(1)</code> needs a header (in glibc, 8 bytes), and it rounds up to a multiple of 16, because all its addresses must be divisible by 16, so that every type fits there. And no block may be smaller than 32 bytes: when it is free, glibc stores its own notes in it, and they need this room.</li>
 <li>If you write beyond the end of your piece, you destroy the header of the <em>next</em> block. The crash comes when somebody calls <code class="whole">malloc</code> or <code class="whole">free</code> later and walks over it.</li>
 </ul>
 
@@ -85,7 +85,7 @@ malloc(100) takes 112</samp></pre></figure></div></div></div>
 </section>
 
 <h2 id="a-heap-of-your-own">A heap of your own</h2>
-<p>Our heap is a fixed array. For simplicity, we do not count in bytes, but in <em>words</em> of 8 bytes (<code class="whole">size_t</code>). A header is one word. In it stands the size of the block, including the header, multiplied by 2. The lowest bit says whether the block is used:</p>
+<p>Our heap does not lie in the area &quot;heap&quot; of the memory map. It manages a fixed array, and hands out pieces of it. The method is the same. For simplicity, we do not count in bytes, but in <em>words</em> of 8 bytes (<code class="whole">size_t</code>). A header is one word. It has to contain two things: the size of the block (here <em>including</em> the header), and whether it is used. Both fit into one number: the size is multiplied by 2, so that the lowest bit becomes free, and this bit says whether the block is used. So a used block of 4 words has the header 4 * 2 + 1 = 9:</p>
 
 <div class="pair"><div><figure class="code"><figcaption><span class="file">my-heap.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
 </span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
@@ -211,10 +211,11 @@ all free     H...............................</samp></pre></figure></div></div><
 <ol>
 <li><strong>Round up</strong> to whole words, and add one for the header.</li>
 <li><strong>Search</strong> from the front for the first free block that is large enough (<em>first fit</em>).</li>
-<li><strong>Split</strong> it: what is left over becomes a free block of its own.</li>
+<li><strong>Split</strong> it: what is left over becomes a free block of its own. This needs at least 2 words, one for the header and one for data. If only one word is left, it is simply given to the caller as well.</li>
 <li>Mark it as used, and hand back the address <em>behind</em> the header.</li>
 </ol>
-<p>And <code class="whole">heap_free</code> does two things: it marks the block as free, and then <strong>joins</strong> it with free neighbours. Without joining, the heap would soon consist of nothing but tiny pieces.</p>
+<p>And <code class="whole">heap_free</code> does two things: it marks the block as free, and then <strong>joins</strong> free neighbours. For this, it walks through the whole heap from the front. If a block is free, and the next one is free as well, the first one gets the size of both together. So the header in the middle no longer counts. It does this in a <code class="whole">while</code>, because behind them there may be a third free one. (The condition in the middle checks that there is a next block at all.) Without joining, the heap would soon consist of nothing but tiny pieces.</p>
+<p><code class="whole">heap_start</code> must be called first. It writes the first header. Without it, all headers are 0, and a loop that goes on by the size 0 never moves forward.</p>
 
 <fieldset class="activity quiz"><legend>Quick question</legend><p>How does <code class="whole">free(p)</code> find out how large the piece is?</p>
 <label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The compiler puts in the size as a second argument</span><span class="fb" hidden><code class="whole">free</code> gets only the address.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>It looks at the header, which lies directly in front of the address <code class="whole">p</code></span><span class="fb" hidden>Yes. That is why it must be exactly the address that <code class="whole">malloc</code> gave you.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It searches the whole memory for the end mark</span><span class="fb" hidden>End marks exist only in strings.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>With <code class="whole">p + 1</code>, <code class="whole">free</code> would look at a wrong place and take your data for a header.</p></details></fieldset>
@@ -225,21 +226,21 @@ all free     H...............................</samp></pre></figure></div></div><
 <p><code>H###H...H###H...H###H...H###H...</code></p>
 
 <figure class="diagram memory-map" role="img" aria-label="The heap after giving back every second piece: used, 4 words free, used, 4 words free, and so on, four gaps of 4 words. A request for 8 words does not fit into any of them."><div aria-hidden="true"><div class="areas"><div class="edge">the heap begins here</div><div class="area heap"><b>used</b><small>4 words</small></div><div class="area free"><b>gap of 4 words</b><small>too small for 8</small></div><div class="area heap"><b>used</b><small>4 words</small></div><div class="area free"><b>gap of 4 words</b><small>too small for 8</small></div><div class="area heap"><b>used</b><small>4 words</small></div><div class="area free"><b>gap of 4 words</b><small>too small for 8</small></div><div class="area heap"><b>used</b><small>4 words</small></div><div class="area free"><b>gap of 4 words</b><small>too small for 8</small></div><div class="edge">the heap ends here</div></div></div></figure>
-<p>A request for 8 words fails, although twice as many are free. No single gap is larger than 4. This is called <strong>fragmentation</strong>. (More exactly: <em>external</em> fragmentation. If a block is larger than what was requested, because of rounding, this is called <em>internal</em> fragmentation.)</p>
+<p>A request for a block of 8 words (header included) fails, although twice as many are free. No single gap is larger than 4. This is called <strong>fragmentation</strong>. (More exactly: <em>external</em> fragmentation. If a block is larger than what was requested, because of rounding, this is called <em>internal</em> fragmentation.)</p>
 <p>Could one not simply push everything together? No. The program has stored the addresses in its pointers. If the heap moved a block, all these pointers would be wrong, and the heap does not know where they are.</p>
 <p>What helps:</p>
 <ul>
 <li><strong>Few different sizes.</strong> Then every gap fits for the next request. If all blocks are equally large, there is no fragmentation at all. This is the idea of the <a href="08-10-memory-pools.html">memory pool</a>.</li>
-<li><strong>Things that live equally long, together.</strong> What was requested together is given back together.</li>
+<li><strong>Keep things together that live equally long.</strong> If you request them one after the other and give them all back at the same time, one large gap remains, and not many small ones.</li>
 <li><strong>Few requests.</strong> One array of 1000 elements is better than 1000 single pieces.</li>
 </ul>
 
-<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The rule with no malloc</span></p><p>In 2006, Gerard Holzmann of NASA's Jet Propulsion Laboratory wrote down ten rules for programs on which lives or space probes depend. One of them says: do not request any memory dynamically after the start.</p>
-<p>The reasons are those that you have just seen: how long <code class="whole">malloc</code> takes depends on how the heap looks at this moment. Whether it succeeds, depends on everything that has happened before. After three years in space, nobody can say in advance what that will be. Medical devices, aeroplanes and cars have similar rules. (The standard MISRA C, for example, forbids <code class="whole">malloc</code> and <code class="whole">free</code> as well.)</p>
-<p>With fixed arrays and pools, one can <em>prove</em> before the start that the memory is enough. That is worth more than flexibility there.</p>
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The rule with no malloc</span></p><p>In 2006, Gerard Holzmann of NASA's Jet Propulsion Laboratory wrote down ten rules for programs on which lives or space probes depend. One of them says: after the start of the program, do not call <code class="whole">malloc</code> any more.</p>
+<p>The reasons are those that you have just seen: how long <code class="whole">malloc</code> takes depends on how the heap looks at this moment. Whether it succeeds, depends on everything that has happened before. And nobody can say in advance what the heap of a probe will look like after three years in space. Medical devices, aeroplanes and cars have similar rules. (MISRA C, a well-known collection of rules for programs in cars and machines, forbids <code class="whole">malloc</code> and <code class="whole">free</code> altogether.)</p>
+<p>With fixed arrays and pools, one can <em>prove</em> before the start that the memory is enough. For such programs, that is worth more than being able to change the sizes later.</p>
 </section>
 
-<figure class="diagram flow" role="img" aria-label="Does this program need a heap? Are all largest sizes known, and must it run for months without failure? Then fixed arrays or pools. If sizes are open and a failure is bearable, malloc."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node ask"><span>Do you know the largest sizes in advance?</span></span></div><div class="at" style="grid-area:1/3/2/4"><span class="node still"><span>Fixed arrays, or a pool</span></span></div><div class="right" style="grid-area:1/2/2/3"><b>yes</b></div><div class="down" style="grid-area:2/1/3/2"><b>no</b></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>May a request for memory fail?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node still"><span><code class="whole">malloc</code>, with a plan for <code class="whole">NULL</code></span></span></div><div class="right" style="grid-area:3/2/4/3"><b>yes</b></div><div class="down" style="grid-area:4/1/5/2"><b>no</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node still"><span>Set an upper limit yourself, and refuse larger input</span></span></div></div></div></figure>
+<figure class="diagram flow" role="img" aria-label="Does this program need a heap? Are all largest sizes known, and must it run for months without failure? Then fixed arrays or pools. If sizes are open and a failure is bearable, malloc."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node ask"><span>Do you know in advance how much you need at most?</span></span></div><div class="at" style="grid-area:1/3/2/4"><span class="node still"><span>Fixed arrays, or a pool</span></span></div><div class="right" style="grid-area:1/2/2/3"><b>yes</b></div><div class="down" style="grid-area:2/1/3/2"><b>no</b></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>May a request for memory fail?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node still"><span><code class="whole">malloc</code>, with a plan for <code class="whole">NULL</code></span></span></div><div class="right" style="grid-area:3/2/4/3"><b>yes</b></div><div class="down" style="grid-area:4/1/5/2"><b>no</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node still"><span>Set an upper limit yourself, and refuse larger input</span></span></div></div></div></figure>
 
 <h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
 
@@ -274,14 +275,14 @@ all free     H...............................</samp></pre></figure></div></div><
 </section>
 
 <section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Expecting free to make the program smaller</span></p><p>You look at a program in the task manager. It has requested 500 MB and given everything back, and still it occupies 500 MB.</p>
-<p><strong>Why:</strong> the heap keeps freed memory for the next request, because asking the system is slow. In addition, it can return memory only in large units, and one single used block at a bad place is enough to keep a lot of it.</p>
+<p><strong>Why:</strong> the heap keeps freed memory for the next request, because asking the system is slow. In addition, it can mostly give back only the end of the heap. If one single used block lies near the end, everything in front of it has to stay.</p>
 <p><strong>How to recognise a real leak:</strong> the memory grows <em>again and again</em>, with every repetition of the same work. If it grows once and then stays, that is mostly normal.</p>
 </section>
 <p>Some shorter ones:</p>
 <ul>
 <li><strong>Writing a heap of your own for a normal program.</strong> The one of the system is better: faster, tested for decades, and with protection against mistakes.</li>
 <li><strong>Relying on the address.</strong> That <code class="whole">d == b</code> in our example says something about <em>our</em> heap. With another one, it can be different.</li>
-<li><strong>Measuring the speed with a fresh heap.</strong> After an hour with a million blocks, it looks different.</li>
+<li><strong>Measuring the speed with a fresh heap.</strong> After an hour with a million blocks, a search can take much longer. So measure with a program that has already been running for some time.</li>
 </ul>
 
 <section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Where does the heap itself get its memory from?</strong> From the operating system. On Linux, there are two ways: <code class="whole">sbrk</code> moves the end of the heap upwards, and <code class="whole">mmap</code> provides new areas. <code class="whole">malloc</code> fetches large portions and divides them.</p>
@@ -289,11 +290,11 @@ all free     H...............................</samp></pre></figure></div></div><
 <p><strong>Is first fit the best way?</strong> There is also <em>best fit</em>, the smallest gap that is large enough. It sounds better, but it leaves many tiny leftovers. No rule is the best one for all programs.</p>
 </section>
 
-<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Think in lifetimes</span></p><p>Before you call <code class="whole">malloc</code> a hundred times, ask: when will all these things be given back? If the answer is &quot;all together at the end&quot;, you need only <em>one</em> large piece, from which you cut off slices from the front. Requesting is then an addition, and giving back a single <code class="whole">free</code>. This is called an <em>arena</em>, and you will build it in challenge 5.</p>
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Think in lifetimes</span></p><p>Before you call <code class="whole">malloc</code> a hundred times, ask: when will all these things be given back? If the answer is &quot;all together at the end&quot;, you need only <em>one</em> large piece, from which you cut off slices from the front. Then a request only has to add a number to an address, and at the end, a single <code class="whole">free</code> is enough. This is called an <em>arena</em>, and you will build it in challenge 5.</p>
 </section>
 
-<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">A heap in a famous book</span></p><p>In 1978, the book &quot;The C Programming Language&quot; was published, by Brian Kernighan and Dennis Ritchie. Towards the end, there is a complete heap, very similar to ours, with an explanation of a few pages. For many people, it was the moment in which they understood that there is no secret layer in C below which one may not look. The functions of the library are written in the same language as your own programs.</p>
-<p>A well-known successor comes from Doug Lea, who began it in 1987 and gave it away. The heap of glibc, which your programs use, is derived from it.</p>
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">A heap in a famous book</span></p><p>In 1978, the book &quot;The C Programming Language&quot; was published, by Brian Kernighan and Dennis Ritchie. Towards the end, there is a complete heap, very similar to ours, with an explanation of a few pages. For many people, it was the moment in which they understood that there is no magic in C. The functions of the library are written in the same language as your own programs.</p>
+<p>A well-known later heap was written by Doug Lea, who began it in 1987 and let everybody use it for free. The heap of glibc, which your programs use, is derived from it.</p>
 </section>
 
 <details class="tier tier-deeper"><summary><h2 id="looking-inside-glibc">Looking inside glibc</h2><span class="tag">Deeper</span></summary><p>With <code class="whole">malloc_usable_size</code>, you can see how glibc rounds up. The rule on 64-bit systems: add 8 bytes for the header, round up to a multiple of 16, but at least 32. That explains the table at the beginning:</p>
@@ -333,16 +334,16 @@ all free     H...............................</samp></pre></figure></div></div><
 </tr>
 </tbody>
 </table>
-<p>So for a structure with 24 bytes, you pay for 32, and for one with 25, you pay for 48.</p>
+<p>So for 24 bytes, you pay for 32, and for 25, you pay for 48.</p>
 <p>Large requests, from about 128 KB on, go directly to the system with <code class="whole">mmap</code>. They get an area of their own, and with <code class="whole">free</code>, it really goes back at once.</p>
-<p>There are other heaps, for example <em>jemalloc</em>, <em>tcmalloc</em> and <em>mimalloc</em>. One can put them in the place of the one from glibc without changing the program. Large servers do that because they are faster if many things happen at once.</p>
+<p>There are other heaps, for example <em>jemalloc</em>, <em>tcmalloc</em> and <em>mimalloc</em>. One can put them in the place of the one from glibc without changing the program. Large servers use such a heap because it is faster if many things happen at once.</p>
 </details>
 <details class="tier tier-expert"><summary><h2 id="what-our-heap-lacks">What our heap lacks</h2><span class="tag">Expert</span></summary><ul>
 <li><strong>Alignment.</strong> Our addresses are divisible by 8. A real <code class="whole">malloc</code> must be suitable for <em>every</em> basic type, and on a 64-bit PC, that means 16. The next chapter explains it.</li>
-<li><strong>Types.</strong> Our heap is good for texts. For other types, it is not quite legal: by the strict rules of C, one must not store a <code class="whole">double</code> in an array that was declared as <code class="whole">size_t</code>. (<span class="soon" title="This chapter is not written yet">Strict aliasing</span>) Those who write a real heap get their memory from the system, and not from an array.</li>
-<li><strong>Speed.</strong> Our <code class="whole">heap_free</code> walks through everything. With a copy of the size at the <em>end</em> of each block (<em>boundary tag</em>), one finds the neighbour in front at once.</li>
-<li><strong>Protection.</strong> Modern heaps check whether their lists are still plausible, and hide addresses in them (<em>safe linking</em>). The message &quot;double free detected&quot; comes from such a check.</li>
-<li><strong>Several threads.</strong> Two calls at the same time would destroy the headers. glibc uses locks, and a small supply for each thread.</li>
+<li><strong>Types.</strong> Our heap is good for texts, because every piece of memory may be used as single <code class="whole">char</code>s. For other types, it is not quite legal: by the strict rules of C, one must not store a <code class="whole">double</code> in an array that was declared as <code class="whole">size_t</code>. (<span class="soon" title="This chapter is not written yet">Strict aliasing</span>) Those who write a real heap get their memory from the system, and not from an array.</li>
+<li><strong>Speed.</strong> From a block, we can only get to the <em>next</em> one, because we know its size. How large the block <em>before</em> it is, we do not know. That is why our <code class="whole">heap_free</code> walks through everything from the front. If each block has a copy of its size at its <em>end</em> as well (<em>boundary tag</em>), one can look directly in front of the own header and find the previous block at once.</li>
+<li><strong>Protection.</strong> Modern heaps have lists of their free blocks. They check whether these lists still make sense, and store the addresses in them in a changed form, so that an attacker cannot easily forge them (<em>safe linking</em>). The message &quot;double free detected&quot; comes from such a check.</li>
+<li><strong>Several things at once.</strong> A program can have several parts that run at the same time (<em>threads</em>, in <span class="soon" title="This chapter is not written yet">Part 13</span>). If two of them called our <code class="whole">heap_malloc</code> at the same moment, both could get the same block. glibc makes sure that only one at a time changes the lists.</li>
 <li>The time of a call has no fixed upper limit with first fit. There are heaps with a guaranteed time, for example TLSF (&quot;two-level segregated fit&quot;), for systems that have to react in time.</li>
 </ul>
 </details>
@@ -365,7 +366,7 @@ all free     H...............................</samp></pre></figure></div></div><
 </span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
 </span><span class="ln" data-n="12">}
 </span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p2">Type what you think this program prints, then compare.</label><textarea id="p2" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>2 2 3 14</samp></pre></figure></details></section></div></div></div>
-<p>Save it as <code class="whole">ex1.c</code>, and change the function so that it calculates the <em>bytes</em> that glibc needs: add 8, round up to a multiple of 16, at least 32. For the same four requests, the result is <code class="whole">32 32 32 112</code>.</p>
+<p>Save it as <code class="whole">ex1.c</code>, and change the function so that it calculates the <em>bytes</em> that glibc needs (keep its name, although it does not fit any more): add 8, round up to a multiple of 16, at least 32. For the same four requests, the result is <code class="whole">32 32 32 112</code>.</p>
 
 <details class="hint"><summary>Hint</summary><p>Rounding up to a multiple of 16: <code class="whole">(n + 15) / 16 * 16</code>.</p>
 </details>
@@ -388,7 +389,7 @@ all free     H...............................</samp></pre></figure></div></div><
 </span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
 </span><span class="ln" data-n="14">}
 </span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>32 32 32 112</samp></pre></figure></div></div></div>
-<p>(The function should now have a different name, <code class="whole">bytes_for</code>, for example.)</p>
+<p>(In a real program, you would now give it a better name, <code class="whole">bytes_for</code>, for example.)</p>
 </details><p>Save your program as <code>my-work/07-06/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-06 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-06 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-06#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
 
 <section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the statistics</span></h3><p>For a heap in the form of our example, two numbers are interesting: how many words are free altogether, and how large is the largest free block? Complete <code class="whole">heap_statistics</code>. Headers of free blocks count as free, too. Save the program as <code class="whole">ex2.c</code>. It should print <code class="whole">free 20, largest 12</code>.</p>
@@ -485,7 +486,7 @@ all free     H...............................</samp></pre></figure></div></div><
 <p>If the two numbers are far apart, the heap is fragmented. On devices, exactly these two are watched.</p>
 </details><p>Save your program as <code>my-work/07-06/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 07-06 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 07-06 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="07-06#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
 
-<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the joining</span></h3><p>In this small heap, only the joining of neighbours is of interest. After giving back all three blocks, there should be <em>one</em> free block again, and the program should print <code class="whole">1 block of 16</code>. It prints something else, or never ends. There are three mistakes. Save it as <code class="whole">ex3.c</code>.</p>
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Repair the joining</span></h3><p>In this small heap, only the joining of neighbours is of interest. After giving back all three blocks, there should be <em>one</em> free block again, and the program should print <code class="whole">1 block of 16</code>. It prints something else, or never ends. There are three mistakes, one in <code class="whole">release</code> and two in <code class="whole">join_all</code>. Save it as <code class="whole">ex3.c</code>.</p>
 
 <figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
 </span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
@@ -601,7 +602,7 @@ all free     H...............................</samp></pre></figure></div></div><
 </span></code></pre></figure>
 <p>Save it as <code class="whole">ex4.c</code>.</p>
 
-<details class="hint"><summary>Hint</summary><p>For <code class="whole">take</code>: count how many points have come in a row. A letter sets the counter back to 0. If it reaches <code class="whole">size</code>, the gap begins at <code class="whole">i - size + 1</code>.</p>
+<details class="hint"><summary>Hint</summary><p>For <code class="whole">take</code>: count how many points have come in a row. A letter sets the counter back to 0. If it reaches <code class="whole">size</code> at the place <code class="whole">i</code>, the gap begins at <code class="whole">i - size + 1</code>.</p>
 </details>
 
 <details class="hint"><summary>Hint</summary><p>For the last line, count the points in the memory.</p>
@@ -671,7 +672,7 @@ G: -1, but 12 are free</samp></pre></figure></div></div></div></details><p>Save 
 <li><code class="whole">void arena_end(void)</code> gives the large piece back.</li>
 <li><code>char *arena_text(const char *text)</code> copies a text into the arena.</li>
 </ul>
-<p>The state may be <code class="whole">static</code> at the top of the file. Use it to read any number of lines from the input and to print them in reverse order. Store the addresses of the lines in an array with 100 places. If there is no room left in the arena (4096 bytes) or in the array, stop reading. Then print how many bytes of the arena were used:</p>
+<p>The state may be <code class="whole">static</code> at the top of the file. Use it to read lines until the end of the input (<code class="whole">fgets</code> hands back <code class="whole">NULL</code>, after Ctrl+D), and to print them in reverse order. Store the addresses of the lines in an array with 100 places. If there is no room left in the arena (4096 bytes) or in the array, stop reading. Then print how many bytes of the arena were used:</p>
 
 <figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">one
 </span><span class="ln" data-n="2">two
@@ -683,10 +684,10 @@ G: -1, but 12 are free</samp></pre></figure></div></div></div></details><p>Save 
 </span></code></pre></figure>
 <p>(The first three lines are typed.) How many calls of <code class="whole">free</code> does your program need?</p>
 
-<details class="hint"><summary>Hint</summary><p>The state consists of three things: the beginning, the size, and how much is used. <code class="whole">arena_take</code> is then only a check, an addition, and the address <code class="whole">start + old_used</code>.</p>
+<details class="hint"><summary>Hint</summary><p>The state consists of three things: the beginning, the size, and how much is used. <code class="whole">arena_take</code> is then only a check, the address <code class="whole">start + used</code>, and an addition to <code class="whole">used</code>. <code class="whole">start</code> must be an <code class="whole">unsigned char *</code>, so that <code class="whole">+</code> counts in bytes.</p>
 </details>
 
-<details class="hint"><summary>Hint</summary><p>Check without an overflow: first <code class="whole">bytes &gt; size - used</code>, and only round up afterwards, or refuse absurdly large requests at the beginning.</p>
+<details class="hint"><summary>Hint</summary><p>Two checks are needed. First refuse everything that is larger than the whole arena, so that the rounding cannot overflow. Then round up, and compare the <em>rounded</em> number with the room that is left.</p>
 </details>
 
 <details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
@@ -828,10 +829,6 @@ one
 <tr>
   <td>a row of numbers</td>
   <td>one piece for the whole row</td>
-</tr>
-<tr>
-  <td>look at the real size (glibc)</td>
-  <td><code class="whole">malloc_usable_size(p)</code></td>
 </tr>
 </tbody>
 </table>
