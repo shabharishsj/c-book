@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 12-01 (A debugging method)**, the first chapter of Part 12. From here on, projects are built with CMake.
+**Write 12-02 (GDB in depth)**: written and checked, the newbie review is next.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 The next thermostat (v8, 12-99: unit tests, logging, a planted-bug hunt) starts from the solution of 11-99 (libraries control and data, app, tests).
@@ -117,6 +117,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 12-01, the case of the 500-mile e-mail, Trey Harris, about 1994 to 1997 (read, with its FAQ): ibiblio.org/harris/500milemail.html
 - 11-99, reproducible builds, Debian, 2013 to 2017 (read): en.wikipedia.org/wiki/Reproducible_builds
 - 11-11, BitKeeper and the beginning of Git, April 2005 (read): git-scm.com/book/en/v2/Getting-Started-A-Short-History-of-Git, linux.com/news/10-years-git-interview-git-creator-linus-torvalds
 - 11-11, secret keys in public repositories, 2019 (read): ndss-symposium.org/ndss-paper/how-bad-can-it-git-characterizing-secret-leakage-in-public-github-repositories
@@ -423,6 +424,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | presets | the buttons of a sewing machine | the machine forgets a changed wheel, the cache does not | 11-09 |
 | installing | from the workshop to the shelf in the shop, with a label | everybody gets a copy, and nobody clears the shelf | 11-10 |
 | staging area and commit | packing a parcel, with a label | the things also stay on your table | 11-11 |
+| debugging | a doctor who asks, guesses and tests before treating | a program can be tried a hundred times, a patient cannot | 12-01 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -553,6 +555,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 11-10 | toolchain file, cross-compiling with CMake, `CMAKE_SYSTEM_NAME Generic`, `CMAKE_TRY_COMPILE_TARGET_TYPE`, prefix, `cmake --install`, `install(...)`, generator expression, `CMAKE_PREFIX_PATH`, `FetchContent`, tag, hash, `add_custom_command`, common CMake errors, [Deeper] CPack |
 | 11-11 | version control, Git, repository, commit, `git init`, `status`, `add`, `commit`, `log`, `diff`, staging area, `HEAD`, `restore`, `revert`, `show`, branch, `switch`, `merge`, conflict, `.gitignore`, remote, `clone`, `push`, `pull`, `git describe`, [Deeper] `blame`, `bisect`, `stash`, `add -p`, `--amend`, `tag`, [Expert] three-way merge |
 | 11-99 | reproducible build, `cmp`, `CMAKE_CROSSCOMPILING`, `message(STATUS)`, `return()` in CMake, `git mv`, `-ffile-prefix-map`, layers as libraries |
+| 12-01 | done, expected, got; a check script; making the input small; bisecting input, code and history; `git bisect run`; guess and prediction; Heisenbug; [Deeper] delta debugging, `cvise` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -680,6 +683,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 11-10 | project in `CMakeLists.txt`, processor in the toolchain file; pin what you fetch | a tag always means the same files; a toolchain can be added later | finished demo |
 | 11-11 | one idea in each commit; what humans have written goes in, what is built stays out | a deleted password is gone; a merge without conflict is right | scenario |
 | 11-99 | layers as libraries that CMake checks; a setting in a header is `PUBLIC` | a build on my computer will work everywhere | true story |
+| 12-01 | make it small first; a guess must explain everything, and predict something new | read the code until you see it; it works now, so it is repaired | true story |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -870,7 +874,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Project: thermostat v7: built with CMake
 
 ### Part 12: Debugging, testing and analysis
-- 12-01-a-debugging-method | A debugging method | todo
+- 12-01-a-debugging-method | A debugging method | reviewed
 - 12-02-gdb-in-depth | GDB in depth | todo
 - 12-03-after-the-crash | After the crash | todo
 - 12-04-assertions-and-logging | Assertions and logging | todo

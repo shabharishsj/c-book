@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A debugging method - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="12-01" data-slug="12-01-a-debugging-method">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 12: Debugging, testing and analysis <i>/</i> <b>A debugging method</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 12-01</p>
+<h1>A debugging method</h1>
+<p>Some time in the middle of the 1990s, Trey Harris was in charge of the e-mail at a large university in North Carolina. One day, the head of the statistics department called him. &quot;We cannot send any e-mail farther than 500 miles.&quot;</p>
+<p>(500 miles are about 800 kilometres.) E-mail does not work like that. The network does not care how far away somebody is. Harris thought that this was nonsense. But the statisticians had examined it properly. For days, they had noted which e-mails arrived and which did not, and one of them had drawn a map. Around the university, there was a circle. Beyond it, nothing arrived at all.</p>
+<p>So he tried it himself. Richmond, Atlanta, Princeton, 400 miles: it worked. New York, 420 miles: it worked. Providence, 580 miles: it failed. Boston: it failed. He wrote to a friend who lived nearby, but whose e-mail was kept in Seattle, on the other side of the country. It failed. So it was not the person who mattered, but the place of the computer.</p>
+<p>What was the cause? The e-mail of the department was sent by one computer, its server. Shortly before, somebody had updated this server. Without anybody noticing, the update had put an <em>older</em> version of the e-mail program on it. This version did not understand some lines in the settings file, and took 0 for these values. One of them was the time that the program waits for the other computer to answer. When this time is over, it gives up. On this machine, 0 meant in practice: about 3 milliseconds. How far does a signal come in 3 milliseconds, at the speed of light? A little over 500 miles. Whoever was farther away answered too late.</p>
+<p>(Harris wrote the story down years later, and says himself that he simplified some details. The answer must also come back, for example, and the signal is slower in a cable. But the core of it is true.)</p>
+<p>Notice what he did <em>not</em> do. He did not say &quot;impossible&quot;, and he did not change anything at random. He made the failure happen himself. He looked for the border between &quot;works&quot; and &quot;does not work&quot;. He took each result seriously, also the ones that made no sense. This is a method, and one can learn it.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Turn &quot;it does not work&quot; into a sentence that can be checked</li>
+<li>Make a large input small, until only the mistake is left</li>
+<li>Find the place of a mistake by halving: in the input, in the code and in the history</li>
+<li>Test one guess at a time, and write down what you have learned</li>
+</ul>
+</section>
+
+<h2 id="say-exactly-what-is-wrong">Say exactly what is wrong</h2>
+<p>We need a patient. This program adds up what a small shop has sold. Each line of its input contains the name of an article, a semicolon, and the price in cents:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">total.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> line[<span class="t-num">32</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">long</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="11">        <span class="t-key">const</span> <span class="t-key">char</span> *semicolon = <span class="t-fn">strchr</span>(line, <span class="t-str">&#x27;;&#x27;</span>);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">        <span class="t-key">if</span> (semicolon != NULL) {
+</span><span class="ln" data-n="14">            total += <span class="t-fn">strtol</span>(semicolon + <span class="t-num">1</span>, NULL, <span class="t-num">10</span>);
+</span><span class="ln" data-n="15">        }
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld\n&quot;</span>, total);
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic total.c -o total</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic total.c -o total">Copy</button></div><div class="cmd"><code>./total</code><button type="button" class="copy" data-copy="./total">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>bread;250
+milk;120
+370</samp></pre></figure></div></div></div>
+<p>It has worked for months. Today, the owner of the shop calls: &quot;The total is wrong.&quot; You have the file of this day, with 400 lines.</p>
+<p>(If you want to follow along, this small script makes the file <code class="whole">sales.txt</code>. Start it with <code class="whole">sh make-sales.sh</code>. Do not look too closely, or it will tell you the solution.)</p>
+
+<figure class="code"><figcaption><span class="file">make-sales.sh</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">awk &#x27;BEGIN {
+</span><span class="ln" data-n="2">    n = split(<span class="t-str">&quot;bread;250|milk;120|butter;239|tea;399|honey;520|&quot;</span> \
+</span><span class="ln" data-n="3">              <span class="t-str">&quot;apples;180|cheese;310|olive oil, large bottle;899|&quot;</span> \
+</span><span class="ln" data-n="4">              <span class="t-str">&quot;coffee;649|rye bread from the bakery;420&quot;</span>, article, <span class="t-str">&quot;|&quot;</span>)
+</span><span class="ln" data-n="5">    for (i = 1; i &lt;= 400; i++)
+</span><span class="ln" data-n="6">        print (i == 287 ? <span class="t-str">&quot;cheese with herbs and garlic;365&quot;</span> : article[i % n + 1])
+</span><span class="ln" data-n="7">}&#x27; &gt; sales.txt
+</span></code></pre></figure>
+<p>&quot;The total is wrong&quot;: this sentence is of no use yet. A good description of a failure has three parts:</p>
+<ol>
+<li><strong>What did you do?</strong> So exactly that somebody else can do it, too.</li>
+<li><strong>What did you expect?</strong> And how do you know that this is right?</li>
+<li><strong>What did you get?</strong></li>
+</ol>
+<p>The second part is the one that is most often missing. Whether 158577 is wrong, one cannot see. We need a second way to the result, independent of our program. Here, the small language <code class="whole">awk</code> can do it. (<code class="whole">-F';'</code> cuts each line at the semicolon. The part in the first curly brackets is carried out for each line, and adds its second piece, <code class="whole">$2</code>. At the end, the sum is printed.)</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ wc -l sales.txt</kbd>
+400 sales.txt
+<kbd>$ ./total &lt; sales.txt</kbd>
+158577
+<kbd>$ awk -F&#x27;;&#x27; &#x27;{ sum += $2 } END { print sum }&#x27; sales.txt</kbd>
+158906</samp></pre></figure>
+<p>Now the sentence is: &quot;For this <code class="whole">sales.txt</code>, <code class="whole">./total</code> prints 158577. It should print 158906, because <code class="whole">awk</code> and a pocket calculator say so.&quot; That is a failure that one can work with. It is always the same, and one can see within a second whether it is still there.</p>
+<p>Write such a check down as a small script. From now on, you will need it again and again:</p>
+
+<figure class="code"><figcaption><span class="file">check.sh</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">#!/bin/sh</span>
+</span><span class="ln" data-n="2"><span class="t-com"># check.sh FILE: does ./total agree with awk?</span>
+</span><span class="ln" data-n="3">right=$(awk -F&#x27;;&#x27; &#x27;{ sum += $2 } END { print sum + 0 }&#x27; <span class="t-str">&quot;$1&quot;</span>)
+</span><span class="ln" data-n="4">ours=$(./total &lt; <span class="t-str">&quot;$1&quot;</span>)
+</span><span class="ln" data-n="5">if [ <span class="t-str">&quot;$right&quot;</span> = <span class="t-str">&quot;$ours&quot;</span> ]; then
+</span><span class="ln" data-n="6">    echo <span class="t-str">&quot;good&quot;</span>
+</span><span class="ln" data-n="7">else
+</span><span class="ln" data-n="8">    echo <span class="t-str">&quot;BAD: $ours, should be $right&quot;</span>
+</span><span class="ln" data-n="9">    exit 1
+</span><span class="ln" data-n="10">fi
+</span></code></pre></figure>
+<p>This is a program for the shell. <code class="whole">$1</code> is its first argument, the name of the file. <code class="whole">right</code> and <code class="whole">ours</code> are variables, and each one gets the output of the command in <code class="whole">$( )</code>. Then <code class="whole">if [ A = B ]</code> compares both texts, and <code class="whole">fi</code> ends the <code class="whole">if</code>. (The <code class="whole">+ 0</code> makes <code class="whole">awk</code> print 0 for an empty file, and not nothing.) <code class="whole">exit 1</code> is important: a program can recognise the result as well, and not only you.</p>
+<p>Before the first use, tell the system that this file may be started, with <code class="whole">chmod +x check.sh</code>. And build the program: <code>gcc -std=c17 total.c -o total</code>.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The doctor</span></p><p>A patient says: &quot;I do not feel well.&quot; A bad doctor prescribes something at once. If it does not help, they prescribe something else, and in the end, nobody knows what the first complaint was.</p>
+<p>A good doctor asks: since when? Where exactly? When is it worse, when better? Then they have an idea, and look for a test that can <em>disprove</em> it. Only when they know the cause, they treat it. And at the end, they check whether the fever is really gone.</p>
+<p><strong>Where this breaks down:</strong> a doctor cannot try the same thing a hundred times on a patient. You can. A program does not get tired, and each time, it begins in exactly the same state. Make use of it.</p>
+</section>
+
+<h2 id="make-it-small">Make it small</h2>
+<p>The input has 400 lines. The mistake shows itself with all of them. But probably, 399 of them have nothing to do with it. Which one has?</p>
+<p>Reading 400 lines is slow, and one overlooks something. Halving is faster. Give the program only the first half. Is the result wrong? Then the cause is in there. Is it right? Then it is in the other half. In both cases, 200 lines are done with, after a single test.</p>
+<p><code class="whole">sed -n '1,200p'</code> prints the lines 1 to 200. (Strictly speaking, one test for each halving would be enough: if the first half is good, the mistake must be in the second. Here, only the bad half is shown from the second step on.)</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ sed -n &#x27;1,200p&#x27; sales.txt &gt; part.txt; ./check.sh part.txt</kbd>
+good
+<kbd>$ sed -n &#x27;201,400p&#x27; sales.txt &gt; part.txt; ./check.sh part.txt</kbd>
+BAD: 78857, should be 79186
+<kbd>$ sed -n &#x27;201,300p&#x27; sales.txt &gt; part.txt; ./check.sh part.txt</kbd>
+BAD: 38997, should be 39326
+<kbd>$ sed -n &#x27;251,300p&#x27; sales.txt &gt; part.txt; ./check.sh part.txt</kbd>
+BAD: 19067, should be 19396
+<kbd>$ sed -n &#x27;276,300p&#x27; sales.txt &gt; part.txt; ./check.sh part.txt</kbd>
+BAD: 9637, should be 9966
+<kbd>$ sed -n &#x27;276,288p&#x27; sales.txt &gt; part.txt; ./check.sh part.txt</kbd>
+BAD: 4981, should be 5310
+<kbd>$ sed -n &#x27;283,288p&#x27; sales.txt &gt; part.txt; ./check.sh part.txt</kbd>
+BAD: 2094, should be 2423
+<kbd>$ sed -n &#x27;286,288p&#x27; sales.txt &gt; part.txt; ./check.sh part.txt</kbd>
+BAD: 995, should be 1324
+<kbd>$ sed -n &#x27;287,287p&#x27; sales.txt &gt; part.txt; ./check.sh part.txt</kbd>
+BAD: 36, should be 365
+<kbd>$ cat part.txt</kbd>
+cheese with herbs and garlic;365</samp></pre></figure>
+<p>Nine tests, and one line of 400 is left. With 400,000 lines, so a thousand times as many, it would be only about ten tests more, because ten halvings make a thousandth out of something. This is the binary search that you know from <a href="03-08-loops-you-can-trust.html">Loops you can trust</a>, and it works for nearly everything.</p>
+<p>And now this one line. It is still too long. What in it causes the failure: the word <code class="whole">cheese</code>? The spaces? The price? Take something away, and look:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ echo &#x27;cheese;365&#x27; &gt; part.txt; ./check.sh part.txt</kbd>
+good
+<kbd>$ echo &#x27;cheese with herbs;365&#x27; &gt; part.txt; ./check.sh part.txt</kbd>
+good
+<kbd>$ echo &#x27;cheese-with-herbs-and-garlic;365&#x27; &gt; part.txt; ./check.sh part.txt</kbd>
+BAD: 36, should be 365
+<kbd>$ echo &#x27;xxxxxxxxxxxxxxxxxxxxxxxxxxxx;365&#x27; &gt; part.txt; ./check.sh part.txt</kbd>
+BAD: 36, should be 365
+<kbd>$ echo &#x27;xxxxxxxxxxxxxxxxxxxxxxxxxxx;365&#x27; &gt; part.txt; ./check.sh part.txt</kbd>
+good
+<kbd>$ echo &#x27;xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx;365&#x27; &gt; part.txt; ./check.sh part.txt</kbd>
+good</samp></pre></figure>
+<p>Look at what each test has taught you:</p>
+<ol>
+<li><code class="whole">cheese</code> alone is not the cause.</li>
+<li>Shorter names are fine.</li>
+<li>It is not the spaces. With hyphens, it fails, too.</li>
+<li>It is not the <em>words</em> at all. 28 times <code class="whole">x</code> fails as well. So only the length matters.</li>
+<li>With 27 characters, it works. There is the border.</li>
+<li>And now the strangest one: with <em>40</em> characters, it works again! So it is not &quot;too long&quot; either. It is something about certain lengths.</li>
+</ol>
+<p>Such a surprising result is worth more than ten expected ones. It rules out nearly every wrong explanation.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">The minimal example</span></p><p>A failure that fits on one screen is half repaired. Make both small: the input <em>and</em> the program. If you ask other people for help, give them this small example, complete, so that they can copy and run it. More than once, you will find the mistake yourself while you are making it small.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program crashes with a file of 1000 lines. You test the first 500: no crash. You test the last 500: no crash either. What does that mean?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The program has repaired itself</span><span class="fb" hidden>Try the whole file again. It will crash as before.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>Something from <em>both</em> halves is needed for the crash, or simply the number of lines</span><span class="fb" hidden>Yes. Then take away smaller pieces: only the first 250, only the last 250, and so on.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The method does not work, so read all 1000 lines</span><span class="fb" hidden>It works. You only have to halve in another way.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The result &quot;both halves are good&quot; is also a clue: perhaps an array has room for 512 lines.</p></details></fieldset>
+
+<h2 id="guess-and-then-try-to-be-wrong">Guess, and then try to be wrong</h2>
+<p>Now you know enough for a guess. In the program, there is only one place that has to do with lengths: <code class="whole">char line[32]</code>, and <code class="whole">fgets</code>. <code class="whole">fgets</code> needs one of the 32 places for the end mark, so it reads at most 31 characters at a time. A name with 28 characters, a semicolon and three digits are 32 characters. That is one too many.</p>
+<p>A guess is good if it <em>predicts</em> something that you can check. This is the difference between a guess and a feeling:</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Feeling</td>
+  <td>&quot;Something is wrong with the strings.&quot;</td>
+</tr>
+<tr>
+  <td>Guess</td>
+  <td>&quot;<code class="whole">fgets</code> reads at most 31 characters. A longer line comes in two pieces. If the cut lies <em>inside the price</em>, the rest of the digits is lost.&quot;</td>
+</tr>
+<tr>
+  <td>Prediction</td>
+  <td>With 28 characters in the name, the price 365 becomes 36. With 27, all digits fit. With 40, the cut lies inside the name, the second piece contains the whole <code class="whole">;365</code>, and the result is right.</td>
+</tr>
+</tbody>
+</table>
+<p>The guess explains <em>all</em> observations, also the strange one with 40 characters. If it only explained some of them, it would be wrong or incomplete.</p>
+<p>Now test it. Do not look for something that confirms it. Ask: what would have to happen if I am right, and what would surprise me? With 29 characters, only the 3 should be left:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ echo &#x27;xxxxxxxxxxxxxxxxxxxxxxxxxxxxx;365&#x27; &gt; part.txt; ./check.sh part.txt</kbd>
+BAD: 3, should be 365
+<kbd>$ echo &#x27;xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx;365&#x27; &gt; part.txt; ./check.sh part.txt</kbd>
+BAD: 0, should be 365</samp></pre></figure>
+<p>3, as predicted. And with 30 characters, 0, because the cut is directly behind the semicolon. Only now do you know the cause. And only now do you change the program:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">total-fixed.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> line[<span class="t-num">500</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">long</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">long</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="12">        <span class="t-key">const</span> <span class="t-key">char</span> *semicolon = <span class="t-fn">strchr</span>(line, <span class="t-str">&#x27;;&#x27;</span>);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">        number++;
+</span><span class="ln" data-n="15">        <span class="t-key">if</span> (<span class="t-fn">strchr</span>(line, <span class="t-str">&#x27;\n&#x27;</span>) == NULL &amp;&amp; !<span class="t-fn">feof</span>(stdin)) {
+</span><span class="ln" data-n="16">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %ld is too long\n&quot;</span>, number);
+</span><span class="ln" data-n="17">            <span class="t-key">return</span> EXIT_FAILURE;
+</span><span class="ln" data-n="18">        }
+</span><span class="ln" data-n="19">        <span class="t-key">if</span> (semicolon != NULL) {
+</span><span class="ln" data-n="20">            total += <span class="t-fn">strtol</span>(semicolon + <span class="t-num">1</span>, NULL, <span class="t-num">10</span>);
+</span><span class="ln" data-n="21">        }
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld\n&quot;</span>, total);
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> EXIT_SUCCESS;
+</span><span class="ln" data-n="25">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion total-fixed.c -o total-fixed</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion total-fixed.c -o total-fixed">Copy</button></div><div class="cmd"><code>./total-fixed</code><button type="button" class="copy" data-copy="./total-fixed">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>cheese with herbs and garlic;365
+365</samp></pre></figure></div></div></div>
+<p>Notice that the repair is more than a larger number. 500 only moves the border. The real mistake was that the program did not <em>notice</em> an incomplete line. Now it does.</p>
+<p>At the end, three steps are left that one likes to forget:</p>
+<ol>
+<li>Run the check with the <strong>original</strong> file, the one with 400 lines. Not only with your small example.</li>
+<li>Look for <strong>brothers</strong> of the mistake, so for other places with the same mistake. Where else in the program is <code class="whole">fgets</code> used without this check?</li>
+<li>Keep the small example as a <strong>test</strong>, so that the mistake cannot come back unnoticed.</li>
+</ol>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ./check.sh sales.txt</kbd>
+good</samp></pre></figure>
+<p>The whole method in one picture:</p>
+
+<figure class="diagram flow" role="img" aria-label="Describe the failure exactly. Write a check for it. Make input and program small. Guess a cause that explains everything. Predict something, and test it. Was the prediction right? No: you have learned something, make a new guess. Yes: repair the cause. Check the original failure, look for brothers, keep the test."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>Describe it: done, expected, got</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node "><span>Write a check that anybody can run</span></span></div><div class="down" style="grid-area:4/1/5/2"></div><div class="at" style="grid-area:5/1/6/2"><span class="node "><span>Make it small, by halving</span></span></div><div class="down" style="grid-area:6/1/7/2"></div><div class="at" style="grid-area:7/1/8/2"><span class="node "><span>Guess a cause that explains <em>everything</em></span></span></div><div class="down" style="grid-area:8/1/9/2"></div><div class="at" style="grid-area:9/1/10/2"><span class="node "><span>Predict something new, and test it</span></span></div><div class="down" style="grid-area:10/1/11/2"></div><div class="at" style="grid-area:11/1/12/2"><span class="node ask"><span>Was the prediction right?</span></span></div><div class="at" style="grid-area:11/3/12/4"><span class="node good"><span>Repair the cause, and check the original failure</span></span></div><div class="right" style="grid-area:11/2/12/3"><b>yes</b></div><div class="down" style="grid-area:12/1/13/2"><b>no</b></div><div class="at" style="grid-area:13/1/14/2"><span class="node "><span>Note what you have learned</span></span></div><div class="down" style="grid-area:14/1/15/2"></div><div class="at" style="grid-area:15/1/16/2"><span class="node jump"><span><i>↑ back to:</i> Guess a cause that explains <em>everything</em></span></span></div></div></div></figure>
+
+<h3 id="keep-a-list">Keep a list</h3>
+<p>If the search takes longer than a quarter of an hour, write it down. A table with three columns is enough:</p>
+<table>
+<thead>
+<tr>
+  <th>Test</th>
+  <th>Result</th>
+  <th>What it says</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>lines 1 to 200</td>
+  <td>good</td>
+  <td>not in there</td>
+</tr>
+<tr>
+  <td>28 times <code class="whole">x</code></td>
+  <td>36</td>
+  <td>only the length counts</td>
+</tr>
+<tr>
+  <td>40 times <code class="whole">x</code></td>
+  <td>good</td>
+  <td>not simply &quot;too long&quot;</td>
+</tr>
+</tbody>
+</table>
+<p>After an hour, one no longer remembers whether one has tried something <em>before</em> or <em>after</em> a change. The list knows. And the next day, you go on where you stopped.</p>
+
+<h2 id="halve-the-code">Halve the code</h2>
+<p>The same idea works for the <em>program</em>. Somewhere on the way from the input to the output, a good value becomes a bad one. Look in the <em>middle</em>: is it still good there? Then the mistake is behind it. If not, in front of it.</p>
+<p>This program should print the average of the positive numbers. For <code class="whole">4 -2 8</code>, it should be 6. It prints 4:</p>
+
+<div class="pair"><div><figure class="code is-bad"><figcaption><span class="file">average.c</span><span class="flag flag-bad">BROKEN - do not copy</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">double</span> list[<span class="t-num">100</span>] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">double</span> total = <span class="t-num">0.0</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> used = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">while</span> (count &lt; <span class="t-num">100</span> &amp;&amp; <span class="t-fn">scanf</span>(<span class="t-str">&quot;%lf&quot;</span>, &amp;list[count]) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="11">        count++;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-com">/* A: is the list right? */</span>
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="15">        <span class="t-key">if</span> (list[i] &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="16">            total += list[i];
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">        used++;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-com">/* B: are total and used right? */</span>
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.1f\n&quot;</span>, used &gt; <span class="t-num">0</span> ? total / used : <span class="t-num">0.0</span>);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic average.c -o average</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic average.c -o average">Copy</button></div><div class="cmd"><code>./average</code><button type="button" class="copy" data-copy="./average">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>4 -2 8
+4.0</samp></pre></figure></div></div></div>
+<p>At the place of the comment B, put in a line for a moment: <code>fprintf(stderr, &quot;total %.1f, used %d\n&quot;, total, used);</code>. (Or stop there with GDB.) It prints <code class="whole">total 12.0, used 3</code>. 12 is right, but 3 is wrong. So the mistake is <em>before</em> B. Now the same at A, with a loop that prints the list: 4, -2, 8. This is right. So the mistake is between A and B, and there are only a few lines left. (<code class="whole">used++</code> stands outside of the <code class="whole">if</code>.)</p>
+<p>Each look halves the part of the program in which the mistake can be. After three looks, only an eighth of it is left. You did not have to <em>understand</em> the whole program for that. This is the great advantage of halving: it works in a program of 100,000 lines that you have never seen before.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Changing several things at once</span></p><p>Somebody is stuck, and becomes impatient. They make the array larger, initialise three variables, and swap two lines. Now it works.</p>
+<p><strong>What you see:</strong> the failure is gone, and nobody knows why.</p>
+<p><strong>Why this is a problem:</strong> perhaps one of the changes was the repair. Perhaps they have only moved the mistake to another place, where it will show itself in a month. And two of the three changes are superfluous, and will confuse the next reader.</p>
+<p><strong>Fixed:</strong> <code class="whole">git restore .</code>, and then one change at a time, with a test after each one.</p>
+<p><strong>How to avoid it:</strong> before each change, say what you expect from it. If it does not happen, take the change <em>back</em>, before you try the next one.</p>
+</section>
+
+<h2 id="halve-the-history">Halve the history</h2>
+<p>&quot;It worked last week.&quot; That is one of the most valuable sentences there is. For then, there is a last good state and a first bad one, and between them lies <em>one</em> change. If your project is in Git, and each commit has one idea, you can find it without understanding anything.</p>
+<p>For practice, this script makes a project with 20 commits in the folder <code class="whole">shop</code>. The program there prints a price, and it should print 1250. Somewhere on the way, a mistake came in:</p>
+
+<figure class="code"><figcaption><span class="file">make-shop.sh</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">mkdir shop &amp;&amp; cd shop &amp;&amp; git init -q
+</span><span class="ln" data-n="2">cat &gt; test.sh &lt;&lt; &#x27;END&#x27;
+</span><span class="ln" data-n="3"><span class="t-com">#!/bin/sh</span>
+</span><span class="ln" data-n="4">gcc price.c -o price || exit 125
+</span><span class="ln" data-n="5">[ <span class="t-str">&quot;$(./price)&quot;</span> = 1250 ]
+</span><span class="ln" data-n="6">END
+</span><span class="ln" data-n="7">chmod +x test.sh
+</span><span class="ln" data-n="8">for i in $(seq 20); do
+</span><span class="ln" data-n="9">    value=1250
+</span><span class="ln" data-n="10">    message=<span class="t-str">&quot;Improve something, part $i&quot;</span>
+</span><span class="ln" data-n="11">    if [ <span class="t-str">&quot;$i&quot;</span> -ge 13 ]; then value=&#x27;1250 / 100 * 100&#x27;; fi
+</span><span class="ln" data-n="12">    if [ <span class="t-str">&quot;$i&quot;</span> -eq 13 ]; then message=<span class="t-str">&quot;Round the price to whole euros&quot;</span>; fi
+</span><span class="ln" data-n="13">    cat &gt; price.c &lt;&lt; END
+</span><span class="ln" data-n="14"><span class="t-com">#include &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">int main(void)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    printf(<span class="t-str">&quot;%d\n&quot;</span>, $value);
+</span><span class="ln" data-n="19">    return 0;       /* version $i */
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21">END
+</span><span class="ln" data-n="22">    git add . &amp;&amp; git commit -q -m <span class="t-str">&quot;$message&quot;</span>
+</span><span class="ln" data-n="23">done
+</span></code></pre></figure>
+<p>Start it with <code class="whole">sh make-shop.sh</code>, and then <code class="whole">cd shop</code>. (<code class="whole">cat &gt; FILE &lt;&lt; 'END'</code> writes all lines up to <code class="whole">END</code> into a file. <code class="whole">seq 20</code> prints the numbers from 1 to 20. You need not understand the rest.)</p>
+<p><code class="whole">test.sh</code> builds the program, and compares its output. If it is right, the exit status is 0, and otherwise 1. (125 has a special meaning for Git: &quot;this commit cannot be tested, take another one.&quot;)</p>
+
+<figure class="term"><figcaption>Terminal <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp><kbd>$ git log --oneline | wc -l</kbd>
+20
+<kbd>$ ./test.sh; echo &quot;exit status $?&quot;</kbd>
+exit status 1
+<kbd>$ git bisect start HEAD HEAD~19</kbd>
+Bisecting: 9 revisions left to test after this (roughly 3 steps)
+[98ec826169abb5af63ce15d8834614b43d223690] Improve something, part 10
+<kbd>$ git bisect run ./test.sh &gt; log.txt</kbd>
+<kbd>$ grep -E &#x27;^\[|is the first&#x27; log.txt</kbd>
+[572f4b44642dad8400cefbf8cf1e80577275c933] Improve something, part 15
+[232d470edbc8f0742f63094af257819f469ceeed] Improve something, part 12
+[5d4a7f8c8f6ccfe7fcddb28ca9a0cc6e6e88d97a] Improve something, part 14
+[40d88244a28108e7de6c0ecfa749eaab391c5c11] Round the price to whole euros
+40d88244a28108e7de6c0ecfa749eaab391c5c11 is the first bad commit
+<kbd>$ git bisect reset</kbd>
+Previous HEAD position was 40d8824 Round the price to whole euros
+Switched to branch &#x27;main&#x27;</samp></pre></figure>
+<ul>
+<li><strong><code>git bisect start BAD GOOD</code></strong> names a bad state, here the present one, and a good one, here 19 commits earlier.</li>
+<li><strong><code class="whole">git bisect run ./test.sh</code></strong> does the rest. It takes the commit in the middle, starts the test, and goes on with the half in which the mistake must be, until there is only one left.</li>
+<li><strong><code class="whole">git bisect reset</code></strong> brings you back to where you were.</li>
+</ul>
+<p>Commit number 13 it was: &quot;Round the price to whole euros&quot;. With <code class="whole">git show</code> and the hash, you see the lines, the day and the reason. (In C, <code class="whole">1250 / 100</code> is 12, and the 50 cents are gone.) Look at the way there: <code class="whole">git bisect start</code> has already chosen the first one, number 10, right in the middle. It was good, so the mistake came later. Then 15 (bad), 12 (good), 14 (bad), and at last 13. Five tests for 20 commits. (The &quot;3 steps&quot; of Git are only an estimate.) Your hashes will be different. (<code class="whole">grep</code> picks out the important lines from the output of Git. The numbers in square brackets are the hashes of the commits.)</p>
+<p>If no script can decide whether the result is right, do it by hand. After <code class="whole">git bisect start</code>, Git puts you on the middle commit. You build and try it, and type <code class="whole">git bisect good</code> or <code class="whole">git bisect bad</code>, each time, until Git names the culprit.</p>
+<p>For this, each commit must build. That is one more reason for small, complete commits.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Between the last good version and today lie 1000 commits. How many tests does <code class="whole">git bisect</code> need, roughly?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>500</span><span class="fb" hidden>This would be the average if one tried them one after the other.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>10</span><span class="fb" hidden>Yes. Each test halves the number: 1000, 500, 250, ... After 10 steps, one is left.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>100</span><span class="fb" hidden>Halving is much faster than that.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>2 to the power of 10 is 1024.</p></details></fieldset>
+
+<h2 id="failures-that-come-and-go">Failures that come and go</h2>
+<p>The method needs a failure that comes <em>every time</em>. What if it only comes now and then? Then the program depends on something that you do not control yet. There is only a small number of candidates:</p>
+<table>
+<thead>
+<tr>
+  <th>What changes</th>
+  <th>How you hold it still</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>uninitialised or freed memory</td>
+  <td>sanitizers, and Valgrind</td>
+</tr>
+<tr>
+  <td>random numbers</td>
+  <td>print the seed at the start, and allow setting it</td>
+</tr>
+<tr>
+  <td>time and date</td>
+  <td>hand the time over as a parameter, as in the thermostat</td>
+</tr>
+<tr>
+  <td>addresses, which Linux chooses anew at each start</td>
+  <td><code class="whole">setarch -R ./program</code> switches this off, and GDB does the same</td>
+</tr>
+<tr>
+  <td>the order of several threads</td>
+  <td>ThreadSanitizer (<span class="soon" title="This chapter is not written yet">13-11</span>)</td>
+</tr>
+<tr>
+  <td>files from the last run, environment variables, language</td>
+  <td>an empty folder, and <code class="whole">env -i ./program</code>, which starts it without any environment variables</td>
+</tr>
+<tr>
+  <td>input that somebody types</td>
+  <td>record it in a file</td>
+</tr>
+</tbody>
+</table>
+<p>Until you have found out what it is, let the program run many times, and count:</p>
+<p><code>for i in $(seq 100); do ./program || echo bad; done | grep -c bad</code></p>
+<p>(<code class="whole">||</code> means: only if the command before it has failed.) &quot;3 of 100 runs fail&quot; is also a measurement. If after a change, it is 0 of 100, this is a hint, but not a proof.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">A wire as a messenger</span></p><p>On a chip, much more changes by itself: the temperature, the supply voltage, a person who presses a button at the wrong moment. The method stays the same. A chip has small metal legs, its <em>pins</em>, and a program can switch the voltage on each one on and off. If one of them is free, the program switches it on when it enters a function, and off when it leaves it. With an oscilloscope, a device that draws a voltage over time, one then sees how long the function took, and in which order things happened. This costs only a few nanoseconds, while a <code class="whole">printf</code> through a slow cable can change the whole timing.</p>
+<p>If the device fails only at the customer's, only recordings help. Then the device must keep a <em>log</em>. This is the topic of <span class="soon" title="This chapter is not written yet">12-04</span>.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The failure that disappears when you look</span></p><p>You add a <code class="whole">printf</code>, and the mistake is gone. You take it out, and it is back.</p>
+<p><strong>What you see:</strong> it seems as if the program knew that it is being watched.</p>
+<p><strong>Why:</strong> nearly always undefined behaviour. Something writes beyond an array, or reads a variable without a value. The <code class="whole">printf</code> moves things in memory, or changes what lies on the stack. The mistake is still there. It only hits something else.</p>
+<p><strong>Fixed:</strong> do not leave the <code class="whole">printf</code> in! Translate with <code>-fsanitize=address,undefined</code>, and try Valgrind.</p>
+<p><strong>How to avoid it:</strong> let the sanitizers run in all your tests, as in the preset <code class="whole">debug</code> of your thermostat. Programmers call such a failure a <em>Heisenbug</em>, after the physicist Werner Heisenberg, whose name one connects with the idea that observing something changes it.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">&quot;It cannot be that&quot;</span></p><p>You have checked everything except one function. &quot;That one is right, I wrote it yesterday.&quot; Two hours later, it is this function.</p>
+<p><strong>Why:</strong> if the program does the wrong thing, at least one thing that you believe is false. Usually, it is not the thing that you doubt.</p>
+<p><strong>How to avoid it:</strong> write down what you take for granted: &quot;The file is read completely. The list is sorted. This function is called at all.&quot; Then test these points, beginning with the cheapest one. Is this program really the one that you have just built? Put a deliberate mistake in, and look whether it appears.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong>Beginning in the debugger.</strong> First make the input small. Otherwise, you step through 400 lines.</li>
+<li><strong>Repairing the symptom.</strong> <code>if (total == 158577) total += 329;</code> makes this one file right.</li>
+<li><strong>Overlooking the first message.</strong> Warnings and sanitizers come before every guess.</li>
+<li><strong>Searching when one is tired.</strong> Many mistakes are found under the shower. Take a break if you try the same thing for the third time.</li>
+<li><strong>Not reading what stands there.</strong> Read the line aloud, word by word, and not what you <em>wanted</em> to write.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Is it not faster simply to look at the code?</strong> Often it is, for small programs and simple mistakes. Give yourself five minutes. If you have not found it by then, the method is faster. Its advantage is that it does not depend on luck.</p>
+<p><strong>What if I cannot make it happen on my computer?</strong> Then the difference between the two computers is your first clue: another version, another language setting, another processor, other data. Ask for the exact input, the version and the output. Then halve the differences.</p>
+<p><strong>Must I always understand the cause? It works now.</strong> If you do not know why it was broken, you do not know why it works now either. At least note it, so that the next person can begin there.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="letting-a-program-make-it-small">Letting a program make it small</h2><span class="tag">Deeper</span></summary><p>Making an input small by hand is boring. A program can do it. The idea is simple: take away a piece. Does the failure still happen? Then leave it out for good. Otherwise, put it back, and try the next piece. Begin with large pieces, and let them become smaller and smaller. This method has the name <strong>delta debugging</strong>, and comes from Andreas Zeller. In exercise 5, you write it yourself.</p>
+<p>For C programs, there are ready-made tools such as <code class="whole">cvise</code>. You give it a program of 5000 lines on which a compiler fails, and a script like our <code class="whole">check.sh</code>. After some minutes, ten lines are left. The people who develop GCC ask for exactly this if you report a mistake in the compiler.</p>
+<p>One thing must be right for that: the script must check for <em>this</em> failure, and not for any failure. Otherwise, the tool finds a much smaller program that fails for a completely different reason.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/12-01/</code>, and check them from there with
+<code>python3 ../../tools/try.py 12-01 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>This program finds the largest number. For which kind of input is it wrong? Predict its output for the input <code class="whole">-5 -3 -9</code>.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> largest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">while</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%d&quot;</span>, &amp;number) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="9">        <span class="t-key">if</span> (number &gt; largest) {
+</span><span class="ln" data-n="10">            largest = number;
+</span><span class="ln" data-n="11">        }
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;largest %d\n&quot;</span>, largest);
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><p class="note">Suppose that the user types <code>-5 -3 -9</code>.</p><label for="p3">Type what you think this program prints, then compare.</label><textarea id="p3" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>-5 -3 -9
+largest 0</samp></pre></figure></details></section></div></div></div>
+<p>Write one sentence with the three parts: what was done, what was expected, what came out. Then find the <em>smallest</em> input that shows the failure. Now repair the cause, and save the program as <code class="whole">ex1.c</code>. If there are no numbers at all, it should print <code class="whole">no numbers</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Is one single number enough to show it?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The start value must come from the input itself. <code class="whole">bool found = false;</code> can remember whether there was already a number.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> largest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">bool</span> found = <span class="t-key">false</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">while</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%d&quot;</span>, &amp;number) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="11">        <span class="t-key">if</span> (!found || number &gt; largest) {
+</span><span class="ln" data-n="12">            largest = number;
+</span><span class="ln" data-n="13">            found = <span class="t-key">true</span>;
+</span><span class="ln" data-n="14">        }
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (found) {
+</span><span class="ln" data-n="17">        <span class="t-fn">printf</span>(<span class="t-str">&quot;largest %d\n&quot;</span>, largest);
+</span><span class="ln" data-n="18">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="19">        <span class="t-fn">printf</span>(<span class="t-str">&quot;no numbers\n&quot;</span>);
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>-5 -3 -9
+largest -3</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>no numbers</samp></pre></figure></div></div></div>
+<p>&quot;I started the program with <code class="whole">-5 -3 -9</code>. I expected -3, the largest of the three. I got 0, which is not even in the input.&quot; The smallest input is a single <code class="whole">-1</code>. A small example like this shows the cause at once: 0 is the start value.</p>
+</details><p>Save your program as <code>my-work/12-01/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-01 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-01 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-01#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the bisection</span></h3><p>Write what <code class="whole">git bisect</code> does. The commits have the numbers 0 to <code class="whole">count - 1</code>. Number 0 is good, the last one is bad, and there is one place at which it changes. <code class="whole">is_bad</code> says whether a commit is bad. Complete <code class="whole">first_bad</code>. It hands back the first bad commit, and uses <code class="whole">is_bad</code> as rarely as possible. Save the program as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> culprit = <span class="t-num">0</span>;
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> tests = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_bad</span>(<span class="t-key">int</span> commit)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    tests++;
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> commit &gt;= culprit;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* Commit 0 is good, commit count - 1 is bad. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">first_bad</span>(<span class="t-key">int</span> count, <span class="t-key">bool</span> (*test)(<span class="t-key">int</span> commit))
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">const</span> <span class="t-key">int</span> culprits[] = {<span class="t-num">13</span>, <span class="t-num">1</span>, <span class="t-num">999</span>};
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="25">        culprit = culprits[i];
+</span><span class="ln" data-n="26">        tests = <span class="t-num">0</span>;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">        <span class="t-key">int</span> found = <span class="t-fn">first_bad</span>(<span class="t-num">1000</span>, is_bad);
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d, %s\n&quot;</span>, found, tests &lt;= <span class="t-num">10</span> ? <span class="t-str">&quot;at most 10 tests&quot;</span> : <span class="t-str">&quot;too many&quot;</span>);
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>It should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">13, at most 10 tests
+</span><span class="ln" data-n="2">1, at most 10 tests
+</span><span class="ln" data-n="3">999, at most 10 tests
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p>Keep two numbers: <code class="whole">good</code>, a commit that is certainly good, and <code class="whole">bad</code>, one that is certainly bad. What holds when you are finished?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>As long as there is at least one commit between them, test the one in the middle, and move one of the two there.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> culprit = <span class="t-num">0</span>;
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> tests = <span class="t-num">0</span>;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_bad</span>(<span class="t-key">int</span> commit)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    tests++;
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> commit &gt;= culprit;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* Commit 0 is good, commit count - 1 is bad. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">first_bad</span>(<span class="t-key">int</span> count, <span class="t-key">bool</span> (*test)(<span class="t-key">int</span> commit))
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">int</span> good = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> bad = count - <span class="t-num">1</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">while</span> (bad - good &gt; <span class="t-num">1</span>) {
+</span><span class="ln" data-n="20">        <span class="t-key">int</span> middle = good + (bad - good) / <span class="t-num">2</span>;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">        <span class="t-key">if</span> (<span class="t-fn">test</span>(middle)) {
+</span><span class="ln" data-n="23">            bad = middle;
+</span><span class="ln" data-n="24">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="25">            good = middle;
+</span><span class="ln" data-n="26">        }
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> bad;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">const</span> <span class="t-key">int</span> culprits[] = {<span class="t-num">13</span>, <span class="t-num">1</span>, <span class="t-num">999</span>};
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="36">        culprit = culprits[i];
+</span><span class="ln" data-n="37">        tests = <span class="t-num">0</span>;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">        <span class="t-key">int</span> found = <span class="t-fn">first_bad</span>(<span class="t-num">1000</span>, is_bad);
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d, %s\n&quot;</span>, found, tests &lt;= <span class="t-num">10</span> ? <span class="t-str">&quot;at most 10 tests&quot;</span> : <span class="t-str">&quot;too many&quot;</span>);
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>13, at most 10 tests
+1, at most 10 tests
+999, at most 10 tests</samp></pre></figure></div></div></div>
+<p>The invariant is: <code class="whole">good</code> is always good, and <code class="whole">bad</code> is always bad. When both stand next to each other, <code class="whole">bad</code> must be the first bad one. (In the third case, this is the last commit, about which we knew from the start that it is bad.)</p>
+</details><p>Save your program as <code>my-work/12-01/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-01 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-01 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-01#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Use the method</span></h3><p>This program should print each word of the input only once, in the order in which it appears first. For <code class="whole">tea milk tea bread milk</code>, it works. For the following input, the owner reports: &quot;a word is missing&quot;.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">a b c d e f g h i j
+</span></code></pre></figure>
+<p>It should print all ten letters, each on a line of its own. Do not begin by reading the code. Make the input small first: with how many different words does it fail? Then guess, predict, and repair the cause. There are two mistakes in the program. The second one shows itself with words of a certain length. Save it as <code class="whole">ex3.c</code>.</p>
+<p>There should be room for 100 different words. If there are more, print <code class="whole">too many words</code> on <code class="whole">stderr</code>, and hand back 1. Words can have up to 30 characters.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_known</span>(<span class="t-key">char</span> words[][<span class="t-num">10</span>], <span class="t-key">int</span> count, <span class="t-key">const</span> <span class="t-key">char</span> *word)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="8">        <span class="t-key">if</span> (<span class="t-fn">strncmp</span>(words[i], word, <span class="t-num">9</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="9">            <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="10">        }
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">char</span> words[<span class="t-num">8</span>][<span class="t-num">10</span>] = {<span class="t-str">&quot;&quot;</span>};
+</span><span class="ln" data-n="18">    <span class="t-key">char</span> word[<span class="t-num">31</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="19">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">while</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%30s&quot;</span>, word) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="22">        <span class="t-key">if</span> (!<span class="t-fn">is_known</span>(words, count, word) &amp;&amp; count &lt; <span class="t-num">8</span>) {
+</span><span class="ln" data-n="23">            <span class="t-fn">snprintf</span>(words[count], <span class="t-key">sizeof</span> words[count], <span class="t-str">&quot;%.9s&quot;</span>, word);
+</span><span class="ln" data-n="24">            count++;
+</span><span class="ln" data-n="25">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, word);
+</span><span class="ln" data-n="26">        }
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>With 8 different words, all is well, and with 9, one is missing. Which number in the program is 8?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For the second one, try words that begin in the same way: <code class="whole">strawberry</code> and <code class="whole">strawberries</code>. From which length on does the program take them for equal?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> MAX_WORDS <span class="t-num">100</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> WORD_SIZE <span class="t-num">31</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_known</span>(<span class="t-key">char</span> words[][WORD_SIZE], <span class="t-key">int</span> count, <span class="t-key">const</span> <span class="t-key">char</span> *word)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="11">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(words[i], word) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="12">            <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="13">        }
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">static</span> <span class="t-key">char</span> words[MAX_WORDS][WORD_SIZE];
+</span><span class="ln" data-n="21">    <span class="t-key">char</span> word[WORD_SIZE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">while</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%30s&quot;</span>, word) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (<span class="t-fn">is_known</span>(words, count, word)) {
+</span><span class="ln" data-n="26">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">        <span class="t-key">if</span> (count == MAX_WORDS) {
+</span><span class="ln" data-n="29">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;too many words\n&quot;</span>);
+</span><span class="ln" data-n="30">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="31">        }
+</span><span class="ln" data-n="32">        <span class="t-fn">strcpy</span>(words[count], word);
+</span><span class="ln" data-n="33">        count++;
+</span><span class="ln" data-n="34">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, word);
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a b c d e f g h i j
+a
+b
+c
+d
+e
+f
+g
+h
+i
+j</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>strawberry strawberries strawberry
+strawberry
+strawberries</samp></pre></figure></div></div></div>
+<p>Both mistakes have the same character: the program reached a limit, and said nothing. In the first case, it left out words, and in the second, it compared only the first 9 letters. A limit is allowed. But a program must <em>say</em> when it is reached.</p>
+</details><p>Save your program as <code>my-work/12-01/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-01 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-01 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-01#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write a program <code class="whole">ex4.c</code> that finds the first difference between two results. The input consists of the expected lines, a line with only <code class="whole">---</code>, and then the lines that a program has really printed. For</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">one
+</span><span class="ln" data-n="2">two
+</span><span class="ln" data-n="3">three
+</span><span class="ln" data-n="4">---
+</span><span class="ln" data-n="5">one
+</span><span class="ln" data-n="6">twO
+</span><span class="ln" data-n="7">three
+</span></code></pre></figure>
+<p>it prints</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">line 2, column 3
+</span><span class="ln" data-n="2">expected: two
+</span><span class="ln" data-n="3">got:      twO
+</span></code></pre></figure>
+<ul>
+<li>The column is the place of the first different character, counted from 1. If one line is only the beginning of the other, it is the place directly behind its end.</li>
+<li>If one of the two has fewer lines, the missing line counts as <code class="whole">(nothing)</code>, and the column is 1.</li>
+<li>If everything is equal, print <code class="whole">equal</code>, and hand back 0. Otherwise, hand back 1.</li>
+<li>At most 100 expected lines are needed. A line has at most 199 characters.</li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p>Read the expected lines into an array. The others you can compare one by one while reading.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Do not forget the case in which the program has printed <em>less</em> than expected. When do you notice it?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> MAX_LINES <span class="t-num">100</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> LINE_SIZE <span class="t-num">200</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">read_line</span>(<span class="t-key">char</span> *line)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (<span class="t-fn">fgets</span>(line, LINE_SIZE, stdin) == NULL) {
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    line[<span class="t-fn">strcspn</span>(line, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-com">/* NULL stands for a missing line. */</span>
+</span><span class="ln" data-n="18"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">report</span>(<span class="t-key">int</span> line, <span class="t-key">const</span> <span class="t-key">char</span> *expected, <span class="t-key">const</span> <span class="t-key">char</span> *got)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> column = <span class="t-num">0</span>;
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (expected != NULL &amp;&amp; got != NULL) {
+</span><span class="ln" data-n="23">        <span class="t-key">while</span> (expected[column] != <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; expected[column] == got[column]) {
+</span><span class="ln" data-n="24">            column++;
+</span><span class="ln" data-n="25">        }
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;line %d, column %d\n&quot;</span>, line, column + <span class="t-num">1</span>);
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;expected: %s\n&quot;</span>, expected != NULL ? expected : <span class="t-str">&quot;(nothing)&quot;</span>);
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;got:      %s\n&quot;</span>, got != NULL ? got : <span class="t-str">&quot;(nothing)&quot;</span>);
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">static</span> <span class="t-key">char</span> expected[MAX_LINES][LINE_SIZE];
+</span><span class="ln" data-n="36">    <span class="t-key">char</span> line[LINE_SIZE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="37">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="38">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-key">while</span> (<span class="t-fn">read_line</span>(line) &amp;&amp; <span class="t-fn">strcmp</span>(line, <span class="t-str">&quot;---&quot;</span>) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="41">        <span class="t-key">if</span> (count &lt; MAX_LINES) {
+</span><span class="ln" data-n="42">            <span class="t-fn">strcpy</span>(expected[count], line);
+</span><span class="ln" data-n="43">            count++;
+</span><span class="ln" data-n="44">        }
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-key">while</span> (<span class="t-fn">read_line</span>(line)) {
+</span><span class="ln" data-n="47">        <span class="t-key">if</span> (number == count) {
+</span><span class="ln" data-n="48">            <span class="t-key">return</span> <span class="t-fn">report</span>(number + <span class="t-num">1</span>, NULL, line);
+</span><span class="ln" data-n="49">        }
+</span><span class="ln" data-n="50">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(expected[number], line) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="51">            <span class="t-key">return</span> <span class="t-fn">report</span>(number + <span class="t-num">1</span>, expected[number], line);
+</span><span class="ln" data-n="52">        }
+</span><span class="ln" data-n="53">        number++;
+</span><span class="ln" data-n="54">    }
+</span><span class="ln" data-n="55">    <span class="t-key">if</span> (number &lt; count) {
+</span><span class="ln" data-n="56">        <span class="t-key">return</span> <span class="t-fn">report</span>(number + <span class="t-num">1</span>, expected[number], NULL);
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">    <span class="t-fn">printf</span>(<span class="t-str">&quot;equal\n&quot;</span>);
+</span><span class="ln" data-n="59">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="60">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>one
+two
+three
+---
+one
+twO
+line 2, column 3
+expected: two
+got:      twO</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>a
+b
+---
+a
+b
+equal</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>a
+b
+---
+a
+line 2, column 1
+expected: b
+got:      (nothing)</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>a
+---
+a
+more
+line 2, column 1
+expected: (nothing)
+got:      more</samp></pre></figure></div></div></div>
+<p>The <em>first</em> difference is the interesting one. All later ones may be consequences. On Linux, the tools <code class="whole">cmp</code> and <code class="whole">diff</code> do this work.</p>
+</details><p>Save your program as <code>my-work/12-01/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-01 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-01 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-01#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Delta debugging</span></h3><p>Let the computer make an input small. Take this function into your program. It plays the broken program, and says whether it fails with a certain text:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">fails</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">const</span> <span class="t-key">char</span> *open = <span class="t-fn">strchr</span>(text, <span class="t-str">&#x27;(&#x27;</span>);
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> open != NULL &amp;&amp; <span class="t-fn">strchr</span>(open, <span class="t-str">&#x27;;&#x27;</span>) != NULL;
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+<p>So it fails if there is a <code class="whole">(</code>, and somewhere behind it a <code class="whole">;</code>. But act as if you did not know this. Your program may only <em>ask</em> <code class="whole">fails</code>.</p>
+<p>Write <code class="whole">ex5.c</code>. It reads one line with at most 199 characters, without the new line. If this line does not fail, it prints <code class="whole">no failure</code>, and hands back 1. Otherwise, it makes the line small, and prints the result. For</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">int main(void) { return 0; }
+</span></code></pre></figure>
+<p>it prints <code class="whole">(;</code>. Use this method:</p>
+<ol>
+<li>Begin with pieces that are half as long as the text.</li>
+<li>Go through the text from the left. Leave out one piece. Does it still fail? Then the shorter text is the new one, and you try the same place again. Otherwise, put the piece back, and go on by the length of one piece.</li>
+<li>At the end, halve the length of the pieces (rounded down), and begin again at 2. After the pass with pieces of length 1, stop if this pass has not removed anything. Otherwise, do another pass with length 1.</li>
+</ol>
+
+<details class="hint"><summary>Hint</summary><p>Write a function that copies a text without the piece from <code class="whole">start</code> with the length <code class="whole">length</code>, into a second array.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The last piece may be shorter than the others. And the text can become shorter than the length of a piece.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> SIZE <span class="t-num">200</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* The broken program: it fails if a ( comes somewhere before a ; */</span>
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">fails</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">const</span> <span class="t-key">char</span> *open = <span class="t-fn">strchr</span>(text, <span class="t-str">&#x27;(&#x27;</span>);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> open != NULL &amp;&amp; <span class="t-fn">strchr</span>(open, <span class="t-str">&#x27;;&#x27;</span>) != NULL;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-com">/* Copies the text without the piece. */</span>
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">leave_out</span>(<span class="t-key">char</span> *out, <span class="t-key">const</span> <span class="t-key">char</span> *text, size_t start, size_t length)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    size_t total = <span class="t-fn">strlen</span>(text);
+</span><span class="ln" data-n="19">    size_t end = start + length &lt; total ? start + length : total;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-fn">memcpy</span>(out, text, start);
+</span><span class="ln" data-n="22">    <span class="t-fn">strcpy</span>(out + start, text + end);
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-com">/* One pass with pieces of this length. true if something was removed. */</span>
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">pass</span>(<span class="t-key">char</span> *text, size_t length)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">bool</span> removed = <span class="t-key">false</span>;
+</span><span class="ln" data-n="29">    size_t start = <span class="t-num">0</span>;
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">while</span> (start &lt; <span class="t-fn">strlen</span>(text)) {
+</span><span class="ln" data-n="32">        <span class="t-key">char</span> shorter[SIZE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">        <span class="t-fn">leave_out</span>(shorter, text, start, length);
+</span><span class="ln" data-n="35">        <span class="t-key">if</span> (<span class="t-fn">fails</span>(shorter)) {
+</span><span class="ln" data-n="36">            <span class="t-fn">strcpy</span>(text, shorter);
+</span><span class="ln" data-n="37">            removed = <span class="t-key">true</span>;
+</span><span class="ln" data-n="38">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="39">            start += length;
+</span><span class="ln" data-n="40">        }
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> removed;
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">shrink</span>(<span class="t-key">char</span> *text)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    size_t length = <span class="t-fn">strlen</span>(text) / <span class="t-num">2</span>;
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">    <span class="t-key">while</span> (length &gt; <span class="t-num">1</span>) {
+</span><span class="ln" data-n="50">        <span class="t-fn">pass</span>(text, length);
+</span><span class="ln" data-n="51">        length /= <span class="t-num">2</span>;
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-key">while</span> (<span class="t-fn">pass</span>(text, <span class="t-num">1</span>)) {
+</span><span class="ln" data-n="54">        <span class="t-com">/* again, until no single character can go */</span>
+</span><span class="ln" data-n="55">    }
+</span><span class="ln" data-n="56">}
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="59">{
+</span><span class="ln" data-n="60">    <span class="t-key">char</span> text[SIZE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="61"> 
+</span><span class="ln" data-n="62">    <span class="t-key">if</span> (<span class="t-fn">fgets</span>(text, <span class="t-key">sizeof</span> text, stdin) != NULL) {
+</span><span class="ln" data-n="63">        text[<span class="t-fn">strcspn</span>(text, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="64">    }
+</span><span class="ln" data-n="65">    <span class="t-key">if</span> (!<span class="t-fn">fails</span>(text)) {
+</span><span class="ln" data-n="66">        <span class="t-fn">printf</span>(<span class="t-str">&quot;no failure\n&quot;</span>);
+</span><span class="ln" data-n="67">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="68">    }
+</span><span class="ln" data-n="69">    <span class="t-fn">shrink</span>(text);
+</span><span class="ln" data-n="70">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, text);
+</span><span class="ln" data-n="71">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="72">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>int main(void) { return 0; }
+(;</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>a;b(c
+no failure</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>((((;;;;
+(;</samp></pre></figure></div></div></div>
+<p>The result is not always the <em>smallest</em> possible one. But no single character of it can be left out. That is enough for a human to see the cause.</p>
+</details><p>Save your program as <code>my-work/12-01/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 12-01 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 12-01 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="12-01#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which of these is a good description of a failure?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>&quot;The program does not work with large files.&quot;</span><span class="fb" hidden>What is large? And what happens?</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>&quot;<code class="whole">./total &lt; sales.txt</code> prints 158577. It should be 158906, calculated with a second program.&quot;</span><span class="fb" hidden>Yes: done, got, expected, and the reason for the expectation.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>&quot;I think there is a problem with <code class="whole">fgets</code>.&quot;</span><span class="fb" hidden>This is a guess, and not a description.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Somebody else must be able to repeat it, and see that it is wrong.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Your guess explains five of your six observations. What do you do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Repair it, five of six is good enough</span><span class="fb" hidden>The sixth says that you have not understood something.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Forget the sixth, it was probably a measuring error</span><span class="fb" hidden>Then repeat this measurement first.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>Look for a guess that explains all six</span><span class="fb" hidden>Yes. The one that does not fit is the most valuable one.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>With 40 characters, our program worked again. Only the right explanation covers that, too.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>After your change, the failure no longer appears. You do not know why. What is missing?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q6"> <span>The cause. Take the change back, and see whether the failure returns. Then ask why</span><span class="fb" hidden>Yes. Otherwise, it may only be hidden.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Nothing. The aim is reached</span><span class="fb" hidden>It may come back at any time, at another place.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>A second change, to be on the safe side</span><span class="fb" hidden>Then there are two things that you do not understand.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Repair causes, and not symptoms.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the first step if a program sometimes fails, and sometimes not?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span>Start it until it works, and then go on</span><span class="fb" hidden>The failure is still there.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span>Find out what differs from run to run, and hold it still</span><span class="fb" hidden>Yes: seed, time, memory, order. The sanitizers are the first tool for this.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span>Bisect the input</span><span class="fb" hidden>This only works if each test gives a certain answer.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Without a certain failure, no test tells you anything.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>With <code class="whole">git bisect run ./test.sh</code>, what must <code class="whole">test.sh</code> do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q8"> <span>print <code class="whole">good</code> or <code class="whole">bad</code></span><span class="fb" hidden>Git does not read the output.</span></label><label class="opt" data-ok="1"><input type="radio" name="q8"> <span>build and test, and end with 0 for good, and 1 for bad</span><span class="fb" hidden>Yes. Only the exit status counts.</span></label><label class="opt" data-ok="0"><input type="radio" name="q8"> <span>change to the next commit</span><span class="fb" hidden>Git does this by itself.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The script answers one question, and Git does the halving.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Describe a failure in three parts: done, expected, got.</li>
+<li>Write a check that anybody can run, also a program.</li>
+<li>Make it small. Halve the input, the code or the history.</li>
+<li>A guess must explain <em>all</em> observations, and predict something new.</li>
+<li>Change one thing at a time. Take back what did not help.</li>
+<li>At the end: check the original case, look for brothers, keep the test.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>lines 201 to 300 of a file</td>
+  <td><code class="whole">sed -n '201,300p' file</code></td>
+</tr>
+<tr>
+  <td>result of a second way</td>
+  <td><code class="whole">awk</code>, a pocket calculator, an older version</td>
+</tr>
+<tr>
+  <td>which commit was it?</td>
+  <td><code>git bisect start BAD GOOD</code>, then <code class="whole">git bisect run ./test.sh</code></td>
+</tr>
+<tr>
+  <td>back to the present</td>
+  <td><code class="whole">git bisect reset</code></td>
+</tr>
+<tr>
+  <td>always the same addresses</td>
+  <td><code class="whole">setarch -R ./program</code></td>
+</tr>
+<tr>
+  <td>count failures</td>
+  <td><code>for i in $(seq 100); do ./program || echo bad; done | grep -c bad</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Several times, this chapter said: &quot;look at the value in the middle.&quot; With <code class="whole">printf</code>, you have to decide in advance what you want to see, and translate again for each new question. The debugger lets you ask while the program is standing still. In the next chapter, you learn to ask it properly.</p>
+
+<label class="tick read"><input type="checkbox" data-read="12-01-a-debugging-method"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="11-99-wrap-up.html"><small>Previous</small>Part 11 wrap-up</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

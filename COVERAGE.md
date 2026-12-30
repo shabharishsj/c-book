@@ -525,9 +525,9 @@ Before finishing a chapter, check its text against its lines here and update the
 11-99 | reviewed | part project and mixed revision quiz
 
 ## Part 12: Debugging, testing and analysis
-12-01 | todo | a debugging method
-12-01 | todo | making a bug small
-12-01 | todo | bisecting
+12-01 | reviewed | a debugging method
+12-01 | reviewed | making a bug small
+12-01 | reviewed | bisecting
 12-02 | todo | GDB in depth
 12-02 | todo | watchpoints
 12-02 | todo | conditional breakpoints
