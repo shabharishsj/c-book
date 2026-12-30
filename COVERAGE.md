@@ -476,10 +476,10 @@ Before finishing a chapter, check its text against its lines here and update the
 11-01 | reviewed | warnings
 11-01 | reviewed | -std
 11-01 | reviewed | common GCC errors
-11-02 | todo | -O levels
-11-02 | todo | -g
-11-02 | todo | -I -L -l -D
-11-02 | todo | sanitizer flags
+11-02 | reviewed | -O levels
+11-02 | reviewed | -g
+11-02 | reviewed | -I -L -l -D
+11-02 | reviewed | sanitizer flags
 11-03 | todo | linker flags
 11-03 | todo | -ffunction-sections
 11-03 | todo | -fdata-sections

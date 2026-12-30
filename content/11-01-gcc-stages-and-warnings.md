@@ -460,7 +460,7 @@ old.c:2:5: note: previous declaration of ‘add’ with type ‘int(void)’
 In C17, it works. In C23, the same two brackets have a new meaning: `()` is now the same as `(void)`, "no parameters". So the call with two arguments is an error. The file has not changed. The language has.
 
 ::: fun-fact The update that broke old programs
-This was not a theoretical problem. When GCC 15 appeared in spring 2025, its default changed from C17 to C23. Many old programs were built without any `-std`. Suddenly, they did not compile any more: because of `()`, or because they had defined a type `bool` of their own, and `bool` is now a word of the language itself. The GCC project wrote a page to help with the repairs. For programs that nobody could repair at once, its advice was one option: name the old standard, for example `-std=gnu17`.
+This was not a theoretical problem. When GCC 15 appeared in spring 2025, its default changed from C17 to C23. Many old programs were built without any `-std`. Suddenly, they did not compile any more: because of `()`, or because they had defined a type `bool` of their own, and `bool` is now a word of the language itself. The GCC project wrote a page to help with the repairs. For programs that nobody could repair at once, it named a simple way out: choose an older standard with `-std`, for example `-std=gnu17`.
 
 Whoever had written `-std` into the command from the start noticed nothing.
 :::

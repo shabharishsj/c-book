@@ -1,0 +1,1045 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GCC for everyday work - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="11-02" data-slug="11-02-gcc-for-everyday-work">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 11: Build tools <i>/</i> <b>GCC for everyday work</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 11-02</p>
+<h1>GCC for everyday work</h1>
+<p>Ada and Ben have the same program on two equal computers. It adds up a list of 4096 numbers, and does this a hundred thousand times. Ada's program needs about a third of a second for it. Ben's needs less than a tenth of that. The source text is the same, letter by letter, and so is the version of GCC. What has Ben done?</p>
+<p>He typed three more characters: <code class="whole">-O2</code>.</p>
+<p>The options of GCC decide how fast your program is, whether a debugger understands it, where headers and libraries are found, and whether the program watches over its own mistakes. You have met many of these options one at a time, always just when you needed them. In this chapter, you see them side by side, and you get to know the traps between them.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Choose an <code class="whole">-O</code> level, and check whether it helps</li>
+<li>Say what <code class="whole">-g</code> adds, and what it does not change</li>
+<li>Help GCC find headers and libraries with <code class="whole">-I</code>, <code class="whole">-L</code> and <code class="whole">-l</code></li>
+<li>Change settings of a program from the command line with <code class="whole">-D</code></li>
+<li>Build a program that reports its own memory mistakes, and know which sanitizers go together</li>
+</ul>
+</section>
+
+<h2 id="four-families">Four families</h2>
+<p>There are more than a thousand options, but the ones for daily work answer only four questions:</p>
+<table>
+<thead>
+<tr>
+  <th>Question</th>
+  <th>Options</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>How much should GCC improve the program?</td>
+  <td><code class="whole">-O0</code>, <code class="whole">-Og</code>, <code class="whole">-O2</code>, <code class="whole">-O3</code>, <code class="whole">-Os</code></td>
+</tr>
+<tr>
+  <td>What should be built in to help me with finding mistakes?</td>
+  <td><code class="whole">-g</code>, <code class="whole">-fsanitize=...</code></td>
+</tr>
+<tr>
+  <td>Where are the things that my program needs?</td>
+  <td><code class="whole">-I</code>, <code class="whole">-L</code>, <code class="whole">-l</code></td>
+</tr>
+<tr>
+  <td>Which settings should the source text see?</td>
+  <td><code class="whole">-D</code>, <code class="whole">-U</code></td>
+</tr>
+</tbody>
+</table>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Ordering a bicycle</span></p><p>You order a bicycle, and the drawing is always the same: this is your source text. On the order form, you can tick:</p>
+<ul>
+<li>the tuning: comfortable to repair, fast, or light (<code class="whole">-O</code>)</li>
+<li>built-in measuring instruments for the workshop (<code class="whole">-g</code>, <code class="whole">-fsanitize</code>)</li>
+<li>in which store rooms the parts are to be looked for (<code class="whole">-I</code>, <code class="whole">-L</code>)</li>
+<li>small choices that the drawing leaves open, such as the colour (<code class="whole">-D</code>)</li>
+</ul>
+<p>You can build a slow bicycle with instruments today, and a fast one without them tomorrow, from the same drawing.</p>
+<p><strong>Where this breaks down:</strong> a badly drawn bicycle is bad with every tuning. A C program with undefined behaviour can seem to work with one tick, and fail with another. The tick did not cause the mistake. It only made it visible.</p>
+</section>
+
+<h2 id="the-o-levels">The -O levels</h2>
+<p><code class="whole">-O</code> is a capital letter O, and stands for &quot;optimise&quot;. You know from <a href="09-02-what-the-optimiser-may-do.html">What the optimiser may do</a> <em>what</em> happens there. Now we measure. This is the program of Ada and Ben:</p>
+
+<figure class="code"><figcaption><span class="file">speed.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;time.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { SIZE = <span class="t-num">4096</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">static</span> <span class="t-key">unsigned</span> list[SIZE];
+</span><span class="ln" data-n="10">    <span class="t-key">long</span> rounds = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], NULL, <span class="t-num">10</span>) : <span class="t-num">1000</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">unsigned</span> <span class="t-key">long</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">for</span> (<span class="t-key">unsigned</span> i = <span class="t-num">0</span>; i &lt; SIZE; i++) {
+</span><span class="ln" data-n="14">        list[i] = i % <span class="t-num">100</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    clock_t start = <span class="t-fn">clock</span>();
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">for</span> (<span class="t-key">long</span> r = <span class="t-num">0</span>; r &lt; rounds; r++) {
+</span><span class="ln" data-n="20">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; SIZE; i++) {
+</span><span class="ln" data-n="21">            total += list[i];
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">        list[r % SIZE]++;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">double</span> seconds = (<span class="t-key">double</span>)(<span class="t-fn">clock</span>() - start) / CLOCKS_PER_SEC;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;total %lu, %.2f seconds\n&quot;</span>, total, seconds);
+</span><span class="ln" data-n="29">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic speed.c -o speed</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic speed.c -o speed">Copy</button></div><div class="cmd"><code>./speed 10</code><button type="button" class="copy" data-copy="./speed 10">Copy</button></div></details></figure>
+<p>Two details are only there for honest measuring. The total is printed, so that the compiler cannot leave out the work. And the list changes a little in each round. Otherwise, a clever compiler could add it up once, and multiply.</p>
+
+<figure class="term"><figcaption>Terminal <span class="note">(yours may differ)</span></figcaption><pre tabindex="0"><samp><kbd>$ for level in -O0 -Og -O1 -O2 -O3 -Os; do gcc -std=c17 $level speed.c -o speed; echo &quot;$level: $(./speed 100000)&quot;; done</kbd>
+-O0: total 25255950000, 0.35 seconds
+-Og: total 25255950000, 0.12 seconds
+-O1: total 25255950000, 0.10 seconds
+-O2: total 25255950000, 0.03 seconds
+-O3: total 25255950000, 0.03 seconds
+-Os: total 25255950000, 0.11 seconds</samp></pre></figure>
+<p>(This is a loop of the shell, as in <a href="10-08-ending-a-program.html">Ending a program</a>: it translates and starts the program once for each level. <code class="whole">$(./speed 100000)</code> puts the output of the program into the line. Your times will be different.)</p>
+<p>The total is always the same. That is the promise of the optimiser: the result does not change. But look at the times:</p>
+<ul>
+<li><strong>From <code class="whole">-O0</code> to <code class="whole">-O1</code></strong>, the program becomes several times faster. With <code class="whole">-O0</code>, each variable is fetched from memory and stored back for each single step. With <code class="whole">-O1</code>, the variables stay in the processor.</li>
+<li><strong><code class="whole">-Og</code></strong> is meant for debugging. It leaves out everything that would confuse the debugger, and is still much faster than <code class="whole">-O0</code>.</li>
+<li><strong>From <code class="whole">-O1</code> to <code class="whole">-O2</code></strong>, there is another jump. Here, GCC uses special instructions of the processor that add several numbers at once.</li>
+<li><strong><code class="whole">-O3</code></strong> brings nothing here. It tries harder, and makes some programs faster, others only larger, and a few even slower.</li>
+<li><strong><code class="whole">-Os</code></strong> gives up speed for size. (&quot;s&quot; stands for size.)</li>
+</ul>
+<p>This is <em>one</em> program. In another one, the numbers can look quite different. A program that mostly waits for the disk or the user gets no faster at all. So the rule is: <strong>take <code class="whole">-O2</code> for the finished program. If you think that another level is better, measure.</strong></p>
+<p>One more thing, so that you do not look for it: there is no level above <code class="whole">-O3</code>. <code class="whole">-O9</code> is accepted, but means the same as <code class="whole">-O3</code>.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A program gives the right result with <code class="whole">-O0</code>, and a wrong one with <code class="whole">-O2</code>. What is most likely?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">-O2</code> calculates less exactly</span><span class="fb" hidden>No level from <code class="whole">-O0</code> to <code class="whole">-O3</code> may change the result of a correct program.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>The program contains undefined behaviour</span><span class="fb" hidden>Yes. For example an uninitialised variable, or a step beyond the end of an array. The sanitizers help you find it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>The optimiser of GCC has a bug</span><span class="fb" hidden>This exists, but it is very rare. Look in your own code first.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The optimiser keeps its promise only for programs that keep the rules of C.</p></details></fieldset>
+
+<h2 id="g-a-map-for-the-debugger">-g: a map for the debugger</h2>
+<p>Machine code knows neither lines nor names. <code class="whole">-g</code> puts a table into the file: this instruction comes from this line, and this variable is kept at that place. The debugger, Valgrind and the sanitizers read this table, and can then say <code class="whole">speed.c:21</code> in place of <code class="whole">0x11a7</code>.</p>
+<p>People often believe that <code class="whole">-g</code> makes a program slower. Let us check:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -O2 speed.c -o plain</kbd>
+<kbd>$ gcc -std=c17 -O2 -g speed.c -o mapped</kbd>
+<kbd>$ size plain mapped</kbd>
+   text	   data	    bss	    dec	    hex	filename
+   2061	    616	  16416	  19093	   4a95	plain
+   2061	    616	  16416	  19093	   4a95	mapped
+<kbd>$ wc -c plain mapped</kbd>
+16080 plain
+19392 mapped
+35472 total</samp></pre></figure>
+<p>You know <code class="whole">size</code> from <a href="07-01-how-memory-behaves.html">How memory behaves</a>. It shows the parts that are loaded into memory: <code class="whole">text</code> is the machine code and the constants, <code class="whole">data</code> the variables with start values, and <code class="whole">bss</code> the variables that begin with 0. Both programs have exactly the same numbers. Only the <em>file</em> is larger, as <code class="whole">wc -c</code> shows, which counts the bytes. The table lies in the file, and the system does not even load it when the program starts. So <strong><code class="whole">-g</code> costs space on the disk, and no speed.</strong> Many projects build their finished programs with <code class="whole">-g</code> as well, and keep the table for themselves, so that they can understand crash reports from their users.</p>
+<p><code class="whole">strip mapped</code> removes the table, and also the names of the functions, from a finished file.</p>
+
+<h3 id="g-and-o-together">-g and -O together</h3>
+<p>You may combine the two. But an optimised program does not follow your lines any more, and the debugger can only show what is really there. Here is a small function:</p>
+
+<figure class="code"><figcaption><span class="file">area.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">area</span>(<span class="t-key">int</span> width, <span class="t-key">int</span> height)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">int</span> result = width * height;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> result;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    (<span class="t-key">void</span>)argv;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">int</span> size = <span class="t-fn">area</span>(argc + <span class="t-num">2</span>, <span class="t-num">4</span>);
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, size);
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic area.c -o area</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic area.c -o area">Copy</button></div><div class="cmd"><code>./area x</code><button type="button" class="copy" data-copy="./area x">Copy</button></div></details></figure>
+<p>We let GDB stop in <code class="whole">area</code>, and ask for <code class="whole">width</code>. First without optimising, then with <code class="whole">-O2</code>:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g -O0 area.c -o area</kbd>
+<kbd>$ gdb -q -batch -ex &#x27;break area&#x27; -ex run -ex &#x27;print width&#x27; ./area 2&gt;&amp;1 | tail -n 1</kbd>
+$1 = 3
+<kbd>$ gcc -std=c17 -g -O2 area.c -o area</kbd>
+<kbd>$ gdb -q -batch -ex &#x27;break area&#x27; -ex run -ex &#x27;print width&#x27; ./area 2&gt;&amp;1 | tail -n 1</kbd>
+$1 = &lt;optimized out&gt;</samp></pre></figure>
+<p>(<code class="whole">-batch</code> and <code class="whole">-ex</code> give GDB its commands on the command line. Normally, you type them one after the other.)</p>
+<p><code class="whole">&lt;optimized out&gt;</code> means: this variable does not exist any more at this place. GCC has put <code class="whole">area</code> directly into <code class="whole">main</code>, and keeps only what is still needed. It is not a mistake of the debugger. So while you look for a mistake, use <code class="whole">-g -O0</code>. If the program is too slow for that, <code class="whole">-g -Og</code> is the compromise: &quot;optimise, but do not disturb the debugger&quot;.</p>
+
+<h2 id="where-things-are-i-l-l">Where things are: -I, -L, -l</h2>
+<p>As soon as a program has more than one folder, GCC needs directions. Here is a small project. The header lies in a folder <code class="whole">include</code>, and the finished library <code class="whole">libshapes.a</code> in a folder <code class="whole">lib</code>. (How a library is made, you know from <a href="09-14-making-libraries.html">Making libraries</a>.)</p>
+
+<figure class="code"><figcaption><span class="file">shapes.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> SHAPES_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> SHAPES_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">square_area</span>(<span class="t-key">int</span> side);
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">shapes.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;shapes.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">square_area</span>(<span class="t-key">int</span> side)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> side * side;
+</span><span class="ln" data-n="6">}
+</span></code></pre></figure>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">garden.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;shapes.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;the garden has %d square metres\n&quot;</span>, <span class="t-fn">square_area</span>(<span class="t-num">12</span>));
+</span><span class="ln" data-n="8">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="9">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic garden.c shapes.c -o garden</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic garden.c shapes.c -o garden">Copy</button></div><div class="cmd"><code>./garden</code><button type="button" class="copy" data-copy="./garden">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>the garden has 144 square metres</samp></pre></figure></div></div></div>
+<p>This is what we want to see in the end. On the way there, GCC will complain three times, and each complaint is worth a look. To follow along, put <code class="whole">shapes.h</code>, <code class="whole">shapes.c</code> and <code class="whole">garden.c</code> into a new folder, and build the library with these commands:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ mkdir include lib</kbd>
+<kbd>$ mv shapes.h include</kbd>
+<kbd>$ gcc -std=c17 -I include -c shapes.c</kbd>
+<kbd>$ ar rcs lib/libshapes.a shapes.o</kbd>
+<kbd>$ ls include lib</kbd>
+include:
+shapes.h
+
+lib:
+libshapes.a</samp></pre></figure>
+<p>Now to the program itself. If you try the plain command, the preprocessor gives up:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 garden.c -o garden</kbd>
+garden.c:3:10: fatal error: shapes.h: No such file or directory
+    3 | #include &quot;shapes.h&quot;
+      |          ^~~~~~~~~~
+compilation terminated.</samp></pre></figure>
+<p>The header is there, but nobody has told GCC where. <code class="whole">-I</code> (a capital i, for &quot;include&quot;) adds a folder to the search:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -I include garden.c -o garden</kbd>
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cc8YruwA.o: in function `main&#x27;:
+garden.c:(.text+0xe): undefined reference to `square_area&#x27;
+collect2: error: ld returned 1 exit status</samp></pre></figure>
+<p>One step further. Now it is the <em>linker</em> that complains (<code class="whole">ld</code>, which GCC calls through a helper with the name <code class="whole">collect2</code>): there is a prototype, but not the machine code. The library <code class="whole">libshapes.a</code> is needed. Its name on the command line is <code class="whole">-lshapes</code>: <code class="whole">-l</code>, and then the name without <code class="whole">lib</code> and without the ending.</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -I include garden.c -o garden -lshapes</kbd>
+/usr/bin/x86_64-linux-gnu-ld.bfd: cannot find -lshapes: No such file or directory
+collect2: error: ld returned 1 exit status</samp></pre></figure>
+<p>A third message, and again a step further. The linker now knows <em>what</em> to look for, but not <em>where</em>. This is what <code class="whole">-L</code> is for:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -I include garden.c -o garden -L lib -lshapes</kbd>
+<kbd>$ ./garden</kbd>
+the garden has 144 square metres</samp></pre></figure>
+<p>So there are three options for two different questions, at two different stages:</p>
+<table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>Read by</th>
+  <th>Meaning</th>
+  <th>Message if it is missing</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">-I include</code></td>
+  <td>preprocessor</td>
+  <td>look for <strong>headers</strong> in this folder, too</td>
+  <td><code>shapes.h: No such file or directory</code></td>
+</tr>
+<tr>
+  <td><code class="whole">-lshapes</code></td>
+  <td>linker</td>
+  <td>use <strong>the library</strong> <code class="whole">libshapes</code></td>
+  <td><code class="whole">undefined reference to</code></td>
+</tr>
+<tr>
+  <td><code class="whole">-L lib</code></td>
+  <td>linker</td>
+  <td>look for <strong>libraries</strong> in this folder, too</td>
+  <td><code class="whole">cannot find -lshapes</code></td>
+</tr>
+</tbody>
+</table>
+<p>It does not matter whether there is a space after <code class="whole">-I</code> or <code class="whole">-L</code>. With <code class="whole">-l</code>, leave it out. And remember the order from <a href="09-14-making-libraries.html">Making libraries</a>: <strong><code class="whole">-l</code> comes after the files that need it.</strong></p>
+
+<h3 id="in-which-order-gcc-looks">In which order GCC looks</h3>
+<p>What if there are two headers with the same name? The first one that is found wins:</p>
+
+<figure class="diagram flow" role="img" aria-label="#include with quotes. Is the file in the folder of the including file? Yes: take it. No: is it in one of the -I folders, in their order? Yes: take it. No: is it in one of the system folders? Yes: take it. No: fatal error."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span><code class="whole">#include &quot;shapes.h&quot;</code></span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>In the folder of the file with this line?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node good"><span>Take this one</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>yes</b></div><div class="down" style="grid-area:4/1/5/2"><b>no</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>In one of the <code class="whole">-I</code> folders, from left to right?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node good"><span>Take the first one found</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>yes</b></div><div class="down" style="grid-area:6/1/7/2"><b>no</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node ask"><span>In one of the system folders?</span></span></div><div class="at" style="grid-area:7/3/8/4"><span class="node bad"><span><code>No such file or directory</code></span></span></div><div class="right" style="grid-area:7/2/8/3"><b>no</b></div><div class="down" style="grid-area:8/1/9/2"><b>yes</b></div><div class="at" style="grid-area:9/1/10/2"><span class="node good"><span>Take the header of the system</span></span></div></div></div></figure>
+<p>With <code class="whole">&lt;shapes.h&gt;</code>, the first question is left out. If you have a suspicion that GCC takes the wrong file, ask it. <code class="whole">-H</code> prints the path of each header that is read. (<code class="whole">-fsyntax-only</code> means: only check, and write no file. The dot at the beginning of the line says that <code class="whole">garden.c</code> includes this header directly. Two dots would mean: a header that was included by a header.)</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -I include -H -fsyntax-only garden.c 2&gt;&amp;1 | grep shapes</kbd>
+. include/shapes.h</samp></pre></figure>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You get <code class="whole">cannot find -lpng</code>. What does it tell you?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span><code class="whole">png.h</code> is missing</span><span class="fb" hidden>Then the preprocessor would speak, with <code>No such file or directory</code> and the name of the header.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>A function in the library is misspelt</span><span class="fb" hidden>Then you would read <code class="whole">undefined reference</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>The linker finds no file <code class="whole">libpng.a</code> or <code class="whole">libpng.so</code> in its folders</span><span class="fb" hidden>Yes. The library is not installed, or <code class="whole">-L</code> is missing.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Each of the three options has its own message.</p></details></fieldset>
+
+<h2 id="settings-from-outside-d">Settings from outside: -D</h2>
+<p>A thermostat program should be built in several versions: for a living room with a limit of 20 degrees, and for a greenhouse with 28. You do not want to change the source text each time. With <code class="whole">-D</code>, you set a macro on the command line:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">limit.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#ifndef</span> LIMIT
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> LIMIT <span class="t-num">20</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#endif</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-pre">#ifndef</span> PLACE
+</span><span class="ln" data-n="8"><span class="t-pre">#define</span> PLACE <span class="t-str">&quot;living room&quot;</span>
+</span><span class="ln" data-n="9"><span class="t-pre">#endif</span>
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: at most %d degrees\n&quot;</span>, PLACE, LIMIT);
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic limit.c -o limit</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic limit.c -o limit">Copy</button></div><div class="cmd"><code>./limit</code><button type="button" class="copy" data-copy="./limit">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>living room: at most 20 degrees</samp></pre></figure></div></div></div>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -DLIMIT=28 &#x27;-DPLACE=&quot;greenhouse&quot;&#x27; limit.c -o limit &amp;&amp; ./limit</kbd>
+greenhouse: at most 28 degrees</samp></pre></figure>
+<p><code class="whole">-DLIMIT=28</code> works like a line <code class="whole">#define LIMIT 28</code> at the very top of the file. The <code class="whole">#ifndef</code> around the definitions means &quot;only if nobody has chosen a value yet&quot;. So the file has sensible values of its own, and the command can replace them. So <code class="whole">-D</code> and <code class="whole">#ifndef</code> belong together. Without <code class="whole">#ifndef</code>, GCC would warn that <code class="whole">LIMIT</code> is redefined, and the value of the file would win.</p>
+<p>Texts need two kinds of quotes. The inner <code class="whole">&quot;</code> belong to C: <code class="whole">PLACE</code> must be replaced by <code class="whole">&quot;greenhouse&quot;</code>, <em>with</em> the quotes. The outer <code class="whole">'</code> are for the shell, which would otherwise remove the inner ones. If you forget them, <code class="whole">greenhouse</code> arrives in your C code as a bare name:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -DPLACE=&quot;greenhouse&quot; limit.c 2&gt;&amp;1 | head -n 2</kbd>
+limit.c: In function ‘main’:
+&lt;command-line&gt;: error: ‘greenhouse’ undeclared (first use in this function)</samp></pre></figure>
+<p>The message speaks of <code class="whole">&lt;command-line&gt;</code> in place of a file. This is how you recognise a mistake in a <code class="whole">-D</code>.</p>
+<ul>
+<li><code class="whole">-DDEBUG</code> without a value means <code class="whole">#define DEBUG 1</code>.</li>
+<li><code class="whole">-UDEBUG</code> (&quot;undefine&quot;) makes a name unknown again.</li>
+<li><code class="whole">-DNDEBUG</code> is the best-known one: it switches off all <code class="whole">assert</code> lines.</li>
+</ul>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Show how a program was built</span></p><p>Many programs print a line about themselves if they are called with <code class="whole">--version</code>. Let yours print its settings there as well, with a <code class="whole">printf</code> such as the one above. If somebody reports a mistake, you know at once with which limit their program was built. That saves many questions.</p>
+</section>
+
+<h2 id="the-program-watches-itself-sanitizers">The program watches itself: sanitizers</h2>
+<p>You have used the sanitizers since Part 2, and all programs of this book are tested with them. Now you learn their rules. The three most important ones are:</p>
+<table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>Finds</th>
+  <th>Costs about</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">-fsanitize=address</code></td>
+  <td>reading and writing outside of arrays and heap blocks, use after <code class="whole">free</code>, double <code class="whole">free</code>, leaks</td>
+  <td>twice the time, much memory</td>
+</tr>
+<tr>
+  <td><code class="whole">-fsanitize=undefined</code></td>
+  <td>integer overflow, division by zero, shifts that are too long, using a <code class="whole">NULL</code> pointer, addresses with a wrong <a href="07-07-alignment.html">alignment</a></td>
+  <td>a little time</td>
+</tr>
+<tr>
+  <td><code class="whole">-fsanitize=thread</code></td>
+  <td>mistakes in programs that do several things at the same time, with <em>threads</em> (<span class="soon" title="This chapter is not written yet">13-11</span>)</td>
+  <td>5 to 15 times the time</td>
+</tr>
+</tbody>
+</table>
+<p>The compiler adds a small check before each dangerous operation. Here is a program with two mistakes:</p>
+
+<figure class="code"><figcaption><span class="file">steps.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> *steps = <span class="t-fn">malloc</span>(<span class="t-num">4</span> * <span class="t-key">sizeof</span> *steps);
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> walked = <span class="t-num">2147483000</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (steps == NULL) {
+</span><span class="ln" data-n="10">        <span class="t-key">return</span> EXIT_FAILURE;
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">4</span>; i++) {
+</span><span class="ln" data-n="13">        steps[i] = <span class="t-num">300</span> * (i + <span class="t-num">1</span>);
+</span><span class="ln" data-n="14">        walked += steps[i];
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;today: %d\n&quot;</span>, walked);
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;tomorrow: %d\n&quot;</span>, steps[<span class="t-num">4</span>]);
+</span><span class="ln" data-n="18">    <span class="t-fn">free</span>(steps);
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> EXIT_SUCCESS;
+</span><span class="ln" data-n="20">}
+</span></code></pre></figure>
+<p>GCC gives no warning. Now with both sanitizers. (The report is long, so only its first lines are shown.)</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -Wall -Wextra -g -fsanitize=address,undefined steps.c -o steps</kbd>
+<kbd>$ ./steps 2&gt;&amp;1 | grep -E &#x27;runtime error|ERROR|#0.*main&#x27;</kbd>
+steps.c:14:16: runtime error: signed integer overflow: 2147483300 + 600 cannot be represented in type &#x27;int&#x27;
+==797==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x6d098c3e0020 at pc 0x5cbebf25259b bp 0x7ffed59ed840 sp 0x7ffed59ed830
+    #0 0x5cbebf25259a in main ~/11-02-gcc-for-everyday-work/steps.c:17</samp></pre></figure>
+<p>Look at the difference between the two. After the overflow in line 14, the program <em>went on</em>. UBSan only reports, and lets the program continue. At the wrong access in line 17, AddressSanitizer stopped the program.</p>
+<p>If a program goes on after an overflow, its exit status can still be 0. A script that only looks at the exit status then believes that everything is fine. For tests, you therefore want every report to stop the program:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g -fsanitize=address,undefined -fno-sanitize-recover=all steps.c -o steps</kbd>
+<kbd>$ ./steps; echo &quot;exit status $?&quot;</kbd>
+steps.c:14:16: runtime error: signed integer overflow: 2147483300 + 600 cannot be represented in type &#x27;int&#x27;
+exit status 1</samp></pre></figure>
+<p><code>-fno-sanitize-recover=all</code> means: do not carry on after any report.</p>
+
+<h3 id="rules-for-combining-them">Rules for combining them</h3>
+<ul>
+<li><strong><code class="whole">address</code> and <code class="whole">undefined</code> go together.</strong> This is the normal pair.</li>
+<li><strong><code class="whole">address</code> and <code class="whole">thread</code> do not.</strong> Both want to organise the memory in their own way. GCC refuses. So build two programs, one with each option, and run your tests with both.</li>
+<li><strong>Sanitizers and Valgrind do not go together either.</strong> Use the one or the other.</li>
+<li><strong>The option is needed twice: when translating <em>and</em> when linking.</strong> If you build in several steps, write it into each <code class="whole">gcc</code> command. The linker needs it in order to add the library with the checks.</li>
+<li><strong>Always add <code class="whole">-g</code>.</strong> Otherwise, the report shows addresses in place of lines.</li>
+<li><strong>Not for finished programs.</strong> They become slow and large. And the library with the checks is a tool for testing. Nobody has made sure that it does not give attackers new ways in.</li>
+</ul>
+<p>What the sanitizers do <em>not</em> find: uninitialised variables. For that, use Valgrind, or the warnings with <code class="whole">-O2</code>. And above all, they see only what really happens. A mistake in a function that your test never calls stays undiscovered.</p>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">The library that changed everybody's arithmetic</span></p><p>In September 2022, the programmer Brendan Dolan-Gavitt worked with a Python program, and saw a strange warning. A library for calculations complained that the smallest numbers near zero did not exist any more. On this computer, <code class="whole">1e-310</code> was simply 0. The library had not been changed. So who had done this?</p>
+<p>A Python program loads many shared libraries, written in C or C++. In this case, there were 158 of them. Dolan-Gavitt loaded one after the other, and checked the arithmetic each time. Then the culprit was found: a library called <code class="whole">gevent</code>. It has nothing to do with calculations. It helps programs to talk to many network partners at once.</p>
+<p>This is what had happened:</p>
+<ol>
+<li>The authors of <code class="whole">gevent</code> translated it with the option <code class="whole">-Ofast</code>. It sounds like a better <code class="whole">-O3</code>.</li>
+<li>But <code class="whole">-Ofast</code> also switches on <code class="whole">-ffast-math</code>. This means: &quot;calculate fast, even if it is not quite right&quot;.</li>
+<li>With this option, GCC added a small piece of start code to the library. It sets a switch in the processor: treat extremely small numbers as 0.</li>
+<li>This start code runs when the library is loaded. And the switch does not belong to the library. It holds for the whole program.</li>
+<li>So all other libraries, too, suddenly calculated with a different arithmetic, without knowing it.</li>
+</ol>
+<p>How common was this? He then examined the public collection from which Python programmers download ready-made libraries. 49 of the projects there had such a file in at least one version. Together, these projects were downloaded more than nine million times a month.</p>
+<p>Two lessons: an option can do more than its name says. And &quot;faster&quot; options that change the <em>results</em> are something different from <code class="whole">-O2</code>. The makers of GCC have learned from it, too. Since GCC 13, a shared library no longer gets this start code from <code class="whole">-Ofast</code>. A <em>program</em> that you translate with <code class="whole">-Ofast</code> still gets it.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Two builds, from the first day</span></p><p>In firmware, one usually has two sets of options: a debug build with <code class="whole">-Og -g</code>, and a release build with <code class="whole">-Os -g</code>. The <code class="whole">-g</code> stays in both. It costs nothing on the chip, because only the machine code and the data are copied into it. The table stays in the file on your computer, where the debugger reads it.</p>
+<p>Sanitizers need a lot of memory, more than most chips have. So firmware teams build the parts of the program that do not touch any hardware for the PC as well, and test them there with sanitizers. That is another reason for separating calculation from hardware, as in your thermostat.</p>
+</section>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Mixing sanitized and normal steps</span></p><figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g -fsanitize=address -c steps.c</kbd>
+<kbd>$ gcc steps.o -o steps 2&gt;&amp;1 | grep -m 2 &#x27;undefined reference&#x27;</kbd>
+~/11-02-gcc-for-everyday-work/steps.c:13:(.text+0x92): undefined reference to `__asan_report_store4&#x27;
+/usr/bin/x86_64-linux-gnu-ld.bfd: ~/11-02-gcc-for-everyday-work/steps.c:14:(.text+0xe0): undefined reference to `__asan_report_load4&#x27;</samp></pre></figure>
+<p><strong>What you see:</strong> a whole list of <code class="whole">undefined reference</code> messages with names that you have never written: <code class="whole">__asan_...</code>. (Here, <code class="whole">grep -m 2</code> shows only the first two.)</p>
+<p><strong>Why:</strong> in the first step, the compiler has built in calls to the checking library. In the second step, the linker does not know that it should add this library.</p>
+<p><strong>Fixed:</strong> <code>gcc -fsanitize=address steps.o -o steps</code></p>
+<p><strong>How to avoid it:</strong> collect the options in one place, and use them for every step. From <span class="soon" title="This chapter is not written yet">11-05</span> on, <code class="whole">make</code> does this for you.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">A setting that never arrives</span></p><p>Somebody wants to try the program with a limit of 25, and mistypes the name:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -Wall -Wextra -DLIMTI=25 limit.c -o limit &amp;&amp; ./limit</kbd>
+living room: at most 20 degrees</samp></pre></figure>
+<p><strong>What you see:</strong> no error, no warning, and the old limit.</p>
+<p><strong>Why:</strong> for GCC, <code class="whole">LIMTI</code> is a new macro that nobody uses. This is allowed. And <code class="whole">LIMIT</code> was not set, so the file takes its own value.</p>
+<p><strong>Fixed:</strong> <code class="whole">-DLIMIT=25</code></p>
+<p><strong>How to avoid it:</strong> let the program print its settings, as in the tip above. If a setting <em>must</em> come from outside, do not write a default value between <code class="whole">#ifndef LIMIT</code> and <code class="whole">#endif</code>, but <code>#error &quot;please set LIMIT&quot;</code>.</p>
+</section>
+<p>Some shorter ones:</p>
+<ul>
+<li><strong><code class="whole">-o</code> and <code class="whole">-O</code>.</strong> The small one names the result, the capital one optimises. <code class="whole">-O</code> alone is allowed, and means <code class="whole">-O1</code>. So <code class="whole">gcc -O speed speed.c</code> takes <code class="whole">speed</code> for a second input file, not for the name of the result.</li>
+<li><strong>Mixing up <code class="whole">-l</code> and <code class="whole">-I</code>.</strong> In many fonts, the small L (library) and the capital i (include) look alike.</li>
+<li><strong>Writing <code class="whole">-L lib/libshapes.a</code>.</strong> <code class="whole">-L</code> wants a <em>folder</em>, not a file. For one certain library file, you can write its path without any option: <code>gcc garden.c lib/libshapes.a</code>.</li>
+<li><strong>Testing only the debug build.</strong> What you deliver should also be what you have tested.</li>
+<li><strong><code class="whole">-Ofast</code> as &quot;even better than <code class="whole">-O3</code>&quot;.</strong> It gives up the exact rules for floating-point numbers.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Can I use <code class="whole">-O2</code> all the time, also while I am learning?</strong> You can. But when you look for a mistake with GDB, change to <code class="whole">-O0</code>. The change costs you only one more call of GCC.</p>
+<p><strong>If I give both <code class="whole">-O0</code> and <code class="whole">-O2</code>, what holds?</strong> The last one. This is practical if a script already contains an <code class="whole">-O</code>: you add your own at the end.</p>
+<p><strong>Why does <code class="whole">#include &lt;stdio.h&gt;</code> work without any <code class="whole">-I</code>?</strong> GCC has a built-in list of system folders. On Ubuntu, <code class="whole">/usr/include</code> is the most important one. Libraries that you install with <code class="whole">apt</code> put their headers there. That is why they mostly work without <code class="whole">-I</code>.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="for-this-processor-only-and-other-extras">For this processor only, and other extras</h2><span class="tag">Deeper</span></summary><p><strong><code class="whole">-march=native</code></strong> means: &quot;use everything that the processor of <em>this</em> computer can do&quot;. By default, GCC only uses instructions that every processor of the same family has, even one that is twenty years old. With this option, a program that calculates a lot can become faster, or not. For our little program, measure it yourself. The price: on another computer, the program may stop with <code class="whole">Illegal instruction</code>. So it is only for programs that stay on your own computer.</p>
+<p><strong><code class="whole">-g3</code></strong> also stores the macros. Then you can type <code class="whole">print LIMIT</code> in GDB. With the normal <code class="whole">-g</code>, GDB does not know this name, because the preprocessor has removed it.</p>
+<p><strong><code class="whole">-fno-omit-frame-pointer</code></strong> lets every function keep a register that points to its stack frame. It costs very little, and the lists of calls in reports become more reliable. People who search for mistakes in optimised programs often write <code>-O1 -g -fsanitize=address -fno-omit-frame-pointer</code>.</p>
+<p><strong>Settings for the sanitizers</strong> can be given at the start, in environment variables. This program asks for much more memory than any computer has. (<code class="whole">PTRDIFF_MAX</code> is the largest value of the type <code class="whole">ptrdiff_t</code>, more than nine million million million here.) A correct program can handle this, because <code class="whole">malloc</code> then hands back <code class="whole">NULL</code>:</p>
+
+<figure class="code"><figcaption><span class="file">huge.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">volatile</span> size_t wanted = PTRDIFF_MAX / <span class="t-num">2</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> *<span class="t-key">volatile</span> all = <span class="t-fn">malloc</span>(wanted);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, all == NULL ? <span class="t-str">&quot;no memory, going on&quot;</span> : <span class="t-str">&quot;got it&quot;</span>);
+</span><span class="ln" data-n="11">    <span class="t-fn">free</span>(all);
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic huge.c -o huge</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic huge.c -o huge">Copy</button></div><div class="cmd"><code>./huge</code><button type="button" class="copy" data-copy="./huge">Copy</button></div></details></figure>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -g -fsanitize=address huge.c -o huge</kbd>
+<kbd>$ ./huge 2&gt;&amp;1 | grep -o &#x27;exceeds maximum supported size&#x27;</kbd>
+exceeds maximum supported size
+<kbd>$ ASAN_OPTIONS=allocator_may_return_null=1 ./huge 2&gt; /dev/null</kbd>
+no memory, going on</samp></pre></figure>
+<p>AddressSanitizer treats such a request as a mistake, and stops. (The two <code class="whole">volatile</code> in the program are needed because the optimiser is allowed to leave out a <code class="whole">malloc</code> whose memory nobody uses, and then this test would test nothing.) With <code>allocator_may_return_null=1</code>, <code class="whole">malloc</code> hands back <code class="whole">NULL</code>, as it does without the sanitizer. A variable in front of a command holds only for this one start, and <code class="whole">2&gt; /dev/null</code> throws the messages away. Use this setting for tests of the case &quot;no memory left&quot;.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="the-exact-rules">The exact rules</h2><span class="tag">Expert</span></summary><ul>
+<li>The C standard knows no optimisation levels. It only describes which behaviour must stay the same. (See &quot;as if&quot; in <a href="09-02-what-the-optimiser-may-do.html">09-02</a>.)</li>
+<li><code class="whole">-O2</code> is not only the sum of its single options. Some decisions depend on the level itself. So you cannot build <code class="whole">-O2</code> yourself by listing options after <code class="whole">-O0</code>: with <code class="whole">-O0</code>, most steps of the optimiser are not run at all, whatever else you name.</li>
+<li>Even with <code class="whole">-Og</code>, a variable can now and then be <code class="whole">&lt;optimized out&gt;</code>.</li>
+<li><code class="whole">-g</code> stores the table in a format called DWARF. <code class="whole">-g</code> never changes the machine code. GCC treats a difference as a bug.</li>
+<li><code class="whole">-D</code> and <code class="whole">-U</code> are carried out in the order of the command line, before the first line of the file.</li>
+<li><code class="whole">-I</code> folders are searched before the system folders. If you name a header of your own <code class="whole">string.h</code>, you may replace the header of the system without wanting to. Choose other names.</li>
+<li><code class="whole">-l</code> accepts a complete file name with a colon: <code class="whole">-l:libshapes.a</code> takes exactly this file.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/11-02/</code>, and check them from there with
+<code>python3 ../../tools/try.py 11-02 1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Predict, then change</span></h3><p>What does this program print if it is translated without any <code class="whole">-D</code>? And what with <code class="whole">-DSPEED=5</code>? Write down both answers.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ex1-start.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#ifndef</span> SPEED
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> SPEED <span class="t-num">3</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#endif</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-pre">#define</span> DISTANCE (SPEED * <span class="t-num">4</span>)
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d metres\n&quot;</span>, DISTANCE);
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1-start.c -o ex1-start">Copy</button></div><div class="cmd"><code>./ex1-start</code><button type="button" class="copy" data-copy="./ex1-start">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p3">Type what you think this program prints, then compare.</label><textarea id="p3" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>12 metres</samp></pre></figure></details></section></div></div></div>
+<p>Save it as <code class="whole">ex1.c</code>. Change it so that the time, now 4, can be set from outside as well. Its name is <code class="whole">SECONDS</code>, and without <code class="whole">-D</code>, it is 10. If <code class="whole">SPEED</code> is smaller than 1, the translation should stop with a message. The program should then print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">3 metres per second for 10 seconds: 30 metres
+</span></code></pre></figure>
+<p>Try it with <code class="whole">-DSPEED=5 -DSECONDS=2</code>, and with <code class="whole">-DSPEED=0</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>For the second setting, copy the pattern with <code class="whole">#ifndef</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">#if SPEED &lt; 1</code>, then a line with <code class="whole">#error &quot;...&quot;</code>, then <code class="whole">#endif</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#ifndef</span> SPEED
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> SPEED <span class="t-num">3</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#endif</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-pre">#ifndef</span> SECONDS
+</span><span class="ln" data-n="8"><span class="t-pre">#define</span> SECONDS <span class="t-num">10</span>
+</span><span class="ln" data-n="9"><span class="t-pre">#endif</span>
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-pre">#if</span> SPEED &lt; <span class="t-num">1</span>
+</span><span class="ln" data-n="12"><span class="t-pre">#error</span> <span class="t-str">&quot;SPEED must be at least 1&quot;</span>
+</span><span class="ln" data-n="13"><span class="t-pre">#endif</span>
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-pre">#define</span> DISTANCE (SPEED * SECONDS)
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d metres per second for %d seconds: %d metres\n&quot;</span>,
+</span><span class="ln" data-n="20">           SPEED, SECONDS, DISTANCE);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3 metres per second for 10 seconds: 30 metres</samp></pre></figure></div></div></div>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=c17 -DSPEED=5 -DSECONDS=2 ex1.c -o ex1 &amp;&amp; ./ex1</kbd>
+5 metres per second for 2 seconds: 10 metres
+<kbd>$ gcc -std=c17 -DSPEED=0 ex1.c 2&gt;&amp;1 | grep error</kbd>
+ex1.c:12:2: error: #error &quot;SPEED must be at least 1&quot;
+   12 | #error &quot;SPEED must be at least 1&quot;</samp></pre></figure>
+<p>The first program prints 12 metres without <code class="whole">-D</code>, and 20 metres with <code class="whole">-DSPEED=5</code>. <code class="whole">DISTANCE</code> is only replaced where it is used, and at that time <code class="whole">SPEED</code> already has its value from outside.</p>
+</details><p>Save your program as <code>my-work/11-02/ex1.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-02 1</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-02 1">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-02#1" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Complete the search</span></h3><p>This program shows where the linker would look for a library. For each folder, it tries two file names: first the shared library, <code class="whole">FOLDER/libNAME.so</code>, then the static one, <code class="whole">FOLDER/libNAME.a</code>. Complete the function <code class="whole">make_path</code>. Save it as <code class="whole">ex2.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* Writes FOLDER/libNAME.ENDING into out. false if there is no room. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">make_path</span>(<span class="t-key">char</span> *out, size_t size, <span class="t-key">const</span> <span class="t-key">char</span> *folder,
+</span><span class="ln" data-n="6">                      <span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">const</span> <span class="t-key">char</span> *ending)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-com">/* your code here */</span>
+</span><span class="ln" data-n="9">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="10">}
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">const</span> <span class="t-key">char</span> *folders[] = {<span class="t-str">&quot;lib&quot;</span>, <span class="t-str">&quot;/usr/lib&quot;</span>, <span class="t-str">&quot;/home/ada/projects/garden/lib&quot;</span>};
+</span><span class="ln" data-n="15">    <span class="t-key">const</span> <span class="t-key">char</span> *endings[] = {<span class="t-str">&quot;so&quot;</span>, <span class="t-str">&quot;a&quot;</span>};
+</span><span class="ln" data-n="16">    <span class="t-key">char</span> path[<span class="t-num">32</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="19">        <span class="t-key">for</span> (<span class="t-key">int</span> k = <span class="t-num">0</span>; k &lt; <span class="t-num">2</span>; k++) {
+</span><span class="ln" data-n="20">            <span class="t-key">if</span> (<span class="t-fn">make_path</span>(path, <span class="t-key">sizeof</span> path, folders[i], <span class="t-str">&quot;shapes&quot;</span>, endings[k])) {
+</span><span class="ln" data-n="21">                <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, path);
+</span><span class="ln" data-n="22">            } <span class="t-key">else</span> {
+</span><span class="ln" data-n="23">                <span class="t-fn">printf</span>(<span class="t-str">&quot;too long\n&quot;</span>);
+</span><span class="ln" data-n="24">            }
+</span><span class="ln" data-n="25">        }
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex2-starter.c -o ex2-starter">Copy</button></div><div class="cmd"><code>./ex2-starter</code><button type="button" class="copy" data-copy="./ex2-starter">Copy</button></div></details></figure>
+<p>It should print:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">lib/libshapes.so
+</span><span class="ln" data-n="2">lib/libshapes.a
+</span><span class="ln" data-n="3">/usr/lib/libshapes.so
+</span><span class="ln" data-n="4">/usr/lib/libshapes.a
+</span><span class="ln" data-n="5">too long
+</span><span class="ln" data-n="6">too long
+</span></code></pre></figure>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">snprintf</code> hands back how long the <em>complete</em> text would be, without the end mark, even if it did not fit.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The text fits if the result is not negative, and smaller than <code class="whole">size</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* Writes FOLDER/libNAME.ENDING into out. false if there is no room. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">make_path</span>(<span class="t-key">char</span> *out, size_t size, <span class="t-key">const</span> <span class="t-key">char</span> *folder,
+</span><span class="ln" data-n="6">                      <span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">const</span> <span class="t-key">char</span> *ending)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> length = <span class="t-fn">snprintf</span>(out, size, <span class="t-str">&quot;%s/lib%s.%s&quot;</span>, folder, name, ending);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> length &gt;= <span class="t-num">0</span> &amp;&amp; (size_t)length &lt; size;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">const</span> <span class="t-key">char</span> *folders[] = {<span class="t-str">&quot;lib&quot;</span>, <span class="t-str">&quot;/usr/lib&quot;</span>, <span class="t-str">&quot;/home/ada/projects/garden/lib&quot;</span>};
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> <span class="t-key">char</span> *endings[] = {<span class="t-str">&quot;so&quot;</span>, <span class="t-str">&quot;a&quot;</span>};
+</span><span class="ln" data-n="17">    <span class="t-key">char</span> path[<span class="t-num">32</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="20">        <span class="t-key">for</span> (<span class="t-key">int</span> k = <span class="t-num">0</span>; k &lt; <span class="t-num">2</span>; k++) {
+</span><span class="ln" data-n="21">            <span class="t-key">if</span> (<span class="t-fn">make_path</span>(path, <span class="t-key">sizeof</span> path, folders[i], <span class="t-str">&quot;shapes&quot;</span>, endings[k])) {
+</span><span class="ln" data-n="22">                <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, path);
+</span><span class="ln" data-n="23">            } <span class="t-key">else</span> {
+</span><span class="ln" data-n="24">                <span class="t-fn">printf</span>(<span class="t-str">&quot;too long\n&quot;</span>);
+</span><span class="ln" data-n="25">            }
+</span><span class="ln" data-n="26">        }
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>lib/libshapes.so
+lib/libshapes.a
+/usr/lib/libshapes.so
+/usr/lib/libshapes.a
+too long
+too long</samp></pre></figure></div></div></div>
+<p>The cast to <code class="whole">size_t</code> is allowed here: the first half of the condition has already made sure that <code class="whole">length</code> is not negative. The real linker has a longer list of folders, but it works like this.</p>
+</details><p>Save your program as <code>my-work/11-02/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-02 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-02 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-02#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Let the program find its mistakes</span></h3><p>A web server notes for each day how many bytes it has sent. (Here, the function <code class="whole">load</code> invents five values.) The program should add them up, and find the busiest day:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">total 4500000000 bytes
+</span><span class="ln" data-n="2">busiest day: 5
+</span></code></pre></figure>
+<p>It prints something else. Translate it with <code>-g -fsanitize=address,undefined</code>, repair what the first report names, and repeat this until there is no report. Save it as <code class="whole">ex3.c</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-starter.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> *<span class="t-fn">load</span>(<span class="t-key">int</span> count)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> *bytes = <span class="t-fn">malloc</span>(count);
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (bytes == NULL) {
+</span><span class="ln" data-n="9">        <span class="t-fn">exit</span>(EXIT_FAILURE);
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="12">        bytes[i] = <span class="t-num">800000000</span> + i * <span class="t-num">50000000</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> bytes;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">const</span> <span class="t-key">int</span> days = <span class="t-num">5</span>;
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> *bytes = <span class="t-fn">load</span>(days);
+</span><span class="ln" data-n="21">    <span class="t-key">int</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> busiest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; days; i++) {
+</span><span class="ln" data-n="25">        total += bytes[i];
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt;= days; i++) {
+</span><span class="ln" data-n="28">        <span class="t-key">if</span> (bytes[i] &gt; bytes[busiest]) {
+</span><span class="ln" data-n="29">            busiest = i;
+</span><span class="ln" data-n="30">        }
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-fn">free</span>(bytes);
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;total %d bytes\n&quot;</span>, total);
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;busiest day: %d\n&quot;</span>, busiest + <span class="t-num">1</span>);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic ex3-starter.c -o ex3-starter">Copy</button></div><div class="cmd"><code>./ex3-starter</code><button type="button" class="copy" data-copy="./ex3-starter">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>The first report is about writing behind a block &quot;of size 5&quot;. How many bytes do five values of type <code class="whole">int</code> need?</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For the overflow, you need a larger type for the total, and the right letters in <code class="whole">printf</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>The last one is in the head of the second loop.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> *<span class="t-fn">load</span>(<span class="t-key">int</span> count)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">int</span> *bytes = <span class="t-fn">malloc</span>((size_t)count * <span class="t-key">sizeof</span> *bytes);
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (bytes == NULL) {
+</span><span class="ln" data-n="9">        <span class="t-fn">exit</span>(EXIT_FAILURE);
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="12">        bytes[i] = <span class="t-num">800000000</span> + i * <span class="t-num">50000000</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> bytes;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">const</span> <span class="t-key">int</span> days = <span class="t-num">5</span>;
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> *bytes = <span class="t-fn">load</span>(days);
+</span><span class="ln" data-n="21">    <span class="t-key">long</span> <span class="t-key">long</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> busiest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; days; i++) {
+</span><span class="ln" data-n="25">        total += bytes[i];
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; days; i++) {
+</span><span class="ln" data-n="28">        <span class="t-key">if</span> (bytes[i] &gt; bytes[busiest]) {
+</span><span class="ln" data-n="29">            busiest = i;
+</span><span class="ln" data-n="30">        }
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-fn">free</span>(bytes);
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;total %lld bytes\n&quot;</span>, total);
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;busiest day: %d\n&quot;</span>, busiest + <span class="t-num">1</span>);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>total 4500000000 bytes
+busiest day: 5</samp></pre></figure></div></div></div>
+<p>Three mistakes: room for 5 <em>bytes</em> in place of 5 numbers, an overflow in the total, and <code class="whole">&lt;=</code> in the second loop. The day would even have been right most of the time, by chance. Only the sanitizer shows that the program reads a value that does not belong to it.</p>
+</details><p>Save your program as <code>my-work/11-02/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-02 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-02 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-02#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">From an empty file</span></h3><p>Write <code class="whole">ex4.c</code>, a program that explains options. It gets them as arguments, and prints one line for each:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">./ex4 -Iinclude -DLIMIT=28 -DNDEBUG -O2 -Llib -lm garden.c
+</span><span class="ln" data-n="2">-Iinclude: look for headers in include
+</span><span class="ln" data-n="3">-DLIMIT=28: set LIMIT to 28
+</span><span class="ln" data-n="4">-DNDEBUG: set NDEBUG to 1
+</span><span class="ln" data-n="5">-O2: optimise, level 2
+</span><span class="ln" data-n="6">-Llib: look for libraries in lib
+</span><span class="ln" data-n="7">-lm: link with libm
+</span><span class="ln" data-n="8">garden.c: a file
+</span></code></pre></figure>
+<ul>
+<li>An argument that does not begin with <code class="whole">-</code> is a file. An option that is not in this list gives <code class="whole">-x: unknown</code>, with the option itself in place of <code class="whole">-x</code>.</li>
+<li><code class="whole">-O2: optimise, level 2</code> works in the same way for every text behind <code class="whole">-O</code>, so <code class="whole">-Os</code> gives <code class="whole">level s</code>.</li>
+<li><code class="whole">-I</code>, <code class="whole">-D</code>, <code class="whole">-O</code>, <code class="whole">-L</code> and <code class="whole">-l</code> always have their text directly behind them, without a space. If the text is missing, the option also counts as unknown.</li>
+<li>Without any arguments, print <code class="whole">Usage: ex4 OPTION...</code> on <code class="whole">stderr</code>, and hand back 2.</li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">argument[1]</code> is the letter, and <code class="whole">argument + 2</code> is the text behind it. A <code class="whole">switch</code> fits well.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For <code class="whole">-D</code>, look for the <code class="whole">=</code> with <code class="whole">strchr</code>. <code class="whole">%.*s</code> prints only the first characters of a text.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">explain_define</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">char</span> *equals = <span class="t-fn">strchr</span>(text, <span class="t-str">&#x27;=&#x27;</span>);
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (equals == NULL) {
+</span><span class="ln" data-n="9">        <span class="t-fn">printf</span>(<span class="t-str">&quot;set %s to 1\n&quot;</span>, text);
+</span><span class="ln" data-n="10">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="11">        <span class="t-fn">printf</span>(<span class="t-str">&quot;set %.*s to %s\n&quot;</span>, (<span class="t-key">int</span>)(equals - text), text, equals + <span class="t-num">1</span>);
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">explain</span>(<span class="t-key">const</span> <span class="t-key">char</span> *argument)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: &quot;</span>, argument);
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (argument[<span class="t-num">0</span>] != <span class="t-str">&#x27;-&#x27;</span>) {
+</span><span class="ln" data-n="19">        <span class="t-fn">printf</span>(<span class="t-str">&quot;a file\n&quot;</span>);
+</span><span class="ln" data-n="20">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (argument[<span class="t-num">1</span>] == <span class="t-str">&#x27;\0&#x27;</span> || argument[<span class="t-num">2</span>] == <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="23">        <span class="t-fn">printf</span>(<span class="t-str">&quot;unknown\n&quot;</span>);
+</span><span class="ln" data-n="24">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">    <span class="t-key">const</span> <span class="t-key">char</span> *text = argument + <span class="t-num">2</span>;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">switch</span> (argument[<span class="t-num">1</span>]) {
+</span><span class="ln" data-n="30">    <span class="t-key">case</span> <span class="t-str">&#x27;I&#x27;</span>:
+</span><span class="ln" data-n="31">        <span class="t-fn">printf</span>(<span class="t-str">&quot;look for headers in %s\n&quot;</span>, text);
+</span><span class="ln" data-n="32">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="33">    <span class="t-key">case</span> <span class="t-str">&#x27;L&#x27;</span>:
+</span><span class="ln" data-n="34">        <span class="t-fn">printf</span>(<span class="t-str">&quot;look for libraries in %s\n&quot;</span>, text);
+</span><span class="ln" data-n="35">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="36">    <span class="t-key">case</span> <span class="t-str">&#x27;l&#x27;</span>:
+</span><span class="ln" data-n="37">        <span class="t-fn">printf</span>(<span class="t-str">&quot;link with lib%s\n&quot;</span>, text);
+</span><span class="ln" data-n="38">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="39">    <span class="t-key">case</span> <span class="t-str">&#x27;O&#x27;</span>:
+</span><span class="ln" data-n="40">        <span class="t-fn">printf</span>(<span class="t-str">&quot;optimise, level %s\n&quot;</span>, text);
+</span><span class="ln" data-n="41">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="42">    <span class="t-key">case</span> <span class="t-str">&#x27;D&#x27;</span>:
+</span><span class="ln" data-n="43">        <span class="t-fn">explain_define</span>(text);
+</span><span class="ln" data-n="44">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="45">    <span class="t-key">default</span>:
+</span><span class="ln" data-n="46">        <span class="t-fn">printf</span>(<span class="t-str">&quot;unknown\n&quot;</span>);
+</span><span class="ln" data-n="47">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">}
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="52">{
+</span><span class="ln" data-n="53">    <span class="t-key">if</span> (argc &lt; <span class="t-num">2</span>) {
+</span><span class="ln" data-n="54">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 OPTION...\n&quot;</span>);
+</span><span class="ln" data-n="55">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="58">        <span class="t-fn">explain</span>(argv[i]);
+</span><span class="ln" data-n="59">    }
+</span><span class="ln" data-n="60">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="61">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 -Iinclude -DLIMIT=28 -DNDEBUG -O2 -Llib -lm garden.c</code><button type="button" class="copy" data-copy="./ex4 -Iinclude -DLIMIT=28 -DNDEBUG -O2 -Llib -lm garden.c">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 -Iinclude -DLIMIT=28 -DNDEBUG -O2 -Llib -lm garden.c)</span></figcaption><pre tabindex="0"><samp>-Iinclude: look for headers in include
+-DLIMIT=28: set LIMIT to 28
+-DNDEBUG: set NDEBUG to 1
+-O2: optimise, level 2
+-Llib: look for libraries in lib
+-lm: link with libm
+garden.c: a file</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 -g -I - -DA= -xyz)</span></figcaption><pre tabindex="0"><samp>-g: unknown
+-I: unknown
+-: unknown
+-DA=: set A to
+-xyz: unknown</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 OPTION...</samp></pre></figure></div></div></div>
+<p><code class="whole">argument[2]</code> is only looked at if <code class="whole">argument[1]</code> is not the end mark, because <code class="whole">||</code> stops at the first true condition. <code class="whole">-DA=</code> sets <code class="whole">A</code> to an empty text, and so nothing stands after <code class="whole">to</code>.</p>
+</details><p>Save your program as <code>my-work/11-02/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-02 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-02 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-02#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A checker for commands</span></h3><p>Write <code class="whole">ex5.c</code>. It gets a complete command for GCC as its arguments, and looks for four typical mistakes. It prints them in this order:</p>
+<ol>
+<li><code class="whole">no -std</code>: no argument begins with <code class="whole">-std=</code>.</li>
+<li><code class="whole">LIB stands before FILE</code>: a library (<code class="whole">-l...</code>) comes before a file that ends in <code class="whole">.c</code> or <code class="whole">.o</code>. Report each such library in a line of its own, in the order of the command. <code class="whole">FILE</code> is always the <em>last</em> such file of the command.</li>
+<li><code>the result would overwrite FILE</code>: the argument after <code class="whole">-o</code> ends in <code class="whole">.c</code> or <code class="whole">.h</code>.</li>
+<li><code>address and thread do not go together</code>: some <code class="whole">-fsanitize=</code> option contains <code class="whole">address</code>, and some <code class="whole">-fsanitize=</code> option contains <code class="whole">thread</code>. It can also be the same one.</li>
+</ol>
+<p>If there is nothing to complain about, print <code class="whole">fine</code>. Hand back 0 for <code class="whole">fine</code>, and otherwise 1.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">./ex5 gcc -lm -g main.c -o main.c
+</span><span class="ln" data-n="2">no -std
+</span><span class="ln" data-n="3">-lm stands before main.c
+</span><span class="ln" data-n="4">the result would overwrite main.c
+</span></code></pre></figure>
+<p>The file after <code class="whole">-o</code> is the result. For the second rule, it does not count as a file of the command.</p>
+
+<details class="hint"><summary>Hint</summary><p>Write small functions: <code class="whole">starts_with</code>, <code class="whole">ends_with</code>, and <code class="whole">is_source(argc, argv, i)</code>, which is false if <code class="whole">argv[i - 1]</code> is <code class="whole">-o</code>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For the second rule, first find the index of the last source file. Then every <code class="whole">-l</code> in front of it is a mistake.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">starts_with</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">const</span> <span class="t-key">char</span> *start)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> <span class="t-fn">strncmp</span>(text, start, <span class="t-fn">strlen</span>(start)) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">ends_with</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">const</span> <span class="t-key">char</span> *end)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    size_t length = <span class="t-fn">strlen</span>(text);
+</span><span class="ln" data-n="13">    size_t end_length = <span class="t-fn">strlen</span>(end);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> length &gt;= end_length
+</span><span class="ln" data-n="16">        &amp;&amp; <span class="t-fn">strcmp</span>(text + length - end_length, end) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">is_result</span>(<span class="t-key">char</span> *argv[], <span class="t-key">int</span> i)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-fn">strcmp</span>(argv[i - <span class="t-num">1</span>], <span class="t-str">&quot;-o&quot;</span>) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">check_std</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="27">        <span class="t-key">if</span> (<span class="t-fn">starts_with</span>(argv[i], <span class="t-str">&quot;-std=&quot;</span>)) {
+</span><span class="ln" data-n="28">            <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">        }
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-fn">printf</span>(<span class="t-str">&quot;no -std\n&quot;</span>);
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">check_order</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">int</span> last = <span class="t-num">0</span>;
+</span><span class="ln" data-n="38">    <span class="t-key">int</span> problems = <span class="t-num">0</span>;
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="41">        <span class="t-key">if</span> (!<span class="t-fn">is_result</span>(argv, i)
+</span><span class="ln" data-n="42">            &amp;&amp; (<span class="t-fn">ends_with</span>(argv[i], <span class="t-str">&quot;.c&quot;</span>) || <span class="t-fn">ends_with</span>(argv[i], <span class="t-str">&quot;.o&quot;</span>))) {
+</span><span class="ln" data-n="43">            last = i;
+</span><span class="ln" data-n="44">        }
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; last; i++) {
+</span><span class="ln" data-n="47">        <span class="t-key">if</span> (<span class="t-fn">starts_with</span>(argv[i], <span class="t-str">&quot;-l&quot;</span>)) {
+</span><span class="ln" data-n="48">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s stands before %s\n&quot;</span>, argv[i], argv[last]);
+</span><span class="ln" data-n="49">            problems++;
+</span><span class="ln" data-n="50">        }
+</span><span class="ln" data-n="51">    }
+</span><span class="ln" data-n="52">    <span class="t-key">return</span> problems;
+</span><span class="ln" data-n="53">}
+</span><span class="ln" data-n="54"> 
+</span><span class="ln" data-n="55"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">check_result</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="56">{
+</span><span class="ln" data-n="57">    <span class="t-key">int</span> problems = <span class="t-num">0</span>;
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="60">        <span class="t-key">if</span> (<span class="t-fn">is_result</span>(argv, i)
+</span><span class="ln" data-n="61">            &amp;&amp; (<span class="t-fn">ends_with</span>(argv[i], <span class="t-str">&quot;.c&quot;</span>) || <span class="t-fn">ends_with</span>(argv[i], <span class="t-str">&quot;.h&quot;</span>))) {
+</span><span class="ln" data-n="62">            <span class="t-fn">printf</span>(<span class="t-str">&quot;the result would overwrite %s\n&quot;</span>, argv[i]);
+</span><span class="ln" data-n="63">            problems++;
+</span><span class="ln" data-n="64">        }
+</span><span class="ln" data-n="65">    }
+</span><span class="ln" data-n="66">    <span class="t-key">return</span> problems;
+</span><span class="ln" data-n="67">}
+</span><span class="ln" data-n="68"> 
+</span><span class="ln" data-n="69"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">check_sanitizers</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="70">{
+</span><span class="ln" data-n="71">    <span class="t-key">bool</span> address = <span class="t-key">false</span>;
+</span><span class="ln" data-n="72">    <span class="t-key">bool</span> thread = <span class="t-key">false</span>;
+</span><span class="ln" data-n="73"> 
+</span><span class="ln" data-n="74">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="75">        <span class="t-key">if</span> (<span class="t-fn">starts_with</span>(argv[i], <span class="t-str">&quot;-fsanitize=&quot;</span>)) {
+</span><span class="ln" data-n="76">            address = address || <span class="t-fn">strstr</span>(argv[i], <span class="t-str">&quot;address&quot;</span>) != NULL;
+</span><span class="ln" data-n="77">            thread = thread || <span class="t-fn">strstr</span>(argv[i], <span class="t-str">&quot;thread&quot;</span>) != NULL;
+</span><span class="ln" data-n="78">        }
+</span><span class="ln" data-n="79">    }
+</span><span class="ln" data-n="80">    <span class="t-key">if</span> (address &amp;&amp; thread) {
+</span><span class="ln" data-n="81">        <span class="t-fn">printf</span>(<span class="t-str">&quot;address and thread do not go together\n&quot;</span>);
+</span><span class="ln" data-n="82">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="83">    }
+</span><span class="ln" data-n="84">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="85">}
+</span><span class="ln" data-n="86"> 
+</span><span class="ln" data-n="87"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="88">{
+</span><span class="ln" data-n="89">    <span class="t-key">int</span> problems = <span class="t-fn">check_std</span>(argc, argv);
+</span><span class="ln" data-n="90"> 
+</span><span class="ln" data-n="91">    problems += <span class="t-fn">check_order</span>(argc, argv);
+</span><span class="ln" data-n="92">    problems += <span class="t-fn">check_result</span>(argc, argv);
+</span><span class="ln" data-n="93">    problems += <span class="t-fn">check_sanitizers</span>(argc, argv);
+</span><span class="ln" data-n="94">    <span class="t-key">if</span> (problems == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="95">        <span class="t-fn">printf</span>(<span class="t-str">&quot;fine\n&quot;</span>);
+</span><span class="ln" data-n="96">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="97">    }
+</span><span class="ln" data-n="98">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="99">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 gcc -lm -g main.c -o main.c</code><button type="button" class="copy" data-copy="./ex5 gcc -lm -g main.c -o main.c">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 gcc -lm -g main.c -o main.c; exit status 1)</span></figcaption><pre tabindex="0"><samp>no -std
+-lm stands before main.c
+the result would overwrite main.c</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 gcc -std=c17 main.c -o main -lm)</span></figcaption><pre tabindex="0"><samp>fine</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 gcc -std=c17 -lm -lpng a.c b.o -fsanitize=address -fsanitize=undefined,thread -o x; exit status 1)</span></figcaption><pre tabindex="0"><samp>-lm stands before b.o
+-lpng stands before b.o
+address and thread do not go together</samp></pre></figure></div></div></div>
+<p><code class="whole">is_result</code> looks at <code class="whole">argv[i - 1]</code>. That is always allowed, because all loops begin with 1, and <code class="whole">argv[0]</code> is the name of the program.</p>
+</details><p>Save your program as <code>my-work/11-02/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 11-02 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 11-02 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="11-02#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">-g</code> change?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The program becomes slower, because it is being watched</span><span class="fb" hidden>The sanitizers watch. <code class="whole">-g</code> only adds a table to the file.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The file becomes larger, and tools can name lines and variables</span><span class="fb" hidden>Yes. The machine code stays the same.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The optimiser is switched off</span><span class="fb" hidden>This is what <code class="whole">-O0</code> does. The two options are independent of each other.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">size</code> shows the same numbers with and without <code class="whole">-g</code>.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The message is <code>fatal error: motor.h: No such file or directory</code>. The file lies in the folder <code class="whole">drivers</code>. What helps?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">-L drivers</code></span><span class="fb" hidden>The linker uses this one, for libraries.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span><code class="whole">-lmotor</code></span><span class="fb" hidden>This names a library.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span><code class="whole">-I drivers</code></span><span class="fb" hidden>Yes. It adds a folder to the search for headers.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Headers are read by the preprocessor, and <code class="whole">-I</code> speaks to it.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">limit.c</code> contains <code class="whole">#define LIMIT 20</code> without <code class="whole">#ifndef</code>. You translate with <code class="whole">-DLIMIT=28</code>. Which value holds?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q6"> <span>20, and GCC warns about a redefinition</span><span class="fb" hidden>Yes. The <code class="whole">-D</code> counts as the very first line, and the later line in the file wins.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>28, because the command line is more important</span><span class="fb" hidden>Only if the file asks first, with <code class="whole">#ifndef</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Neither, it is an error that stops the build</span><span class="fb" hidden>It is only a warning.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Default values in a file need the pattern <code class="whole">#ifndef</code>, <code class="whole">#define</code>, <code class="whole">#endif</code>.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Your test script builds with <code class="whole">-fsanitize=undefined</code>, runs the program, and checks the exit status. A report about an overflow appears, and the script still says &quot;passed&quot;. What is missing?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span><code class="whole">-O2</code></span><span class="fb" hidden>The overflow was found. The problem is what happens afterwards.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span><code class="whole">-g</code></span><span class="fb" hidden>This would add the line number, but not change the exit status.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span><code>-fno-sanitize-recover=all</code></span><span class="fb" hidden>Yes. Then the program stops at the first report, with an exit status other than 0.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Without it, UBSan reports, and lets the program continue.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which level is right for a program that you give to its users?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q8"> <span><code class="whole">-O0</code>, because it is the safest</span><span class="fb" hidden>It is the slowest one, and it does not protect against mistakes either.</span></label><label class="opt" data-ok="1"><input type="radio" name="q8"> <span><code class="whole">-O2</code>, tested in just this form</span><span class="fb" hidden>Yes. Another level is worth it only if you have measured it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q8"> <span><code class="whole">-Ofast</code>, because it is the fastest</span><span class="fb" hidden>It allows wrong results for floating-point numbers.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">-O2</code> is the usual choice. For very small devices, it is <code class="whole">-Os</code>.</p></details></fieldset>
+
+<h2 id="summary">Summary</h2>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li><code class="whole">-O0</code> for searching, <code class="whole">-Og</code> as a compromise, <code class="whole">-O2</code> for users, <code class="whole">-Os</code> for small devices. Measure before you choose anything else.</li>
+<li><code class="whole">-g</code> costs disk space, and no speed.</li>
+<li><code class="whole">-I</code>: folders for headers. <code class="whole">-L</code>: folders for libraries. <code class="whole">-l</code>: a library, after the files that need it.</li>
+<li><code class="whole">-DNAME=value</code> sets a macro from outside. The file offers a default with <code class="whole">#ifndef</code>.</li>
+<li><code>-fsanitize=address,undefined</code> for tests, in <em>every</em> step of the build, and with <code class="whole">-g</code>.</li>
+<li><code class="whole">address</code> and <code class="whole">thread</code> do not go together, and none of them goes with Valgrind.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>To do this</th>
+  <th>Write this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>look for a mistake</td>
+  <td><code>-g -O0 -fsanitize=address,undefined</code></td>
+</tr>
+<tr>
+  <td>let tests stop at the first report</td>
+  <td><code>-fno-sanitize-recover=all</code></td>
+</tr>
+<tr>
+  <td>finished program</td>
+  <td><code class="whole">-O2 -g</code>. Keep this file for yourself, and give away a copy after <code class="whole">strip</code>.</td>
+</tr>
+<tr>
+  <td>headers in <code class="whole">include</code></td>
+  <td><code class="whole">-I include</code></td>
+</tr>
+<tr>
+  <td>library <code class="whole">lib/libshapes.a</code></td>
+  <td><code class="whole">-L lib -lshapes</code></td>
+</tr>
+<tr>
+  <td>set a text</td>
+  <td><code class="whole">'-DPLACE=&quot;greenhouse&quot;'</code></td>
+</tr>
+<tr>
+  <td>which header is taken?</td>
+  <td><code class="whole">-H</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>The <code class="whole">main</code> of <code class="whole">speed.c</code> becomes a few hundred bytes of machine code. But the file of the program has 16,000 bytes. What is in the rest? Who decides what the linker keeps, and what it throws away? On a chip with 32 kilobytes, this is not a question for curious people any more. It decides whether the program fits.</p>
+
+<label class="tick read"><input type="checkbox" data-read="11-02-gcc-for-everyday-work"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="11-01-gcc-stages-and-warnings.html"><small>Previous</small>GCC stages and warnings</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
