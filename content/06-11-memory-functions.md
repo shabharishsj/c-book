@@ -30,7 +30,17 @@ int main(void)
 99 1 1 1 1 1
 ```
 
-It should be `99 1 2 3 4 5`. The function `copy` has no mistake: it does exactly what it says. And yet, everything has become a 1. Go through it with your finger: the 1 is copied to place 1. Then place 1 is copied to place 2, but there already is a 1 now.
+It should be `99 1 2 3 4 5`. The function `copy` has no mistake: it does exactly what it says. And yet, everything has become a 1. Go through it, step by step:
+
+```layers alt="The list after each step. At the start 1 2 3 4 5 0. After step 1, place 0 to place 1: 1 1 3 4 5 0. After step 2, place 1 to place 2: 1 1 1 4 5 0. After step 5: 1 1 1 1 1 1."
+Place | 0 | 1 | 2 | 3 | 4 | 5
+At the start | 1 | 2 | 3 | 4 | 5 | 0
+Place 0 copied to place 1 | 1 | 1 | 3 | 4 | 5 | 0
+Place 1 copied to place 2 | 1 | 1 | 1 | 4 | 5 | 0
+After all five steps | 1 | 1 | 1 | 1 | 1 | 1
+```
+
+In the first step, the 1 overwrites the 2. In the second one, the 2 should be copied to place 2, but it is already gone. (At the very end, `main` puts the 99 at the front.)
 
 Source and target *overlap*. The library has two functions for copying memory. One of them deals with this case, and the other one does not. They are called `memmove` and `memcpy`, and if you take the wrong one, it often seems to work. For a while.
 
@@ -174,8 +184,8 @@ int main(void)
 Is `memmove` slower? It makes one more comparison at the beginning. You will never notice that. So **if you are not sure, take `memmove`**.
 
 ```flow alt="Copy a block of memory. Can source and target overlap, for example because both lie in the same array? If yes or perhaps, memmove. If certainly not, memcpy."
-copy a block -> can the two areas overlap? -yes, or perhaps-> memmove
-can the two areas overlap? -certainly not-> memcpy
+You want to copy a block of memory -> Can the two areas overlap, for example in the same array? -yes, or perhaps-> `memmove`
+Can the two areas overlap, for example in the same array? -certainly not-> `memcpy`
 ```
 
 ::: mental-model Moving books on a shelf
@@ -359,9 +369,12 @@ For all of them, the *target* stands at the front, as in an assignment: `memcpy(
 :::
 
 ::: bug-story The day the music crackled
-In autumn 2010, users of a new version of Linux noticed that the sound of videos on the web crackled and squeaked. After a long search, Linus Torvalds himself found out what was behind it: the C library had got a new, faster `memcpy`. On certain processors, it now copied from the back to the front.
+In autumn 2010, users of a new version of Linux noticed that the sound of videos on the web crackled and squeaked. After a long search, Linus Torvalds himself found out what was behind it:
 
-The program for playing videos, Adobe Flash, used `memcpy` for areas that overlap. That had been wrong for years. But the old version happened to copy from the front to the back, and in this direction, it had always worked.
+1. The program for playing videos, Adobe Flash, used `memcpy` for areas that overlap. That had been wrong for years.
+2. But the old `memcpy` happened to copy from the front to the back. Flash moved its data towards the front, and in this direction, nothing is overwritten too early. So it had always worked.
+3. Then the C library got a new, faster `memcpy`. On certain processors, it copied from the back to the front.
+4. Now some of the sound data was overwritten before it had been read, and in the loudspeaker, that sounded like crackling.
 
 Then there was a big argument. Is it the fault of the program, which breaks the rule? Or of the library, which breaks something that has worked for years? By the standard, the answer is clear: the program was wrong. "It has always worked" is not a proof with undefined behaviour. It is only a description of the past.
 :::
