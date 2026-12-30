@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 11-11 (Git basics)**.
+**Write 11-99 (Part 11 wrap-up)**: thermostat v7.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10-99 (eight modules).
@@ -115,6 +115,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 11-11, BitKeeper and the beginning of Git, April 2005 (read): git-scm.com/book/en/v2/Getting-Started-A-Short-History-of-Git, linux.com/news/10-years-git-interview-git-creator-linus-torvalds
+- 11-11, secret keys in public repositories, 2019 (read): ndss-symposium.org/ndss-paper/how-bad-can-it-git-characterizing-secret-leakage-in-public-github-repositories
 - 11-10, tj-actions/changed-files and the moved tags, 14 March 2025 (read): stepsecurity.io/blog/harden-runner-detection-tj-actions-changed-files-action-is-compromised, cisa.gov (alert of 18 March 2025, CVE-2025-30066)
 - 11-09, Knight Capital, 1 August 2012 (order of the SEC read): sec.gov/files/litigation/admin/2013/34-70694.pdf
 - 11-08, KDE, autotools, SCons and CMake, 2005-06 (read): lwn.net/Articles/188693
@@ -416,6 +418,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | PRIVATE, INTERFACE, PUBLIC | notes in a restaurant: for the kitchen, for the guests, for both | a detail that is handed on by mistake is soon used by somebody | 11-08 |
 | presets | the buttons of a sewing machine | the machine forgets a changed wheel, the cache does not | 11-09 |
 | installing | from the workshop to the shelf in the shop, with a label | everybody gets a copy, and nobody clears the shelf | 11-10 |
+| staging area and commit | packing a parcel, with a label | the things also stay on your table | 11-11 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -544,6 +547,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 11-08 | `add_library`, `target_link_libraries`, `target_include_directories`, PRIVATE, INTERFACE, PUBLIC, `add_subdirectory`, `find_package`, `ALIAS`, `pkg_check_modules`, `IMPORTED_TARGET`, topological sorting, [Deeper] object library, `--graphviz` |
 | 11-09 | `option`, `set(... CACHE ...)`, `if()`, `-LH`, CTest, `add_test`, `BUILD_TESTING`, `#undef NDEBUG`, `PASS_REGULAR_EXPRESSION`, `--output-on-failure`, JSON, `CMakePresets.json`, workflow, `compile_commands.json`, clangd, continuous integration, [Deeper] `ctest -R`, `WILL_FAIL`, `TIMEOUT`, `configure_file` |
 | 11-10 | toolchain file, cross-compiling with CMake, `CMAKE_SYSTEM_NAME Generic`, `CMAKE_TRY_COMPILE_TARGET_TYPE`, prefix, `cmake --install`, `install(...)`, generator expression, `CMAKE_PREFIX_PATH`, `FetchContent`, tag, hash, `add_custom_command`, common CMake errors, [Deeper] CPack |
+| 11-11 | version control, Git, repository, commit, `git init`, `status`, `add`, `commit`, `log`, `diff`, staging area, `HEAD`, `restore`, `revert`, `show`, branch, `switch`, `merge`, conflict, `.gitignore`, remote, `clone`, `push`, `pull`, `git describe`, [Deeper] `blame`, `bisect`, `stash`, `add -p`, `--amend`, `tag`, [Expert] three-way merge |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -669,6 +673,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 11-08 | who needs it: only I, only my users, or both? | `PUBLIC` is the safe choice; paths begin in the main folder | broken program |
 | 11-09 | make a setting known, and hand it over; see each test fail once | a CMake option is a macro; a changed start value reaches old folders | scenario |
 | 11-10 | project in `CMakeLists.txt`, processor in the toolchain file; pin what you fetch | a tag always means the same files; a toolchain can be added later | finished demo |
+| 11-11 | one idea in each commit; what humans have written goes in, what is built stays out | a deleted password is gone; a merge without conflict is right | scenario |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -854,7 +859,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 11-08-cmake-libraries-and-folders | CMake libraries and folders | reviewed
 - 11-09-cmake-options-tests-presets | CMake options, tests and presets | reviewed
 - 11-10-cmake-beyond-your-computer | CMake beyond your computer | reviewed
-- 11-11-git-basics | Git basics | todo
+- 11-11-git-basics | Git basics | reviewed
 - 11-99 Part 11 wrap-up - todo
   - Project: thermostat v7: built with CMake
 

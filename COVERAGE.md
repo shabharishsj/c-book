@@ -518,10 +518,10 @@ Before finishing a chapter, check its text against its lines here and update the
 11-10 | reviewed | install
 11-10 | reviewed | FetchContent
 11-10 | reviewed | common CMake errors
-11-11 | todo | Git basics
-11-11 | todo | commits and history
-11-11 | todo | branches
-11-11 | todo | what to ignore
+11-11 | reviewed | Git basics
+11-11 | reviewed | commits and history
+11-11 | reviewed | branches
+11-11 | reviewed | what to ignore
 11-99 | todo | part project and mixed revision quiz
 
 ## Part 12: Debugging, testing and analysis
