@@ -168,12 +168,12 @@ int main(void)
 91 can be divided by 7.
 ```
 
-A *prime number* is a number above 1 that can be divided only by 1 and by itself. The loop tries 2, 3, 4, 5, 6 and 7, and there it stops. Without the `break`, it would go on to 90 and find 13 as well.
+A *prime number* is a number above 1 that can be divided only by 1 and by itself. The loop tries 2, 3, 4, 5, 6 and 7, and there it stops. Without the `break`, it would go on to 90. At 13, it would find another divisor and store it in `divisor`, so the 7 would be lost.
 
 After such a loop, the program must know *why* it ended: did it find something, or did it get to the end? Here `divisor` answers that. It begins with 0, and it is changed only if something was found.
 
 ```flow alt="Take the next number. Does it divide? If yes, note it and break: the loop ends. If no, is there another one? If yes, go on. If no, nothing was found."
-Take the next `i` -> Does `i` divide the number? -yes-> Note it, `break`: a divisor was found
+Take the next `i` -> Does `i` divide the number? -yes-> Store it in `divisor`, `break`: a divisor was found
 Does `i` divide the number? -no-> Is there another `i`? -no-> The loop ends: nothing was found
 Is there another `i`? -yes-> Take the next `i`
 ```
@@ -183,7 +183,7 @@ Two things about `break` are easy to forget:
 - **It ends only one loop**, the innermost one in which it stands. In nested loops, the outer one goes on.
 - **It knows nothing about `if`.** The `break` above stands in an `if`, but it ends the `for`. And inside a `switch` that stands in a loop, `break` ends the `switch`, not the loop.
 
-A common form for menus is an endless loop with a `break` at the right place. Here the test stands in the middle, between the question and the work:
+When a program asks the user again and again, a common form is an endless loop with a `break` at the right place. In each iteration, the next program first asks for a number, then tests whether it should stop, and only then prints the result. So the test stands in the middle of the body:
 
 ```c file=doubler.c input="5\n21\n0\n"
 #include <stdbool.h>
@@ -248,7 +248,7 @@ On the days 3 and 6, the `printf` is skipped. In a `for` loop, `continue` jumps 
 |---|---|---|
 | `continue` | this iteration | with the step and the condition of the loop |
 | `break` | the loop | after the closing brace of the loop |
-| `return` in `main` | the program | in the shell |
+| `return` in `main` | the program | nowhere: you are back in the terminal |
 
 `continue` is good for getting special cases out of the way at the beginning of the body: "not this one, not that one, and now the real work". For a single short condition, an `if` around the rest is just as good.
 
@@ -374,7 +374,7 @@ found: 2 x 1
 
 **Why:** `break` ends the inner loop. The outer one goes on with the next row.
 
-**Fixed:** remember it in a variable, and test that in the outer loop, too:
+**Fixed:** use a `bool` variable, `found`, in place of the `break`. Both loops go on only as long as nothing has been found:
 
 ```c file=both-levels.c
 #include <stdbool.h>
@@ -406,8 +406,8 @@ found: 1 x 2
 Some shorter ones:
 
 - **The `\n` in the wrong loop.** If it stands in the inner one, each sign gets a line of its own. If it stands after both loops, everything is on one line.
-- **A total that is not set back.** If each row has its own sum, the variable must be set to 0 in the body of the *outer* loop, before the inner one.
-- **Statements directly after `break` or `continue`.** They never run.
+- **A total that is not set to 0 again.** If each row has its own sum, the variable must be set to 0 in the body of the *outer* loop, before the inner one.
+- **Statements directly after `break` or `continue`, in the same block.** They never run.
 - **Too many levels.** Three nested loops are hard to read. In Part 4, you will put the inner ones into functions of their own.
 
 ::: wondering
@@ -419,7 +419,7 @@ Some shorter ones:
 :::
 
 ::: tip Draw first
-For everything with rows and columns, draw the result on squared paper, and number the rows and columns. Then ask for one square: how does its content depend on the row and the column? If you know that, the program is nearly written.
+For everything with rows and columns, draw the result on squared paper, and number the rows and columns. Then look at one single square. What is in it, and how can you work that out from the number of its row and the number of its column? If you know that, the program is nearly written.
 :::
 
 ::: fun-fact A very long search
@@ -429,12 +429,14 @@ It was found in October 2024 by an amateur, Luke Durant, with a project in which
 :::
 
 ::: in-firmware Reading a keyboard
-A small keypad, as on a door lock, has 16 keys in four rows and four columns. But it has only eight wires: one for each row and one for each column. The chip switches on the wire of one row, and looks at the wires of all four columns. If a key in this row is pressed, the wire of its column is on, too. Then the chip takes the next row. This is a nested loop: for each row, for each column, is this key pressed? A computer keyboard works in the same way, only with more wires, and it goes through all keys many times in a second.
+A small keypad, as on a door lock, has 16 keys in four rows and four columns. But it has only eight wires: one for each row and one for each column. A pressed key connects the wire of its row with the wire of its column. The chip switches on the wire of one row, and looks at the wires of all four columns. If a key in this row is pressed, the wire of its column is on, too. Then the chip takes the next row. This is a nested loop: for each row, for each column, is this key pressed? A computer keyboard works in the same way, only with more wires, and it goes through all keys many times in a second.
 :::
 
 ## Fewer steps [Deeper]
 
-The search for a divisor tries every number up to 90. That is more than necessary. Divisors always come in pairs: 91 is 7 x 13. In each pair, one number is the smaller one. Multiplied by itself, it cannot give more than 91, as you see with 7 x 7 = 49. So if you have tried all numbers up to 9, you have found the smaller one of each pair, if there is one: 10 x 10 is already 100. You can stop as soon as `i * i` is larger than the number:
+The search for a divisor tries every number up to 90. That is more than necessary. Divisors always come in pairs: 91 is 7 x 13. Can both numbers of a pair be 10 or more? No, because 10 x 10 is already 100, and that is more than 91. So in each pair, at least one number is 9 or less. If you have tried 2 to 9 and found nothing, there is no pair at all, and the number is prime. In general: you can stop as soon as `i * i` is larger than the number.
+
+This program counts how many steps each way needs for 1,000,003, which is a prime number:
 
 ```c file=faster.c
 #include <stdio.h>
@@ -469,13 +471,13 @@ slow: 1000001 steps
 fast: 999 steps
 ```
 
-Both loops prove that 1,000,003 is prime. A little thinking made the second one a thousand times shorter. No faster computer gives you that. (For numbers near the limit of an `int`, `i * i` can overflow. Then write `i <= number / i`.)
+Neither loop finds a divisor, so both go on to their end. But the second one needs a thousand times fewer steps. A computer that is a thousand times faster would be hard to find. (For numbers near the limit of an `int`, `i * i` can overflow. Then write `i <= number / i`. It asks the same question, but the numbers in it stay small.)
 
 ## break, continue and the order of things [Expert]
 
 A `continue` in a `do ... while` loop jumps to the condition at the end, not to the beginning of the body. So the condition is tested, and the loop may end there.
 
-`continue` belongs only to loops. If it stands in a `switch` that stands in a loop, it goes through the `switch` and starts the next iteration of the loop. `break` in the same place ends only the `switch`. This difference is a frequent reason for an endless menu loop: the `break` in `case 'q':` does not end the loop.
+`continue` belongs only to loops. If it stands in a `switch` that stands in a loop, it leaves the `switch` and starts the next iteration of the loop. `break` in the same place ends only the `switch`. This difference is a frequent reason for an endless menu loop: the `break` in `case 'q':` does not end the loop.
 
 C2y, the version of the standard that will follow C23, is planned to have names for loops, so that `break` can say which loop it means. When this book was written, that was not yet finished.
 
@@ -553,7 +555,14 @@ int main(void)
 :::
 
 ::: exercise 2 Complete the big times table
-This program should print the times table from 1 x 1 to 5 x 5. Each number takes 4 places. Save it as `ex2.c`. The outer loop is there, and the inner one is missing.
+This program should print the results of 1 x 1 up to 5 x 5, with 4 places for each number. The first line has the results of 1 x 1, 1 x 2 and so on:
+
+```
+   1   2   3   4   5
+   2   4   6   8  10
+```
+
+Three more lines follow. Save it as `ex2.c`. The outer loop is there. At the moment, it prints only one number on each line. Add the inner loop, and change the `printf` so that it prints the product.
 
 ```c file=ex2-starter.c starter
 #include <stdio.h>
@@ -848,8 +857,8 @@ why: In a `while` loop, the step is one of the statements that `continue` skips.
 | To do this | Write this |
 |---|---|
 | a table | `for (row ...) { for (column ...) { ... } printf("\n"); }` |
-| stop at the first match | `if (found it) { note it; break; }` |
-| leave out some values | `if (not this one) { continue; }` |
+| stop as soon as something is found | `if (n % i == 0) { divisor = i; break; }` |
+| leave out some values | `if (day == 3) { continue; }` |
 | test in the middle | `while (true) { ask; if (enough) { break; } work; }` |
 | end two loops | a `bool` in both conditions |
 :::
