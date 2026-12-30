@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 13-22 (C23 changed rules)**: see COVERAGE.
+**Write 13-99 (Part 13 wrap-up)**: bit-field packer and safe message decoder (stand-alone tool), mixed revision quiz, browser check of Part 13. Drafts of the code: tools/tmp/a17/p99/.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -119,6 +119,8 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 13-22, realloc with size 0 in different libraries, WG14 N2464, Robert Seacord, 2019 (read): open-std.org/jtc1/sc22/wg14/www/docs/n2464.pdf
+- 13-22, zlib gives up the K&R style, Mark Adler, 14 April 2023, version 1.3 of 18 August 2023 (read): github.com/madler/zlib/commit/e9d5486e6635141f589e110fd789648aa08e9544, ChangeLog; first version 1 May 1995: en.wikipedia.org/wiki/Zlib
 - 13-21, Stagefright and the repair that did not repair, April to 13 August 2015 (read): blog.exodusintel.com/2015/08/13/stagefright-mission-accomplished, theregister.com/2015/08/13/stagefright_patch_needs_repatch
 - 13-20, #embed, JeanHeyd Meneide, "finally. #embed", 22 July 2022 (read): thephd.dev/finally-embed-in-c23
 - 13-19, _ExtInt and _BitInt, Erich Keane (Intel), 21 April 2020 (read): blog.llvm.org/2020/04/the-new-clang-extint-feature-provides.html; renamed by WG14 (search result): lists.llvm.org/pipermail/cfe-commits/Week-of-Mon-20211206/395228.html
@@ -491,6 +493,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | _BitInt | clothes made to measure, and S to XL from the shop | a _BitInt(12) saves nothing in memory | 13-19 |
 | attributes | stickers on a parcel | a compiler believes the sticker "need not be checked" | 13-20 |
 | new library functions | the toolbox that everybody gets | not everybody has the new box yet | 13-21 |
+| same structure twice | two forms with the same text, without a serial number | a person overlooks small differences, the compiler does not | 13-22 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -651,6 +654,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-19 | `constexpr`, `auto` for the type of the value, `typeof`, `typeof_unqual`, underlying type, `enum name : type`, `_BitInt(N)`, `BITINT_MAXWIDTH`, `wb`, `uwb`, FPGA, rolling code, [Deeper] `_Decimal64`, `dd` |
 | 13-20 | attribute, `[[nodiscard]]`, `[[deprecated]]`, `[[maybe_unused]]`, `[[fallthrough]]`, `[[noreturn]]`, `[[gnu::...]]`, `#embed` with `limit`, `prefix`, `suffix`, `if_empty`, `-E -P`, `xxd -i`, `#elifdef`, `#warning`, `__has_include`, `__has_embed`, `__has_c_attribute`, `__VA_OPT__`, `unreachable()`, [Deeper] `[[unsequenced]]`, `[[reproducible]]` |
 | 13-21 | glibc, `ldd --version`, `ckd_add`, `ckd_sub`, `ckd_mul`, `<stdbit.h>`, `stdc_count_ones` and others, `__STDC_ENDIAN_NATIVE__`, `strndup`, `memccpy`, `memset_explicit`, `free_sized`, `%w32d`, `%b`, `char8_t`, [Deeper] `timegm`, `roundeven` |
+| 13-22 | `()` as `(void)`, K&R style, `-Wstrict-prototypes`, `-Wold-style-definition`, `realloc(p, 0)` undefined, structures with the same content, `MAYBE(type)`, `strchr` with `const`, label at the end of a block, two's complement fixed for storing, C2Y, [Deeper] `fmaximum`, `fmaximum_num`, `DBL_NORM_MAX` |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -808,6 +812,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 13-19 | `const` protects, `constexpr` is known while compiling; `_BitInt` is not promoted | `auto` gives the type that I have in mind | finished demo: 50 books |
 | 13-20 | attributes are notes; `unreachable` promises, `assert` checks | `[[nodiscard]]` stops the program | program without any warning that lies to the user |
 | 13-21 | `ckd_...` returns true if it did NOT fit; check each step | a check by hand is good for all types | true story: Stagefright |
+| 13-22 | storing is fixed, calculating is not | two's complement makes signed overflow defined | question: what does C23 say to these four? |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1032,7 +1037,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 13-19-c23-types | C23 types | reviewed
 - 13-20-c23-attributes-and-preprocessor | C23 attributes and preprocessor | reviewed
 - 13-21-c23-library | C23 library | reviewed
-- 13-22-c23-changed-rules | C23 changed rules | todo
+- 13-22-c23-changed-rules | C23 changed rules | reviewed
 - 13-99 Part 13 wrap-up - todo
   - Project: bit-field packer and safe message decoder (stand-alone tool)
 

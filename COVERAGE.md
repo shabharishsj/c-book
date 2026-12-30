@@ -629,12 +629,12 @@ Before finishing a chapter, check its text against its lines here and update the
 13-21 | reviewed | memset_explicit
 13-21 | reviewed | free_sized
 13-21 | reviewed | free_aligned_sized
-13-22 | todo | f() meaning f(void)
-13-22 | todo | removal of K&R functions
-13-22 | todo | realloc size 0
-13-22 | todo | tag compatibility
-13-22 | todo | two's complement in the standard
-13-22 | todo | IEEE floating-point changes
+13-22 | reviewed | f() meaning f(void)
+13-22 | reviewed | removal of K&R functions
+13-22 | reviewed | realloc size 0
+13-22 | reviewed | tag compatibility
+13-22 | reviewed | two's complement in the standard
+13-22 | reviewed | IEEE floating-point changes
 13-99 | todo | part project and mixed revision quiz
 
 ## Part 14: Data structures
