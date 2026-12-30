@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 05-02** (Arrays), after the newbie review of 05-01 (drafted, passes the check).
+**Write 05-03** (Arrays and functions), after the newbie review of 05-02 (drafted, passes the check).
 From 04-08 on, chapters also show -Wconversion and -Wshadow.
 The thermostat project of 05-99 starts from the solution of 04-99. No warm-up; include true stories.
 
@@ -373,7 +373,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Project: thermostat v2: split into functions, tested with assert
 
 ### Part 5: Arrays and strings
-- 05-01-find-your-crash | Find your crash | todo
+- 05-01-find-your-crash | Find your crash | reviewed
   - Note: Before arrays, give a short "find your crash" recipe: -g, sanitizers, GDB basics.
 - 05-02-arrays | Arrays | todo
 - 05-03-arrays-and-functions | Arrays and functions | todo

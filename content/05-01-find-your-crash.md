@@ -51,7 +51,7 @@ You will meet mostly these three:
 | `Floating point exception` | SIGFPE | a *whole* number divided by 0 |
 | `Aborted` | SIGABRT | the program stopped itself, for example by `assert` |
 
-The exit status is then 128 plus the number of the signal. For SIGSEGV, number 11, you see 139:
+The exit status is then 128 plus the number of the signal. SIGFPE has the number 8, so you see 136. (Here, `> result.txt` sends the normal output into a file, so that only the message of the shell is left. In a script, as here, it is a little longer than when you type the command yourself.)
 
 ```console varying-output
 $ gcc -std=c17 sweets.c -o sweets
@@ -75,14 +75,10 @@ gcc -std=c17 -Wall -Wextra -Wpedantic -g -fsanitize=address,undefined sweets.c -
 
 Now the program reports the crash itself:
 
-```output for=sweets.c tool=sanitizer match="sweets\.c:5:\d+: runtime error: division by zero"
-3 children: 4 each
-2 children: 6 each
-1 children: 12 each
-sweets.c:5:19: runtime error: division by zero
+```output for=sweets.c tool=sanitizer match="division by zero[\s\S]*ERROR[\s\S]*#0 .*sweets\.c:5[\s\S]*#1 .*sweets\.c:13" lines=1-9
 ```
 
-Here it is: file `sweets.c`, line 5, "division by zero". A long report from AddressSanitizer follows, with many numbers. In such a report, look for three things only:
+Here it is: file `sweets.c`, line 5, "division by zero". Below it, AddressSanitizer begins its own report. (Here you see only the first lines of it. The long numbers with `0x` are addresses, and you can ignore them.) In such a report, look for three things only:
 
 1. **What?** The line with `ERROR` or `runtime error`.
 2. **Where?** The first line with `#0`, `#1`, ... that names *your* file.
@@ -91,8 +87,8 @@ Here it is: file `sweets.c`, line 5, "division by zero". A long report from Addr
 A program with sanitizers is about twice as slow and needs much more memory. So this is a setting for searching and testing, and not for the finished program.
 
 ```quiz
-Q: In a report, you see `#0 in strlen`, `#1 in count_letters names.c:12`, `#2 in main names.c:30`. Where do you look first?
-- [ ] In `strlen` :: That is a function of the library. It is nearly certain that it got something wrong from you.
+Q: In a report, you see `#0 in printf`, `#1 in show_list names.c:12`, `#2 in main names.c:30`. Where do you look first?
+- [ ] In `printf` :: That is a function of the library. It is nearly certain that it got something wrong from you.
 - [ ] In line 30 of `names.c` :: That is only the caller. You go there if line 12 looks right.
 - [x] In line 12 of `names.c` :: Yes. It is the first line that belongs to you.
 why: Read from the top down, up to the first line in your own file.
@@ -123,7 +119,7 @@ children = 0
 
 Here, all commands were given in one line, so that you see the whole session at once. Normally, you start it with `gdb ./sweets` and type the commands one after the other at the prompt `(gdb)`. (If it asks about *debuginfod*, answer `n`. If a list is too long, `q` ends it.)
 
-Read what it says: the program got the signal SIGFPE, in `share`, with `sweets=12` and `children=0`. There you have the reason. (You can ignore the lines about "Thread debugging" and "libthread_db". They always appear.)
+Read what it says: the program got the signal SIGFPE, in `share`, with `sweets=12` and `children=0`. There you have the reason. The list from `backtrace` has two lines, `#0` and `#1`. The second `#1` below it is the answer to `frame 1`. (You can ignore the long `0x` numbers and the lines about "Thread debugging" and "libthread_db". They always appear.)
 
 These are the commands that you need for a crash:
 
@@ -183,7 +179,7 @@ When a program crashes, do not stare at the source code and do not change anythi
 1. **Make it happen again.** Which input was it? Without that, you cannot check later whether it is really gone.
 2. **Compile with everything:** `-Wall -Wextra -g -fsanitize=address,undefined`. Read the warnings. Often you are done here.
 3. **Run it, and read the first report.** What, where, and how did it get there?
-4. **Look at the values.** In GDB: `run`, `backtrace`, `frame`, `print`. Which value is not what you expected?
+4. **Look at the values.** For this, compile again with `-g`, but without the sanitizers, so that they do not get in the way. In GDB: `run`, `backtrace`, `frame`, `print`. Which value is not what you expected?
 5. **Go back.** The place of the crash is not always the place of the mistake. Where does the wrong value come from?
 6. **Repair one thing**, and test with the input from step 1. Keep it as an `assert` or as a test.
 
@@ -224,7 +220,7 @@ start
 
 **Why:** the output of `printf` is first collected in memory, and on the screen, it is shown only at the end of a line. The crash destroys what was still waiting. If the output goes into a file or through `|`, even whole lines are lost.
 
-**Fixed:** `printf("before the division\n");`, or better: `fprintf(stderr, "here\n");`. This writes to a second output for error messages, `stderr`, which is not collected.
+**Fixed:** `fprintf(stderr, "before the division\n");`. This writes to a second output for error messages, `stderr`, which is not collected. (A `\n` at the end of a normal `printf` helps as well, but only on the screen.)
 
 **How to avoid it:** do not search for a crash with `printf`. The sanitizer and GDB lose nothing.
 :::
@@ -288,6 +284,8 @@ New value = 2
 main () at sweets.c:12
 12	    while (children >= 0) {
 ```
+
+The new value was set by `children--` in line 14. GDB stops directly *after* the change, so it already shows the next line.
 
 A breakpoint can also have a condition. This one stops only when the interesting case comes, and not a thousand times before:
 
@@ -457,7 +455,7 @@ no values
 :::
 
 ::: exercise 3 Repair with the recipe
-This program should print the numbers from 1 to 5 and the remainder of 60 divided by each. It crashes. Do not look for the mistake by reading. Compile it with `-g -fsanitize=address,undefined`, read the report, and find out with GDB how the wrong value got there. There are two mistakes. Save it as `ex3.c`.
+This program should print the numbers from 1 to 5 and the remainder of 60 divided by each. It crashes. Do not look for the mistake by reading. Compile it with `-g -fsanitize=address,undefined`, read the report, and find out with GDB how the wrong value got there. There is one mistake that makes it crash, and one that only confuses people: the names in the function say something different from what is handed in. Repair both. Save it as `ex3.c`.
 
 ```
 60 % 1 = 0
@@ -489,7 +487,7 @@ The report names a line. Which two values does the function have there? Compare 
 :::
 
 ::: hint
-One mistake is the order of the arguments, or of the names. The other one is the range of the loop.
+The crash comes from the range of the loop. For the names: the function should calculate `number % divisor`, and the call must then hand in the 60 *first*.
 :::
 
 ::: solution
@@ -518,7 +516,7 @@ int main(void)
 60 % 5 = 0
 ```
 
-In the starter, two mistakes hid each other: the names in the function were swapped, and so were the arguments in the call. The value was right, but only by accident.
+In the starter, the names in the function were swapped, and so were the arguments in the call. The two mistakes cancelled each other out. If you repair only one of them, the results become wrong. That is why such things are dangerous.
 :::
 :::
 
@@ -591,7 +589,7 @@ Not possible.
 :::
 
 ::: challenge 5 The detective
-This program should work out how many days a supply of food lasts: each day, one person more comes to eat. With 100 portions and 5 people on the first day, it lasts for 10 days, so it should print `10 days`. But it prints something quite different, and it does not crash. So no tool will report anything to you.
+This program should work out how many days a supply of food lasts: each day, one person more comes to eat. With 100 portions and 5 people on the first day, it lasts for 10 days, so it should print `10 days`. But it prints a different number, and it does not crash. So no tool will report anything to you.
 
 Find the mistake with GDB *only*: set a breakpoint in the loop, and use `display` for the variables. Compare them with a table that you make on paper for the first three days. There are two mistakes. Save it as `ex5.c`.
 

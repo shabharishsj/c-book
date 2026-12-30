@@ -179,9 +179,9 @@ Before finishing a chapter, check its text against its lines here and update the
 04-99 | reviewed | part project and mixed revision quiz
 
 ## Part 5: Arrays and strings
-05-01 | todo | recipe before arrays: -g
-05-01 | todo | sanitizers, first use
-05-01 | todo | GDB basics
+05-01 | reviewed | recipe before arrays: -g
+05-01 | reviewed | sanitizers, first use
+05-01 | reviewed | GDB basics
 05-02 | todo | 1D arrays
 05-02 | todo | array initialisers
 05-02 | todo | out-of-bounds access
