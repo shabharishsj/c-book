@@ -32,7 +32,9 @@ include copies text,
 and nothing more, too.
 ```
 
-An `#include` in the middle of a declaration, with a text file? Yes. The preprocessor does not care what is in the file, or where the line stands. It copies the content to this place, letter by letter. That is *all* that `#include` can do. There is no "import" and no "module" behind it, only copy and paste.
+An `#include` in the middle of a declaration, with a text file? Yes. The preprocessor does not care what is in the file, or where the line stands. It copies the content to this place, letter by letter. (And you know that several strings one after another become one. That is why the four lines of the poem are one text.)
+
+That is *all* that `#include` can do. Other languages have an "import" that understands what it brings in. Here, there is only copy and paste.
 
 If you have understood this, you have understood nearly everything about header files. The rest is good manners. And these are what this chapter is about.
 
@@ -47,7 +49,7 @@ If you have understood this, you have understood nearly everything about header 
 
 A program from several files has a problem: each file is translated by itself. If `main.c` wants to call a function from `tank.c`, the compiler needs its prototype. One could write it by hand in `main.c`. And in `display.c`. And in `alarm.c`. And if the function gets one more parameter, one must change it in all of them. If one forgets a place, nobody reports it. You have seen in [Symbols and linking](09-04-symbols-and-linking.md) how badly that ends.
 
-So one writes the declarations into *one* file, and lets the preprocessor copy it everywhere. This is a **header file**.
+So one writes the declarations into *one* file, and lets the preprocessor copy it into each file that needs it. This is a **header file**. The header file and its `.c` file together are called a **module**.
 
 - **`tank.h`** says *what* there is: the types and the prototypes. It is the shop window.
 - **`tank.c`** says *how* it works: the functions with their content. It is the workshop.
@@ -59,11 +61,11 @@ Whoever uses the tank only reads the shop window.
 | prototypes of the public functions (those that other files may call) | the functions themselves |
 | types that users need: `struct`, `enum`, `typedef` | types that only the inside needs |
 | constants for users: `enum`, `#define` | constants of the inside |
-| `extern` declarations (rarely) | the definitions of variables, mostly `static` |
+| declarations of shared variables, with `extern` (rarely; see [the chapter after next](09-09-sharing-names-between-files.md)) | the definitions of variables, mostly `static` |
 | tiny `static inline` functions | helper functions, with `static` |
 | comments: how does one use it? | comments: why does it work like this? |
 
-The rule behind it: **a header file must not contain anything that takes up memory in the finished program.** It may be included a hundred times, and that must make no difference. (The tiny `static inline` functions are the one exception. They take up memory only where they are really used.)
+The rule behind it: **a header file must not contain anything that takes up memory in the finished program.** It may be included a hundred times, and that must make no difference. (The tiny `static inline` functions are the one exception. Each file that uses one gets its own private copy, and so the linker does not complain.) Types, prototypes and constants take up no memory. They only tell the compiler something.
 
 ## Three files, step by step [Core]
 
@@ -184,7 +186,7 @@ $ ./tank
 80 %
 ```
 
-Why does `tank.c` include its own header? It would work without it. But only with it does the compiler see the prototype *and* the function at the same time, and can report if they contradict each other. This is the most important `#include` of all.
+Why does `tank.c` include its own header? First, because it needs `struct tank` and `bool`. But there is a second reason, and it would hold even if the file needed no type. Only in this way does the compiler see the prototype *and* the function at the same time, and can report if they contradict each other. This is the most important `#include` of all.
 
 ```flow alt="tank.h is included by main.c and by tank.c. Both are translated by themselves, and the linker joins them."
 `main.c` includes `tank.h` -> The compiler makes `main.o` -> The linker joins both -> The program
@@ -209,7 +211,7 @@ why: Copy and paste, before the compiler begins.
 
 ## Protection against twice [Core]
 
-Header files include other header files. `display.h` needs `struct tank`, and so includes `tank.h`. If your `main.c` includes both, then the content of `tank.h` arrives *twice*. What happens without protection?
+Header files include other header files. Suppose that there is a `display.h` with functions that show a tank. It needs `struct tank`, and so includes `tank.h`. If your `main.c` includes both, then the content of `tank.h` arrives *twice*. What happens without protection? A small example shows it, with a header file that is simply included twice:
 
 ```c file=point.h
 struct point {
@@ -252,7 +254,7 @@ A structure may be described only once in a translation unit. So one builds a ba
 #endif
 ```
 
-Read it like this: "If `TANK_H` is *not* defined yet: define it, and take everything up to `#endif`." The first time, this is so. The second time, `TANK_H` is already defined, and the preprocessor skips everything.
+Read it like this: "If the preprocessor does *not* know the name `TANK_H` yet: remember it, and take everything up to `#endif`." (`#define` without a value only says: "this name exists now".) The first time, this is so. The second time, the name is already known, and the preprocessor skips everything.
 
 The name must be unique in the whole project. The name of the file in capital letters is usual, in larger projects with the name of the project in front: `WEATHER_TANK_H`. Do not begin with an underscore: such names belong to the system.
 
@@ -269,9 +271,9 @@ Nearly every compiler knows it, but it is not part of the standard. Both are fin
 There are two forms:
 
 - **`#include "tank.h"`**: first look in the folder of the file in which this line stands, and then as for the other form.
-- **`#include <stdio.h>`**: only look in the list of the system.
+- **`#include <stdio.h>`**: only look in a list of folders that GCC knows.
 
-So: quotation marks for your own files, and angle brackets for foreign ones. The list can be shown. (`echo |` hands GCC an empty program, and `sed` picks out the interesting lines.)
+So: quotation marks for your own files, and angle brackets for foreign ones. The list can be shown. (`echo |` hands GCC an empty program, the single `-` says "read it from there", `-v` makes GCC tell what it does, and `sed` picks out the interesting lines.)
 
 ```console continue
 $ echo | gcc -E -v - 2>&1 | sed -n '/search starts/,/End of/p'
@@ -284,7 +286,9 @@ $ echo | gcc -E -v - 2>&1 | sed -n '/search starts/,/End of/p'
 End of search list.
 ```
 
-With **`-I folder`**, you put a folder in front of this list. In larger projects, all public header files are often in a folder `include`. Then one writes `gcc -Iinclude ...`, and in the source text simply `#include "tank.h"`.
+(Below the first line, there is nothing. The folder of your own file is always searched first for quotation marks, and GCC does not print it.)
+
+With **`-Ifolder`**, you add a folder that is searched before this list. In larger projects, all public header files are often in a folder `include`. Then one writes `gcc -Iinclude ...`, and in the source text simply `#include "tank.h"`.
 
 If the preprocessor does not find anything:
 
@@ -304,10 +308,10 @@ missing.c:1:10: fatal error: weather.h: No such file or directory
 compilation terminated.
 ```
 
-There are three usual reasons: a spelling mistake (Linux distinguishes between `Tank.h` and `tank.h`, and Windows does not), a missing `-I`, or a package that is not installed. Libraries often have a package of their own with the header files, with `-dev` at the end of its name.
+There are three usual reasons: a spelling mistake (Linux distinguishes between `Tank.h` and `tank.h`, and Windows does not), a missing `-I`, or a library whose header files are not installed. On Ubuntu, they are often in a package of their own, with `-dev` at the end of its name. For the library zlib, for example, one installs `zlib1g-dev`.
 
 ::: in-firmware The largest header files in the world
-For each microcontroller, there is a header file from its manufacturer, for example `stm32f4xx.h`. It describes all the registers of the chip: where they lie, and what each bit is called. Such files often have more than ten thousand lines. Nobody reads them from beginning to end. But in them, there is not a single byte of program: only structures, `#define` lines and `static inline` functions. That is why one can include them everywhere without the program becoming larger. More in [Part 16](16-05-register-structs-and-vendor-headers.md).
+A microcontroller is a small computer in one chip, for example in a washing machine. A program controls its hardware by writing numbers to special addresses, and each bit there has a meaning, such as "motor on". For each of these chips, there is a header file from its manufacturer, for example `stm32f4xx.h`, which gives names to all these addresses and bits. Such files often have more than ten thousand lines. Nobody reads them from beginning to end. But in them, there is not a single byte of program: only structures, `#define` lines and `static inline` functions. That is why one can include them everywhere without the program becoming larger. More in [Part 16](16-05-register-structs-and-vendor-headers.md).
 :::
 
 ## Mistakes everyone makes [Core]
@@ -357,9 +361,9 @@ collect2: error: ld returned 1 exit status
 
 **Why:** the guard only helps within *one* translation unit. `user.c` and `other.c` are two of them. In each, `COUNTER_H` is not defined at the beginning. So each gets the function.
 
-**Fixed:** the prototype into the header file, and the function into `counter.c`.
+**Fixed:** `counter.h` contains only the prototype `int count_calls(void);` between the lines of the guard. The function goes into a new file `counter.c`, which includes `counter.h`. And the command becomes `gcc -std=c17 user.c other.c counter.c -o counter`.
 
-**How to avoid it:** keep the two things apart. The guard protects against "twice in one file". The rule "only declarations" protects against "once in two files".
+**How to avoid it:** keep the two things apart. The guard protects you if *one* `.c` file gets the header twice. If *two* `.c` files get it, only the rule helps: no normal functions and no variables in a header file.
 :::
 
 ::: mistake Two guards with the same name
@@ -412,11 +416,11 @@ Some shorter ones:
 - **Forgetting the `#endif`.** The message is "unterminated `#ifndef`", and names the line with `#ifndef`.
 - **Naming `.h` files in the `gcc` command.** They come along by themselves.
 - **A header file that includes everything**, `everything.h`. Then every file depends on every other one, and each change costs the translation of the whole program.
-- **Relying on another header to include something.** Your `main.c` uses `bool`, and it only works because `tank.h` happens to include `stdbool.h`. Include yourself what you use yourself.
-- **A forgotten semicolon at the end of the header file.** The message then appears in the *including* file, in a line in which everything is right.
+- **Relying on another header to include something.** Your `main.c` uses `bool`, and it only works because `tank.h` happens to include `stdbool.h`. Include yourself what you use yourself. (There is one usual exception: `tank.c` may rely on its own `tank.h`, because the two belong together.)
+- **A forgotten semicolon after the last prototype or structure of the header file.** The message then appears in the *including* file, in a line in which everything is right.
 
 ::: wondering
-**Must `tank.h` belong to `tank.c`?** The language does not demand it. But everybody expects it. One pair for one topic.
+**Must `tank.h` and `tank.c` have the same name?** The language does not demand it. But everybody expects it. One pair for one topic.
 
 **In which order should one include?** There are different habits. A good one: in `tank.c`, first the own `tank.h`. Then one notices at once if something is missing in it. After that the system, and after that the rest of the project.
 
@@ -424,46 +428,41 @@ Some shorter ones:
 :::
 
 ::: tip Write the header file first
-Before you program a module, write its header file: the types, the prototypes, and for each function one sentence on what it does. If you cannot explain a function in one sentence, it is not cut well yet. In the header file, changing this costs a minute, and later a day.
+Before you program a module, write its header file: the types, the prototypes, and for each function one sentence on what it does. If you cannot explain a function in one sentence, it probably does too many things. In the header file, changing this costs a minute, and later a day.
 :::
 
 ::: bug-story 11,500 lines of shop window
-How valuable is a declaration? In the 2010s, judges in the USA had to think about this for more than ten years.
+Who does a declaration belong to? Judges in the USA had to think about this for more than ten years.
 
 Google had built the system Android for telephones. So that programmers who knew the language Java could get started quickly, Google had taken over the *declarations* of a large part of the Java library: names, parameters, and how everything is sorted. That was about 11,500 lines. The *content* of the functions, however, was written anew by Google's own people. In the language of C: they had copied the header files, and written the `.c` files themselves.
 
-Oracle, to whom Java belonged, sued for billions. Is a list of prototypes a work like a novel, or more like the arrangement of the keys on a keyboard? The courts decided first one way, and then the other.
+In 2010, Oracle, to whom Java belonged, went to court and later demanded billions of dollars. Whoever writes a novel has the *copyright*: nobody else may copy it without permission. Is a list of prototypes a work like a novel? Or is it more like the arrangement of the keys on a keyboard, which everybody may use? The courts decided first one way, and then the other.
 
-On 5 April 2021, the Supreme Court of the USA ended the dispute with six votes to two: in this case, copying was permitted, as "fair use". Whether declarations can be protected at all, it left open on purpose. For many programmers, it was a relief all the same. Because a large part of all software consists of somebody building a new workshop behind a well-known shop window.
+On 5 April 2021, the Supreme Court of the USA ended the dispute with six votes to two: in this case, copying was permitted, as "fair use". This is a rule in the law of the USA: some kinds of copying are allowed even without permission. So Google had won. Whether there is a copyright on declarations at all, the court left open on purpose. For many programmers, it was a relief all the same. Because a large part of all software consists of somebody building a new workshop behind a well-known shop window.
 :::
 
 ## Looking at what arrives [Deeper]
 
-If you want to know which files a source file brings in, `-H` shows them, with one dot for each level:
+If you want to know which files a source file brings in, `-H` shows them, with one dot for each level. (`-fsyntax-only` says "only check, produce nothing". There are more than thirty files, so `grep` picks out three.)
 
 ```console continue varying-output match="tank\.h"
-$ gcc -std=c17 -H -fsyntax-only main.c 2>&1 | grep -E '/?(stdio|tank|stdbool|types)\.h$'
+$ gcc -std=c17 -H -fsyntax-only main.c 2>&1 | grep -E '(stdio|tank|stdbool)\.h$'
 . /usr/include/stdio.h
 . tank.h
-.. /usr/include/x86_64-linux-gnu/bits/floatn.h
-.. /usr/include/x86_64-linux-gnu/bits/libc-header-start.h
-.. /usr/include/x86_64-linux-gnu/bits/stdio_lim.h
-.. /usr/include/x86_64-linux-gnu/bits/types.h
-.. /usr/include/x86_64-linux-gnu/bits/types/FILE.h
-.. /usr/include/x86_64-linux-gnu/bits/types/__FILE.h
+.. /usr/lib/gcc/x86_64-linux-gnu/15/include/stdbool.h
 ```
 
 And with `-E`, you see the final text, as in [How the build works](09-03-how-the-build-works.md). If a message speaks of a strange redefinition, look there for the name: `gcc -E main.c | grep -n 'struct tank'`.
 
-Between the guard and `#pragma once`, there is a subtle difference. The guard goes by a *name* that you have chosen, and `#pragma once` by the *file*. If two people choose the same name, the guard fails. If the same file is in two places (as a copy or a link), `#pragma once` can fail. Both are rare.
+Between the guard and `#pragma once`, there is a subtle difference. The guard goes by a *name* that you have chosen, and `#pragma once` by the *file*. If two people choose the same name, the guard fails. If there are two copies of the same file in different folders, `#pragma once` can fail. Both are rare.
 
 GCC is clever, by the way: if it recognises that a whole file is surrounded by a guard, it does not even open it the second time.
 
 ## The exact rules [Expert]
 
-- `#include "name"` is searched for in an implementation-defined way. If that fails, it is treated like `#include <name>`. How the places are chosen is implementation-defined as well.
-- The name in an `#include` may also come from a macro: `#define FILE_NAME "a.h"`, `#include FILE_NAME`.
-- Standard header files may be included as often as one likes and in any order (`assert.h` is an exception: it looks at `NDEBUG` each time anew).
+- `#include "name"` is searched for in an implementation-defined way. If that fails, it is treated like `#include <name>`. How the places are chosen is implementation-defined as well. So the order above is that of GCC.
+- The name in an `#include` may also come from a `#define`: `#define FILE_NAME "a.h"`, `#include FILE_NAME`.
+- Standard header files may be included as often as one likes and in any order (`assert.h` is an exception: each time, it looks anew whether `NDEBUG` is defined, and switches `assert` on or off).
 - At least 15 levels of nested header files must be possible.
 - In a `#include <...>`, the standard header need not even be a file.
 - Repeated declarations of the same function are allowed as long as they are compatible. So a header file with nothing but prototypes would also work without a guard. Put one in all the same: tomorrow, somebody adds a structure. (For `struct` and `enum` with content, C23 allows the repetition as well.)
@@ -548,7 +547,7 @@ This technique really is used: large tables that another program has calculated 
 :::
 
 ::: exercise 2 Complete the header file
-`main.c` and `temperature.c` are finished. Write `temperature.h` so that both can be translated without a warning. Work in the folder `ex2`, and write `#include "temperature.h"` in your files. (The long names belong to this book.)
+`main.c` and `temperature.c` are finished. Write `temperature.h` so that both can be translated without a warning. Make a folder `ex2` in `my-work/09-07`. In it, save the two files below as `main.c` and `temperature.c`. In both, change the line `#include "ex2-temperature.h"` to `#include "temperature.h"`. (The names with `ex2-` are only needed in this book.)
 
 `main.c`:
 
@@ -635,7 +634,7 @@ The array `names` stays inside: it is `static`, and no user needs it.
 :::
 
 ::: exercise 3 Repair the clock
-Three files, four mistakes. The program should print `08:05`, then `09:10`. Work in the folder `ex3` with `main.c`, `clock.c` and `clock.h`. (The long names in the `#include` lines belong to this book. Write `#include "clock.h"`.)
+Three files, four mistakes. The program should print `08:05`, then `09:10`. Make a folder `ex3`, and save them there as `main.c`, `clock.h` and `clock.c`. In the `#include` lines, write `"clock.h"` in place of the long name.
 
 ```c file=ex3-starter.c starter with="ex3-clock-starter.c"
 #include <stdio.h>
@@ -761,9 +760,9 @@ The four: no guard, a variable in the header, a wrong prototype, and the missing
 :::
 
 ::: exercise 4 From an empty file
-Take the growing list of `int` values from [Structs in functions](08-02-structs-in-functions.md), and make a module of it. (A **module** is what one calls a pair of a header file and a `.c` file that belong together.) So: `int_list.h` and `int_list.c`, and a `main.c` that uses it. Work in the folder `ex4`. The module has:
+Take the growing list of `int` values from [Structs in functions](08-02-structs-in-functions.md), and make a module of it. So: `int_list.h` and `int_list.c`, and a `main.c` that uses it. Work in the folder `ex4`. The module has:
 
-- `struct int_list` with `items`, `count` and `capacity`
+- `struct int_list` with `int *items`, `size_t count` and `size_t capacity`
 - `bool int_list_add(struct int_list *list, int value)`
 - `long int_list_sum(const struct int_list *list)`
 - `void int_list_free(struct int_list *list)`
@@ -904,10 +903,10 @@ You will be able to use this module in your next program without changing a sing
 :::
 
 ::: challenge 5 A guard checker
-Write a program that reads a header file from the standard input and checks its include guard. As an argument, it gets the name of the file. Rules:
+Write a program that reads a header file from the standard input and checks its include guard. As an argument, it gets the name of the file, so one starts it with `./ex5 ring-buffer.h < ring-buffer.h`. Rules:
 
 1. The first line that is neither empty nor a comment (`/*` at the beginning up to `*/` in the same line, or `//`) must be `#ifndef NAME`.
-2. The next line must be `#define NAME`, with the same name.
+2. The next line that is not empty must be `#define NAME`, with the same name.
 3. The last line that is not empty must begin with `#endif`.
 4. `NAME` must fit the file name: capital letters, and everything that is not a letter or a digit becomes `_`. So `ring-buffer.h` gives `RING_BUFFER_H`.
 
@@ -922,7 +921,7 @@ Store three things while reading: the first and the second line that count, and 
 :::
 
 ::: hint
-`sscanf(line, "#ifndef %127s", name) == 1` reads the name.
+`sscanf(line, "#ifndef %127s", name) == 1` reads the name. `isalnum` from `ctype.h` says whether a character is a letter or a digit, and `toupper` makes a capital letter.
 :::
 
 ::: solution
