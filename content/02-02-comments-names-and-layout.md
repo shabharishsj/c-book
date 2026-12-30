@@ -1,12 +1,27 @@
 # Comments, names and layout
 
-In February 2014, Apple repaired a mistake that had been in iPhones and Macs for more than a year. A part of the
-system checks whether a website is really the one it claims to be. In that part, one line stood in the file twice.
+When you open the website of your bank, your phone checks whether it is really the bank, and not somebody who only pretends to be. In February 2014,
+Apple had to repair this check. On iPhones, it had not worked for more than a year.
 
-The line above them said, in effect, "only if something went wrong, do the next line". The next line said "stop checking". The second copy of
-it stood neatly below the first, moved to the right in the same way, so it looked as if the "only if" was meant for both. But it covers just one line. The copy
-ran every time, and the rest of the check was never done. Whoever read the code saw what the layout suggested. The compiler
-saw what was really there.
+The check is a C program. In it, one line stood twice by accident. In plain words, the place looked like this:
+
+```text
+if something went wrong:
+    stop checking
+    stop checking
+now do the last, most important test
+```
+
+In C, such an "if" belongs only to the *one* line below it. So the first "stop checking" was right: it ran only if something had gone wrong. But the second one did
+not belong to the "if" at all. It ran every time:
+
+```flow alt="Did something go wrong? Yes: stop checking, which is right. No: go on to the second copy of the line, and stop checking, too. The last, most important test is never reached."
+Did something go wrong? -yes-> Stop checking: right [good]
+Did something go wrong? -no-> The second copy: stop checking, too -> The last test is never done [bad]
+```
+
+Why did nobody see it? The second copy stood neatly below the first one, moved to the right by the same distance. So for a person, it looked as if both lines
+belonged to the "if". The compiler does not look at the distance from the left edge. It follows the rules of C.
 
 You read your code with your eyes, and the compiler reads it by its own rules. This chapter is about keeping the two together.
 
@@ -84,8 +99,8 @@ int main(void)
 Look at line 10. There is a `//` in front of a `printf`, so the compiler sees no `printf` there. People use this to switch a line off
 for a while, without deleting it. It is called *commenting out*.
 
-```flow alt="Your file goes into the compiler. The comments are removed first, and only then is the code translated."
-Your file -> Comments are removed -> The rest is translated
+```flow alt="Your file contains code and comments. GCC first removes the comments. Then it translates the rest into the program. So the program contains nothing of the comments."
+Your file: code and comments -> GCC removes the comments -> GCC translates the rest -> The program: nothing of the comments is in it
 ```
 
 Because the comments are gone before the translation starts, they cost nothing. A program with a hundred comments is not one byte larger or
@@ -217,7 +232,8 @@ A good name says what the value *means*:
 | `number` | `passenger_count` | everything is a number |
 | `data2` | `new_price` | what is the difference from `data`? |
 
-Remember the spacecraft that was lost because of two different units. `push_newtons` would have been a very cheap protection.
+Remember the spacecraft that was lost because one program wrote pounds and the other one read newtons. A name such as `push_newtons` would have shown the
+mistake at once.
 
 A longer name does not make a program slower. But it should not become a sentence either. In a program of five lines, `a` and `b` for two numbers to
 add are fine. The further away a name is used, the more it has to explain.

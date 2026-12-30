@@ -3,7 +3,7 @@
 Seven children share 23 sweets. How many does each child get, and how many are left over?
 
 You probably did not think of 3.2857. You thought: three each, and two are left. That is how people share things that cannot be cut, and it is also how C divides whole
-numbers. It surprises almost everybody the first time, and later you will find it very useful.
+numbers. If you share 23 by 7 in C, you get 3. It surprises almost everybody the first time, and later you will find it very useful.
 
 ::: goals
 - Calculate with `+`, `-`, `*`, `/` and `%`
@@ -70,8 +70,8 @@ The two always fit together: `(a / b) * b + a % b` gives `a` again.
 This pair does a job that you often need. It splits a number into larger and smaller units:
 
 ```flow alt="135 divided by 60 gives 2 hours. The remainder of 135 divided by 60 is 15 minutes."
-135 -> / 60 -> 2 hours
-135 -> % 60 -> 15 minutes
+135 minutes -> `135 / 60`: how often 60 fits -> 2 hours
+135 minutes -> `135 % 60`: what is left over -> 15 minutes
 ```
 
 ```c file=minutes.c
@@ -254,10 +254,15 @@ You do not have to remember the option today. The script `try.py` uses it when i
 **Before you divide, ask yourself: can this be 0?** From Part 3 on, your program can check that itself.
 
 ::: bug-story One zero, one helpless ship
-In September 1997, the American warship *Yorktown* was testing a new computer system off the coast of Virginia. During work on a fuel valve, somebody entered a zero into a database. A program divided by it. It failed, the failure spread through the ship's
-network, and the engines stopped. The ship lay in the water for almost three hours.
+In September 1997, the American warship *Yorktown* was at sea off the coast of Virginia. It was testing a new computer system, which also controlled its engines.
 
-The zero was a human slip. People will always make those. The real mistake was in the software, which trusted that nobody would ever type a 0.
+1. Somebody worked on a fuel valve, and typed a 0 for it into a database. It should not have been a 0.
+2. A program read this number and divided by it. The program stopped, as `zero.c` did.
+3. The computers on the ship were connected, and other programs needed the results of the first one. So they failed as well.
+4. In the end, the engines could not be controlled any more. The ship lay still in the water for almost three hours.
+
+Typing a wrong number is a human mistake, and people will always make those. The real mistake was in the software. It should have checked the number before the
+division, and it should have refused a 0.
 :::
 
 ::: in-firmware Division costs time

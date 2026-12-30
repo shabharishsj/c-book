@@ -16,7 +16,7 @@ int main(void)
 0.30000000000000004
 ```
 
-That is not a mistake in GCC, and your computer is not broken. Nearly every programming language gives the same answer. At the end of this chapter you will know where the 4 at the end comes from, why it hardly ever matters, and when it matters very much.
+The result should be 0.3, but there is a 4 far behind the point. That is not a mistake in GCC, and your computer is not broken. Nearly every programming language gives the same answer. At the end of this chapter you will know where the 4 at the end comes from, why it hardly ever matters, and when it matters very much.
 
 ::: goals
 - Store and calculate with numbers such as 2.5
@@ -99,7 +99,7 @@ The first three lines follow the rule: with two `int`s you get an `int`, and as 
 The last line is the interesting one. There *is* a `double` in it, and still the half is gone. C does not look at the whole line. It looks at **one operator at a time**. First comes `7 / 2`, two `int`s, so 3. Only then comes `3 * 1.0`, and that is 3.0. The `double` came too late.
 
 ```flow alt="7 divided by 2 is int divided by int, so the result is the int 3. Then 3 times 1.0 is int times double, so the result is the double 3.0"
-7 / 2 -> int and int: 3 -> 3 * 1.0 -> int and double: 3.0
+`7 / 2 * 1.0` -> First `7 / 2`: two `int`s -> 3, an `int`: the half is gone -> Then `3 * 1.0`: an `int` and a `double` -> 3.0, a `double`
 ```
 
 ### Storing one in the other
@@ -220,12 +220,23 @@ What does that mean for your programs? Three rules are enough for now:
 3. **Count in whole numbers whenever you can.** Money in cents, time in seconds or milliseconds. An `int` is always exact.
 
 ::: bug-story A clock that was a third of a second wrong
-On 25 February 1991, during the Gulf War, a Patriot system in Dhahran in Saudi Arabia, which shoots down attacking missiles, failed to stop one. It hit a building where soldiers were living, and 28 people died.
+A Patriot is a system that shoots down attacking missiles. On 25 February 1991, during the Gulf War, a Patriot in Dhahran in Saudi Arabia did not stop a missile. It hit a building where soldiers were living, and 28 people died.
 
-The system counted time in tenths of a second. To get seconds, it multiplied by 0.1, and that number was stored with only 24 bits. The error in one step was less than a millionth of a second. But the system had been running for over 100 hours, and by then the error had
-grown to about a third of a second. In that time, a missile flies more than 500 metres. The system looked for it in the wrong place.
+The reason was the number 0.1:
 
-A corrected version of the software arrived the day after. Small errors that are repeated millions of times are not small.
+1. The system had a clock that counted tenths of a second, as a whole number. When it needed the time in seconds, it multiplied this number by 0.1.
+2. The 0.1 was stored with only 24 bits. So it was a tiny bit too small, and the calculated time was a tiny bit too early.
+3. The longer the system ran, the larger the clock's number became, and the larger the error:
+
+| Running for | Tenths of a second | Error of the time |
+|---|---|---|
+| 1 hour | 36,000 | about 0.003 seconds |
+| 100 hours | 3,600,000 | about 0.34 seconds |
+
+4. On that day, the system had been running for about 100 hours. To follow a missile, it had to calculate where the missile would be next. In a third of a second, a missile flies
+   more than 500 metres. So the system looked in the wrong place, and saw nothing there.
+
+A corrected version of the software arrived the day after. A small error does not stay small if it is multiplied by a few million.
 :::
 
 ::: in-firmware Many chips cannot do this at all

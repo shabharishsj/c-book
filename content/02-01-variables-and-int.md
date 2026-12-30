@@ -63,7 +63,7 @@ Two things in this program are new. The first is line 5:
 | Piece | Meaning |
 |---|---|
 | `int` | the kind of value: a whole number |
-| `goals` | the name, which you choose |
+| `goals` | the name, which you choose: small letters, and `_` in place of a space. The next chapter has the exact rules. |
 | `=` | put the value on the right into the variable on the left |
 | `2` | the first value |
 | `;` | the end of the statement |
@@ -75,10 +75,10 @@ the variable can hold. `int` is short for "integer", the word for a whole number
 The word `int` in front of `main` now makes more sense, too. It is the type of the number that `main` returns.
 
 The second new thing is `%d` in the `printf` lines. It is a gap in the text. When the program runs, `printf` fills the gap with the value that
-stands after the comma, here the value of `goals`. The *d* stands for "decimal", the ordinary system with ten digits, as opposed to binary or
+stands after the comma, here the value of `goals`. This is called *reading* the variable: its value is used, and it stays as it is. The *d* stands for "decimal", the ordinary system with ten digits, as opposed to binary or
 hex. It has nothing to do with a decimal point: `%d` is for whole numbers.
 
-Notice that `goals` stands *outside* the quotes. Inside the quotes, everything except `%` and `\` is only text. Look at what happens if
+Notice that `goals` stands *outside* the quotes. Inside the quotes, everything except `%` and `\` is only text. (If you want to print the sign `%` itself, write `%%`.) Look at what happens if
 you mix them up:
 
 ```c file=inside.c
@@ -171,16 +171,16 @@ variable has been created before. You name the type once, when you create the va
 Line 11 looks wrong if you read it as mathematics. No number is equal to itself plus one. But in C, the `=` does not mean "is equal to". It means:
 **work out the right side first, then put the result into the variable on the left.** So `goals = goals + 1;` says:
 
-1. Look at the value of `goals`. It is 3.
-2. Add 1. The result is 4.
-3. Put 4 into `goals`. The 3 is gone.
+```flow alt="goals = goals + 1, when goals is 3. First the right side: read the value of goals, 3. Add 1, which gives 4. Then the left side: store 4 in goals. The 3 is gone."
+`goals` holds 3 -> Right side: read `goals`, get 3 -> Right side: 3 + 1 is 4 -> Left side: store 4 in `goals` -> `goals` holds 4, the 3 is gone
+```
 
 If it helps, read the `=` aloud as "becomes": *goals becomes goals plus one.*
 
 Follow the value, line by line. The table shows it just *before* each line runs:
 
 ```step-through for=change.c vars="goals"
-5 | The locker is reserved, but line 5 has not yet put the 2 into it. | goals = ?
+5 | Memory for `goals` is reserved as soon as `main` starts. But line 5 has not run yet, so there is no known value. That is what the ? means. | goals = ?
 6 | It has its first value. | goals = 2
 8 | Printing did not change it. | goals = 2
 9 | The 3 has replaced the 2. | goals = 3
@@ -233,7 +233,8 @@ second | 0x7fffffffe55c | 10
 Each row is one locker, with its name and its value. The number in the middle is the *address*, the locker's place in memory. You can ignore it until
 [Part 6](06-01-addresses-and-pointers.md).
 
-C keeps to this rule everywhere: an assignment copies a value, once, at that moment.
+C keeps to this rule everywhere, in a declaration such as `int second = first;` and in an assignment such as `second = first;`: the `=` copies a value, once, at that
+moment.
 
 ```quiz
 Q: What is the value of `n` at the end? `int n = 5; n = n + 2; n = n + 2;`
@@ -299,7 +300,7 @@ bytes, so four bytes of the process's memory are set aside for it. The bits in t
 :::
 
 ::: in-firmware Every variable counts
-A small chip may have only 2,000 bytes of memory for all its variables together, and your PC has several billion. So firmware developers think about how many variables they
+The small computer inside a device, called a *chip*, may have only 2,000 bytes of memory for all its variables together, and your PC has several billion. So firmware developers think about how many variables they
 need, and how large each one is. A forgotten first value is also worse there. After power is switched on, memory can hold any pattern, and nobody
 watches the screen of a heating system to notice a strange number.
 :::
@@ -330,7 +331,7 @@ twice.c:5:9: note: previous definition of ‘goals’ with type ‘int’
       |         ^~~~~
 ```
 
-**Why:** GCC speaks of a "definition". For a variable in `main`, that is the same line as the declaration. `int` in front of a name means "create a new variable". In line 6, there is already one with this name. The `note` shows you where the first
+**Why:** GCC speaks of a "definition". For now, that is only another word for the declaration. `int` in front of a name means "create a new variable". In line 6, there is already one with this name. The `note` shows you where the first
 one is.
 
 **Fixed:** leave out `int` when you only want to change the value:
@@ -369,6 +370,9 @@ before.c:6:9: warning: unused variable ‘goals’ [-Wunused-variable]
 for a name.) You get the same message if you misspell a
 name, or if you use capital letters differently: `Goals` and `goals` are two names.
 
+The warning about an "unused variable" follows from the first mistake. GCC did not count line 5 as a use of `goals`, because the variable did not exist there. It goes away when
+line 5 is repaired.
+
 **Fixed:** move the declaration above the first use.
 
 **How to avoid it:** declare first, use afterwards. If the declaration is there, compare the spelling letter by letter.
@@ -396,8 +400,8 @@ Twice the price: 10
 
 **What you see:** 10, although the price is now 8. GCC says nothing, because the program is correct C.
 
-**Why:** line 6 was worked out once, when the price was 5. C does not remember *how* it got the 10. This is different from a spreadsheet, where a cell follows
-the others.
+**Why:** line 6 was worked out once, when the price was 5. C does not remember *how* it got the 10. (If you know programs such as Excel: there, a result changes by itself when you change
+one of its numbers. A variable in C does not.)
 
 **Fixed:** calculate after the change, or calculate again:
 
@@ -433,23 +437,25 @@ Some shorter ones:
 
 ::: wondering
 **How large can the number be?** On the computers of this book, an `int` goes up to 2,147,483,647, and about as far below zero. The rules of C
-only guarantee 32,767, because some small chips have a smaller `int`. What happens
+only promise that an `int` can hold numbers up to 32,767, because on some small chips it is not larger than that. What happens
 beyond the limit is the topic of [a chapter in Part 4](04-06-integer-types-and-limits.md).
 
-**Can I print a variable without `%d`, just `printf(goals)`?** No. The first thing that `printf` needs is a text. GCC reports an error or a warning.
+**Can I print a variable without `%d`, just `printf(goals)`?** No. The first thing that `printf` needs is a text. GCC reports an error.
 
-**Why does C need the type? Other languages work it out themselves.** The type tells the compiler how many bytes to set aside, and which instructions to use. C wants you to
-decide.
+**Why does C need the type? Other languages work it out themselves.** The type tells the compiler how many bytes to set aside, and how to calculate with them. For the processor, adding whole numbers and adding numbers with a decimal point
+are two different things. C wants you to decide.
 :::
 
 ::: fun-fact Columns for variables, in 1843
-In 1843, Ada Lovelace published a description of a calculating machine that Charles Babbage had designed but never finished. With it came a large table that shows
-step by step how the machine would calculate a certain row of numbers. Each variable has its own column, and you can follow how its value changes, just as in your
-own trace.
+In England, Charles Babbage designed a large calculating machine. It would have been a computer made of metal wheels, but it was never finished. In 1843, Ada
+Lovelace, a mathematician who worked with him, published a text that explains what the machine could do.
 
-It is often called the first published computer program. Historians still discuss how much of it was her work and how much was Babbage's. And if you follow the
-table exactly, there is a mistake in it: in one division, the two numbers stand the wrong way round. Perhaps it was only the printer. Nobody could run it to
-find out.
+As an example, she showed how it would calculate the *Bernoulli numbers*, which mathematicians need. For this, the text contains a large table with all the steps that the
+machine should carry out, in order. That is why this table is often called the first published computer program. Each variable has its own column, and you can follow how its
+value changes, just as in your own trace. (Historians still discuss how much of it was her work, and how much was Babbage's.)
+
+The table contains a mistake. In one step, two numbers have to be divided, and they stand the wrong way round, as if somebody divided 2 by 6 in place of 6 by 2. Perhaps
+the mistake happened when the text was printed. The machine did not exist, so nobody could run the program and notice it.
 :::
 
 ## Several variables in one line [Deeper]
@@ -478,7 +484,7 @@ int main(void)
 It is short, but it hides a trap. In `int home, away = 1;`, only `away` gets a value. `home` is uninitialised, although the line looks as if both were 1. This
 book therefore gives each variable a line of its own.
 
-C also allows `home = away = 0;`. It works from right to left, because an assignment hands on the value that it has just stored. It puts 0 into `away`, and then the same value into `home`. You will
+C also allows `home = away = 0;`. It works from right to left: first 0 goes into `away`, and then the same value goes into `home`. You will
 see this in other people's code. Two separate lines are easier to read.
 
 ## What reading an uninitialised variable means [Expert]
@@ -486,11 +492,10 @@ see this in other people's code. Two separate lines are easier to read.
 In the words of the standard, an uninitialised variable like `goals` has an *indeterminate value*. For a variable like the ones in this chapter, reading
 it is undefined behaviour in C17.
 
-This does not only mean "you get some old number". A compiler that tries to make the program faster may assume that a correct program never does this, and it may leave out or rearrange code on
-that basis. The same variable can even seem to have two different values in two places.
+This does not only mean "you get some old number". A compiler may assume that your program is correct, and so that it never reads such a variable. Then it need not fetch any value from
+memory for it. If you print the variable twice, you may even get two different numbers, although nothing has changed it in between.
 
-One group of variables does start at 0: those that live as long as the whole program. You will meet them in [the chapter on storage
-durations](04-15-storage-durations.md).
+Later you will also declare variables outside of `main`. Those do start at 0. [The chapter on storage durations](04-15-storage-durations.md) explains why.
 
 GCC finds the simple cases while compiling. For the hidden ones, there is a tool called Valgrind, which watches the program while it runs. You will use it from Part 5 on.
 
@@ -525,7 +530,7 @@ lives: 2
 points: 17
 ```
 
-Now add *one* statement that takes away one more life. The points must stay at 17, so choose the place with care.
+Now add *one* statement that takes away one more life, so that the program prints `lives: 1` and `points: 17`. The points must not change, so choose the place with care.
 
 ::: hint
 Which statement in the program already takes away a life?
@@ -668,7 +673,7 @@ The four repairs: `int` in line 5, the small `b` in line 6, the assignment in li
 
 ::: exercise 4 From an empty file
 Write a program `ex4.c` with one variable called `floor`, for a lift. The lift starts at floor 0, goes up 5 floors and then down 2 floors. In its third move, it
-goes up until the number of its floor has doubled.
+goes up to twice the floor where it is.
 Print its position after each move, in the form `Floor 5`. There are three lines of output. Do not type any result yourself: let the program calculate.
 
 ::: hint

@@ -9,6 +9,7 @@ From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include
 The next thermostat (v7, 11-99: built with CMake) starts from the solution of 10-99 (eight modules).
 
 ## Approvals and feedback
+- 2026-12-30: After Part 1 of the clear-up: "keep continuing until the usage limit is hit".
 - 2026-12-30: "Continue the book, do several chapters in a row": the new diagrams and the clear-up of Part 1.
 - 2026-12-30: Diagrams: did not notice the flow diagrams, because they blend into the background. Chose
   "version A, soft colours" (blue questions, red and green ends) and liked the memory block (blue

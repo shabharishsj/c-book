@@ -195,7 +195,7 @@ La Paz       3640
 The first line uses the same widths as the others, so the headings stand above their columns. (The numbers say how high each city lies above the sea, roughly. Amsterdam lies a
 little below it.)
 
-A common use of the zero is the time of day. Compare `9:5` with `09:05`:
+A common use of the zero is the time of day. The time five minutes after nine is written `09:05`, not `9:5`:
 
 ```c file=clock.c
 #include <stdio.h>
@@ -246,13 +246,15 @@ Look at the fourth line. 9.96 with one digit after the point becomes 10.0. `prin
 
 The last line uses width and precision together. `%8.2f` means: eight places altogether, two of them after the point. The point takes a place, too.
 
-You can now read every part of a specifier. They always stand in this order:
+You can now read every part of a specifier. They always stand in this order. Here is `%-8.2f`, taken apart:
 
-```flow alt="A format specifier consists of a percent sign, then flags such as minus or zero, then the width, then a point and the precision, then the letter for the type"
-% -> flags: - or 0 -> width: 8 -> precision: .2 -> letter: f
+```layers alt="The parts of %-8.2f in their order. The percent sign: here begins a gap. The minus: a flag, the value stands on the left. The 8: the width, at least 8 places. The .2: the precision, two digits after the point. The f: a number with a decimal point."
+`%` | here begins a gap | always needed
+`-` | a flag: the value stands on the left | only if you want it
+`8` | the width: at least 8 places in total | only if you want it
+`.2` | the precision: 2 digits after the point | only if you want it
+`f` | the kind of value: a number with a decimal point | always needed
 ```
-
-Only the `%` and the letter are required. So `%-8.2f` reads: on the left, at least eight places, two digits after the point, a number with a decimal point.
 
 ```quiz
 Q: You want to print prices up to 9999.99 in a column that ends on the right, with two digits after the point. Which specifier fits?
@@ -298,12 +300,18 @@ This program compiles, because it is only a warning. What it prints is not 4, an
 The other direction is wrong as well: `printf("%f\n", 5);` does not print 5.000000. For `%f`, you need `5.0`.
 
 ::: bug-story The network that switched off the Wi-Fi
-In June 2021, a security researcher gave a Wi-Fi network the name `%p%s%s%s%s%n`. When an iPhone connected to it, the phone's Wi-Fi stopped working, and it stayed off until all network settings were reset.
+Every Wi-Fi network has a name, and its owner can choose any text. In June 2021, a security researcher called his own network `%p%s%s%s%s%n`. Then he connected his
+iPhone to it. From then on, the Wi-Fi of his phone did not work any more, with no network at all. It only came back after he had reset all network settings.
 
-You can guess the reason from the name. Somewhere in the phone, the name was used *as a format string*, when it should have been a value. So the software looked for gaps to fill, found six of them (`%p` and `%n` are
-specifiers, too), and had no values. Apple repaired it in July 2021.
+What had happened in the phone?
 
-The lesson is a rule for all your programs: a text that comes from outside never belongs in the first place of `printf`. Write `printf("%s\n", name);`, never `printf(name);`.
+1. A program in the phone wanted to write a message that contains the name of the network.
+2. The right way is a gap for the name, with the name as its value: `printf("%s", name)`. Then the name is only text.
+3. But somewhere, the name itself stood in the place of the *format string*, as in `printf(name)`.
+4. So the program looked for gaps in the name, and found six of them. (`%p` and `%n` are specifiers, too.) There were no values for them. The program read
+   whatever stood in memory, and crashed.
+
+Apple repaired it in July 2021. The lesson is a rule for all your programs: a text that comes from outside never belongs in the first place of `printf`. Write `printf("%s\n", name);`, never `printf(name);`.
 :::
 
 ::: in-firmware Printing is expensive on a small chip

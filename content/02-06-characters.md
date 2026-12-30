@@ -2,7 +2,7 @@
 
 What do you get if you subtract the letter A from the letter C?
 
-In mathematics, that is not a sensible question. In C, it has an answer, and the answer is 2. For the computer, a letter is not a letter at all. It is a number that somebody has agreed to
+In school, that is not a sensible question. In C, it has an answer, and the answer is 2. For the computer, a letter is not a letter at all. It is a number that somebody has agreed to
 *show* as a letter.
 
 ::: goals
@@ -141,9 +141,13 @@ doubled:  14
 as digit: 3
 ```
 
-```flow alt="The character 7 has the value 55. Subtract the character 0, which is 48, and you get the number 7. Add 48 to go back."
-'7' (55) -> minus '0' (48) -> 7 -> plus '0' (48) -> '7' (55) again
+```layers alt="The digits in a row with their numbers: '0' is 48, '1' is 49, and so on up to '7', which is 55. The distance from '0' to '7' is 7."
+Character | `'0'` | `'1'` | `'2'` | `'3'` | `'4'` | `'5'` | `'6'` | `'7'`
+Its number | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55
+Distance from `'0'` | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
 ```
+
+So subtract `'0'` to get from the character to the number, and add `'0'` to get back.
 
 This works for one digit, from 0 to 9. Longer numbers such as "42" consist of several characters. You will put one together in the last exercise.
 
@@ -193,8 +197,11 @@ The last one in the table, `'\0'`, looks useless. You do not have to write it at
 ::: fun-fact Why the last number is 127
 The last character in ASCII is number 127, and its name is DEL, "delete". Why is it not next to the other special characters, at the beginning?
 
-In the early days, texts were stored on strips of paper with holes. Each character was a row of up to seven holes, and a hole meant 1. If you made a typing mistake, you could not close a hole again. But you could punch all the missing ones. Seven holes are `1111111`, or 127, and that row
-meant: "ignore this". So a mistake could be deleted by punching *more* holes.
+In the early days, texts were stored on long strips of paper. For each character, a machine punched a row of holes into the paper. There were seven places in a row: a hole meant 1, and no hole
+meant 0. An `A`, for example, is 65, or `1000001`: two holes.
+
+What if you made a typing mistake? You could not close a hole again. But you could go back and punch all the holes that were still missing in this row. Then it had seven holes, `1111111`, and that is
+127. So people agreed: a row with seven holes means "there was a mistake here, ignore this row". Whatever the wrong character was, you could always turn it into this one.
 :::
 
 ::: in-firmware Sending a 5
