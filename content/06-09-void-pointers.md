@@ -170,7 +170,14 @@ e8 03 00 00
 00 00 00 00 00 00 e0 3f
 ```
 
-This little function is worth gold when you are looking for a mistake. 1000 is `3e8` in hex. You see `e8 03 00 00`: on this processor, the *lowest* byte comes first. This is called little endian, and [Part 13](13-03-bytes-behind-the-values.md) comes back to it.
+This little function is worth gold when you are looking for a mistake. 1000 is `3e8` in hex, with four bytes `00 00 03 e8`. But in memory, you see them the other way round:
+
+```layers alt="The number 1000 as people write it: 00, 00, 03, e8. In memory, from the lowest address on: e8, 03, 00, 00."
+As we write it | 00 | 00 | 03 | e8
+In memory, first byte on the left | e8 | 03 | 00 | 00
+```
+
+On this processor, the byte with the *lowest* value comes first. This is called little endian, and [Part 13](13-03-bytes-behind-the-values.md) comes back to it.
 
 The library has fast functions of this kind for copying, filling and comparing bytes. They come in [Memory functions](06-11-memory-functions.md).
 
@@ -237,7 +244,7 @@ Limit: 10
 This parameter is usually called `context`, `user_data` or `arg`. You will find it in nearly every library that works with callbacks. If a callback needs no luggage, one hands over `NULL`.
 
 ```flow alt="main hands the address of limit to count_if, as a void pointer. count_if passes it on to is_above without looking at it. is_above turns it back into an int pointer."
-main: &limit (an int *) -> count_if: only passes on a void * -> is_above: int * again
+`main` hands over `&limit`. That is an `int *` -> `count_if` gets it as a `void *`. It does not know what lies there, and only hands it on -> `is_above` turns it back into an `int *`, and reads the limit [good]
 ```
 
 ::: in-firmware One driver for several sensors
@@ -375,9 +382,13 @@ The first line of a function with a `void *` parameter should turn it into a poi
 ::: bug-story Half an address
 Around 2013, a company complained to Microsoft: on the 64-bit version of Windows 8, a function handed back damaged addresses, and their program crashed.
 
-An engineer, Raymond Chen, looked at the source code. On older systems, an address had 32 bits, and one could store it in a whole number of 32 bits. With 64 bits, half of it is cut off. The makers of Windows had known that this would happen. So in the new version, they had deliberately removed the old name of a constant that one needs for this call, so that programs with this mistake could *not be compiled*. The programmer should stop and think.
+An engineer, Raymond Chen, looked at the source code. This is what he found:
 
-The programmers of the company had got the error message, and had replaced the old name by the new one everywhere. But in the same line, there was also a cast that turned the address into a 32-bit number. They had left it as it was. The compiler was silent, and the program crashed. An error message is a question. If you only make it disappear, you have not answered it.
+1. On older systems, an address had 32 bits, and one could store it in a whole number of 32 bits. On the new system, an address has 64 bits. If it is stored in 32 bits, half of it is cut off.
+2. The makers of Windows had known that this would happen. For this call, one needs a certain constant. In the new version, they had removed its old name on purpose. So old programs could *not be compiled*, and the programmers would have to stop and think.
+3. The programmers of the company got the error message. They replaced the old name by the new one everywhere.
+4. But in the same line, there was also a cast that turned the address into a 32-bit number. They left it as it was. Now the compiler was silent, half of each address was cut off, and the program crashed.
+ An error message is a question. If you only make it disappear, you have not answered it.
 :::
 
 ## Addresses as numbers [Deeper]
