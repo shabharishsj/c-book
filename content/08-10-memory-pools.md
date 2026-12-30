@@ -406,9 +406,9 @@ The reason why `malloc` keeps up so well is a compliment for pools. The `malloc`
 So do not take a pool mainly for its speed. Take it because it is *predictable*: it has no slow case. And on small chips, `malloc` is often a very simple one, which really searches each time.
 
 ```flow alt="Are all blocks of the same size and is there a known maximum? If no, malloc. If yes: do they come and go in any order? Then a pool. Otherwise a fixed array."
-all blocks equally large, and is a maximum known? -no-> malloc
-all blocks equally large, and is a maximum known? -yes-> do they come and go in any order? -yes-> pool
-do they come and go in any order? -no-> fixed array
+Do all blocks have the same size, and do you know the largest number of them? -no-> `malloc`
+Do all blocks have the same size, and do you know the largest number of them? -yes-> Do they come and go in any order? -yes-> A pool
+Do they come and go in any order? -no-> A fixed array
 ```
 
 ::: in-firmware The standard solution
@@ -475,7 +475,18 @@ int main(void)
 
 **What you see:** `b` and `c` should be 10 and 20. But both are 20.
 
-**Why:** after the second `put(a)`, the place is in the list twice: its `next` points to itself. So two users get the *same* memory, and overwrite each other's values.
+**Why:** look at what happens to the list, step by step. The place of `a` is number 2:
+
+```layers alt="At the start, first leads to place 2, then 1, then 0. After get, first leads to 1, then 0. After the first put, 2, 1, 0 again. After the second put, the next of place 2 is place 2 itself, so the list is 2, 2, 2 without an end."
+After | the list of free places
+the start | 2, then 1, then 0
+`a = get()` | 1, then 0
+first `put(a)` | 2, then 1, then 0
+second `put(a)` | 2, then 2, then 2, and so on for ever
+`b = get()` and `c = get()` | both get place 2
+```
+
+After the second `put(a)`, the `next` of place 2 leads to place 2 itself. So two users get the *same* memory, and overwrite each other's values.
 
 **Fixed:** give back only once, and set the pointer to `NULL` after that.
 
