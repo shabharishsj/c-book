@@ -715,9 +715,9 @@ Before finishing a chapter, check its text against its lines here and update the
 16-03 | reviewed | bit masks
 16-03 | reviewed | fixed-width types
 16-03 | reviewed | reserved bits
-16-04 | todo | read-modify-write hazards
-16-04 | todo | write-1-to-clear
-16-04 | todo | set/clear registers
+16-04 | reviewed | read-modify-write hazards
+16-04 | reviewed | write-1-to-clear
+16-04 | reviewed | set/clear registers
 16-05 | todo | register structs
 16-05 | todo | why bit-fields are risky here
 16-05 | todo | endianness on a chip

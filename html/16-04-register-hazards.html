@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Register hazards - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="16-04" data-slug="16-04-register-hazards">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 16: Embedded foundations <i>/</i> <b>Register hazards</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 16-04</p>
+<h1>Register hazards</h1>
+<p>A machine has a motor and a warning lamp. Both hang on the same port, the motor on bit 0, the lamp on bit 1. The main program controls the motor. The lamp blinks by itself: a timer calls a small function regularly, an <em>interrupt</em>, and this function changes over the lamp.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-com">/* in the main loop */</span>                  <span class="t-com">/* in the interrupt */</span>
+</span><span class="ln" data-n="2">PORT_OUT &amp;= ~MOTOR;                     PORT_OUT ^= LAMP;
+</span></code></pre></figure>
+<p>Two lines, each of them right. Neither touches the bit of the other one. The machine runs in the test for weeks. Then a customer reports: about once a day, the lamp misses a beat. Nobody pays attention to that.</p>
+<p>In the next version, the machine gets a button for the emergency stop. When somebody presses it, another interrupt comes, once, and switches off the motor: <code class="whole">PORT_OUT &amp;= ~MOTOR;</code>. And the lamp is now switched by the main loop. It is the same mistake, only with exchanged roles. Now it is no longer a lamp that misses a beat once a day. It is a motor that goes on running, although somebody has pressed the button.</p>
+<p>Both lines are still right. What is wrong is that there are <em>two</em> of them.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say which three steps are hidden in <code class="whole">|=</code>, and what can happen between them</li>
+<li>Protect a change against interrupts</li>
+<li>Use set and clear registers, and say why they exist</li>
+<li>Treat flags that one deletes by writing a 1</li>
+<li>Recognise registers that change when they are read</li>
+</ul>
+</section>
+
+<h2 id="three-steps-and-a-gap">Three steps, and a gap</h2>
+<p><code class="whole">PORT_OUT ^= LAMP;</code> looks like one action. In <a href="13-11-threads.html">Threads</a>, you saw that it consists of three: <strong>read, change, write back</strong> (<em>read-modify-write</em>). The core has no instruction that changes a bit in memory directly.</p>
+<p>An <strong>interrupt</strong> can come between any two instructions. The core stops the main program, executes a certain function, and then goes on where it stopped. (How to set this up comes in <span class="soon" title="This chapter is not written yet">Interrupt basics</span>. Here, we only use it.) What if it comes exactly in the gap?</p>
+<table>
+<thead>
+<tr>
+  <th>Step</th>
+  <th>Main program</th>
+  <th>Interrupt</th>
+  <th><code class="whole">PORT_OUT</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>1</td>
+  <td>reads <code class="whole">01</code>: motor on, lamp off</td>
+  <td></td>
+  <td><code class="whole">01</code></td>
+</tr>
+<tr>
+  <td>2</td>
+  <td></td>
+  <td>reads <code class="whole">01</code>, writes <code class="whole">11</code>: lamp on</td>
+  <td><code class="whole">11</code></td>
+</tr>
+<tr>
+  <td>3</td>
+  <td>deletes bit 0 in <em>its</em> copy: <code class="whole">00</code></td>
+  <td></td>
+  <td><code class="whole">11</code></td>
+</tr>
+<tr>
+  <td>4</td>
+  <td>writes <code class="whole">00</code></td>
+  <td></td>
+  <td><code class="whole">00</code></td>
+</tr>
+</tbody>
+</table>
+<p>The main program has written back an old copy. The change of the interrupt is lost, as if it had never happened. Nobody has made a mistake in calculating, and there is no error message.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Two people and one whiteboard</span></p><p>Two people use the same whiteboard. The first one takes a photo of it, goes to the desk, and thinks about what should be changed. Then this person comes back, wipes the <em>whole</em> board, and writes down everything as on the photo, with the change. In the meantime, the second one had added a line. It is not on the photo, and so it disappears.</p>
+<p><strong>Where this breaks down:</strong> two people would notice each other. An interrupt and the main program know nothing about each other, and the main program does not even notice that it was interrupted.</p>
+</section>
+
+<h3 id="seeing-it-happen">Seeing it happen</h3>
+<p>Is this only theory? The following program runs on the emulated Cortex-M3. A variable plays the port. The timer of the core interrupts the main program 2000 times, and inverts bit 1 each time. The main program inverts bit 0 all the time. After each change, it checks whether bit 1 is as it should be. (The timer counts down from the number in LOAD to 0, and begins again. The 7 in CONTROL sets three bits: on, with interrupt, and with the clock of the core.)</p>
+
+<figure class="code"><figcaption><span class="file">race.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> SYSTICK_CONTROL (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000E010</span>)
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> SYSTICK_LOAD (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000E014</span>)
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { MOTOR = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>, LAMP = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">1</span>, TICKS = <span class="t-num">2000</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t port;
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t wanted;                <span class="t-com">/* how the lamp should be */</span>
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t ticks;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>)                              <span class="t-com">/* called by the timer */</span>
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    port ^= LAMP;
+</span><span class="ln" data-n="15">    wanted ^= LAMP;
+</span><span class="ln" data-n="16">    ticks++;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    uint32_t lost = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    SYSTICK_LOAD = <span class="t-num">10007</span> - <span class="t-num">1</span>;                   <span class="t-com">/* every 10,007 clock cycles */</span>
+</span><span class="ln" data-n="24">    SYSTICK_CONTROL = <span class="t-num">7</span>;                        <span class="t-com">/* on, with interrupt */</span>
+</span><span class="ln" data-n="25">    <span class="t-key">while</span> (ticks &lt; TICKS) {
+</span><span class="ln" data-n="26">        port ^= MOTOR;                          <span class="t-com">/* read, change, write back */</span>
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">        __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;cpsid i&quot;</span>);           <span class="t-com">/* no interrupts: check in peace */</span>
+</span><span class="ln" data-n="29">        <span class="t-key">if</span> (((port ^ wanted) &amp; LAMP) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="30">            lost++;
+</span><span class="ln" data-n="31">            wanted ^= LAMP;
+</span><span class="ln" data-n="32">        }
+</span><span class="ln" data-n="33">        __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;cpsie i&quot;</span>);
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    SYSTICK_CONTROL = <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">    <span class="t-fn">say_number</span>(<span class="t-str">&quot;lost:&quot;</span>, lost);
+</span><span class="ln" data-n="37">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="38">}
+</span></code></pre></figure>
+
+
+
+
+
+
+
+
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ board -kernel race.elf</kbd>
+lost: 0
+<kbd>$ board -icount shift=5 -kernel race.elf</kbd>
+lost: 749
+<kbd>$ board -icount shift=3 -kernel race.elf</kbd>
+lost: 0</samp></pre></figure>
+<p>(<code class="whole">board</code> is an abbreviation here for the long QEMU command from the last chapters.)</p>
+<p>Three times the same program, and three results. What is different?</p>
+<ul>
+<li><strong>The first time</strong>, QEMU works in its usual way. For more speed, it executes a whole block of instructions at once, and only looks for interrupts <em>between</em> these blocks. Reading, changing and writing are in the same block here. So the interrupt never falls into the gap.</li>
+<li><strong>The second time</strong>, QEMU counts every single instruction, and the timer strikes exactly when its time is over, as on a real chip. (<code class="whole">shift=5</code> means: an instruction takes 2⁵ = 32 nanoseconds.) Now the interrupt also falls into the gap, and hundreds of changes are lost.</li>
+<li><strong>The third time</strong> is the same, only with a chip that is four times as fast: 8 nanoseconds per instruction. Now the interrupt always comes at a different, harmless place in the loop. The mistake has disappeared, although not a single letter of the program has changed.</li>
+</ul>
+<p>Remember this: <strong>the emulator had hidden the mistake, and a faster clock hid it, too.</strong> A test that passes only proves that the mistake did not show itself this time.</p>
+
+<h2 id="three-ways-out">Three ways out</h2>
+
+<h3 id="1-lock-out-the-interrupt-for-a-moment"><ol>
+<li>Lock out the interrupt for a moment</li>
+</ol></h3>
+<p>The core has a small register of its own, PRIMASK. If it is 1, no interrupts come. <code class="whole">cpsid i</code> sets it to 1, so: no interrupts now. <code class="whole">cpsie i</code> sets it to 0, and permits them again. <code class="whole">mrs</code> reads such a register of the core, and <code class="whole">msr</code> writes it. If the three steps stand between them, nobody can interrupt. Such a section is called a <strong>critical section</strong>:</p>
+
+<figure class="code"><figcaption><span class="file">critical.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> CRITICAL_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> CRITICAL_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Locks interrupts, and returns how it was before. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">inline</span> uint32_t <span class="t-fn">critical_begin</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    uint32_t before;                    <span class="t-com">/* PRIMASK: 1 if they are locked */</span>
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;mrs %0, primask\n\tcpsid i&quot;</span> : <span class="t-str">&quot;=r&quot;</span> (before) : : <span class="t-str">&quot;memory&quot;</span>);
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> before;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-com">/* Restores the state that critical_begin has returned. */</span>
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">inline</span> <span class="t-key">void</span> <span class="t-fn">critical_end</span>(uint32_t before)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    __asm__ <span class="t-key">volatile</span> (<span class="t-str">&quot;msr primask, %0&quot;</span> : : <span class="t-str">&quot;r&quot;</span> (before) : <span class="t-str">&quot;memory&quot;</span>);
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">uint32_t before = <span class="t-fn">critical_begin</span>();
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3">PORT_OUT &amp;= ~MOTOR;
+</span><span class="ln" data-n="4"><span class="t-fn">critical_end</span>(before);
+</span></code></pre></figure>
+<p>Why not simply <code class="whole">cpsid</code> and <code class="whole">cpsie</code>? Suppose a function with a critical section is called by another function that has already locked the interrupts. A simple <code class="whole">cpsie</code> at the end would open them again, in the middle of the critical section of the caller. So one remembers how it was, and restores exactly that.</p>
+<p>Keep such sections very short. As long as they last, the chip does not hear anything: no byte from the serial port, no tick of the timer.</p>
+
+<h3 id="2-registers-for-setting-and-deleting"><ol start="2">
+<li>Registers for setting and deleting</li>
+</ol></h3>
+<p>The makers of chips know this problem, and have built in a better way. Many ports have three registers for the same bits:</p>
+<table>
+<thead>
+<tr>
+  <th>Register</th>
+  <th>Writing a 1</th>
+  <th>Writing a 0</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>OUT</td>
+  <td>makes the bit 1</td>
+  <td>makes the bit 0</td>
+</tr>
+<tr>
+  <td>SET</td>
+  <td>makes the bit 1</td>
+  <td>does nothing</td>
+</tr>
+<tr>
+  <td>CLEAR</td>
+  <td>makes the bit 0</td>
+  <td>does nothing</td>
+</tr>
+</tbody>
+</table>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">PORT_CLEAR = MOTOR;             <span class="t-com">/* the motor is off. Nothing else has changed */</span>
+</span><span class="ln" data-n="2">PORT_SET = LAMP;                <span class="t-com">/* the lamp is on */</span>
+</span></code></pre></figure>
+<p>No reading, no calculating, one single write. There is no gap in which somebody could come. The hardware itself changes only the bits at which there is a 1. That is why there is a simple <code class="whole">=</code> here, and <em>not</em> <code class="whole">|=</code>. (<code class="whole">|=</code> would first read the register, and with SET, nobody knows what one gets then.) If your chip has such registers, always use them. They are safer <em>and</em> faster. With the family STM32, the two are combined in one register with 32 bits, called BSRR, for 16 pins: a 1 in bit 0 sets pin 0, and a 1 in bit 16 deletes pin 0.</p>
+
+<h3 id="3-divide-up-the-responsibility"><ol start="3">
+<li>Divide up the responsibility</li>
+</ol></h3>
+<p>The simplest way is often the best one: only <em>one</em> place in the program writes the register. The interrupt does not switch the lamp, but only sets a variable, <code class="whole">lamp_wanted = true;</code>, and the main loop does the rest. (For an emergency stop, this would be too slow. There, SET and CLEAR are right.) Or the lamp gets a port of its own when the board is designed. Where nobody shares, nothing can collide.</p>
+
+<figure class="diagram flow" role="img" aria-label="Do both the main program and an interrupt change the register? If no, a simple change is enough. If yes, does the chip have set and clear registers? If yes, use them. If no, use a short critical section."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node ask"><span>Do two places change it?</span></span></div><div class="at" style="grid-area:1/3/2/4"><span class="node good"><span>a simple change is enough</span></span></div><div class="right" style="grid-area:1/2/2/3"><b>no</b></div><div class="down" style="grid-area:2/1/3/2"><b>yes</b></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Are there SET and CLEAR?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node good"><span>use them</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>yes</b></div><div class="down" style="grid-area:4/1/5/2"><b>no</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node good"><span>a short critical section</span></span></div></div></div></figure>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does one write <code class="whole">PORT_SET = LAMP;</code> and not <code class="whole">PORT_SET |= LAMP;</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>Both are the same</span><span class="fb" hidden>The second one reads first, and this is unnecessary and dangerous.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>The register changes only the bits with a 1 anyway</span><span class="fb" hidden>Yes. With <code class="whole">|=</code>, the gap would be back, and reading may even give nonsense.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">|=</code> is not permitted with <code class="whole">volatile</code></span><span class="fb" hidden>It is permitted.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Set and clear registers exist exactly so that one does not have to read.</p></details></fieldset>
+
+<h2 id="flags-deleting-by-writing-a-1">Flags: deleting by writing a 1</h2>
+<p>Peripherals report events with single bits, called <strong>flags</strong>: &quot;a byte has arrived&quot;, &quot;the time is over&quot;, &quot;there was an error&quot;. The hardware sets them. The program looks at them, deals with them, and then deletes them, so that the next event can be recognised.</p>
+<p>How does one delete a flag? With many registers, by writing a <strong>1</strong> into it. In the manual, this is called <em>write 1 to clear</em>, abbreviated <code class="whole">w1c</code> or <code class="whole">rc_w1</code> (<em>read, clear by writing 1</em>). This sounds upside down at first. But it solves the same problem as above: writing a 0 does nothing. So one can delete a single flag, without touching the others, and without a gap.</p>
+<p>Let us try it with a real timer of the board:</p>
+
+<figure class="code"><figcaption><span class="file">flag.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> TIMER_CONTROL (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40000000</span>)
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> TIMER_VALUE (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40000004</span>)
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> TIMER_RELOAD (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40000008</span>)
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> TIMER_FLAG (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x4000000C</span>)
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    TIMER_RELOAD = <span class="t-num">2500000</span>;                     <span class="t-com">/* 100 ms at 25 MHz */</span>
+</span><span class="ln" data-n="11">    TIMER_VALUE = <span class="t-num">2500000</span>;
+</span><span class="ln" data-n="12">    TIMER_CONTROL = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span> | <span class="t-num">1u</span> &lt;&lt; <span class="t-num">3</span>;          <span class="t-com">/* on, and report the end */</span>
+</span><span class="ln" data-n="13">    <span class="t-fn">say_hex</span>(<span class="t-str">&quot;at the start &quot;</span>, TIMER_FLAG);
+</span><span class="ln" data-n="14">    <span class="t-key">while</span> (TIMER_FLAG == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="15">        <span class="t-com">/* wait until it has counted down to 0 */</span>
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    TIMER_CONTROL = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">    <span class="t-fn">say_hex</span>(<span class="t-str">&quot;time is over &quot;</span>, TIMER_FLAG);
+</span><span class="ln" data-n="19">    TIMER_FLAG = <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">    <span class="t-fn">say_hex</span>(<span class="t-str">&quot;after = 0    &quot;</span>, TIMER_FLAG);
+</span><span class="ln" data-n="21">    TIMER_FLAG = <span class="t-num">1</span>;
+</span><span class="ln" data-n="22">    <span class="t-fn">say_hex</span>(<span class="t-str">&quot;after = 1    &quot;</span>, TIMER_FLAG);
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ board -kernel flag.elf</kbd>
+at the start  0x00000000
+time is over  0x00000001
+after = 0     0x00000001
+after = 1     0x00000000</samp></pre></figure>
+<p>Writing 0 has no effect. Writing 1 makes a 0 out of the 1. This is certainly not a memory cell.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">One flag too many</span></p><p>A register contains three flags: bit 0 &quot;byte received&quot;, bit 1 &quot;sent&quot;, bit 2 &quot;error&quot;. You have dealt with the byte, and want to delete this flag:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">FLAGS |= RECEIVED;              <span class="t-com">/* wrong! */</span>
+</span><span class="ln" data-n="2">FLAGS = RECEIVED;               <span class="t-com">/* right */</span>
+</span></code></pre></figure>
+<p><strong>What you see:</strong> sometimes, an error report or the end of sending gets lost, always when two things happen at nearly the same time.</p>
+<p><strong>Why:</strong> <code class="whole">|=</code> first reads. If &quot;error&quot; is just set as well, this is <code class="whole">101</code>. Then <code class="whole">101 | 001</code> is still <code class="whole">101</code>, and this number is written back. So there are ones at <em>two</em> places, and both flags are deleted. Nobody has ever seen the error.</p>
+<p><strong>How to avoid it:</strong> with <code class="whole">w1c</code> registers, always a simple <code class="whole">=</code>, with exactly the flags that you have dealt with. This is the opposite of the rule for normal registers! <code class="whole">FLAGS &amp;= ~RECEIVED</code> is even worse: with <code class="whole">101</code>, it writes <code class="whole">100</code>. So it deletes the error, and leaves the flag that it was meant to delete.</p>
+</section>
+<p>In the PC simulation, one can see it step by step. <code class="whole">hazard.h</code> offers a small port with all these kinds of registers. (You will use it in the exercises.)</p>
+
+<figure class="code"><figcaption><span class="file">hazard.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> HAZARD_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> HAZARD_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> reg {
+</span><span class="ln" data-n="7">    OUT,                <span class="t-com">/* read and write */</span>
+</span><span class="ln" data-n="8">    SET,                <span class="t-com">/* only write: ones set bits in OUT */</span>
+</span><span class="ln" data-n="9">    CLEAR,              <span class="t-com">/* only write: ones delete bits in OUT */</span>
+</span><span class="ln" data-n="10">    FLAGS,              <span class="t-com">/* write 1 to clear */</span>
+</span><span class="ln" data-n="11">    DATA                <span class="t-com">/* reading takes out the oldest byte */</span>
+</span><span class="ln" data-n="12">};
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-com">/* Flags */</span>
+</span><span class="ln" data-n="15"><span class="t-key">enum</span> { RECEIVED = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>, SENT = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">1</span>, ERROR = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">2</span> };
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">void</span> <span class="t-fn">reg_write</span>(<span class="t-key">enum</span> reg r, uint32_t value);
+</span><span class="ln" data-n="18">uint32_t <span class="t-fn">reg_read</span>(<span class="t-key">enum</span> reg r);
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-com">/* ---- what the outside world does ---- */</span>
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">void</span> <span class="t-fn">device_sets_flags</span>(uint32_t flags);
+</span><span class="ln" data-n="23"><span class="t-key">void</span> <span class="t-fn">device_sends_byte</span>(uint8_t byte);           <span class="t-com">/* also sets RECEIVED */</span>
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-com">/* f is called once, directly after the next reg_read. This is the worst</span>
+</span><span class="ln" data-n="26"><span class="t-com">   moment: in the gap. While interrupts are locked, it has to wait. */</span>
+</span><span class="ln" data-n="27"><span class="t-key">void</span> <span class="t-fn">interrupt_in_the_gap</span>(<span class="t-key">void</span> (*f)(<span class="t-key">void</span>));
+</span><span class="ln" data-n="28"><span class="t-key">void</span> <span class="t-fn">interrupts_off</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="29"><span class="t-key">void</span> <span class="t-fn">interrupts_on</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">toomany.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;hazard.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">device_sets_flags</span>(RECEIVED | ERROR);
+</span><span class="ln" data-n="7">    <span class="t-fn">reg_write</span>(FLAGS, <span class="t-fn">reg_read</span>(FLAGS) | RECEIVED);       <span class="t-com">/* FLAGS |= RECEIVED */</span>
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;with |=  %u: the error has disappeared\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">reg_read</span>(FLAGS));
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">device_sets_flags</span>(RECEIVED | ERROR);
+</span><span class="ln" data-n="11">    <span class="t-fn">reg_write</span>(FLAGS, RECEIVED);                         <span class="t-com">/* FLAGS = RECEIVED */</span>
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;with =   %u: the error is still there\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">reg_read</span>(FLAGS));
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic toomany.c hazard.c -o toomany</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic toomany.c hazard.c -o toomany">Copy</button></div><div class="cmd"><code>./toomany</code><button type="button" class="copy" data-copy="./toomany">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>with |=  0: the error has disappeared
+with =   4: the error is still there</samp></pre></figure></div></div></div>
+<h3 id="delete-first-or-deal-with-it-first">Delete first, or deal with it first?</h3>
+<p>Suppose a new byte arrives while you are dealing with the old one. If you delete the flag <em>afterwards</em>, you also delete the report about the new byte, which nobody has seen. So, as a rule: <strong>first delete the flag, then deal with the event.</strong> In the worst case, you look once too often, and find nothing. This is better than looking once too rarely.</p>
+
+<h2 id="registers-that-change-when-they-are-read">Registers that change when they are read</h2>
+<p>With variables, reading is harmless. With registers, it can have an effect:</p>
+<ul>
+<li><strong>The data register of a serial port:</strong> each reading takes the oldest byte out. Reading twice delivers two <em>different</em> bytes.</li>
+<li><strong>Flags that are deleted by reading:</strong> in the manual, they have the letters <code class="whole">rc_r</code> (<em>read, clear by read</em>). Whoever looks at them twice sees them only once.</li>
+<li><strong>Counters</strong> go on running. Two readings in one line, such as <code>if (COUNTER &gt; 10 &amp;&amp; COUNTER &lt; 20)</code>, see two different values.</li>
+</ul>
+<p>So for all registers: <strong>read once into a variable, and then only use the variable.</strong></p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">uint32_t flags = FLAGS;                 <span class="t-com">/* look only once */</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3">FLAGS = flags;                          <span class="t-com">/* delete exactly those that we have seen */</span>
+</span><span class="ln" data-n="4"><span class="t-key">if</span> (flags &amp; ERROR) { ... }
+</span><span class="ln" data-n="5"><span class="t-key">if</span> (flags &amp; RECEIVED) { ... }
+</span></code></pre></figure>
+<p>The second line is a well-known pattern: write back what one has read. All flags that were seen are deleted. One that came in the meantime is 0 in the copy, and therefore remains. And whatever happens after this line sets its flag again.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The debugger reads along</span></p><p><strong>What you see:</strong> without the debugger, everything works. As soon as you look at the registers of the serial port with it, bytes are missing.</p>
+<p><strong>Why:</strong> the window of the debugger reads all registers of the peripheral again and again in order to show them, also the data register. So the debugger has taken the bytes away from your program.</p>
+<p><strong>How to avoid it:</strong> do not keep the window for such peripherals open. Copy the values into variables in the program, and look at these.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Write it beside the register</span></p><p>Give each register in the header a short comment with its letters from the manual: <code class="whole">/* rw */</code>, <code class="whole">/* r */</code>, <code class="whole">/* w1c */</code>, <code class="whole">/* reading takes out */</code>. This costs five minutes, and saves days. In code reviews, <code class="whole">|=</code> with a <code class="whole">w1c</code> register is then noticed at once.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering <span class="box-title">Do the variables that I share with an interrupt have the same problem?</span></p><p>Yes, exactly the same. <code class="whole">counter++</code> in the main program and in an interrupt loses steps, <code class="whole">volatile</code> or not. For registers, the hardware offers help (SET, CLEAR). For variables, there remain the critical section and, on a Cortex-M3, the atomics from <a href="13-13-atomics.html">Atomics</a>. More about this in Part 18.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="without-locking-ldrex-and-strex">Without locking: LDREX and STREX</h2><span class="tag">Deeper</span></summary><p>The Cortex-M3 has two special instructions, with which one can notice the gap instead of preventing it. <code class="whole">ldrex</code> reads, and marks the address. <code class="whole">strex</code> writes, but only if nobody has interfered in the meantime. It reports whether it has worked: 0 in the result register (below, <code class="whole">r2</code>) means yes. If not, one begins again. C uses them for <code class="whole">atomic_fetch_or</code> and its relatives:</p>
+
+<figure class="code"><figcaption><span class="file">atomic.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdatomic.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">void</span> <span class="t-fn">set_bits</span>(<span class="t-key">_Atomic</span> uint32_t *word, uint32_t bits)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">atomic_fetch_or_explicit</span>(word, bits, memory_order_relaxed);
+</span><span class="ln" data-n="7">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -O2 -mcpu=cortex-m3 -mthumb -S -o - atomic.c | sed -n &#x27;/^set_bits:/,/bx/p&#x27; | grep -v &#x27;@&#x27;</kbd>
+set_bits:
+.L2:
+	ldrex	r3, [r0]
+	orrs	r3, r3, r1
+	strex	r2, r3, [r0]
+	cmp	r2, #0
+	bne	.L2
+	bx	lr</samp></pre></figure>
+<p>Read, change, write with a condition, and jump back if it has failed. Interrupts remain permitted the whole time. But this is meant for variables in the RAM. With registers of peripherals, it does not work on many chips, or has no defined effect. So there: SET and CLEAR.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="when-the-flag-comes-back">When the flag comes back</h2><span class="tag">Expert</span></summary><ul>
+<li><strong>The flag is deleted, and the interrupt comes a second time.</strong> Writes to slow peripherals first go into a small buffer (<em>write buffer</em>). If the interrupt function ends directly after deleting the flag, the core may still see the old state, and calls the function again. Remedy: read the register back once after deleting, or use the instruction <code class="whole">dsb</code>, which waits until all writes have arrived. Better still, delete the flag at the beginning.</li>
+<li><strong>Mixed registers:</strong> the worst ones contain normal bits <em>and</em> <code class="whole">w1c</code> flags in the same register. Then <code class="whole">reg |= ENABLE</code> also deletes all flags that are just set. One has to write the flags as 0 on purpose: <code>reg = (reg &amp; ~ALL_FLAGS) | ENABLE;</code>. Such places deserve a comment.</li>
+<li><strong>Locked registers:</strong> some settings (watchdog, clock, flash) can only be changed after one has written a certain key into another register, such as <code class="whole">0x1ACCE551</code> with peripherals from Arm. (Read it as &quot;access&quot;.) This protects against programs that write to random addresses because of a mistake.</li>
+<li><strong>Order between two registers:</strong> <code class="whole">volatile</code> keeps the order in the code. The Cortex-M3 also keeps the order for the area of the peripherals. But two peripherals on different buses can still take effect in a different order.</li>
+<li><strong><code class="whole">PRIMASK</code> locks nearly everything.</strong> With another register of the core, <code class="whole">BASEPRI</code>, one can lock only the less important interrupts, and let the most urgent ones through. Real-time operating systems do this.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>For the exercises, copy <code class="whole">hazard.h</code> and <code class="whole">hazard.c</code> from <code>code/16-04-register-hazards/</code>. Compile with <code>gcc -std=gnu17 ex1.c hazard.c -o ex1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">What is left?</span></h3><p>What does this program print? For each line, write down OUT in binary, and pay attention to the moment of the interrupt.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;hazard.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">on_interrupt</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">reg_write</span>(SET, <span class="t-num">8</span>);
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">reg_write</span>(OUT, <span class="t-num">1</span>);
+</span><span class="ln" data-n="12">    <span class="t-fn">reg_write</span>(SET, <span class="t-num">4</span>);
+</span><span class="ln" data-n="13">    <span class="t-fn">reg_write</span>(CLEAR, <span class="t-num">1</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">reg_read</span>(OUT));
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-fn">interrupt_in_the_gap</span>(on_interrupt);
+</span><span class="ln" data-n="17">    <span class="t-fn">reg_write</span>(OUT, <span class="t-fn">reg_read</span>(OUT) | <span class="t-num">2</span>);          <span class="t-com">/* OUT |= 2 */</span>
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">reg_read</span>(OUT));
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-fn">interrupt_in_the_gap</span>(on_interrupt);
+</span><span class="ln" data-n="21">    <span class="t-fn">reg_write</span>(SET, <span class="t-num">1</span>);
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">reg_read</span>(OUT));
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">reg_read</span>(OUT));
+</span><span class="ln" data-n="24">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c hazard.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c hazard.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>The interrupt comes directly after the <em>next</em> <code class="whole">reg_read</code>, no matter in which line this one stands. The value that was read is already on its way.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>4
+6
+7
+15</samp></pre></figure>
+<ul>
+<li>1, then 5, then 4.</li>
+<li><code class="whole">reg_read</code> returns 4. Then the interrupt makes 12 out of it. But now 4 | 2 = 6 is written. The 8 is lost.</li>
+<li><code class="whole">SET</code> does not read, so the interrupt does not come yet. OUT becomes 7. The first <code class="whole">printf</code> reads 7, and only then does the interrupt come. The second one reads 15.</li>
+</ul>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">A safe change</span></h3><p>Complete <code class="whole">change_bits</code>. It deletes the bits in <code class="whole">clear</code>, and sets the bits in <code class="whole">set</code>, in the register OUT. No change of an interrupt may be lost. Do it with a critical section, because for this exercise, SET and CLEAR do not exist. Interrupts must be permitted again afterwards.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;hazard.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">change_bits</span>(uint32_t clear, uint32_t set)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="7">    (<span class="t-key">void</span>)clear;
+</span><span class="ln" data-n="8">    (<span class="t-key">void</span>)set;
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">on_interrupt</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-fn">reg_write</span>(OUT, <span class="t-fn">reg_read</span>(OUT) | <span class="t-num">0x80</span>);
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-fn">reg_write</span>(OUT, <span class="t-num">0x0F</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">interrupt_in_the_gap</span>(on_interrupt);
+</span><span class="ln" data-n="20">    <span class="t-fn">change_bits</span>(<span class="t-num">0x03</span>, <span class="t-num">0x10</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;0x%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">reg_read</span>(OUT));
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c hazard.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c hazard.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Which steps belong between <code class="whole">interrupts_off</code> and <code class="whole">interrupts_on</code>? All three.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;hazard.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">change_bits</span>(uint32_t clear, uint32_t set)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">interrupts_off</span>();
+</span><span class="ln" data-n="7">    <span class="t-fn">reg_write</span>(OUT, (<span class="t-fn">reg_read</span>(OUT) &amp; ~clear) | set);
+</span><span class="ln" data-n="8">    <span class="t-fn">interrupts_on</span>();
+</span><span class="ln" data-n="9">}
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">on_interrupt</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-fn">reg_write</span>(OUT, <span class="t-fn">reg_read</span>(OUT) | <span class="t-num">0x80</span>);
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-fn">reg_write</span>(OUT, <span class="t-num">0x0F</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">interrupt_in_the_gap</span>(on_interrupt);
+</span><span class="ln" data-n="20">    <span class="t-fn">change_bits</span>(<span class="t-num">0x03</span>, <span class="t-num">0x10</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;0x%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">reg_read</span>(OUT));
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c hazard.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c hazard.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0x9C</samp></pre></figure></div></div></div>
+<p>0x0F without 0x03 is 0x0C, with 0x10 it is 0x1C, and the interrupt adds the 0x80. It was held back, and came directly after <code class="whole">interrupts_on</code>. Without the critical section, 0x1C would be the result.</p>
+</details><p>Save your program as <code>my-work/16-04/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-04 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-04 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-04#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The lost error</span></h3><p>The device reports a byte and, directly afterwards, an error. The program should print both. But the error is never reported. Find the mistake, and repair it.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;hazard.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">look</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">if</span> (<span class="t-fn">reg_read</span>(FLAGS) &amp; RECEIVED) {
+</span><span class="ln" data-n="7">        <span class="t-fn">printf</span>(<span class="t-str">&quot;byte %u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">reg_read</span>(DATA));
+</span><span class="ln" data-n="8">        <span class="t-fn">reg_write</span>(FLAGS, <span class="t-fn">reg_read</span>(FLAGS) | RECEIVED);
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (<span class="t-fn">reg_read</span>(FLAGS) &amp; ERROR) {
+</span><span class="ln" data-n="11">        <span class="t-fn">printf</span>(<span class="t-str">&quot;error\n&quot;</span>);
+</span><span class="ln" data-n="12">        <span class="t-fn">reg_write</span>(FLAGS, <span class="t-fn">reg_read</span>(FLAGS) | ERROR);
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-fn">device_sends_byte</span>(<span class="t-num">65</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">device_sets_flags</span>(ERROR);
+</span><span class="ln" data-n="20">    <span class="t-fn">look</span>();
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;flags left: %u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">reg_read</span>(FLAGS));
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c hazard.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c hazard.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>FLAGS is a register of the kind &quot;write 1 to clear&quot;.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;hazard.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">look</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    uint32_t flags = <span class="t-fn">reg_read</span>(FLAGS);           <span class="t-com">/* look only once */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-fn">reg_write</span>(FLAGS, flags);                    <span class="t-com">/* delete what we have seen */</span>
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (flags &amp; RECEIVED) {
+</span><span class="ln" data-n="10">        <span class="t-fn">printf</span>(<span class="t-str">&quot;byte %u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">reg_read</span>(DATA));
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (flags &amp; ERROR) {
+</span><span class="ln" data-n="13">        <span class="t-fn">printf</span>(<span class="t-str">&quot;error\n&quot;</span>);
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-fn">device_sends_byte</span>(<span class="t-num">65</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">device_sets_flags</span>(ERROR);
+</span><span class="ln" data-n="21">    <span class="t-fn">look</span>();
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;flags left: %u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">reg_read</span>(FLAGS));
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c hazard.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c hazard.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>byte 65
+error
+flags left: 0</samp></pre></figure></div></div></div>
+<p>It would be enough to replace both <code class="whole">|</code> by a simple <code>reg_write(FLAGS, RECEIVED)</code>. But the solution with one look is better: every flag is dealt with exactly once, and those that come in the meantime remain for the next time.</p>
+</details><p>Save your program as <code>my-work/16-04/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-04 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-04 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-04#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">A receiver that loses nothing</span></h3><p>Write <code class="whole">ex4.c</code> with a function <code class="whole">void receive(void)</code>. It is called when RECEIVED may be set. It fetches <em>all</em> waiting bytes from DATA, and prints each one as a character. The problem: the flag only says &quot;at least one byte&quot;, and DATA returns 0 if nothing is there. (So here, no byte with the value 0 is ever sent.) And a further byte can arrive at any time, also in the middle of <code class="whole">receive</code>. If a byte is still lying there after <code class="whole">receive</code>, its flag must be set, so that the next call finds it.</p>
+<p>Begin with this:</p>
+
+<figure class="code"><figcaption><span class="file">ex4-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;hazard.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">receive</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">one_more</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-fn">device_sends_byte</span>(<span class="t-str">&#x27;!&#x27;</span>);
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-fn">device_sends_byte</span>(<span class="t-str">&#x27;H&#x27;</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">device_sends_byte</span>(<span class="t-str">&#x27;i&#x27;</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">interrupt_in_the_gap</span>(one_more);     <span class="t-com">/* arrives during the first read */</span>
+</span><span class="ln" data-n="19">    <span class="t-fn">receive</span>();
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\nflags %u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">reg_read</span>(FLAGS));
+</span><span class="ln" data-n="21">    <span class="t-fn">receive</span>();
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\nflags %u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">reg_read</span>(FLAGS));
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4-start.c hazard.c -o ex4-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4-start.c hazard.c -o ex4-start">Copy</button></div><div class="cmd"><code>./ex4-start</code><button type="button" class="copy" data-copy="./ex4-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>First delete the flag, then read until 0 comes. Why not the other way round?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;hazard.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">receive</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    uint32_t byte = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> ((<span class="t-fn">reg_read</span>(FLAGS) &amp; RECEIVED) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="9">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-fn">reg_write</span>(FLAGS, RECEIVED);                 <span class="t-com">/* first delete, ... */</span>
+</span><span class="ln" data-n="12">    <span class="t-key">while</span> ((byte = <span class="t-fn">reg_read</span>(DATA)) != <span class="t-num">0</span>) {      <span class="t-com">/* ... then fetch everything */</span>
+</span><span class="ln" data-n="13">        <span class="t-fn">putchar</span>((<span class="t-key">int</span>)byte);
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">one_more</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-fn">device_sends_byte</span>(<span class="t-str">&#x27;!&#x27;</span>);
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-fn">device_sends_byte</span>(<span class="t-str">&#x27;H&#x27;</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">device_sends_byte</span>(<span class="t-str">&#x27;i&#x27;</span>);
+</span><span class="ln" data-n="26">    <span class="t-fn">interrupt_in_the_gap</span>(one_more);     <span class="t-com">/* arrives during the first read */</span>
+</span><span class="ln" data-n="27">    <span class="t-fn">receive</span>();
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\nflags %u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">reg_read</span>(FLAGS));
+</span><span class="ln" data-n="29">    <span class="t-fn">receive</span>();
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\nflags %u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">reg_read</span>(FLAGS));
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c hazard.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c hazard.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Hi!
+flags 0
+
+flags 0</samp></pre></figure></div></div></div>
+<p>In this run, the third byte arrives directly after the first look at the flags, so it is fetched together with the others. If it arrived after the last reading of DATA, its flag would be set, and the next <code class="whole">receive</code> would get it.</p>
+<p>If one deleted the flag at the end, there would be a gap: a byte that arrives between the last reading and the deleting would lie there without a flag. Only when a further one comes would it be found, much too late.</p>
+</details><p>Save your program as <code>my-work/16-04/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-04 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-04 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-04#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The examiner</span></h3><p>Write <code class="whole">ex5.c</code>, a program that <em>finds</em> this kind of mistake. It gets one of three functions for switching on bit 0 of OUT, by its name as the argument:</p>
+<ul>
+<li><code class="whole">simple</code>: <code class="whole">OUT = OUT | 1</code></li>
+<li><code class="whole">locked</code>: the same with a critical section</li>
+<li><code class="whole">set</code>: <code class="whole">SET = 1</code></li>
+</ul>
+<p>The examiner tries out each possible moment: it lets an interrupt come after the first, the second, the third <code class="whole">reg_read</code> and so on, up to the tenth. The interrupt sets bit 7 with the register SET. After each trial, both bits must be set. For each trial in which something was lost, it prints <code class="whole">lost at read N</code>. At the end, it prints <code class="whole">ok</code> and returns 0, or it prints <code class="whole">broken</code> and returns 1. Wrong use: <code>Usage: ex5 simple|locked|set</code> on stderr and 2.</p>
+<p><code class="whole">interrupt_in_the_gap</code> only knows the <em>next</em> read. How do you reach the third one? And if fewer reads take place than expected, the interrupt has not come yet. Then the examiner has to trigger it after the function by reading itself.</p>
+
+<details class="hint"><summary>Hint</summary><p>Let the interrupt function count: as long as it is not the right moment yet, it only orders itself again with <code class="whole">interrupt_in_the_gap</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;hazard.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { MINE = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>, OTHER = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">7</span>, MOMENTS = <span class="t-num">10</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> reads_left;
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">bool</span> has_come;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">on_interrupt</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    reads_left--;
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (reads_left &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="15">        <span class="t-fn">interrupt_in_the_gap</span>(on_interrupt);     <span class="t-com">/* not yet */</span>
+</span><span class="ln" data-n="16">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-fn">reg_write</span>(SET, OTHER);
+</span><span class="ln" data-n="19">    has_come = <span class="t-key">true</span>;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">simple</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-fn">reg_write</span>(OUT, <span class="t-fn">reg_read</span>(OUT) | MINE);
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">locked</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-fn">interrupts_off</span>();
+</span><span class="ln" data-n="30">    <span class="t-fn">reg_write</span>(OUT, <span class="t-fn">reg_read</span>(OUT) | MINE);
+</span><span class="ln" data-n="31">    <span class="t-fn">interrupts_on</span>();
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">with_set</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-fn">reg_write</span>(SET, MINE);
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-com">/* true if nothing is lost when the interrupt comes after this read. */</span>
+</span><span class="ln" data-n="40"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">survives</span>(<span class="t-key">void</span> (*function)(<span class="t-key">void</span>), <span class="t-key">int</span> moment)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    <span class="t-fn">reg_write</span>(OUT, <span class="t-num">0</span>);
+</span><span class="ln" data-n="43">    reads_left = moment;
+</span><span class="ln" data-n="44">    has_come = <span class="t-key">false</span>;
+</span><span class="ln" data-n="45">    <span class="t-fn">interrupt_in_the_gap</span>(on_interrupt);
+</span><span class="ln" data-n="46">    <span class="t-fn">function</span>();
+</span><span class="ln" data-n="47">    <span class="t-key">while</span> (!has_come) {
+</span><span class="ln" data-n="48">        <span class="t-fn">reg_read</span>(FLAGS);                        <span class="t-com">/* let it come now */</span>
+</span><span class="ln" data-n="49">    }
+</span><span class="ln" data-n="50">    <span class="t-key">return</span> <span class="t-fn">reg_read</span>(OUT) == (MINE | OTHER);
+</span><span class="ln" data-n="51">}
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="54">{
+</span><span class="ln" data-n="55">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> {
+</span><span class="ln" data-n="56">        <span class="t-key">const</span> <span class="t-key">char</span> *name;
+</span><span class="ln" data-n="57">        <span class="t-key">void</span> (*function)(<span class="t-key">void</span>);
+</span><span class="ln" data-n="58">    } candidates[] = {{<span class="t-str">&quot;simple&quot;</span>, simple}, {<span class="t-str">&quot;locked&quot;</span>, locked}, {<span class="t-str">&quot;set&quot;</span>, with_set}};
+</span><span class="ln" data-n="59">    <span class="t-key">void</span> (*function)(<span class="t-key">void</span>) = NULL;
+</span><span class="ln" data-n="60">    <span class="t-key">bool</span> ok = <span class="t-key">true</span>;
+</span><span class="ln" data-n="61"> 
+</span><span class="ln" data-n="62">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; argc == <span class="t-num">2</span> &amp;&amp; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="63">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[<span class="t-num">1</span>], candidates[i].name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="64">            function = candidates[i].function;
+</span><span class="ln" data-n="65">        }
+</span><span class="ln" data-n="66">    }
+</span><span class="ln" data-n="67">    <span class="t-key">if</span> (function == NULL) {
+</span><span class="ln" data-n="68">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 simple|locked|set\n&quot;</span>);
+</span><span class="ln" data-n="69">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="70">    }
+</span><span class="ln" data-n="71">    <span class="t-key">for</span> (<span class="t-key">int</span> moment = <span class="t-num">1</span>; moment &lt;= MOMENTS; moment++) {
+</span><span class="ln" data-n="72">        <span class="t-key">if</span> (!<span class="t-fn">survives</span>(function, moment)) {
+</span><span class="ln" data-n="73">            <span class="t-fn">printf</span>(<span class="t-str">&quot;lost at read %d\n&quot;</span>, moment);
+</span><span class="ln" data-n="74">            ok = <span class="t-key">false</span>;
+</span><span class="ln" data-n="75">        }
+</span><span class="ln" data-n="76">    }
+</span><span class="ln" data-n="77">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, ok ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;broken&quot;</span>);
+</span><span class="ln" data-n="78">    <span class="t-key">return</span> ok ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="79">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c hazard.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c hazard.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 simple</code><button type="button" class="copy" data-copy="./ex5 simple">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 simple; exit status 1)</span></figcaption><pre tabindex="0"><samp>lost at read 1
+broken</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 locked)</span></figcaption><pre tabindex="0"><samp>ok</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 set)</span></figcaption><pre tabindex="0"><samp>ok</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 simple|locked|set</samp></pre></figure></div></div></div>
+<p>Waiting until such a mistake happens by chance can take years. Trying out every possible moment takes milliseconds. This idea is behind serious tools that check programs for races.</p>
+</details><p>Save your program as <code>my-work/16-04/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-04 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-04 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-04#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why can an interrupt destroy <code class="whole">PORT_OUT |= 1;</code>?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q2"> <span>The line consists of reading, changing and writing, and it can come in between</span><span class="fb" hidden>Yes. Then an old copy is written back.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span><code class="whole">|=</code> is slow</span><span class="fb" hidden>Even a fast one would have the gap.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span><code class="whole">volatile</code> is missing</span><span class="fb" hidden>It does not help here.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Three steps, one gap.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A register has the letters <code class="whole">w1c</code>. How do you delete the flag in bit 3?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">FLAGS &amp;= ~(1u &lt;&lt; 3);</code></span><span class="fb" hidden>This writes a 0 at bit 3, which does nothing, and ones at all other flags that are set!</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">FLAGS |= 1u &lt;&lt; 3;</code></span><span class="fb" hidden>This also deletes all others that are just set.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span><code class="whole">FLAGS = 1u &lt;&lt; 3;</code></span><span class="fb" hidden>Yes. Exactly one 1, for exactly this flag.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Zeros do nothing, ones delete.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The test in the emulator runs for a day without a mistake. What does this say about the gap?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It does not exist</span><span class="fb" hidden>The emulator may execute several instructions in one piece.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>Only that it did not show itself there</span><span class="fb" hidden>Yes. As in our example: no losses the one time, hundreds the other time.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>The program is proven to be right</span><span class="fb" hidden>A test never proves this.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Races are found by thinking, and not by waiting.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does <code class="whole">critical_end</code> get the old state in place of simply permitting interrupts?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>It is faster</span><span class="fb" hidden>The speed is the same.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>so that the interrupt comes at once</span><span class="fb" hidden>It comes at once in both cases.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>so that it does not open them if the caller had already locked them</span><span class="fb" hidden>Yes. Then critical sections can be nested.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Leave things as you found them.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>In which order do you treat a flag and its event?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q6"> <span>first delete the flag, then deal with the event</span><span class="fb" hidden>Yes. What comes in the meantime sets the flag again.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>first deal with the event, then delete the flag</span><span class="fb" hidden>Then you may delete the report of the next event.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>The order does not matter</span><span class="fb" hidden>It only seems so, as long as nothing happens at the same time.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Looking once too often does no harm. Looking once too rarely does.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li><code class="whole">|=</code>, <code class="whole">&amp;=</code> and <code class="whole">^=</code> with a register are three steps. If an interrupt changes the same register, one of the changes can be lost.</li>
+<li>Ways out: set and clear registers, a short critical section, or only one responsible place.</li>
+<li>Flags of the kind <code class="whole">w1c</code> are deleted with a simple <code class="whole">=</code>, and never with <code class="whole">|=</code>.</li>
+<li>First delete the flag, then deal with the event.</li>
+<li>Reading can have an effect as well. So read once into a variable.</li>
+<li>An emulator can hide races.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Kind of register</th>
+  <th>Right</th>
+  <th>Wrong</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>normal, nobody else changes it</td>
+  <td><code class="whole">REG |= BIT;</code></td>
+  <td></td>
+</tr>
+<tr>
+  <td>normal, an interrupt changes it, too</td>
+  <td>critical section around it</td>
+  <td><code class="whole">REG |= BIT;</code> alone</td>
+</tr>
+<tr>
+  <td>SET, CLEAR</td>
+  <td><code class="whole">SET = BIT;</code></td>
+  <td><code class="whole">SET |= BIT;</code></td>
+</tr>
+<tr>
+  <td>write 1 to clear</td>
+  <td><code class="whole">FLAGS = BIT;</code></td>
+  <td><code class="whole">FLAGS |= BIT;</code>, <code class="whole">FLAGS &amp;= ~BIT;</code></td>
+</tr>
+<tr>
+  <td>reading takes something out</td>
+  <td><code class="whole">x = DATA;</code> once</td>
+  <td><code>if (DATA &gt; 1 &amp;&amp; DATA &lt; 9)</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>So far, each register was a <code class="whole">#define</code> of its own. A real peripheral has twenty of them, and a chip has three equal serial ports. Nobody wants to write sixty lines for this. How a single structure solves it, and what the ready-made headers of the chip makers look like, comes in <span class="soon" title="This chapter is not written yet">Register structs and vendor headers</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="16-04-register-hazards"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="16-03-registers-and-bit-masks.html"><small>Previous</small>Registers and bit masks</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
