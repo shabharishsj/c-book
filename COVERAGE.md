@@ -678,8 +678,8 @@ Before finishing a chapter, check its text against its lines here and update the
 15-03 | reviewed | permissions
 15-03 | reviewed | stat
 15-03 | reviewed | directories
-15-04 | todo | processes: fork, exec, wait
-15-04 | todo | zombies
+15-04 | reviewed | processes: fork, exec, wait
+15-04 | reviewed | zombies
 15-05 | todo | pipes
 15-05 | todo | redirecting with dup2
 15-06 | todo | sigaction

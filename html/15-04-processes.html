@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Processes - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="15-04" data-slug="15-04-processes">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 15: System programming basics (Linux) <i>/</i> <b>Processes</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 15-04</p>
+<h1>Processes</h1>
+<p>Around 1970, at Bell Labs in the United States, a few people were building the first Unix. In the beginning, their system could only run one program for each terminal. The <em>shell</em> is the program that reads your commands. If somebody typed a command, the shell loaded the wanted program over itself, into the same memory. When this program had finished, the shell was loaded again.</p>
+<p>Then Ken Thompson added something new: a running program could make a copy of itself. From now on, the shell stayed in memory. It made a copy for each command, and only the copy turned into the wanted program. The new function was called <code class="whole">fork</code>, and it consisted of just 27 lines of assembly. Everybody was delighted.</p>
+<p>Shortly afterwards, they noticed that one command had stopped working: <code class="whole">chdir</code>, with which one changes the current folder (today <code class="whole">cd</code>). It ran without any error, and afterwards, one was still in the old folder. They read through the code again and again, and wondered how <code class="whole">fork</code> could have broken it.</p>
+<p>In truth, <code class="whole">chdir</code> worked perfectly. It was a small program of its own, and changed the current folder of the process in which it was running. Before, this was always the same process as the shell, because one was loaded over the other. But now, <code class="whole">chdir</code> was running in a <em>copy</em> of the shell. The copy changed its own folder, and ended. The shell itself had noticed nothing of it.</p>
+<p>The solution has remained the same to this day: <code class="whole">cd</code> is not a program. The shell has to do it by itself. In this chapter, you will see why, and at the end, you will write a small shell with exactly this command.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Explain what belongs to a process, and what a copy of it inherits</li>
+<li>Start a second process with <code class="whole">fork</code>, and tell both apart</li>
+<li>Start another program with <code class="whole">exec</code></li>
+<li>Wait for a process, and find out how it ended</li>
+<li>Recognise zombies, and avoid them</li>
+</ul>
+</section>
+
+<h2 id="a-process-is-a-running-program">A process is a running program</h2>
+<p>A program is a file on the disk. A <strong>process</strong> is a program that is being executed right now. If you start the same program three times, you have one file and three processes. Each of them has:</p>
+<table>
+<thead>
+<tr>
+  <th>Belongs to the process</th>
+  <th>Known from</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>a number, the <strong>PID</strong></td>
+  <td><code class="whole">ps</code> shows it</td>
+</tr>
+<tr>
+  <td>its own memory: variables, stack, heap</td>
+  <td>Part 7</td>
+</tr>
+<tr>
+  <td>the table of open files</td>
+  <td><a href="15-01-system-calls-and-file-descriptors.html">System calls</a></td>
+</tr>
+<tr>
+  <td>the current folder, the umask</td>
+  <td><a href="15-03-files-and-folders-on-linux.html">Files and folders</a></td>
+</tr>
+<tr>
+  <td>the environment variables</td>
+  <td><a href="09-20-arguments-and-environment.html">Arguments and environment</a></td>
+</tr>
+<tr>
+  <td>a <strong>parent</strong>: the process that has started it</td>
+  <td>this chapter</td>
+</tr>
+</tbody>
+</table>
+<p>A process can ask for its own PID with <code class="whole">getpid()</code>, and for that of its parent with <code class="whole">getppid()</code>. The most important word in this table is <em>own</em>. A process cannot see the memory of another one. If it has a wrong pointer, only this one crashes, and all others go on.</p>
+
+<h2 id="fork-one-goes-in-two-come-out">fork: one goes in, two come out</h2>
+<p>The classic way to create a new process is that an existing one doubles itself, with <code class="whole">fork</code>. This function is unlike any other. It is called once, and returns <strong>twice</strong>: once in the old process, the parent, and once in the new one, the <strong>child</strong>.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">twice.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> number = <span class="t-num">10</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;before fork: one process\n&quot;</span>);
+</span><span class="ln" data-n="10">    <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (child == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="15">        <span class="t-fn">perror</span>(<span class="t-str">&quot;fork&quot;</span>);
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (child == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="19">        number = number + <span class="t-num">1</span>;
+</span><span class="ln" data-n="20">        <span class="t-fn">printf</span>(<span class="t-str">&quot;child:  number = %d\n&quot;</span>, number);
+</span><span class="ln" data-n="21">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-fn">wait</span>(NULL);                         <span class="t-com">/* until the child has ended */</span>
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;parent: number = %d\n&quot;</span>, number);
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic twice.c -o twice</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic twice.c -o twice">Copy</button></div><div class="cmd"><code>./twice</code><button type="button" class="copy" data-copy="./twice">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>before fork: one process
+child:  number = 11
+parent: number = 10</samp></pre></figure></div></div></div>
+<p><code class="whole">wait(NULL)</code> waits until a child has ended. We will look at it more closely in a moment. Read the last two lines. The child has increased <code class="whole">number</code>, and the parent still has 10. Each has a variable of its own.</p>
+<p>How does each process know which one it is? From the return value. (<code class="whole">pid_t</code> is an integer type for PIDs.) Otherwise, both continue with the same code and the same data:</p>
+<table>
+<thead>
+<tr>
+  <th><code class="whole">fork</code> returns</th>
+  <th>Who am I?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>0</td>
+  <td>the child</td>
+</tr>
+<tr>
+  <td>a positive number</td>
+  <td>the parent. The number is the PID of the child</td>
+</tr>
+<tr>
+  <td>-1</td>
+  <td>no copy was made, see <code class="whole">errno</code></td>
+</tr>
+</tbody>
+</table>
+
+<figure class="activity memory"><figcaption class="act-head">Two processes after fork</figcaption><div class="stage" data-stage="0"><p class="stage-cap">Directly after fork: the child is a copy, only the return value differs</p><div class="mem"><table class="stack"><caption>parent</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="2"><th scope="row">number</th><td class="addr">1000</td><td class="val">10</td></tr><tr data-id="3"><th scope="row">child</th><td class="addr">1004</td><td class="val">4712</td></tr></tbody></table><table class="stack"><caption>child</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="5"><th scope="row">number</th><td class="addr">1000</td><td class="val">10</td></tr><tr data-id="6"><th scope="row">child</th><td class="addr">1004</td><td class="val">0</td></tr></tbody></table></div></div><div class="stage" data-stage="1"><p class="stage-cap">After number = number + 1 in the child</p><div class="mem"><table class="stack"><caption>parent</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="9"><th scope="row">number</th><td class="addr">1000</td><td class="val">10</td></tr><tr data-id="10"><th scope="row">child</th><td class="addr">1004</td><td class="val">4712</td></tr></tbody></table><table class="stack"><caption>child</caption><thead><tr><th>Name</th><th>Address</th><th>Value</th></tr></thead><tbody><tr data-id="12"><th scope="row">number</th><td class="addr">1000</td><td class="val">11</td></tr><tr data-id="13"><th scope="row">child</th><td class="addr">1004</td><td class="val">0</td></tr></tbody></table></div></div><p class="note">The addresses are made up, to keep them short.</p></figure>
+<p>Both have the same addresses, and yet there are two different variables. The addresses that a program sees are only valid inside of its own process. The kernel and the processor translate them to different places in the real memory.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The photocopied notebook</span></p><p>You are working with a notebook, in which everything is written down: your notes, and also the line at which you are working. Now you put the whole notebook onto a photocopier, and give the copy to a second person. Both of you go on working at the same line. What one of you writes from now on does not appear in the other notebook.</p>
+<p>On the cover of the copy, there is a 0. On your cover, there is the number of the other person. Only in this way do you both know who is who.</p>
+<p><strong>Where this breaks down:</strong> the open files are not copied, only their numbers. If parent and child read from the same descriptor, they share the position, as with <code class="whole">dup</code>. And no real photocopier works that fast: the kernel only copies a page when one of them writes to it.</p>
+</section>
+
+<h3 id="who-comes-first">Who comes first?</h3>
+<p>After <code class="whole">fork</code>, both processes run at the same time, on several processor cores or in turns. The order is not laid down. In the example above, <code class="whole">wait</code> makes sure that the parent prints after the child. Without <code class="whole">wait</code>, it could be the other way round, and different on each run.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Everything appears twice</span></p><figure class="code"><figcaption><span class="file">double.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-fn">printf</span>(<span class="t-str">&quot;hello\n&quot;</span>);
+</span><span class="ln" data-n="8">    <span class="t-key">if</span> (<span class="t-fn">fork</span>() == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="9">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="10">    }
+</span><span class="ln" data-n="11">    <span class="t-fn">wait</span>(NULL);
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic double.c -o double</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic double.c -o double">Copy</button></div><div class="cmd"><code>./double</code><button type="button" class="copy" data-copy="./double">Copy</button></div></details></figure>
+<p>In the terminal, everything is fine:</p>
+
+<figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>hello</samp></pre></figure>
+<p>Now with a pipe, <code class="whole">./double | cat</code>:</p>
+
+<figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>hello
+hello</samp></pre></figure>
+<p><strong>Why:</strong> <code class="whole">hello</code> was printed once. But with a pipe, it was still in the buffer of <code class="whole">printf</code> when <code class="whole">fork</code> came. The buffer is normal memory. So it was copied, too. At the end, each of the two processes emptied its own buffer.</p>
+<p><strong>How to avoid it:</strong> <code class="whole">fflush(stdout)</code> before each <code class="whole">fork</code>. In the first program of this section, it was there.</p>
+</section>
+
+<h2 id="wait-how-did-it-end">wait: how did it end?</h2>
+<p><code class="whole">wait(&amp;status)</code> waits until one of the children has ended. It returns its PID, and puts into <code class="whole">status</code> how it ended. There are two possibilities: the process has ended by itself, with a number, or a signal has killed it.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ending.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">report</span>(pid_t child)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> status = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (<span class="t-fn">waitpid</span>(child, &amp;status, <span class="t-num">0</span>) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="12">        <span class="t-fn">perror</span>(<span class="t-str">&quot;waitpid&quot;</span>);
+</span><span class="ln" data-n="13">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">WIFEXITED</span>(status)) {
+</span><span class="ln" data-n="14">        <span class="t-fn">printf</span>(<span class="t-str">&quot;ended with %d\n&quot;</span>, <span class="t-fn">WEXITSTATUS</span>(status));
+</span><span class="ln" data-n="15">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">WIFSIGNALED</span>(status)) {
+</span><span class="ln" data-n="16">        <span class="t-fn">printf</span>(<span class="t-str">&quot;killed by signal %d\n&quot;</span>, <span class="t-fn">WTERMSIG</span>(status));
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-key">if</span> (child == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="26">        <span class="t-fn">exit</span>(<span class="t-num">3</span>);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-fn">report</span>(child);
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (child == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="32">        <span class="t-fn">raise</span>(SIGKILL);                 <span class="t-com">/* kills itself */</span>
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-fn">report</span>(child);
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ending.c -o ending</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ending.c -o ending">Copy</button></div><div class="cmd"><code>./ending</code><button type="button" class="copy" data-copy="./ending">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>ended with 3
+killed by signal 9</samp></pre></figure></div></div></div>
+<ul>
+<li><code>waitpid(child, &amp;status, 0)</code> waits for one certain child. The 0 means &quot;no special wishes&quot;. <code class="whole">wait(&amp;status)</code> takes the first one that ends. Whoever is not interested in the status passes <code class="whole">NULL</code>.</li>
+<li>Both return -1 at once if there is no child (left) for which one could wait. So <code class="whole">while (wait(NULL) != -1)</code> collects all of them.</li>
+<li><code class="whole">status</code> contains several things at once. So never compare it directly, but always use the macros: <code class="whole">WIFEXITED</code> (&quot;wait: if exited&quot;), and only then <code class="whole">WEXITSTATUS</code>. In the same way, <code class="whole">WIFSIGNALED</code> asks whether a signal has killed it, and <code class="whole">WTERMSIG</code> says which one.</li>
+<li>Only 8 bits arrive. <code class="whole">exit(256)</code> looks like 0 to the parent, so like success.</li>
+</ul>
+<p>This number is what your shell shows with <code class="whole">echo $?</code>, and what <code class="whole">if</code> in a shell script looks at. If a signal has killed the program, the shell makes 128 + number out of it. That is where the 139 after a crash comes from: 128 + 11, and 11 is <code class="whole">SIGSEGV</code>.</p>
+
+<h2 id="exec-become-another-program">exec: become another program</h2>
+<p><code class="whole">fork</code> only gives you a copy of yourself. For another program, you need the second half: <strong><code class="whole">exec</code></strong>. It loads another program into the <em>same</em> process. The old memory is thrown away, with all variables and all code, and the new program begins with its <code class="whole">main</code>. PID, open files, current folder and environment variables remain.</p>
+<p>There are several versions. The most practical one is <code class="whole">execvp</code>. It gets the name and an array with the arguments, with <code class="whole">NULL</code> at the end. This is the <code class="whole">argv</code> that the new program will see. The <code class="whole">p</code> means that it searches in the <code class="whole">PATH</code>, as the shell does.</p>
+<p>Together, the three functions give what every shell does:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">run.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* Starts a program, and waits for it. Returns its exit status,</span>
+</span><span class="ln" data-n="8"><span class="t-com">   128 + signal if it was killed, or -1 if fork did not work. */</span>
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">run</span>(<span class="t-key">char</span> *<span class="t-key">const</span> argv[])
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> status = <span class="t-num">0</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (child == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (child == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="21">        <span class="t-fn">execvp</span>(argv[<span class="t-num">0</span>], argv);
+</span><span class="ln" data-n="22">        <span class="t-com">/* We only get here if it has not worked. */</span>
+</span><span class="ln" data-n="23">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;%s: %s\n&quot;</span>, argv[<span class="t-num">0</span>], <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="24">        <span class="t-fn">_exit</span>(<span class="t-num">127</span>);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">while</span> (<span class="t-fn">waitpid</span>(child, &amp;status, <span class="t-num">0</span>) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="27">        <span class="t-key">if</span> (errno != EINTR) {
+</span><span class="ln" data-n="28">            <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="29">        }
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-fn">WIFEXITED</span>(status) ? <span class="t-fn">WEXITSTATUS</span>(status) : <span class="t-num">128</span> + <span class="t-fn">WTERMSIG</span>(status);
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">char</span> *echo[] = {<span class="t-str">&quot;echo&quot;</span>, <span class="t-str">&quot;Hello&quot;</span>, <span class="t-str">&quot;from another program&quot;</span>, NULL};
+</span><span class="ln" data-n="37">    <span class="t-key">char</span> *fails[] = {<span class="t-str">&quot;false&quot;</span>, NULL};
+</span><span class="ln" data-n="38">    <span class="t-key">char</span> *wrong[] = {<span class="t-str">&quot;no-such-program&quot;</span>, NULL};
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-fn">printf</span>(<span class="t-str">&quot;-&gt; %d\n&quot;</span>, <span class="t-fn">run</span>(echo));
+</span><span class="ln" data-n="41">    <span class="t-fn">printf</span>(<span class="t-str">&quot;-&gt; %d\n&quot;</span>, <span class="t-fn">run</span>(fails));
+</span><span class="ln" data-n="42">    <span class="t-fn">printf</span>(<span class="t-str">&quot;-&gt; %d\n&quot;</span>, <span class="t-fn">run</span>(wrong));
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic run.c -o run</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic run.c -o run">Copy</button></div><div class="cmd"><code>./run</code><button type="button" class="copy" data-copy="./run">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>Hello from another program
+-&gt; 0
+-&gt; 1
+no-such-program: No such file or directory
+-&gt; 127</samp></pre></figure></div></div></div>
+<p>(<code class="whole">false</code> is a small program that does nothing, and always returns 1.)</p>
+<p>From <code class="whole">fork</code> on, <em>both</em> ways of this picture are taken at the same time, each by one of the two processes:</p>
+
+<figure class="diagram flow" role="img" aria-label="The shell calls fork. The parent waits with waitpid. The child calls execvp and becomes the new program, which ends with a number. The parent gets this number."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>The shell calls <code class="whole">fork</code></span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Is this the child?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node still"><span><code class="whole">waitpid</code>: the parent waits</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>no</b></div><div class="down" style="grid-area:4/1/5/2"><b>yes</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node "><span><code class="whole">execvp</code>: becomes the new program</span></span></div><div class="down" style="grid-area:6/1/7/2"></div><div class="at" style="grid-area:7/1/8/2"><span class="node "><span>The program ends with a number</span></span></div><div class="down" style="grid-area:8/1/9/2"></div><div class="at" style="grid-area:9/1/10/2"><span class="node good"><span>The parent gets the number</span></span></div></div></div></figure>
+<p>Look at the code of the child once more:</p>
+<ul>
+<li><strong>There is no <code class="whole">if</code> for <code class="whole">execvp</code>.</strong> If it works, it never returns, because then this program no longer exists here. If the next line is reached, it has failed.</li>
+<li><strong>After that, there must be <code class="whole">_exit</code>.</strong> Otherwise, the child would go on in the code of the parent, and suddenly there would be two shells.</li>
+<li><strong>Why <code class="whole">_exit</code>, and not <code class="whole">exit</code>?</strong> <code class="whole">exit</code> empties the buffers of <code class="whole">printf</code> and calls the functions from <code class="whole">atexit</code>. Both belong to the parent, and would happen twice. <code class="whole">_exit</code> ends at once.</li>
+<li><strong>127</strong> is the usual number for &quot;command not found&quot;.</li>
+</ul>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering <span class="box-title">Why two functions, and not simply one &quot;start this program&quot;?</span></p><p>Because of the gap between them. After <code class="whole">fork</code> and before <code class="whole">exec</code>, your own code is running in the new process. There, you can prepare everything: open other files, change the folder, give up permissions. The new program knows nothing about it, and simply uses what it finds. The next chapter lives entirely from this gap.</p>
+<p>Ritchie wrote later that it was not planned so carefully. The two parts were simply the easiest thing to add to the system that existed.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does the line after a <em>successful</em> <code class="whole">execvp</code> do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It runs when the other program has ended</span><span class="fb" hidden>The old program no longer exists then.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>Nothing, it is never reached</span><span class="fb" hidden>Yes. The process now executes another program.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It runs at the same time as the other program</span><span class="fb" hidden>For this, one would need <code class="whole">fork</code> as well.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">exec</code> does not start a process. It exchanges the program in the present one.</p></details></fieldset>
+
+<h2 id="zombies-and-orphans">Zombies and orphans</h2>
+<p>What happens to a child that has ended, if the parent does not call <code class="whole">wait</code>? Its memory is freed. But the kernel must keep the result, because the parent might still ask for it. So an entry remains in the list of processes: a number and a status. Such a process is called a <strong>zombie</strong>. It is dead, but still listed.</p>
+
+<figure class="code"><figcaption><span class="file">zombie.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">if</span> (child == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="10">        <span class="t-fn">_exit</span>(<span class="t-num">0</span>);                       <span class="t-com">/* ends at once */</span>
+</span><span class="ln" data-n="11">    }
+</span><span class="ln" data-n="12">    <span class="t-fn">sleep</span>(<span class="t-num">1</span>);                           <span class="t-com">/* the parent does something else */</span>
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;now it is collected\n&quot;</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">waitpid</span>(child, NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="15">    <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="16">    <span class="t-fn">sleep</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic zombie.c -o zombie</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic zombie.c -o zombie">Copy</button></div></details></figure>
+<p>The <code class="whole">&amp;</code> starts it in the background, so that the terminal can go on. Half a second later, <code class="whole">ps</code> lists all processes with the name <code class="whole">zombie</code>, with their state:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ./zombie &amp; sleep 0.5; ps -C zombie -o stat,comm</kbd>
+STAT COMMAND
+S    zombie
+Z    zombie
+<kbd>$ sleep 1; ps -C zombie -o stat,comm</kbd>
+now it is collected
+STAT COMMAND
+S    zombie</samp></pre></figure>
+<p>In the first list, there are two processes. The one with <code class="whole">S</code> (sleeping) is the parent, and the one with <code class="whole">Z</code> is the zombie. In the second list, after <code class="whole">waitpid</code>, the child has disappeared. (Other tools write <code class="whole">&lt;defunct&gt;</code> beside a zombie.)</p>
+<p>A zombie needs hardly any memory. But it occupies a PID, and there is only a limited number of them. A server that starts a process for each request and never calls <code class="whole">wait</code> works for hours or days. Then <code class="whole">fork</code> returns -1, and nothing can be started any more.</p>
+<p><code class="whole">kill -9 PID</code> sends the signal <code class="whole">SIGKILL</code>, which normally ends every process. But it does not help against a zombie. It is already dead. Only the parent can collect it, or the parent has to end.</p>
+<p>The opposite case is an <strong>orphan</strong>: the parent ends, and the child goes on running. Then it gets a new parent, normally process number 1, the first process of the system. This one regularly calls <code class="whole">wait</code> for all of its children. So orphans never become zombies for long.</p>
+<p>If your program does not want to wait, but has children, there is <code>waitpid(-1, &amp;status, WNOHANG)</code>. The -1 stands for &quot;any child&quot;, and <code class="whole">WNOHANG</code> for &quot;do not wait&quot;. It collects one child if one has ended, and returns its PID. If all are still running, it returns 0 at once.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">fork in a loop</span></p><figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">while</span> (<span class="t-key">true</span>) {
+</span><span class="ln" data-n="2">    <span class="t-fn">fork</span>();                             <span class="t-com">/* never do this */</span>
+</span><span class="ln" data-n="3">}
+</span></code></pre></figure>
+<p><strong>What you see:</strong> nothing more. The computer no longer reacts.</p>
+<p><strong>Why:</strong> each turn doubles the number of processes: 2, 4, 8, and after twenty turns, a million. This is called a <em>fork bomb</em>.</p>
+<p><strong>How to avoid it:</strong> in a loop with <code class="whole">fork</code>, the child must leave the loop, with <code class="whole">exec</code> or <code class="whole">_exit</code>. And while you are experimenting, set a limit in your terminal first: <code class="whole">ulimit -u 500</code> permits at most 500 processes for your user.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">The short way, and its danger</span></p><p><code class="whole">system(&quot;ls -l&quot;)</code> does everything at once: <code class="whole">fork</code>, <code class="whole">exec</code> of a shell, and <code class="whole">wait</code>. For a small tool of your own, this is fine. But never put text from outside into it. If somebody enters <code class="whole">x; rm -rf ~</code> as a file name, the shell executes both commands. With <code class="whole">execvp</code>, this cannot happen: each argument is passed on exactly as it is, and no shell reads it.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Tasks without walls</span></p><p>On a microcontroller, there are normally no processes. An operating system for small chips, such as FreeRTOS, has <em>tasks</em>. They are more like threads: all of them see the same memory. So a wrong pointer in one task can destroy the data of any other one. Some chips have a small protection unit (<em>MPU</em>) that can at least block certain areas.</p>
+<p>On larger devices with Linux, such as routers, one often uses processes on purpose for this reason: one for the network, one for the web page, one for the update. If one of them crashes, a watchdog process sees it with <code class="whole">wait</code>, and starts it again.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="why-copying-is-cheap">Why copying is cheap</h2><span class="tag">Deeper</span></summary><p>Imagine a program with 1 gigabyte of memory. It calls <code class="whole">fork</code>, and directly afterwards <code class="whole">exec</code>. Is a gigabyte copied, only to be thrown away at once?</p>
+<p>No. The kernel only copies the <em>table</em> that says where each page of memory lies. The pages themselves (4096 bytes each) are shared at first, and marked as read-only for both. Only when one of the two processes writes to a page does the processor report it to the kernel. The kernel makes a copy of this one page, and the program goes on without noticing. This is called <strong>copy on write</strong>.</p>
+<p>This property can also be used on purpose. The database Redis stores its data in memory. To save it to the disk, it calls <code class="whole">fork</code>. The child sees a frozen picture of all data, exactly as it was at the moment of <code class="whole">fork</code>, and writes it into a file in peace. In the meantime, the parent goes on answering requests and changing data. Only the changed pages are copied.</p>
+<p>The table must be copied, however. With many gigabytes, this alone can take several milliseconds.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="what-one-should-know-for-real-programs">What one should know for real programs</h2><span class="tag">Expert</span></summary><ul>
+<li><strong><code class="whole">fork</code> and threads do not go well together.</strong> The child contains only the <em>one</em> thread that has called <code class="whole">fork</code>. If another thread was just holding a mutex, for example the one in <code class="whole">malloc</code>, it stays locked in the child for ever. So in a program with threads, the child may only call async-signal-safe functions until <code class="whole">exec</code>. (More about them in <span class="soon" title="This chapter is not written yet">Handling signals properly</span>.)</li>
+<li><strong><code class="whole">posix_spawn</code></strong> does <code class="whole">fork</code> and <code class="whole">exec</code> in one step, with a list of preparations. It is a good choice in programs with threads or a lot of memory.</li>
+<li><strong>Close files on <code class="whole">exec</code>:</strong> all open files are inherited, also those that are none of the new program's business. With the flag <code class="whole">O_CLOEXEC</code> in <code class="whole">open</code>, the kernel closes them during <code class="whole">exec</code>. In libraries, one should always set it.</li>
+<li><strong><code class="whole">clone</code></strong> is the system call behind both <code class="whole">fork</code> and threads on Linux. Flags say what is shared: memory, open files, or even the view of the system. With new <em>namespaces</em>, a process sees only its own processes, folders and network. That is how containers such as Docker work: they are no virtual machines, but normal processes with a restricted view.</li>
+<li><strong>The environment</strong> is inherited, too. <code class="whole">execve</code> is the actual system call, and gets it as a third argument. All other <code class="whole">exec</code> functions are built on top of it.</li>
+<li><strong>Process groups:</strong> Ctrl+C sends <code class="whole">SIGINT</code> not only to one process, but to the whole group in the foreground. So <code class="whole">a | b | c</code> ends completely. A shell sets the groups with <code class="whole">setpgid</code>.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">How often?</span></h3><p>How many times does this program print <code class="whole">x</code>? Draw the processes as a tree.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="8">    <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;x\n&quot;</span>);
+</span><span class="ln" data-n="10">    <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="11">    <span class="t-key">while</span> (<span class="t-fn">wait</span>(NULL) != -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="12">        <span class="t-com">/* go on until there are no children left */</span>
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>Then insert a third <code class="whole">fork();</code> below the second one, and predict again. And how many children does the very first process have then?</p>
+
+<details class="hint"><summary>Hint</summary><p>After the first <code class="whole">fork</code>, there are two processes. Which of them execute the second <code class="whole">fork</code>?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>x
+x
+x
+x</samp></pre></figure>
+<p>Four times. After the first <code class="whole">fork</code>, there are two processes, and both execute the second one.</p>
+<p>The first process has two children, one from each <code class="whole">fork</code>. The child from the first <code class="whole">fork</code> has a child of its own, the grandchild. That makes 1 + 2 + 1 = 4 processes.</p>
+<p>With three calls, there are 8 processes, because each call doubles the number. The very first process has three children then.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Run and report</span></h3><p>Complete <code class="whole">run</code>. It starts a program, waits for it, and returns its exit status (or 128 + signal). If the program does not exist, the child prints the reason to stderr, and ends with 127. <code class="whole">main</code> starts what is given as arguments: <code class="whole">./ex2 echo hi</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">run</span>(<span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-com">/* TODO: fork, execvp, waitpid */</span>
+</span><span class="ln" data-n="10">    (<span class="t-key">void</span>)argv;
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (argc &lt; <span class="t-num">2</span>) {
+</span><span class="ln" data-n="17">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex2 PROGRAM...\n&quot;</span>);
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;exit status %d\n&quot;</span>, <span class="t-fn">run</span>(argv + <span class="t-num">1</span>));
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p><code class="whole">argv + 1</code> is already a complete array for <code class="whole">execvp</code>: the name first, and <code class="whole">NULL</code> at the end. The C standard guarantees that <code class="whole">argv[argc]</code> is <code class="whole">NULL</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">run</span>(<span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> status = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (child == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="16">        <span class="t-fn">perror</span>(<span class="t-str">&quot;fork&quot;</span>);
+</span><span class="ln" data-n="17">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (child == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="20">        <span class="t-fn">execvp</span>(argv[<span class="t-num">0</span>], argv);
+</span><span class="ln" data-n="21">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;%s: %s\n&quot;</span>, argv[<span class="t-num">0</span>], <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="22">        <span class="t-fn">_exit</span>(<span class="t-num">127</span>);
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-key">while</span> (<span class="t-fn">waitpid</span>(child, &amp;status, <span class="t-num">0</span>) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (errno != EINTR) {
+</span><span class="ln" data-n="26">            <span class="t-fn">perror</span>(<span class="t-str">&quot;waitpid&quot;</span>);
+</span><span class="ln" data-n="27">            <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-fn">WIFEXITED</span>(status) ? <span class="t-fn">WEXITSTATUS</span>(status) : <span class="t-num">128</span> + <span class="t-fn">WTERMSIG</span>(status);
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">if</span> (argc &lt; <span class="t-num">2</span>) {
+</span><span class="ln" data-n="36">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex2 PROGRAM...\n&quot;</span>);
+</span><span class="ln" data-n="37">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-fn">printf</span>(<span class="t-str">&quot;exit status %d\n&quot;</span>, <span class="t-fn">run</span>(argv + <span class="t-num">1</span>));
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="41">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2 echo hi there</code><button type="button" class="copy" data-copy="./ex2 echo hi there">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex2 echo hi there)</span></figcaption><pre tabindex="0"><samp>hi there
+exit status 0</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex2 no-such-program)</span></figcaption><pre tabindex="0"><samp>no-such-program: No such file or directory
+exit status 127</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex2 sh -c &#x27;kill -9 $$&#x27;)</span></figcaption><pre tabindex="0"><samp>exit status 137</samp></pre></figure></div></div></div>
+<p>In the last test, a shell kills itself with signal 9.</p>
+</details><p>Save your program as <code>my-work/15-04/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-04 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-04 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-04#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Three workers, too many lines</span></h3><p>This program should start three children. Each one prints its number, and at the end, the parent prints <code class="whole">all done</code>. But many more lines appear. Repair it. The children should work one after the other, so that the order is always the same.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt;= <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="8">        pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">        <span class="t-key">if</span> (child == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="11">            <span class="t-fn">printf</span>(<span class="t-str">&quot;worker %d\n&quot;</span>, i);
+</span><span class="ln" data-n="12">            <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="13">        }
+</span><span class="ln" data-n="14">        <span class="t-fn">wait</span>(NULL);
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;all done\n&quot;</span>);
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>What does a child do after it has printed its line?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt;= <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="8">        pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">        <span class="t-key">if</span> (child == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="11">            <span class="t-fn">perror</span>(<span class="t-str">&quot;fork&quot;</span>);
+</span><span class="ln" data-n="12">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="13">        }
+</span><span class="ln" data-n="14">        <span class="t-key">if</span> (child == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="15">            <span class="t-fn">printf</span>(<span class="t-str">&quot;worker %d\n&quot;</span>, i);
+</span><span class="ln" data-n="16">            <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="17">            <span class="t-fn">_exit</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="18">        }
+</span><span class="ln" data-n="19">        <span class="t-fn">waitpid</span>(child, NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;all done\n&quot;</span>);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>worker 1
+worker 2
+worker 3
+all done</samp></pre></figure></div></div></div>
+<p>The children had stayed in the loop. The first one went on with <code class="whole">i = 2</code>, and started children itself. In the end, there were 8 processes, and <code class="whole">all done</code> appeared 8 times.</p>
+<p>If the workers are supposed to work <em>at the same time</em>, first start all three in one loop, and then wait three times in a second one. Then the order of the lines is random.</p>
+</details><p>Save your program as <code>my-work/15-04/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-04 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-04 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-04#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Try again</span></h3><p>Write <code class="whole">ex4.c</code>. <code>./ex4 N PROGRAM ARGUMENTS...</code> starts the program. If it does not return 0, it is started again, at most N times altogether (N from 1 to 10). After each failure, <code class="whole">attempt K: exit status S</code> appears on standard output. After a success, <code class="whole">ok after K attempts</code>, and it returns 0. If all attempts have failed, <code class="whole">given up</code>, and it returns 1. Wrong use: <code class="whole">Usage: ex4 N PROGRAM...</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>You can take over <code class="whole">run</code> from exercise 2 without any change. What is new is only a loop in <code class="whole">main</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">run</span>(<span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> status = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (child == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="17">        <span class="t-fn">perror</span>(<span class="t-str">&quot;fork&quot;</span>);
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (child == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="21">        <span class="t-fn">execvp</span>(argv[<span class="t-num">0</span>], argv);
+</span><span class="ln" data-n="22">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;%s: %s\n&quot;</span>, argv[<span class="t-num">0</span>], <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="23">        <span class="t-fn">_exit</span>(<span class="t-num">127</span>);
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">while</span> (<span class="t-fn">waitpid</span>(child, &amp;status, <span class="t-num">0</span>) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="26">        <span class="t-key">if</span> (errno != EINTR) {
+</span><span class="ln" data-n="27">            <span class="t-fn">perror</span>(<span class="t-str">&quot;waitpid&quot;</span>);
+</span><span class="ln" data-n="28">            <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="29">        }
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-fn">WIFEXITED</span>(status) ? <span class="t-fn">WEXITSTATUS</span>(status) : <span class="t-num">128</span> + <span class="t-fn">WTERMSIG</span>(status);
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="37">    <span class="t-key">long</span> most = argc &gt;= <span class="t-num">3</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> (most &lt; <span class="t-num">1</span> || most &gt; <span class="t-num">10</span> || *end != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="40">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 N PROGRAM...\n&quot;</span>);
+</span><span class="ln" data-n="41">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">for</span> (<span class="t-key">long</span> attempt = <span class="t-num">1</span>; attempt &lt;= most; attempt++) {
+</span><span class="ln" data-n="44">        <span class="t-key">int</span> result = <span class="t-fn">run</span>(argv + <span class="t-num">2</span>);
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">        <span class="t-key">if</span> (result == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="47">            <span class="t-fn">printf</span>(<span class="t-str">&quot;ok after %ld attempts\n&quot;</span>, attempt);
+</span><span class="ln" data-n="48">            <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="49">        }
+</span><span class="ln" data-n="50">        <span class="t-fn">printf</span>(<span class="t-str">&quot;attempt %ld: exit status %d\n&quot;</span>, attempt, result);
+</span><span class="ln" data-n="51">    }
+</span><span class="ln" data-n="52">    <span class="t-fn">printf</span>(<span class="t-str">&quot;given up\n&quot;</span>);
+</span><span class="ln" data-n="53">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="54">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 3 false</code><button type="button" class="copy" data-copy="./ex4 3 false">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 3 false; exit status 1)</span></figcaption><pre tabindex="0"><samp>attempt 1: exit status 1
+attempt 2: exit status 1
+attempt 3: exit status 1
+given up</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 5 echo done)</span></figcaption><pre tabindex="0"><samp>done
+ok after 1 attempts</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 x false; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 N PROGRAM...</samp></pre></figure></div></div></div>
+<p>A program that succeeds only the second time: <code>./ex4 5 sh -c 'test -e flag || { touch flag; exit 1; }'</code>. The first time, the file <code class="whole">flag</code> is missing. It is created, and the shell returns 1. The second time, it is there.</p>
+</details><p>Save your program as <code>my-work/15-04/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-04 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-04 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-04#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Your own shell</span></h3><p>Write <code class="whole">ex5.c</code>, a small shell. It prints <code class="whole">$ </code>, reads a line, splits it at the spaces, and starts the program. Then it goes on with the next line. In addition:</p>
+<ul>
+<li><code class="whole">cd FOLDER</code> changes the folder, with the function <code class="whole">chdir(name)</code>, which returns -1 for an error. <code class="whole">exit</code> ends the shell. Both without a new process. Think of the story at the beginning.</li>
+<li>An empty line does nothing. At most 20 words per line, others are ignored.</li>
+<li>If a program does not return 0, the shell prints <code class="whole">[S]</code> with its exit status.</li>
+<li>If <code class="whole">cd</code> fails, <code class="whole">cd: NAME: REASON</code>. Without a folder: <code class="whole">cd: which folder?</code> Both on standard output.</li>
+<li>The end of the input ends the shell, too.</li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">fgets</code> for the line, and <code class="whole">strtok(line, &quot; \n&quot;)</code> for splitting, as in <a href="06-12-building-and-splitting-strings.html">Building and splitting strings</a>. Do not forget the <code class="whole">NULL</code> behind the last word.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Before <code class="whole">fork</code>, empty the buffer. Otherwise, the prompt <code class="whole">$ </code> appears twice in some cases.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> { WORDS = <span class="t-num">20</span>, LINE = <span class="t-num">1000</span> };
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">run</span>(<span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> status = <span class="t-num">0</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (child == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="19">        <span class="t-fn">perror</span>(<span class="t-str">&quot;fork&quot;</span>);
+</span><span class="ln" data-n="20">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (child == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="23">        <span class="t-fn">execvp</span>(argv[<span class="t-num">0</span>], argv);
+</span><span class="ln" data-n="24">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;%s: %s\n&quot;</span>, argv[<span class="t-num">0</span>], <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="25">        <span class="t-fn">_exit</span>(<span class="t-num">127</span>);
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-key">while</span> (<span class="t-fn">waitpid</span>(child, &amp;status, <span class="t-num">0</span>) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="28">        <span class="t-key">if</span> (errno != EINTR) {
+</span><span class="ln" data-n="29">            <span class="t-fn">perror</span>(<span class="t-str">&quot;waitpid&quot;</span>);
+</span><span class="ln" data-n="30">            <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="31">        }
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-key">return</span> <span class="t-fn">WIFEXITED</span>(status) ? <span class="t-fn">WEXITSTATUS</span>(status) : <span class="t-num">128</span> + <span class="t-fn">WTERMSIG</span>(status);
+</span><span class="ln" data-n="34">}
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36"><span class="t-com">/* Must run in the shell itself: a child would only change its own folder. */</span>
+</span><span class="ln" data-n="37"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">change_folder</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> (name == NULL) {
+</span><span class="ln" data-n="40">        <span class="t-fn">printf</span>(<span class="t-str">&quot;cd: which folder?\n&quot;</span>);
+</span><span class="ln" data-n="41">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">chdir</span>(name) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="42">        <span class="t-fn">printf</span>(<span class="t-str">&quot;cd: %s: %s\n&quot;</span>, name, <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">}
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46"><span class="t-com">/* false: end the shell */</span>
+</span><span class="ln" data-n="47"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">execute</span>(<span class="t-key">char</span> *line)
+</span><span class="ln" data-n="48">{
+</span><span class="ln" data-n="49">    <span class="t-key">char</span> *words[WORDS + <span class="t-num">1</span>] = {NULL};
+</span><span class="ln" data-n="50">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52">    <span class="t-key">for</span> (<span class="t-key">char</span> *w = <span class="t-fn">strtok</span>(line, <span class="t-str">&quot; \n&quot;</span>); w != NULL &amp;&amp; count &lt; WORDS; w = <span class="t-fn">strtok</span>(NULL, <span class="t-str">&quot; \n&quot;</span>)) {
+</span><span class="ln" data-n="53">        words[count] = w;
+</span><span class="ln" data-n="54">        count++;
+</span><span class="ln" data-n="55">    }
+</span><span class="ln" data-n="56">    <span class="t-key">if</span> (count == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="57">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="58">    }
+</span><span class="ln" data-n="59">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(words[<span class="t-num">0</span>], <span class="t-str">&quot;exit&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="60">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="61">    }
+</span><span class="ln" data-n="62">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(words[<span class="t-num">0</span>], <span class="t-str">&quot;cd&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="63">        <span class="t-fn">change_folder</span>(words[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="64">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="65">    }
+</span><span class="ln" data-n="66"> 
+</span><span class="ln" data-n="67">    <span class="t-key">int</span> result = <span class="t-fn">run</span>(words);
+</span><span class="ln" data-n="68"> 
+</span><span class="ln" data-n="69">    <span class="t-key">if</span> (result != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="70">        <span class="t-fn">printf</span>(<span class="t-str">&quot;[%d]\n&quot;</span>, result);
+</span><span class="ln" data-n="71">    }
+</span><span class="ln" data-n="72">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="73">}
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="76">{
+</span><span class="ln" data-n="77">    <span class="t-key">char</span> line[LINE];
+</span><span class="ln" data-n="78"> 
+</span><span class="ln" data-n="79">    <span class="t-key">do</span> {
+</span><span class="ln" data-n="80">        <span class="t-fn">printf</span>(<span class="t-str">&quot;$ &quot;</span>);
+</span><span class="ln" data-n="81">        <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="82">    } <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL &amp;&amp; <span class="t-fn">execute</span>(line));
+</span><span class="ln" data-n="83">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="84">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>$ echo Hello   World
+Hello World
+$ cd /
+$ pwd
+/
+$
+$ cd /no/such
+cd: /no/such: No such file or directory
+$ false
+[1]
+$ cd
+cd: which folder?
+$ exit</samp></pre></figure></div></div></div>
+<p>After <code class="whole">cd /</code>, the program <code class="whole">pwd</code> really prints <code class="whole">/</code>. The current folder is inherited by the child. So <code class="whole">cd</code> in the shell works for all commands that follow.</p>
+<p>One thing is still missing: <code class="whole">ls &gt; list.txt</code> and <code class="whole">ls | wc</code>. Your shell would hand over <code class="whole">&gt;</code> to <code class="whole">ls</code> as if it were a file name. What is needed for it comes in the next chapter.</p>
+</details><p>Save your program as <code>my-work/15-04/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-04 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-04 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-04#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">fork</code> returns 0. Who is reading this 0?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q2"> <span>the child</span><span class="fb" hidden>Yes. The parent gets the PID of the child.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>the parent, because everything went well</span><span class="fb" hidden>For the parent, success is a positive number.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>both</span><span class="fb" hidden>Then one could not tell them apart.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The return value is the only difference between the two.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A child sets a global variable to 5. What does the parent see?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>5, because global variables are shared</span><span class="fb" hidden>This is so with threads.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>5, but only after <code class="whole">wait</code></span><span class="fb" hidden><code class="whole">wait</code> only brings the status.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>the old value</span><span class="fb" hidden>Yes. Each process has its own memory.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>From <code class="whole">fork</code> on, both go separate ways.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why is <code class="whole">cd</code> not a program of its own?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It would be too slow</span><span class="fb" hidden>This does not matter.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>It would only change the folder of its own process</span><span class="fb" hidden>Yes, and this process ends immediately.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Only the kernel may change folders</span><span class="fb" hidden><code class="whole">chdir</code> is a system call that everybody may use.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>What belongs to a process can only be changed by the process itself.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">ps</code> shows a process with the state <code class="whole">Z</code>. What is missing?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>a <code class="whole">kill -9</code></span><span class="fb" hidden>It is already dead.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>more memory</span><span class="fb" hidden>A zombie needs nearly nothing.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>a <code class="whole">wait</code> in its parent</span><span class="fb" hidden>Yes. The result has not been collected yet.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The kernel keeps the status until somebody asks for it.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What must come after a failed <code class="whole">execvp</code> in the child?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q6"> <span>a message and <code class="whole">_exit</code></span><span class="fb" hidden>Yes. Otherwise, the child goes on with the code of the parent.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>a second <code class="whole">fork</code></span><span class="fb" hidden>This makes the problem larger.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span><code class="whole">return</code> to the caller</span><span class="fb" hidden>Then the program exists twice from here on.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The child is a complete copy, with everything that the program was still going to do.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A process is a running program with its own memory, its own table of files, and a PID.</li>
+<li><code class="whole">fork</code> doubles the process, and returns twice: 0 in the child, the PID of the child in the parent.</li>
+<li><code class="whole">exec</code> replaces the program in the present process. It returns only if it has failed.</li>
+<li><code class="whole">waitpid</code> waits, and brings the status. Ask with <code class="whole">WIFEXITED</code> and <code class="whole">WEXITSTATUS</code>.</li>
+<li>A child that has ended and was not collected is a zombie. For each <code class="whole">fork</code>, there must be a <code class="whole">wait</code>.</li>
+<li>What a child changes in itself, the parent never notices: variables, current folder, environment.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Task</th>
+  <th>Code</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>double</td>
+  <td><code class="whole">pid_t child = fork();</code></td>
+</tr>
+<tr>
+  <td>in the child</td>
+  <td><code>if (child == 0) { ... _exit(0); }</code></td>
+</tr>
+<tr>
+  <td>start another program</td>
+  <td><code>execvp(argv[0], argv); ... _exit(127);</code></td>
+</tr>
+<tr>
+  <td>wait</td>
+  <td><code>waitpid(child, &amp;status, 0)</code></td>
+</tr>
+<tr>
+  <td>the number at the end</td>
+  <td><code>if (WIFEXITED(status)) ... WEXITSTATUS(status)</code></td>
+</tr>
+<tr>
+  <td>only look if one has ended</td>
+  <td><code>waitpid(-1, &amp;status, WNOHANG)</code></td>
+</tr>
+<tr>
+  <td>who am I, who is my parent?</td>
+  <td><code class="whole">getpid()</code>, <code class="whole">getppid()</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Two processes have separate memory. So how can they work together? How does the output of <code class="whole">ls</code> get into <code class="whole">wc</code>, if you type <code class="whole">ls | wc</code>? For this, the kernel offers a tube with two ends, and the gap between <code class="whole">fork</code> and <code class="whole">exec</code> gets its great moment: <span class="soon" title="This chapter is not written yet">Pipes</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="15-04-processes"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="15-03-files-and-folders-on-linux.html"><small>Previous</small>Files and folders on Linux</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
