@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 16-02 (Inside a microcontroller)**.
+**Write 16-03 (Registers and bit masks)**.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -122,6 +122,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 16-02, Busicom, Ted Hoff and the 4004 (read): en.wikipedia.org/wiki/Intel_4004; the first single-chip microcontroller: en.wikipedia.org/wiki/Microcontroller. Identity numbers, bus fault and counters: tried out in QEMU. Clock numbers of the STM32F103: general knowledge.
 - 16-01, registers of the board mps2-an385: tried out in QEMU 10.2.1 (LEDs 0x40028000, 100 Hz counter 0x40028014); names as in Arm's Application Note AN385 (not read, only named).
 - 15-99, the heating in Lappeenranta, October and November 2016: theregister.co.uk/2016/11/09/finns_chilling_as_ddos_knocks_out_building_control_system, privacyinternational.org/examples/858, seclists.org/dataloss/2016/q4/140 (search results; the reports differ about how long it lasted, so the chapter does not say)
 - 15-14, ARM and Linus Torvalds, spring 2011: "ARM wrestling", Jonathan Corbet, LWN, 6 April 2011 (read): lwn.net/Articles/437162/. The rest: kernel documentation and general knowledge.
@@ -336,6 +337,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 16-02: the STM32F103 is only described, never run. In QEMU, the program memory can be written to, unlike on a real chip (tried).
 - 16-01: no real board was available. Everything marked "chip" ran only in QEMU.
 - 15-14: the driver cups.c was never loaded into a real kernel (needs sudo and kernel sources, which are missing in WSL). It was compiled unchanged against box.h, a stand-in, and tested there. Also not tested: Makefile, insmod, the device tree example (dtc is not installed), the snippets with wait queues.
 - 15-13: the two sentences about I2C and SPI in the in-firmware box (no such device was connected).
@@ -565,6 +567,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | copy_from_user | the customs officer and the table | an officer sees suspicious people, a driver does not | 15-14 |
 | event loop of the service | visitors are guests, the room must stay warm | (a rule, not an analogy) | 15-99 |
 | register | a letter box without a bottom, with a cable behind it | reading can give something different from what was written | 16-01 |
+| chip, bus, peripherals | a small town with house numbers | in a town, the workshops open by themselves | 16-02 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -757,6 +760,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 15-14 | driver, kernel module, `struct file_operations`, `copy_from_user`, `copy_to_user`, `__user`, box.h, character and block devices, major and minor, `/sys`, device tree, `compatible`, `probe`, interrupt (first explanation), [Deeper] wait queue, spinlock, top and bottom half, [Expert] oops, KASAN, eBPF |
 | 15-99 | thermostat 10: module `server`, `timerfd` and `signalfd` in one loop, test from outside, process group with `setpgid`, firewall |
 | 16-01 | firmware, microcontroller, core, pin, hardware register, memory-mapped I/O, QEMU, emulator, mps2-an385, board.h and sim.c (PC) or chip.c (chip), main loop without end, `-trace "led_change*"` |
+| 16-02 | flash, RAM, bus, peripheral, memory map, bus fault, clock, crystal, PLL, divider, clock enabling, reset, watchdog, tiny.h (simulated chip), say.h (`say`, `say_hex`, `say_number`, `stop`), [Deeper] wait states, APB, [Expert] errata |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -946,6 +950,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 15-14 | nothing from the program is used unchecked; as little as possible in the kernel | every device needs a driver of one's own | idea: the coffee pot as a file |
 | 15-99 | what must run must not depend on what would be nice to have | restarting always helps | true story: the cold flats of Lappeenranta |
 | 16-01 | the same firmware on the PC and on the chip; only change your own bit | firmware needs `printf` to show that it runs | question: how many computers are in your home? |
+| 16-02 | clock first, then set up, then use; count minus one | a register that reads 0 means a broken chip | true story: seven chips become four |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1212,7 +1217,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 ### Part 16: Embedded foundations
 - 16-01-blink-a-simulated-led | Blink a simulated LED | reviewed
   - Note: Start Part 16 by blinking a simulated LED through a register; startup code and linker scripts follow in 16-08 and 16-09. Confirm the QEMU board (such as mps2-an385) works before writing this chapter.
-- 16-02-inside-a-microcontroller | Inside a microcontroller | todo
+- 16-02-inside-a-microcontroller | Inside a microcontroller | reviewed
 - 16-03-registers-and-bit-masks | Registers and bit masks | todo
 - 16-04-register-hazards | Register hazards | todo
 - 16-05-register-structs-and-vendor-headers | Register structs and vendor headers | todo

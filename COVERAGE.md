@@ -707,9 +707,9 @@ Before finishing a chapter, check its text against its lines here and update the
 16-01 | reviewed | what firmware is
 16-01 | reviewed | blinking a simulated LED through a register
 16-01 | reviewed | memory-mapped I/O, first look
-16-02 | todo | microcontroller parts
-16-02 | todo | clocks
-16-02 | todo | enabling peripheral clocks
+16-02 | reviewed | microcontroller parts
+16-02 | reviewed | clocks
+16-02 | reviewed | enabling peripheral clocks
 16-03 | todo | registers
 16-03 | todo | memory-mapped I/O
 16-03 | todo | bit masks

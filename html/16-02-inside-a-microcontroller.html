@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inside a microcontroller - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="16-02" data-slug="16-02-inside-a-microcontroller">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 16: Embedded foundations <i>/</i> <b>Inside a microcontroller</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 16-02</p>
+<h1>Inside a microcontroller</h1>
+<p>In 1969, the Japanese company Busicom wanted to build a new calculator. Its engineers had designed the electronics for it: seven different chips, each for a certain task. For making them, they went to a small company in California that had only existed for a year, Intel.</p>
+<p>There, an engineer named Ted Hoff looked at the plans. Seven complicated chips: this would be expensive, and Intel did not even have enough people to design all of them. But he noticed something. The heart of the design was hardly different from a small computer. What made it a calculator was, above all, the <em>program</em> in one of the chips.</p>
+<p>So he suggested: let us build a small processor that can do anything, and leave the rest to the program. The next customer can then use the same chip with another program. Busicom agreed. Out of the seven chips became four: processor, program memory, data memory, and one for the connections to keys and printer. In 1971, the processor from this project came onto the market, the Intel 4004.</p>
+<p>A few years later, all four parts fitted into a <em>single</em> chip. This is a microcontroller. If you look inside one today, you find exactly these four things again, and a lot in addition. In this chapter, you get to know them, and learn why most of them are asleep at the beginning.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Name the parts of a microcontroller, and say what each one is for</li>
+<li>Read the memory map of a chip</li>
+<li>Ask a chip who it is</li>
+<li>Follow the clock from the crystal to the device</li>
+<li>Switch on the clock of a device, and recognise when one has forgotten it</li>
+</ul>
+</section>
+
+<h2 id="the-parts">The parts</h2>
+
+<figure class="diagram layers" role="img" aria-label="A microcontroller from top to bottom: the core with its registers. The bus. On the bus: flash with the program, RAM with the variables, and the peripherals GPIO, timers, UART, ADC. Below them, clock and reset. At the edge, the pins."><div aria-hidden="true"><div class="grid" style="--cols:1"><div class="layer"><b><strong>Core</strong></b><span>the processor itself, here a Cortex-M3</span></div><div class="layer"><b><strong>Bus</strong></b><span>the connection between all parts. Each has its addresses there</span></div><div class="layer"><b><strong>Flash</strong></b><span>the program and the constants. Keeps its content without power</span></div><div class="layer"><b><strong>RAM</strong></b><span>variables, stack, heap. Is empty after switching on</span></div><div class="layer"><b><strong>Peripherals</strong></b><span>pins, timers, serial ports, converters</span></div><div class="layer"><b><strong>Clock and reset</strong></b><span>sets the pace for all of them, and starts them</span></div><div class="layer"><b><strong>Pins</strong></b><span>the little metal legs to the outside</span></div></div></div></figure>
+<p>The <strong>core</strong> executes the instructions. The makers of the chips usually do not design it themselves, but buy the plans from the company Arm. That is why chips from completely different companies have the same core, and you need only one compiler for all of them.</p>
+<p>The <strong>peripherals</strong> are what makes chips different. (<em>Peripheral</em> means &quot;at the edge&quot;.) They are small machines that work beside the core, and independently of it. A timer counts, a serial port pushes out bits, a converter measures a voltage, while the core calculates something else or sleeps. These are the most important ones:</p>
+<table>
+<thead>
+<tr>
+  <th>Name</th>
+  <th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>GPIO</td>
+  <td>switches pins, and asks them (<em>general purpose input/output</em>)</td>
+</tr>
+<tr>
+  <td>timer</td>
+  <td>counts, measures times, creates pulses</td>
+</tr>
+<tr>
+  <td>UART, SPI, I²C</td>
+  <td>talk to other chips and devices</td>
+</tr>
+<tr>
+  <td>ADC</td>
+  <td>turns a voltage into a number</td>
+</tr>
+<tr>
+  <td>DMA</td>
+  <td>moves data without the core</td>
+</tr>
+<tr>
+  <td>watchdog</td>
+  <td>starts the chip anew if the program hangs, and does not report to it in time</td>
+</tr>
+</tbody>
+</table>
+<p>Each of them gets a chapter of its own in Part 17 or 18.</p>
+
+<h2 id="the-memory-map">The memory map</h2>
+<p>All these parts are reached over addresses. Which part lies where is in the <strong>memory map</strong> of the data sheet. With a Cortex-M3, the rough division is always the same, and the details depend on the chip. This is our board:</p>
+<table>
+<thead>
+<tr>
+  <th>From</th>
+  <th>What</th>
+  <th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">0x00000000</code></td>
+  <td>program memory, 4 MB</td>
+  <td>the first two words say how it starts</td>
+</tr>
+<tr>
+  <td><code class="whole">0x20000000</code></td>
+  <td>RAM, 4 MB</td>
+  <td>the stack begins at the upper end</td>
+</tr>
+<tr>
+  <td><code class="whole">0x40000000</code></td>
+  <td>timers</td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="whole">0x40004000</code></td>
+  <td>serial port, UART 0</td>
+  <td></td>
+</tr>
+<tr>
+  <td><code class="whole">0x40028000</code></td>
+  <td>LEDs, buttons, counters</td>
+  <td>you know it from the last chapter</td>
+</tr>
+<tr>
+  <td><code class="whole">0xE000E000</code></td>
+  <td>things of the core itself</td>
+  <td>interrupts, system timer, identity</td>
+</tr>
+</tbody>
+</table>
+<p>(4 MB is a lot. Our board is made for developers. A usual chip for some cents has 64 KB of flash and 20 KB of RAM.)</p>
+<p>Most of the 4 gigabytes of addresses are empty. What happens there? We ask. This program prints a few places over the serial port. (The functions <code class="whole">say</code> and <code class="whole">say_hex</code> are in a small file <code class="whole">say.c</code>. How they work comes in <span class="soon" title="This chapter is not written yet">UART</span>.)</p>
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">say.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> SAY_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> SAY_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">void</span> <span class="t-fn">say</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text);
+</span><span class="ln" data-n="7"><span class="t-key">void</span> <span class="t-fn">say_hex</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, uint32_t value);         <span class="t-com">/* name 0x0000002a */</span>
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">say_number</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, uint32_t value);      <span class="t-com">/* name 42 */</span>
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* Ends the program, and QEMU with it. Only for trying things out. */</span>
+</span><span class="ln" data-n="11"><span class="t-key">void</span> <span class="t-fn">stop</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+
+
+<figure class="code"><figcaption><span class="file">who.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> <span class="t-fn">READ</span>(address) (*(<span class="t-key">volatile</span> uint32_t *)(address))
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-fn">say_hex</span>(<span class="t-str">&quot;core   &quot;</span>, <span class="t-fn">READ</span>(<span class="t-num">0xE000ED00</span>));       <span class="t-com">/* who is the core? */</span>
+</span><span class="ln" data-n="8">    <span class="t-fn">say_hex</span>(<span class="t-str">&quot;uart   &quot;</span>, <span class="t-fn">READ</span>(<span class="t-num">0x40004FE0</span>));       <span class="t-com">/* the kind of a peripheral */</span>
+</span><span class="ln" data-n="9">    <span class="t-fn">say_hex</span>(<span class="t-str">&quot;timer  &quot;</span>, <span class="t-fn">READ</span>(<span class="t-num">0x40000FE0</span>));
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-fn">READ</span>(<span class="t-num">0x20000100</span>) = <span class="t-num">0xCAFE</span>;                  <span class="t-com">/* RAM keeps what one writes */</span>
+</span><span class="ln" data-n="12">    <span class="t-fn">say_hex</span>(<span class="t-str">&quot;ram    &quot;</span>, <span class="t-fn">READ</span>(<span class="t-num">0x20000100</span>));
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">say_hex</span>(<span class="t-str">&quot;nothing&quot;</span>, <span class="t-fn">READ</span>(<span class="t-num">0x60000000</span>));       <span class="t-com">/* nobody lives here */</span>
+</span><span class="ln" data-n="15">    <span class="t-fn">say</span>(<span class="t-str">&quot;never reached\n&quot;</span>);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ arm-none-eabi-gcc -std=c17 -mcpu=cortex-m3 -mthumb -O2 -Wall -ffreestanding -nostdlib -T chip.ld startup.c say.c who.c -o who.elf</kbd>
+<kbd>$ qemu-system-arm -M mps2-an385 -display none -monitor none -serial stdio -semihosting -kernel who.elf</kbd>
+core    0x410fc231
+uart    0x00000021
+timer   0x00000022
+ram     0x0000cafe
+bus fault at 0x60000000</samp></pre></figure>
+<p>Three things can be seen here:</p>
+<ul>
+<li><strong>The chip can say who it is.</strong> Every Cortex-M3 has a number at <code class="whole">0xE000ED00</code>: <code class="whole">0x41.FC23.</code>. The <code class="whole">41</code> stands for the company Arm, and <code class="whole">C23</code> is its number for the Cortex-M3. The two places with a dot are the version. Here, they are 0 and 1. The peripherals of our board have a number for their kind, too: 0x21 for the serial port, 0x22 for the timer. Debuggers and bootloaders ask it first, in order to know with whom they are talking.</li>
+<li><strong>RAM</strong> behaves as expected.</li>
+<li><strong>Where nobody lives, there is a <em>bus fault</em>.</strong> The core notices that nobody has answered. It breaks off the program, and jumps to a function that is there for this case. Ours prints the address, and stops. This is the &quot;segmentation fault&quot; of a chip. If nobody has written such a function, one usually finds an empty endless loop there. Then the device simply stands still.</li>
+</ul>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">A small town</span></p><p>The core is the town hall. The bus is the main street, and every building has a house number: the library (flash), the storehouse (RAM), and many workshops (peripherals). If the town hall wants something from a workshop, it sends a messenger to the house number, with a note.</p>
+<p>At most numbers, there is only a meadow. A messenger who is sent there comes back without having achieved anything, and an alarm goes off.</p>
+<p><strong>Where this breaks down:</strong> in a town, the workshops are open in the morning by themselves. In a chip, nearly all of them are locked, and their electricity is switched off. This is the topic of the next section.</p>
+</section>
+
+<h2 id="the-clock">The clock</h2>
+<p>In a chip, everything happens in step. The <strong>clock</strong> is a signal that changes between 0 and 1 all the time. With each beat, the core goes one step further. The number of beats per second is the <em>frequency</em>: at 25 MHz, there are 25 million, so one beat takes 40 nanoseconds.</p>
+<p>Where does the beat come from? Usually, there are two sources:</p>
+<table>
+<thead>
+<tr>
+  <th>Source</th>
+  <th>Exactness</th>
+  <th>Good for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>an oscillator in the chip</td>
+  <td>about 1 percent</td>
+  <td>starting quickly, saving money</td>
+</tr>
+<tr>
+  <td>a <strong>crystal</strong> on the board</td>
+  <td>about 0.002 percent</td>
+  <td>clocks, serial ports, USB, radio</td>
+</tr>
+</tbody>
+</table>
+<p>A crystal is a tiny piece of quartz that vibrates very evenly, as in a wristwatch. It often has 8 MHz. If the core should run faster, a circuit called <strong>PLL</strong> multiplies the frequency. After that, <em>dividers</em> make it smaller again for each part, because not every peripheral is permitted to run as fast as the core:</p>
+
+<figure class="diagram flow" role="img" aria-label="An 8 MHz crystal goes into the PLL, times 9 gives 72 MHz for the core. Divided by 2, 36 MHz for the serial ports. Divided by 6, 12 MHz for the ADC."><div aria-hidden="true"><div class="tree"><span class="node still"><span>Crystal, 8 MHz</span></span><ul><li><span class="node "><span>PLL, times 9</span></span><ul><li><span class="node still"><span>Core, 72 MHz</span></span></li><li><span class="node "><span>divided by 2</span></span><ul><li><span class="node still"><span>Serial port, 36 MHz</span></span></li></ul></li><li><span class="node "><span>divided by 6</span></span><ul><li><span class="node still"><span>Converter, 12 MHz</span></span></li></ul></li></ul></li></ul></div></div></figure>
+<p>(These are the usual numbers of a well-known chip, the STM32F103.)</p>
+<p>Every calculation with time in firmware begins with the question: <em>which clock does this peripheral get?</em> If a serial port should send 115,200 bits per second and gets 36 MHz, it must divide by 36,000,000 / 115,200 = 312.5. (Many serial ports can also set halves and sixteenths.) If you wrongly believe that it gets 72 MHz, you divide by 625. Then it sends only half as fast as it should, and only garbage arrives.</p>
+<p>Our board makes it easy for us: everything runs with 25 MHz. It has two counters that go up by themselves. <code class="whole">CLOCK_100HZ</code> is known from the last chapter: one step takes 10 ms. <code class="whole">COUNTER</code> normally goes up with every beat of the clock. But there is a divider in front of it, the register <code class="whole">DIVIDER</code>. If it divides by 25, the counter goes up once per microsecond. The program lets both run for 100 ms, and compares. It begins exactly at the moment in which <code class="whole">CLOCK_100HZ</code> changes. Otherwise, the first step would be too short:</p>
+
+<figure class="code"><figcaption><span class="file">measure.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> CLOCK_100HZ (*(<span class="t-key">const</span> <span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40028014</span>)
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> COUNTER (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40028018</span>)
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> DIVIDER (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x4002801C</span>)
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    DIVIDER = <span class="t-num">25</span> - <span class="t-num">1</span>;                           <span class="t-com">/* counts 0 to 24, so 25 beats */</span>
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    uint32_t tick = CLOCK_100HZ;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">while</span> (CLOCK_100HZ == tick) {
+</span><span class="ln" data-n="14">        <span class="t-com">/* wait for the beginning of a tick */</span>
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    uint32_t start = COUNTER;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    tick = CLOCK_100HZ;
+</span><span class="ln" data-n="20">    <span class="t-key">while</span> (CLOCK_100HZ - tick &lt; <span class="t-num">10</span>) {
+</span><span class="ln" data-n="21">        <span class="t-com">/* 10 ticks are 100 ms */</span>
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    uint32_t us = COUNTER - start;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-fn">say</span>(<span class="t-str">&quot;100 ms measured with the counter: &quot;</span>);
+</span><span class="ln" data-n="27">    <span class="t-fn">say</span>(us &gt; <span class="t-num">99000</span> &amp;&amp; us &lt; <span class="t-num">101000</span> ? <span class="t-str">&quot;about 100000 us\n&quot;</span> : <span class="t-str">&quot;something else\n&quot;</span>);
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ qemu-system-arm -M mps2-an385 -display none -monitor none -serial stdio -semihosting -kernel measure.elf</kbd>
+100 ms measured with the counter: about 100000 us</samp></pre></figure>
+<p>Both counters agree. Note the <code class="whole">25 - 1</code>: many dividers in chips count from 0, so one enters one less. Others, such as the one for the speed of our serial port, want the number itself. The data sheet tells you which kind it is. This is one of the most frequent mistakes when calculating times.</p>
+<p><strong>A faster clock is not always better.</strong> Each beat costs energy. A chip with 72 MHz needs many times as much current as one with 1 MHz. For a device with a battery, one chooses the slowest clock that is just enough, and lets the chip sleep in between.</p>
+
+<h2 id="nothing-works-without-a-clock">Nothing works without a clock</h2>
+<p>After switching on, most peripherals get <em>no clock at all</em>. This saves current: why should a converter run that nobody needs? So before you use a peripheral, you must switch on its clock. For this, there is a register with one bit for each peripheral.</p>
+<p>What happens if one forgets it? Usually, nothing at all. No error message, no fault. The peripheral is asleep. It does not take what you write, and when reading, you get 0.</p>
+<p>On our emulated board, all clocks are always on. So here, we use a small simulated chip on the PC. We call it <em>Tiny</em>. It behaves like most real ones. One writes and reads with two functions:</p>
+
+<figure class="code"><figcaption><span class="file">tiny.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> TINY_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> TINY_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* The memory map of the chip Tiny. */</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#define</span> CLOCK_ENABLE <span class="t-num">0x40021018u</span>        <span class="t-com">/* one bit for each peripheral */</span>
+</span><span class="ln" data-n="8"><span class="t-pre">#define</span> PORT_A <span class="t-num">0x40010800u</span>              <span class="t-com">/* 8 pins */</span>
+</span><span class="ln" data-n="9"><span class="t-pre">#define</span> PORT_B <span class="t-num">0x40010C00u</span>
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">enum</span> { CLOCK_PORT_A = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">2</span>, CLOCK_PORT_B = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">3</span> };
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* Registers of a port, as distances from its beginning. One bit for each pin. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">enum</span> {
+</span><span class="ln" data-n="15">    DIRECTION = <span class="t-num">0x00</span>,                   <span class="t-com">/* 1: output, 0: input */</span>
+</span><span class="ln" data-n="16">    OUTPUT = <span class="t-num">0x04</span>,
+</span><span class="ln" data-n="17">    INPUT = <span class="t-num">0x08</span>                        <span class="t-com">/* only for reading */</span>
+</span><span class="ln" data-n="18">};
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">void</span> <span class="t-fn">write_register</span>(uint32_t address, uint32_t value);
+</span><span class="ln" data-n="21">uint32_t <span class="t-fn">read_register</span>(uint32_t address);
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-com">/* What one could measure at the pins: H high, L low, - input. */</span>
+</span><span class="ln" data-n="24"><span class="t-key">void</span> <span class="t-fn">show_pins</span>(<span class="t-key">const</span> <span class="t-key">char</span> *title);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">asleep.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;tiny.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">write_register</span>(PORT_A + DIRECTION, <span class="t-num">0x0F</span>);           <span class="t-com">/* pins 0 to 3: output */</span>
+</span><span class="ln" data-n="7">    <span class="t-fn">write_register</span>(PORT_A + OUTPUT, <span class="t-num">0x05</span>);
+</span><span class="ln" data-n="8">    <span class="t-fn">show_pins</span>(<span class="t-str">&quot;no clock&quot;</span>);
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;direction reads as 0x%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">read_register</span>(PORT_A + DIRECTION));
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-fn">write_register</span>(CLOCK_ENABLE, <span class="t-fn">read_register</span>(CLOCK_ENABLE) | CLOCK_PORT_A);
+</span><span class="ln" data-n="12">    <span class="t-fn">write_register</span>(PORT_A + DIRECTION, <span class="t-num">0x0F</span>);
+</span><span class="ln" data-n="13">    <span class="t-fn">write_register</span>(PORT_A + OUTPUT, <span class="t-num">0x05</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">show_pins</span>(<span class="t-str">&quot;with clock&quot;</span>);
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;direction reads as 0x%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">read_register</span>(PORT_A + DIRECTION));
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic asleep.c tiny.c -o asleep</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic asleep.c tiny.c -o asleep">Copy</button></div><div class="cmd"><code>./asleep</code><button type="button" class="copy" data-copy="./asleep">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>no clock     A:-------- B:--------
+direction reads as 0x00
+with clock   A:----LHLH B:--------
+direction reads as 0x0F</samp></pre></figure></div></div></div>
+<p>The same two lines, first without, and then with a clock. (In the picture, pin 7 is on the left and pin 0 on the right.)</p>
+<p>So for each peripheral, there is a fixed order:</p>
+<ol>
+<li><strong>Switch on the clock.</strong> Only change the one bit, because the others belong to other peripherals.</li>
+<li><strong>Set it up:</strong> direction, speed, mode.</li>
+<li><strong>Switch it on.</strong> Many peripherals have a second switch of their own for this, one bit in one of their registers: &quot;the settings are finished, begin&quot;.</li>
+<li><strong>Use it.</strong></li>
+</ol>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The register remains 0</span></p><p><strong>What you see:</strong> you write a number into a register of a peripheral. In the debugger, there is still 0. The pin does nothing. There is no error message.</p>
+<p><strong>Why:</strong> nearly always, the clock is missing. (Otherwise, it is often a wrong address.)</p>
+<p><strong>How to avoid it:</strong> if a peripheral does not react at all, first look at its clock bit, before you doubt anything else. A trick for searching: write into a register, and read it back. If you get 0, the peripheral is asleep.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Wait for a moment after switching on</span></p><p>With some chips, a peripheral needs one or two beats until it is awake. The first access directly after switching on its clock can then be lost. The usual way: read the clock register once more after writing. This takes just long enough. In the code of the makers, this strange line often appears without an explanation.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You set up the serial port of a new chip exactly as in the example of the maker, but nothing arrives. All its registers read as 0. What do you check first?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>the cable</span><span class="fb" hidden>The cable cannot change what the registers contain.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>whether its clock is switched on</span><span class="fb" hidden>Yes. A sleeping peripheral ignores everything, and reads as 0.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>whether the compiler is right</span><span class="fb" hidden>Its last, not its first suspect.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Clock first, then setting up, then using.</p></details></fieldset>
+
+<h2 id="reset-how-everything-begins">Reset: how everything begins</h2>
+<p>There are several reasons for a chip to start anew: the current was switched on, somebody has pressed the reset button, the watchdog has started it anew, the voltage was too low for a moment, or the program has asked for it itself. After each <strong>reset</strong>, the peripherals have fixed starting values, which are in the data sheet under &quot;reset value&quot;. Usually, this is 0. RAM, on the other hand, keeps what was in it, if the current was not switched off. Otherwise, it contains anything.</p>
+<p>Most chips have a register that tells the <em>reason</em> for the last start. Read it at the beginning, and write it into the log. &quot;The device started anew 40 times last night, each time because of the watchdog&quot; is priceless information.</p>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering <span class="box-title">Do I have to know all of this by heart?</span></p><p>No. Nobody does. The manual of a medium-sized chip has more than 1000 pages. What you need is the pattern: find the peripheral in the memory map, switch on its clock, look up its registers, set it up. This pattern is the same with all makers. How to read such a manual comes in <span class="soon" title="This chapter is not written yet">Datasheets and pins</span>.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="several-buses-and-a-slow-memory">Several buses, and a slow memory</h2><span class="tag">Deeper</span></summary><p>In reality, the &quot;main street&quot; consists of several roads. The Cortex-M3 has one path for instructions and another one for data. So it can fetch the next instruction while it is storing a number. (This is called <em>Harvard architecture</em>.) The peripherals hang on slower side roads of their own, often called APB1 and APB2. Therefore they can have different clocks, and it matters on which one your peripheral hangs.</p>
+<p>The flash memory cannot keep up with a fast core. With an STM32F103, for example, the core has to wait one beat for each access from 24 MHz on, and two from 48 MHz on. These are <em>wait states</em>. One must set them <em>before</em> one raises the clock. In the wrong order, the core reads garbage from the flash, and the program crashes at the very moment in which it becomes faster. So the order is: first the wait states, then the crystal, wait until it runs evenly, then the PLL, wait again, and only then switch over.</p>
+<p>To make up for the waiting, chips fetch several instructions at once, and keep them in a small buffer. That is why the duration of a loop can change if it moves by two bytes in memory. For exact times, never count instructions. Use a timer.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="what-is-printed-on-the-chip">What is printed on the chip</h2><span class="tag">Expert</span></summary><ul>
+<li><strong>The name</strong> says a lot. <code class="whole">STM32F103C8T6</code>: family STM32, model F103 (the group F1 has a Cortex-M3), C for 48 pins, 8 for 64 KB of flash, T for the form of the case, 6 for the temperature range from -40 to 85 degrees. Each maker has its own key for this.</li>
+<li><strong>Errata:</strong> chips have mistakes, too. For each one, there is a list, the <em>errata sheet</em>. Whoever searches for a mistake for days should look into it at least once.</li>
+<li><strong>Voltages:</strong> most chips run with 1.8 to 3.6 volts. Not all pins tolerate 5 volts. The <em>absolute maximum ratings</em> in the data sheet are limits beyond which the chip dies, and not suggestions.</li>
+<li><strong>Identity:</strong> many chips contain a number with 96 bits that is different in each copy. One can use it as a serial number, or as a start value for random pauses.</li>
+<li><strong>Our board</strong> is an exception in one respect: its &quot;flash&quot; is RAM in reality. In QEMU, one can write to <code class="whole">0x00000100</code>, and it works. On a normal chip, this leads to a fault, or to nothing. An emulator is not a data sheet.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>For the exercises on the PC, copy <code class="whole">tiny.h</code> and <code class="whole">tiny.c</code> from <code>code/16-02-inside-a-microcontroller/</code>. Compile with <code>gcc -std=gnu17 ex1.c tiny.c -o ex1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Which pins move?</span></h3><p>What does this program print? Draw the 8 pins of both ports, pin 7 on the left: <code class="whole">H</code>, <code class="whole">L</code>, or <code class="whole">-</code> for an input.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;tiny.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">write_register</span>(CLOCK_ENABLE, CLOCK_PORT_A);
+</span><span class="ln" data-n="7">    <span class="t-fn">write_register</span>(PORT_A + DIRECTION, <span class="t-num">0xC0</span>);
+</span><span class="ln" data-n="8">    <span class="t-fn">write_register</span>(PORT_A + OUTPUT, <span class="t-num">0x41</span>);
+</span><span class="ln" data-n="9">    <span class="t-fn">write_register</span>(PORT_B + DIRECTION, <span class="t-num">0xFF</span>);
+</span><span class="ln" data-n="10">    <span class="t-fn">show_pins</span>(<span class="t-str">&quot;first&quot;</span>);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-fn">write_register</span>(CLOCK_ENABLE, CLOCK_PORT_B);
+</span><span class="ln" data-n="13">    <span class="t-fn">write_register</span>(PORT_B + DIRECTION, <span class="t-num">0x81</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">write_register</span>(PORT_A + OUTPUT, <span class="t-num">0xFF</span>);
+</span><span class="ln" data-n="15">    <span class="t-fn">show_pins</span>(<span class="t-str">&quot;second&quot;</span>);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c tiny.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c tiny.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>In the second part, the whole register <code class="whole">CLOCK_ENABLE</code> is overwritten, and not only one bit changed. What does this mean for port A? (A port that loses its clock keeps the state of its pins.)</p>
+
+<details class="hint"><summary>Hint</summary><p>0xC0 is <code class="whole">11000000</code>. A pin only shows <code class="whole">H</code> or <code class="whole">L</code> if its direction is 1.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>first        A:LH------ B:--------
+second       A:LH------ B:L------L</samp></pre></figure>
+<ul>
+<li><strong>First:</strong> port A has a clock. Pins 7 and 6 are outputs, and of these, only pin 6 is 1 (0x41 is <code class="whole">01000001</code>). Bit 0 is also 1, but pin 0 is an input. Port B is asleep, and has not heard anything.</li>
+<li><strong>Second:</strong> port B is awake now. But the assignment has switched off the clock of port A. So writing 0xFF there has no effect. Its pins keep their last state. In real programs, this is a nasty mistake: a part that worked a moment ago is suddenly deaf.</li>
+</ul>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Wake it up properly</span></h3><p>Complete <code class="whole">set_output</code>. It makes one pin (0 to 7) of a port an output and sets it to 1 or 0. All other pins, and the clocks of all other peripherals, must remain as they are. It switches on the clock of the port itself.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;tiny.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">set_output</span>(uint32_t port, <span class="t-key">int</span> pin, <span class="t-key">bool</span> high)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-com">/* TODO: clock, output, direction */</span>
+</span><span class="ln" data-n="8">    (<span class="t-key">void</span>)port;
+</span><span class="ln" data-n="9">    (<span class="t-key">void</span>)pin;
+</span><span class="ln" data-n="10">    (<span class="t-key">void</span>)high;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">set_output</span>(PORT_A, <span class="t-num">3</span>, <span class="t-key">true</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">show_pins</span>(<span class="t-str">&quot;A3 high&quot;</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">set_output</span>(PORT_B, <span class="t-num">7</span>, <span class="t-key">false</span>);
+</span><span class="ln" data-n="18">    <span class="t-fn">show_pins</span>(<span class="t-str">&quot;B7 low&quot;</span>);
+</span><span class="ln" data-n="19">    <span class="t-fn">set_output</span>(PORT_A, <span class="t-num">0</span>, <span class="t-key">true</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">show_pins</span>(<span class="t-str">&quot;A0 high&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-fn">set_output</span>(PORT_A, <span class="t-num">3</span>, <span class="t-key">false</span>);
+</span><span class="ln" data-n="22">    <span class="t-fn">show_pins</span>(<span class="t-str">&quot;A3 low&quot;</span>);
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c tiny.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c tiny.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Three times the same pattern: read, change one bit, write back. Write a small function for it.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;tiny.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* Sets the bits of mask to 1 or 0, and leaves all others as they are. */</span>
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">change_bits</span>(uint32_t address, uint32_t mask, <span class="t-key">bool</span> on)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    uint32_t value = <span class="t-fn">read_register</span>(address);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">write_register</span>(address, on ? value | mask : value &amp; ~mask);
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">set_output</span>(uint32_t port, <span class="t-key">int</span> pin, <span class="t-key">bool</span> high)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-fn">change_bits</span>(CLOCK_ENABLE, port == PORT_A ? CLOCK_PORT_A : CLOCK_PORT_B, <span class="t-key">true</span>);
+</span><span class="ln" data-n="16">    <span class="t-fn">change_bits</span>(port + OUTPUT, <span class="t-num">1u</span> &lt;&lt; pin, high);
+</span><span class="ln" data-n="17">    <span class="t-fn">change_bits</span>(port + DIRECTION, <span class="t-num">1u</span> &lt;&lt; pin, <span class="t-key">true</span>);
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-fn">set_output</span>(PORT_A, <span class="t-num">3</span>, <span class="t-key">true</span>);
+</span><span class="ln" data-n="23">    <span class="t-fn">show_pins</span>(<span class="t-str">&quot;A3 high&quot;</span>);
+</span><span class="ln" data-n="24">    <span class="t-fn">set_output</span>(PORT_B, <span class="t-num">7</span>, <span class="t-key">false</span>);
+</span><span class="ln" data-n="25">    <span class="t-fn">show_pins</span>(<span class="t-str">&quot;B7 low&quot;</span>);
+</span><span class="ln" data-n="26">    <span class="t-fn">set_output</span>(PORT_A, <span class="t-num">0</span>, <span class="t-key">true</span>);
+</span><span class="ln" data-n="27">    <span class="t-fn">show_pins</span>(<span class="t-str">&quot;A0 high&quot;</span>);
+</span><span class="ln" data-n="28">    <span class="t-fn">set_output</span>(PORT_A, <span class="t-num">3</span>, <span class="t-key">false</span>);
+</span><span class="ln" data-n="29">    <span class="t-fn">show_pins</span>(<span class="t-str">&quot;A3 low&quot;</span>);
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c tiny.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c tiny.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>A3 high      A:----H--- B:--------
+B7 low       A:----H--- B:L-------
+A0 high      A:----H--H B:L-------
+A3 low       A:----L--H B:L-------</samp></pre></figure></div></div></div>
+<p>Why first the value, and only then the direction? If the pin became an output first, it would show the old value for a moment. If a motor hangs on it, it twitches. So first prepare, then switch on.</p>
+</details><p>Save your program as <code>my-work/16-02/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-02 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-02 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-02#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The dead port</span></h3><p>Port B should show the pattern <code class="whole">HLHLHLHL</code>. But the program stops with a bus fault, because registers can only be reached at addresses that are divisible by 4. If one repairs this, the pins still do not move. Find both mistakes.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;tiny.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">write_register</span>(CLOCK_ENABLE, <span class="t-num">3</span>);            <span class="t-com">/* port B is bit 3 */</span>
+</span><span class="ln" data-n="7">    <span class="t-fn">write_register</span>(PORT_B + DIRECTION, <span class="t-num">0xFF</span>);
+</span><span class="ln" data-n="8">    <span class="t-fn">write_register</span>(PORT_B + <span class="t-num">1</span>, <span class="t-num">0xAA</span>);           <span class="t-com">/* the second register */</span>
+</span><span class="ln" data-n="9">    <span class="t-fn">show_pins</span>(<span class="t-str">&quot;pattern&quot;</span>);
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c tiny.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c tiny.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Registers have 32 bits. How many bytes lie between one and the next? And is &quot;bit 3&quot; the same as the number 3?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;tiny.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-fn">write_register</span>(CLOCK_ENABLE, <span class="t-fn">read_register</span>(CLOCK_ENABLE) | <span class="t-num">1u</span> &lt;&lt; <span class="t-num">3</span>);
+</span><span class="ln" data-n="7">    <span class="t-fn">write_register</span>(PORT_B + DIRECTION, <span class="t-num">0xFF</span>);
+</span><span class="ln" data-n="8">    <span class="t-fn">write_register</span>(PORT_B + OUTPUT, <span class="t-num">0xAA</span>);
+</span><span class="ln" data-n="9">    <span class="t-fn">show_pins</span>(<span class="t-str">&quot;pattern&quot;</span>);
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c tiny.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c tiny.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>pattern      A:-------- B:HLHLHLHL</samp></pre></figure></div></div></div>
+<ul>
+<li>The second register lies 4 bytes further on, and not 1. The addresses count bytes.</li>
+<li>3 is <code class="whole">11</code> in binary, so it switches on the clocks of bits 0 and 1. Bit 3 is <code class="whole">1 &lt;&lt; 3</code>, so 8. With the name <code class="whole">CLOCK_PORT_B</code>, this would not have happened.</li>
+</ul>
+</details><p>Save your program as <code>my-work/16-02/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-02 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-02 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-02#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">How does one get 72?</span></h3><p>Write <code class="whole">ex4.c</code>. <code class="whole">./ex4 CRYSTAL TARGET</code> gets two frequencies in MHz, whole numbers from 1 to 1000. The PLL first divides the crystal by 1 or 2, and then multiplies by a number from 2 to 16. Print all possibilities that give <em>exactly</em> the target, as <code class="whole">8 / 1 * 9 = 72</code>, first those with divider 1. If there is none, <code class="whole">not possible</code>, and return 1. After dividing, the frequency need not be a whole number: 25 / 2 * 4 is 50. Everything else, also numbers outside of the range, is wrong use: <code>Usage: ex4 CRYSTAL TARGET</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Calculate without fractions: <code>crystal * factor == target * divider</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* A whole number from 1 to 1000, or 0. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="8">    <span class="t-key">long</span> n = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">return</span> end != text &amp;&amp; *end == <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; n &gt;= <span class="t-num">1</span> &amp;&amp; n &lt;= <span class="t-num">1000</span> ? (<span class="t-key">int</span>)n : <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">int</span> crystal = argc == <span class="t-num">3</span> ? <span class="t-fn">parse</span>(argv[<span class="t-num">1</span>]) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">    <span class="t-key">int</span> target = argc == <span class="t-num">3</span> ? <span class="t-fn">parse</span>(argv[<span class="t-num">2</span>]) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> found = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (crystal == <span class="t-num">0</span> || target == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="20">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 CRYSTAL TARGET\n&quot;</span>);
+</span><span class="ln" data-n="21">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (<span class="t-key">int</span> divider = <span class="t-num">1</span>; divider &lt;= <span class="t-num">2</span>; divider++) {
+</span><span class="ln" data-n="24">        <span class="t-key">for</span> (<span class="t-key">int</span> factor = <span class="t-num">2</span>; factor &lt;= <span class="t-num">16</span>; factor++) {
+</span><span class="ln" data-n="25">            <span class="t-key">if</span> (crystal * factor == target * divider) {
+</span><span class="ln" data-n="26">                <span class="t-fn">printf</span>(<span class="t-str">&quot;%d / %d * %d = %d\n&quot;</span>, crystal, divider, factor, target);
+</span><span class="ln" data-n="27">                found++;
+</span><span class="ln" data-n="28">            }
+</span><span class="ln" data-n="29">        }
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">    <span class="t-key">if</span> (found == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="32">        <span class="t-fn">printf</span>(<span class="t-str">&quot;not possible\n&quot;</span>);
+</span><span class="ln" data-n="33">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="36">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 8 72</code><button type="button" class="copy" data-copy="./ex4 8 72">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 8 72)</span></figcaption><pre tabindex="0"><samp>8 / 1 * 9 = 72</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 8 64)</span></figcaption><pre tabindex="0"><samp>8 / 1 * 8 = 64
+8 / 2 * 16 = 64</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 25 50)</span></figcaption><pre tabindex="0"><samp>25 / 1 * 2 = 50
+25 / 2 * 4 = 50</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 8 71; exit status 1)</span></figcaption><pre tabindex="0"><samp>not possible</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 8; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 CRYSTAL TARGET</samp></pre></figure></div></div></div>
+<p>The makers offer such programs with a graphical picture of the whole clock tree. Inside, they do nothing else.</p>
+</details><p>Save your program as <code>my-work/16-02/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-02 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-02 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-02#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A chip of your own</span></h3><p>Write <code class="whole">ex5.c</code> with a small simulated chip of your own, and a self-test. The chip has one peripheral, a <em>down counter</em>, with these registers:</p>
+<table>
+<thead>
+<tr>
+  <th>Address</th>
+  <th>Register</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">0x40000000</code></td>
+  <td>START</td>
+  <td>the value from which it counts</td>
+</tr>
+<tr>
+  <td><code class="whole">0x40000004</code></td>
+  <td>CONTROL</td>
+  <td>bit 0: 1 runs, 0 stands still</td>
+</tr>
+<tr>
+  <td><code class="whole">0x40000008</code></td>
+  <td>VALUE</td>
+  <td>the present value, only for reading</td>
+</tr>
+<tr>
+  <td><code class="whole">0x4000000C</code></td>
+  <td>STATE</td>
+  <td>bit 0: becomes 1 when the counter reaches 0, and remains 1 until the program sets it back</td>
+</tr>
+<tr>
+  <td><code class="whole">0x40021018</code></td>
+  <td>CLOCK</td>
+  <td>bit 0: the clock of the counter</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Writing START also sets VALUE to this number.</li>
+<li><code class="whole">beat()</code> is one beat of the clock. If the counter has a clock and runs, VALUE decreases by 1. When it becomes 0, STATE gets a 1, and with the next beat, the counter begins again at START. If START is 0, nothing happens.</li>
+<li>Without a clock, the counter stands still, ignores all writing, and reads as 0. CLOCK itself can always be written and read.</li>
+<li>Writing a 1 to bit 0 of STATE sets this bit back to 0. Writing a 0 changes nothing. (This is usual in real chips. The next chapters explain why.)</li>
+<li>Other addresses, also those not divisible by 4: <code class="whole">bus fault</code> and exit with 1.</li>
+</ul>
+<p>The program treats its arguments as commands: <code class="whole">w ADDRESS VALUE</code> writes, <code class="whole">r ADDRESS</code> reads and prints the value in decimal, <code class="whole">b N</code> lets N beats pass. Addresses and values as for <code class="whole">strtoul</code> with base 0, so <code class="whole">0x...</code> or decimal.</p>
+<p>For example: <code>./ex5 w 0x40021018 1 w 0x40000000 3 w 0x40000004 1 b 2 r 0x40000008 r 0x4000000C b 1 r 0x4000000C w 0x4000000C 1 r 0x4000000C b 1 r 0x40000008</code></p>
+
+<details class="hint"><summary>Hint</summary><p>A structure with the members <code class="whole">clock</code>, <code class="whole">start</code>, <code class="whole">control</code>, <code class="whole">value</code> and <code class="whole">state</code>, and three functions: <code class="whole">chip_write</code>, <code class="whole">chip_read</code>, <code class="whole">beat</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { START = <span class="t-num">0x40000000</span>, CONTROL = <span class="t-num">0x40000004</span>, VALUE = <span class="t-num">0x40000008</span>, STATE = <span class="t-num">0x4000000C</span>,
+</span><span class="ln" data-n="7">       CLOCK = <span class="t-num">0x40021018</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">struct</span> {
+</span><span class="ln" data-n="10">    uint32_t clock;
+</span><span class="ln" data-n="11">    uint32_t start;
+</span><span class="ln" data-n="12">    uint32_t control;
+</span><span class="ln" data-n="13">    uint32_t value;
+</span><span class="ln" data-n="14">    uint32_t state;
+</span><span class="ln" data-n="15">} chip;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">bus_fault</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;bus fault\n&quot;</span>);
+</span><span class="ln" data-n="20">    <span class="t-fn">exit</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">chip_write</span>(uint32_t address, uint32_t value)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-key">if</span> (address == CLOCK) {
+</span><span class="ln" data-n="26">        chip.clock = value &amp; <span class="t-num">1u</span>;
+</span><span class="ln" data-n="27">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-key">if</span> (address &lt; START || address &gt; STATE || address % <span class="t-num">4</span> != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="30">        <span class="t-fn">bus_fault</span>();
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-key">if</span> (chip.clock == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="33">        <span class="t-key">return</span>;                                 <span class="t-com">/* asleep */</span>
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">if</span> (address == START) {
+</span><span class="ln" data-n="36">        chip.start = value;
+</span><span class="ln" data-n="37">        chip.value = value;
+</span><span class="ln" data-n="38">    } <span class="t-key">else</span> <span class="t-key">if</span> (address == CONTROL) {
+</span><span class="ln" data-n="39">        chip.control = value &amp; <span class="t-num">1u</span>;
+</span><span class="ln" data-n="40">    } <span class="t-key">else</span> <span class="t-key">if</span> (address == STATE) {
+</span><span class="ln" data-n="41">        chip.state &amp;= ~value;                   <span class="t-com">/* a 1 deletes */</span>
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-key">static</span> uint32_t <span class="t-fn">chip_read</span>(uint32_t address)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    <span class="t-key">if</span> (address == CLOCK) {
+</span><span class="ln" data-n="48">        <span class="t-key">return</span> chip.clock;
+</span><span class="ln" data-n="49">    }
+</span><span class="ln" data-n="50">    <span class="t-key">if</span> (address &lt; START || address &gt; STATE || address % <span class="t-num">4</span> != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="51">        <span class="t-fn">bus_fault</span>();
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-key">if</span> (chip.clock == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="54">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="55">    }
+</span><span class="ln" data-n="56">    <span class="t-key">switch</span> (address) {
+</span><span class="ln" data-n="57">    <span class="t-key">case</span> START:
+</span><span class="ln" data-n="58">        <span class="t-key">return</span> chip.start;
+</span><span class="ln" data-n="59">    <span class="t-key">case</span> CONTROL:
+</span><span class="ln" data-n="60">        <span class="t-key">return</span> chip.control;
+</span><span class="ln" data-n="61">    <span class="t-key">case</span> VALUE:
+</span><span class="ln" data-n="62">        <span class="t-key">return</span> chip.value;
+</span><span class="ln" data-n="63">    <span class="t-key">default</span>:
+</span><span class="ln" data-n="64">        <span class="t-key">return</span> chip.state;
+</span><span class="ln" data-n="65">    }
+</span><span class="ln" data-n="66">}
+</span><span class="ln" data-n="67"> 
+</span><span class="ln" data-n="68"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">beat</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="69">{
+</span><span class="ln" data-n="70">    <span class="t-key">if</span> (chip.clock == <span class="t-num">0</span> || chip.control == <span class="t-num">0</span> || chip.start == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="71">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="72">    }
+</span><span class="ln" data-n="73">    <span class="t-key">if</span> (chip.value == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="74">        chip.value = chip.start;
+</span><span class="ln" data-n="75">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="76">    }
+</span><span class="ln" data-n="77">    chip.value--;
+</span><span class="ln" data-n="78">    <span class="t-key">if</span> (chip.value == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="79">        chip.state = <span class="t-num">1</span>;
+</span><span class="ln" data-n="80">    }
+</span><span class="ln" data-n="81">}
+</span><span class="ln" data-n="82"> 
+</span><span class="ln" data-n="83"><span class="t-key">static</span> uint32_t <span class="t-fn">number</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="84">{
+</span><span class="ln" data-n="85">    <span class="t-key">return</span> text == NULL ? <span class="t-num">0</span> : (uint32_t)<span class="t-fn">strtoul</span>(text, NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="86">}
+</span><span class="ln" data-n="87"> 
+</span><span class="ln" data-n="88"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="89">{
+</span><span class="ln" data-n="90">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="91">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[i], <span class="t-str">&quot;w&quot;</span>) == <span class="t-num">0</span> &amp;&amp; i + <span class="t-num">2</span> &lt; argc) {
+</span><span class="ln" data-n="92">            <span class="t-fn">chip_write</span>(<span class="t-fn">number</span>(argv[i + <span class="t-num">1</span>]), <span class="t-fn">number</span>(argv[i + <span class="t-num">2</span>]));
+</span><span class="ln" data-n="93">            i += <span class="t-num">2</span>;
+</span><span class="ln" data-n="94">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[i], <span class="t-str">&quot;r&quot;</span>) == <span class="t-num">0</span> &amp;&amp; i + <span class="t-num">1</span> &lt; argc) {
+</span><span class="ln" data-n="95">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">chip_read</span>(<span class="t-fn">number</span>(argv[i + <span class="t-num">1</span>])));
+</span><span class="ln" data-n="96">            i++;
+</span><span class="ln" data-n="97">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[i], <span class="t-str">&quot;b&quot;</span>) == <span class="t-num">0</span> &amp;&amp; i + <span class="t-num">1</span> &lt; argc) {
+</span><span class="ln" data-n="98">            <span class="t-key">for</span> (uint32_t n = <span class="t-fn">number</span>(argv[i + <span class="t-num">1</span>]); n &gt; <span class="t-num">0</span>; n--) {
+</span><span class="ln" data-n="99">                <span class="t-fn">beat</span>();
+</span><span class="ln" data-n="100">            }
+</span><span class="ln" data-n="101">            i++;
+</span><span class="ln" data-n="102">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="103">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 [w ADDRESS VALUE] [r ADDRESS] [b N] ...\n&quot;</span>);
+</span><span class="ln" data-n="104">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="105">        }
+</span><span class="ln" data-n="106">    }
+</span><span class="ln" data-n="107">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="108">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 w 0x40021018 1 w 0x40000000 3 w 0x40000004 1 b 2 r 0x40000008 r 0x4000000C b 1 r 0x4000000C w 0x4000000C 1 r 0x4000000C b 1 r 0x40000008</code><button type="button" class="copy" data-copy="./ex5 w 0x40021018 1 w 0x40000000 3 w 0x40000004 1 b 2 r 0x40000008 r 0x4000000C b 1 r 0x4000000C w 0x4000000C 1 r 0x4000000C b 1 r 0x40000008">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 w 0x40021018 1 w 0x40000000 3 w 0x40000004 1 b 2 r 0x40000008 r 0x4000000C b 1 r 0x4000000C w 0x4000000C 1 r 0x4000000C b 1 r 0x40000008)</span></figcaption><pre tabindex="0"><samp>1
+0
+1
+0
+3</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 w 0x40000000 5 r 0x40000000 r 0x50000000; exit status 1)</span></figcaption><pre tabindex="0"><samp>0
+bus fault</samp></pre></figure></div></div></div>
+<p>This is how one tests drivers without hardware: the driver writes into registers, and behind them, there is a small model of the device. The core has a counter much like this one, SysTick. You will use it in <span class="soon" title="This chapter is not written yet">Interrupt basics</span>.</p>
+</details><p>Save your program as <code>my-work/16-02/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 16-02 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 16-02 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="16-02#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Where is the program of a microcontroller while it is switched off?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q2"> <span>in the flash memory</span><span class="fb" hidden>Yes. It keeps its content without current.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>in the RAM</span><span class="fb" hidden>It forgets everything.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>in the core</span><span class="fb" hidden>The core only has a few registers.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Flash for what must remain, RAM for what changes.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A peripheral ignores everything that you write, and always reads as 0. What is the most likely reason?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>It is broken</span><span class="fb" hidden>This is much rarer than one thinks.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">volatile</code> is missing</span><span class="fb" hidden>Then single accesses would be missing, and not all.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>Its clock is not switched on</span><span class="fb" hidden>Yes. After a reset, most peripherals are asleep.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>First the clock, then everything else.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The core runs with 72 MHz. The serial port hangs on a bus with 36 MHz. With which number do you calculate its speed?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>72 MHz</span><span class="fb" hidden>Then everything is wrong by a factor of 2.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>36 MHz</span><span class="fb" hidden>Yes. What counts is the clock that arrives at the peripheral.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>8 MHz, the crystal</span><span class="fb" hidden>This is only the source.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Follow the clock tree up to the peripheral.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is a bus fault?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>a loose contact</span><span class="fb" hidden>The bus lies inside the chip.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>too high a speed</span><span class="fb" hidden>This leads to other mistakes.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>an access to an address at which nobody answers</span><span class="fb" hidden>Yes. The core breaks off, and jumps to a function for errors.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>It is the relative of the segmentation fault.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A divider register is to divide the clock by 100. What do you usually write into it?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>100</span><span class="fb" hidden>With most chips, this divides by 101.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>99</span><span class="fb" hidden>Yes. It counts from 0 to 99, so 100 beats. But look into the data sheet.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>1/100</span><span class="fb" hidden>A register contains whole numbers.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Counters in chips begin at 0.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A microcontroller contains core, flash, RAM and peripherals. All of them are connected by the bus, and are reached over addresses.</li>
+<li>The memory map says what lies where. Where nothing lies, there is a bus fault.</li>
+<li>The clock comes from an oscillator or a crystal, is multiplied by the PLL, and divided for the peripherals.</li>
+<li>Most peripherals are asleep after a reset. First switch on the clock, then set up, then use.</li>
+<li>For all times, the clock that arrives at the peripheral counts. Dividers mostly want &quot;one less&quot;.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Question</th>
+  <th>Where to look</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Who is the core?</td>
+  <td>address <code class="whole">0xE000ED00</code></td>
+</tr>
+<tr>
+  <td>Where is the peripheral?</td>
+  <td>memory map in the manual</td>
+</tr>
+<tr>
+  <td>Does it have a clock?</td>
+  <td>register for clock enabling, one bit each</td>
+</tr>
+<tr>
+  <td>How fast is it?</td>
+  <td>clock tree: source, PLL, dividers</td>
+</tr>
+<tr>
+  <td>Why did the chip restart?</td>
+  <td>register with the reason for the reset</td>
+</tr>
+<tr>
+  <td>Is it a known mistake of the chip?</td>
+  <td>errata sheet</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>In all these programs, there was <code class="whole">| 1u &lt;&lt; 3</code> and <code class="whole">&amp; ~mask</code>. With the registers of real peripherals, it gets denser: several fields of two or three bits in one register, and bits that one must not touch at all. How to deal with this safely is shown in <span class="soon" title="This chapter is not written yet">Registers and bit masks</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="16-02-inside-a-microcontroller"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="16-01-blink-a-simulated-led.html"><small>Previous</small>Blink a simulated LED</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
