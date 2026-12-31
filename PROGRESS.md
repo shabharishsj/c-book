@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 17-13 to 17-99 one after the other** (17-11 and 17-12 are written and checked, the beginner reviews are still missing). 17-99: thermostat 12 with button, thermometer and EEPROM over I2C in QEMU (I2C at 0x4002a000 with `-device tmp105,address=0x48` and `-device at24c-eeprom,address=0x50,rom-size=256`, tried).
+**Write 17-14 to 17-99 one after the other** (17-12 and 17-13 are written and checked, the beginner reviews are still missing). 17-99: thermostat 12 with button, thermometer and EEPROM over I2C in QEMU (I2C at 0x4002a000 with `-device tmp105,address=0x48` and `-device at24c-eeprom,address=0x50,rom-size=256`, tried; code in 17-11).
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v11 is in 16-99 (code/16-99-wrap-up: board.h, chip.c, sim.c, app.c, print.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 16-10; systick.h: 16-13.
@@ -125,6 +125,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 17-11, the two wires in HDMI and VGA cables (EDID at 0x50), Philips, early 1980s: general knowledge. TMP105 and 24C02 tried in QEMU (bus at 0x4002a000, SCL cannot be read back there).
 - 17-10, the controller of the Super Nintendo (12 buttons, latch, clock, 16 beats), SPI from Motorola, JEDEC ID EF4018: general knowledge. PL022 with loopback tried in QEMU.
 - 17-09, the 8250, the broken queue of the 16550 and the 16550A, 1987 (seen in a search): en.wikipedia.org/wiki/16550_UART. Modbus 1979, RS-485: general knowledge. Driver tried in QEMU.
 - 17-08, Émile Baudot and his five keys, 1870s, RS-232 levels, 11.0592 MHz: general knowledge. The wrong speed (Hello as FC FD FD FD FD): calculated and tried out. Driver tried in QEMU.
@@ -362,6 +363,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 17-11: clock stretching and the blocked bus were tried only with a simulated slave on the PC.
 - 17-10: our board in QEMU has no SPI slave, so only loopback was tried. The flash chip is simulated on the PC.
 - 17-09: RS-485 is only described and simulated.
 - 17-08: an overrun cannot be shown in QEMU, because it waits until the last byte has been fetched.
@@ -631,6 +633,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | UART frame | two people on two hills with a lamp and stopwatches | a person sees when the lamp changes, the receiver only looks at its own moments | 17-08 |
 | receive ring | the letter box | a postman comes back tomorrow if the box is full | 17-09 |
 | SPI | two people at a round table with 16 plates | the slave does not know that a byte is only a dummy | 17-10 |
+| I2C | the cord and the bell in an old tram | with I2C, not pulling is also a message | 17-11 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -846,6 +849,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 17-08 | UART, baud rate, frame, start bit, stop bit, framing error, parity, overrun, divider and its error (2 percent), uart.h (`uart_start`, `uart_write`, `uart_read` with a time limit), 8N1, TX and RX, RS-232, [Deeper] oversampling, fractional divider, auto baud, break |
 | 17-09 | serial.h (`serial_write`, `serial_read`, `serial_lost`), receive and send ring, starting the chain, put first and then look, size of the ring, flow control (RTS, CTS), RS-485, DE, TXE against TC, master and devices, Modbus, end of a message, [Deeper] one handler for all flags |
 | 17-10 | SPI, shift register, master, slave, SCK, MOSI, MISO, CS, dummy byte, CPOL, CPHA, modes 0 to 3, spi.h (`spi_start`, `spi_exchange`), loopback, ID register, flash.h (`flash_id`, `flash_read`), logic analyser, [Deeper] daisy chain, quad SPI, CS by hand |
+| 17-11 | bus, I2C, SCL, SDA, start, stop, address, ACK, NACK, beat, repeated start, wires.h, i2c.h (`i2c_write`, `i2c_read`, `i2c_write_read`, `i2c_recover`), scan, clock stretching, blocked bus, 9 beats, arbitration (short), multiplexer, [Deeper] EEPROM 24C02, acknowledge polling |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1058,6 +1062,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 17-08 | look in the middle, begin anew at each start bit; at most 2 percent per side | nonsense on the terminal means a broken cable | puzzle: Hello becomes FC FD FD FD FD |
 | 17-09 | the handler fetches, main works; size = bytes per second x longest pause | the interrupt sends the first byte by itself | true story: the queue that did not work |
 | 17-10 | every sending is a receiving; CS marks a message; ask for the ID first | a missing slave is noticed | finished demo: twelve buttons over three wires |
+| 17-11 | everybody only pulls down or lets go; look at whether SCL is really high; 9 beats free the bus | restarting the chip frees a blocked bus | question: how does the PC know the size of the monitor? |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1351,7 +1356,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 17-08-uart | UART | reviewed
 - 17-09-uart-with-interrupts | UART with interrupts | reviewed
 - 17-10-spi | SPI | reviewed
-- 17-11-i2c | I2C | todo
+- 17-11-i2c | I2C | reviewed
 - 17-12-can | CAN | todo
 - 17-13-dma | DMA | todo
 - 17-14-flash-and-eeprom | Flash and EEPROM | todo

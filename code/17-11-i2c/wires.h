@@ -11,7 +11,7 @@ void sda(bool high);
 bool scl_is_high(void);
 bool sda_is_high(void);
 
-/* A quarter of a beat: 2.5 microseconds at 100 kHz. */
+/* About a third of a beat: 3 microseconds at 100 kHz. */
 void wires_wait(void);
 
 #endif

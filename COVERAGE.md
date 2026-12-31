@@ -774,9 +774,9 @@ Before finishing a chapter, check its text against its lines here and update the
 17-09 | reviewed | RS-485 overview
 17-10 | reviewed | SPI and its modes
 17-10 | reviewed | chip select
-17-11 | todo | I2C
-17-11 | todo | clock stretching
-17-11 | todo | bus recovery
+17-11 | reviewed | I2C
+17-11 | reviewed | clock stretching
+17-11 | reviewed | bus recovery
 17-12 | todo | CAN overview
 17-12 | todo | frames and arbitration
 17-13 | todo | DMA

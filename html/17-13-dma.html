@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 125">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DMA - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="17-13" data-slug="17-13-dma">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 17: Embedded peripherals <i>/</i> <b>DMA</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 17-13</p>
+<h1>DMA</h1><span class="huge" aria-hidden="true">17</span></div>
+<p>A microphone delivers 48,000 numbers per second through an ADC. Your core has 25 million clock cycles per second for this and everything else. How much of them does it need just to fetch the numbers?</p>
+<table>
+<thead>
+<tr>
+  <th>Way</th>
+  <th>Cycles for each number</th>
+  <th>Share of the core</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>wait for each one (polling)</td>
+  <td>all of them</td>
+  <td>100 %</td>
+</tr>
+<tr>
+  <td>an interrupt for each one, about 40 cycles</td>
+  <td>48,000 x 40</td>
+  <td>7.7 %</td>
+</tr>
+<tr>
+  <td>two microphones, a display and a memory card as well</td>
+  <td></td>
+  <td>more than there is</td>
+</tr>
+</tbody>
+</table>
+<p>An interrupt takes about 12 cycles to begin and 12 to end, and in between, it does nothing but carry one number from A to B. It is as if you called the head of the company from a meeting for every single letter, so that this person takes it from the letter box to the desk.</p>
+<p>So chips have a part that can do only one thing: carry. One tells it &quot;from there, to there, so many&quot;, and it does this on its own, while the core calculates. It rings only when all is done.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what the core has to do with DMA, and what it no longer has to do</li>
+<li>Set up a transfer: source, destination, number, step, width</li>
+<li>Process a stream without gaps, with half and full buffers</li>
+<li>Receive an unknown number of bytes</li>
+<li>Avoid the three typical mistakes: buffer gone, too late, wrong width</li>
+</ul>
+</section>
+
+<h2 id="the-porter">The porter</h2>
+<p><strong>DMA</strong> means <em>direct memory access</em>. The DMA controller is a peripheral that can read and write memory by itself, like the core. It has several <strong>channels</strong>. Each one takes care of one task, and needs four pieces of information:</p>
+<table>
+<thead>
+<tr>
+  <th>Register</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">SOURCE</code></td>
+  <td>the address from which it reads</td>
+</tr>
+<tr>
+  <td><code class="whole">DEST</code></td>
+  <td>the address to which it writes</td>
+</tr>
+<tr>
+  <td><code class="whole">COUNT</code></td>
+  <td>so many elements are still to come. It counts down by itself</td>
+</tr>
+<tr>
+  <td><code class="whole">CONTROL</code></td>
+  <td>width (1, 2 or 4 bytes), which of the two addresses moves on after each element, interrupts, on</td>
+</tr>
+</tbody>
+</table>
+<p>And something must give the beat. A channel usually waits for the <strong>request</strong> of a peripheral: &quot;I have a new value&quot; (ADC, receiver), or &quot;I have room&quot; (sender). At each request, it carries one element. When copying from memory to memory, no request is necessary. Then it goes on at full speed.</p>
+
+<figure class="diagram layers" role="img" aria-label="The ADC sends a request to the DMA. The DMA reads the data register and writes into the buffer in RAM. After the last element, it reports to the core with an interrupt."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b><strong>ADC</strong></b><span>has a new value</span><span>sends a request to the DMA</span></div><div class="layer"><b><strong>DMA</strong></b><span>reads <code class="whole">ADC-&gt;data</code></span><span>writes it into <code class="whole">buffer[i]</code>, counts on</span></div><div class="layer"><b><strong>Core</strong></b><span>calculates something else</span><span>gets one interrupt after 1000 values</span></div></div></div></figure>
+<p>Which address moves on? With an ADC, the source is always the same register, so it stands still. The destination is a buffer, so it moves on. When sending, it is the other way round.</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The porter with a list</span></p><p>You are moving house. A porter gets a list: &quot;carry 20 boxes from the van into the living room, always side by side&quot;. You go into the kitchen, and assemble the cupboard. When the 20th box is there, the porter calls.</p>
+<p>Two things are important. The van must not drive away before the porter has finished. And you should not move the boxes around in the living room while more are arriving.</p>
+<p><strong>Where this breaks down:</strong> a porter would say &quot;there is no more room here&quot;. The DMA simply goes on writing, exactly as many as are on the list, even if there is something else behind the buffer.</p>
+</section>
+
+<h2 id="a-simulated-dma">A simulated DMA</h2>
+<p>QEMU has no DMA for our board. So we build a small one, with the registers from above. <code class="whole">dma_request</code> plays the hardware: it is called when a peripheral has something.</p>
+
+<figure class="code"><figcaption><span class="file">dma.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> DMA_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> DMA_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* One channel. The addresses are pointers here, so that it runs on the PC. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> dma {
+</span><span class="ln" data-n="8">    <span class="t-key">const</span> <span class="t-key">volatile</span> <span class="t-key">void</span> *source;
+</span><span class="ln" data-n="9">    <span class="t-key">volatile</span> <span class="t-key">void</span> *dest;
+</span><span class="ln" data-n="10">    uint32_t count;                     <span class="t-com">/* elements still to come */</span>
+</span><span class="ln" data-n="11">    uint32_t control;
+</span><span class="ln" data-n="12">    uint32_t flags;                     <span class="t-com">/* set by the hardware */</span>
+</span><span class="ln" data-n="13">};
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">enum</span> {
+</span><span class="ln" data-n="16">    DMA_ON = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>,
+</span><span class="ln" data-n="17">    DMA_WIDTH_1 = <span class="t-num">0u</span> &lt;&lt; <span class="t-num">1</span>,              <span class="t-com">/* bytes for each element */</span>
+</span><span class="ln" data-n="18">    DMA_WIDTH_2 = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">1</span>,
+</span><span class="ln" data-n="19">    DMA_WIDTH_4 = <span class="t-num">2u</span> &lt;&lt; <span class="t-num">1</span>,
+</span><span class="ln" data-n="20">    DMA_SOURCE_MOVES = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">3</span>,
+</span><span class="ln" data-n="21">    DMA_DEST_MOVES = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">4</span>,
+</span><span class="ln" data-n="22">    DMA_CIRCULAR = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">5</span>              <span class="t-com">/* at the end, begin again */</span>
+</span><span class="ln" data-n="23">};
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">enum</span> { DMA_HALF = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">0</span>, DMA_COMPLETE = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">1</span> };    <span class="t-com">/* flags */</span>
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-key">void</span> <span class="t-fn">dma_start</span>(<span class="t-key">struct</span> dma *d, <span class="t-key">const</span> <span class="t-key">volatile</span> <span class="t-key">void</span> *source, <span class="t-key">volatile</span> <span class="t-key">void</span> *dest,
+</span><span class="ln" data-n="28">               uint32_t count, uint32_t control);
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-com">/* The hardware: a peripheral asks for one element. */</span>
+</span><span class="ln" data-n="31"><span class="t-key">void</span> <span class="t-fn">dma_request</span>(<span class="t-key">struct</span> dma *d);
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">dma.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;dma.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* What the hardware remembers, but does not show. One channel is enough here. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">struct</span> {
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">volatile</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *source;
+</span><span class="ln" data-n="7">    <span class="t-key">volatile</span> <span class="t-key">unsigned</span> <span class="t-key">char</span> *dest;
+</span><span class="ln" data-n="8">    uint32_t count;
+</span><span class="ln" data-n="9">} begin;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> uint32_t done;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">void</span> <span class="t-fn">dma_start</span>(<span class="t-key">struct</span> dma *d, <span class="t-key">const</span> <span class="t-key">volatile</span> <span class="t-key">void</span> *source, <span class="t-key">volatile</span> <span class="t-key">void</span> *dest,
+</span><span class="ln" data-n="14">               uint32_t count, uint32_t control)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    d-&gt;control = <span class="t-num">0</span>;                             <span class="t-com">/* off while we change it */</span>
+</span><span class="ln" data-n="17">    d-&gt;source = source;
+</span><span class="ln" data-n="18">    d-&gt;dest = dest;
+</span><span class="ln" data-n="19">    d-&gt;count = count;
+</span><span class="ln" data-n="20">    d-&gt;flags = <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">    begin.source = source;
+</span><span class="ln" data-n="22">    begin.dest = dest;
+</span><span class="ln" data-n="23">    begin.count = count;
+</span><span class="ln" data-n="24">    done = <span class="t-num">0</span>;
+</span><span class="ln" data-n="25">    d-&gt;control = control | DMA_ON;              <span class="t-com">/* on: the last step */</span>
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">void</span> <span class="t-fn">dma_request</span>(<span class="t-key">struct</span> dma *d)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    uint32_t width = <span class="t-num">1u</span> &lt;&lt; (d-&gt;control &gt;&gt; <span class="t-num">1</span> &amp; <span class="t-num">3u</span>);
+</span><span class="ln" data-n="31">    uint32_t source_step = d-&gt;control &amp; DMA_SOURCE_MOVES ? done * width : <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">    uint32_t dest_step = d-&gt;control &amp; DMA_DEST_MOVES ? done * width : <span class="t-num">0</span>;
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">    <span class="t-key">if</span> ((d-&gt;control &amp; DMA_ON) == <span class="t-num">0</span> || d-&gt;count == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="35">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; width; i++) {
+</span><span class="ln" data-n="38">        begin.dest[dest_step + i] = begin.source[source_step + i];
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    done++;
+</span><span class="ln" data-n="41">    d-&gt;count--;
+</span><span class="ln" data-n="42">    <span class="t-key">if</span> (done == begin.count / <span class="t-num">2</span>) {
+</span><span class="ln" data-n="43">        d-&gt;flags |= DMA_HALF;
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-key">if</span> (d-&gt;count == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="46">        d-&gt;flags |= DMA_COMPLETE;
+</span><span class="ln" data-n="47">        <span class="t-key">if</span> (d-&gt;control &amp; DMA_CIRCULAR) {
+</span><span class="ln" data-n="48">            d-&gt;count = begin.count;
+</span><span class="ln" data-n="49">            done = <span class="t-num">0</span>;
+</span><span class="ln" data-n="50">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="51">            d-&gt;control &amp;= ~(uint32_t)DMA_ON;
+</span><span class="ln" data-n="52">        }
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54">}
+</span></code></pre></figure>
+<p>The first program: eight values from an ADC, without the core carrying a single one:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">eight.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;dma.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { COUNT = <span class="t-num">8</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">volatile</span> uint16_t adc_data;              <span class="t-com">/* the register of the ADC */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">static</span> uint16_t buffer[COUNT];              <span class="t-com">/* static: see below */</span>
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> dma d = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> calculated = <span class="t-num">0</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-fn">dma_start</span>(&amp;d, &amp;adc_data, buffer, COUNT, DMA_WIDTH_2 | DMA_DEST_MOVES);
+</span><span class="ln" data-n="15">    <span class="t-key">for</span> (uint16_t value = <span class="t-num">100</span>; (d.flags &amp; DMA_COMPLETE) == <span class="t-num">0</span>; value += <span class="t-num">11</span>) {
+</span><span class="ln" data-n="16">        adc_data = value;                       <span class="t-com">/* the ADC measures ... */</span>
+</span><span class="ln" data-n="17">        <span class="t-fn">dma_request</span>(&amp;d);                        <span class="t-com">/* ... and calls the DMA */</span>
+</span><span class="ln" data-n="18">        calculated++;                           <span class="t-com">/* meanwhile, we do something else */</span>
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;meanwhile: %d other things done\n&quot;</span>, calculated);
+</span><span class="ln" data-n="21">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; COUNT; i++) {
+</span><span class="ln" data-n="22">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%u &quot;</span>, (<span class="t-key">unsigned</span>)buffer[i]);
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="26">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic eight.c dma.c -o eight</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic eight.c dma.c -o eight">Copy</button></div><div class="cmd"><code>./eight</code><button type="button" class="copy" data-copy="./eight">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>meanwhile: 8 other things done
+100 111 122 133 144 155 166 177</samp></pre></figure></div></div></div>
+<p>Look at the width: <code class="whole">DMA_WIDTH_2</code>, because the ADC delivers 16 bits. And look at the order in <code class="whole">dma_start</code>: everything is set up while the channel is off, and &quot;on&quot; comes last.</p>
+
+<h2 id="half-and-complete-a-stream-without-gaps">Half and complete: a stream without gaps</h2>
+<p>With a microphone, it never ends. After 1000 numbers, the next one comes a moment later. If the program first has to process the full buffer, and then start the DMA anew, something is missing in between.</p>
+<p>The solution consists of two ideas. The first one: the DMA begins again at the start by itself (<strong>circular mode</strong>). The second one: it reports <em>twice</em>, once in the middle and once at the end. So the core always works on the half that is being left alone at the moment:</p>
+
+<figure class="diagram timeline" role="img" aria-label="The DMA fills the first half, then the second half, and begins again. The core processes the first half while the DMA fills the second one, and the other way round."><div aria-hidden="true"><div class="lane"><b>DMA writes</b><div class="track"><span class="bar" style="left:0.00%;width:25.00%">first half</span><span class="bar" style="left:25.00%;width:25.00%">second half</span><span class="bar" style="left:50.00%;width:25.00%">first half</span><span class="bar" style="left:75.00%;width:25.00%">second half</span></div></div><div class="lane"><b>core reads</b><div class="track"><span class="bar" style="left:25.00%;width:18.75%">first half</span><span class="bar" style="left:50.00%;width:18.75%">second half</span><span class="bar" style="left:75.00%;width:18.75%">first half</span></div></div><div class="lane ticks"><b>Time (ms)</b><div class="track"><span style="left:0.00%">0</span><span style="left:25.00%">4</span><span style="left:43.75%">7</span><span style="left:50.00%">8</span><span style="left:68.75%">11</span><span style="left:75.00%">12</span><span style="left:93.75%">15</span><span style="left:100.00%">16</span></div></div></div></figure>
+<ul>
+<li><strong>Half complete:</strong> the first half is ready. The DMA is writing into the second one.</li>
+<li><strong>Complete:</strong> the second half is ready. The DMA is writing into the first one again.</li>
+</ul>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">stream.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;dma.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { HALF = <span class="t-num">4</span>, WHOLE = <span class="t-num">2</span> * HALF };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">volatile</span> uint16_t adc_data;
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">volatile</span> uint16_t buffer[WHOLE];
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">sum_of</span>(<span class="t-key">int</span> from)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">unsigned</span> <span class="t-key">int</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">for</span> (<span class="t-key">int</span> i = from; i &lt; from + HALF; i++) {
+</span><span class="ln" data-n="14">        sum += buffer[i];
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> sum;
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-com">/* On the chip: the interrupt handler. */</span>
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">handler</span>(<span class="t-key">struct</span> dma *d)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (d-&gt;flags &amp; DMA_HALF) {
+</span><span class="ln" data-n="23">        d-&gt;flags &amp;= ~(uint32_t)DMA_HALF;
+</span><span class="ln" data-n="24">        <span class="t-fn">printf</span>(<span class="t-str">&quot;first half:  %u\n&quot;</span>, <span class="t-fn">sum_of</span>(<span class="t-num">0</span>));
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (d-&gt;flags &amp; DMA_COMPLETE) {
+</span><span class="ln" data-n="27">        d-&gt;flags &amp;= ~(uint32_t)DMA_COMPLETE;
+</span><span class="ln" data-n="28">        <span class="t-fn">printf</span>(<span class="t-str">&quot;second half: %u\n&quot;</span>, <span class="t-fn">sum_of</span>(HALF));
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-key">struct</span> dma d = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-fn">dma_start</span>(&amp;d, &amp;adc_data, buffer, WHOLE, DMA_WIDTH_2 | DMA_DEST_MOVES | DMA_CIRCULAR);
+</span><span class="ln" data-n="37">    <span class="t-key">for</span> (uint16_t value = <span class="t-num">1</span>; value &lt;= <span class="t-num">16</span>; value++) {
+</span><span class="ln" data-n="38">        adc_data = value;
+</span><span class="ln" data-n="39">        <span class="t-fn">dma_request</span>(&amp;d);
+</span><span class="ln" data-n="40">        <span class="t-fn">handler</span>(&amp;d);
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic stream.c dma.c -o stream</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic stream.c dma.c -o stream">Copy</button></div><div class="cmd"><code>./stream</code><button type="button" class="copy" data-copy="./stream">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>first half:  10
+second half: 26
+first half:  42
+second half: 58</samp></pre></figure></div></div></div>
+<p>1+2+3+4 is 10, 5+6+7+8 is 26, and so on. Nothing is missing, and nothing comes twice. The core has as much time for one half as the DMA needs for the other. With 48,000 values per second and halves of 480 values, this is 10 milliseconds. If the calculation takes longer than this <em>once</em>, the DMA overtakes it, and writes into the half that is being read. No error is reported.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Overtaken</span></p><p><strong>What you see:</strong> there is a crackling in the sound now and then. The more the device has to do, the more often.</p>
+<p><strong>Why:</strong> the core was still busy with the first half when the DMA began to write into it again. The calculation has then used a mixture of old and new values.</p>
+<p><strong>How to avoid it:</strong> at the <em>end</em> of processing a half, look at the flags. If the flag for the next half is already set, count it as &quot;too late&quot;. A larger buffer gives more time, but it also delays everything: with 480 values, one hears oneself 10 milliseconds later.</p>
+</section>
+
+<h2 id="receiving-without-knowing-how-much">Receiving without knowing how much</h2>
+<p>A DMA wants to know how many elements will come. But with a UART, one often does not know this. A command has 5 characters, and the next one 12. If the DMA waits for 64, the first command lies there, and nobody hears of it.</p>
+<p>The solution is to let the DMA run in a circle, and <em>look</em> at how far it has come. <code class="whole">COUNT</code> says how many are still missing, so <code class="whole">size - COUNT</code> is the place where it will write next. This is nothing but the <code class="whole">in</code> of a ring buffer, only that the hardware counts it:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">receive.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;dma.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { SIZE = <span class="t-num">8</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">volatile</span> <span class="t-key">char</span> uart_data;
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">volatile</span> <span class="t-key">char</span> ring[SIZE];
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">struct</span> dma d;
+</span><span class="ln" data-n="9"><span class="t-key">static</span> uint32_t out;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* Called now and then, or when the wire has been quiet for a moment. */</span>
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">take_all</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    uint32_t in = (SIZE - d.count) % SIZE;
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;got \&quot;&quot;</span>);
+</span><span class="ln" data-n="17">    <span class="t-key">while</span> (out != in) {
+</span><span class="ln" data-n="18">        <span class="t-fn">putchar</span>(ring[out]);
+</span><span class="ln" data-n="19">        out = (out + <span class="t-num">1</span>) % SIZE;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\&quot;\n&quot;</span>);
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">somebody_sends</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">for</span> (; *text != <span class="t-str">&#x27;\0&#x27;</span>; text++) {
+</span><span class="ln" data-n="27">        uart_data = *text;
+</span><span class="ln" data-n="28">        <span class="t-fn">dma_request</span>(&amp;d);
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-fn">dma_start</span>(&amp;d, &amp;uart_data, ring, SIZE, DMA_WIDTH_1 | DMA_DEST_MOVES | DMA_CIRCULAR);
+</span><span class="ln" data-n="35">    <span class="t-fn">somebody_sends</span>(<span class="t-str">&quot;on&quot;</span>);
+</span><span class="ln" data-n="36">    <span class="t-fn">take_all</span>();
+</span><span class="ln" data-n="37">    <span class="t-fn">somebody_sends</span>(<span class="t-str">&quot;status&quot;</span>);
+</span><span class="ln" data-n="38">    <span class="t-fn">take_all</span>();
+</span><span class="ln" data-n="39">    <span class="t-fn">take_all</span>();
+</span><span class="ln" data-n="40">    <span class="t-fn">somebody_sends</span>(<span class="t-str">&quot;off&quot;</span>);
+</span><span class="ln" data-n="41">    <span class="t-fn">take_all</span>();
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic receive.c dma.c -o receive</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic receive.c dma.c -o receive">Copy</button></div><div class="cmd"><code>./receive</code><button type="button" class="copy" data-copy="./receive">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>got &quot;on&quot;
+got &quot;status&quot;
+got &quot;&quot;
+got &quot;off&quot;</samp></pre></figure></div></div></div>
+<p><code class="whole">status</code> goes across the end of the ring, and nobody notices. When does one call <code class="whole">take_all</code>? Many UARTs can report that the wire has been quiet for the length of a character (<em>idle line</em>, as you know from <a href="17-09-uart-with-interrupts.html">UART with interrupts</a>). So there is <em>one</em> interrupt for each command, no matter how long it is.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>In this program, the ring has 8 places. Between two calls of <code class="whole">take_all</code>, 8 characters arrive exactly. What does the next call find?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>8 characters</span><span class="fb" hidden>Full and empty look the same here.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>nothing</span><span class="fb" hidden>Yes. <code class="whole">in</code> is at the same place as <code class="whole">out</code> again. All 8 are lost for the program.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>the last one only</span><span class="fb" hidden>The DMA does not know what has been read.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The DMA overwrites without asking. So the ring must be larger than everything that can come between two looks.</p></details></fieldset>
+
+<h2 id="three-mistakes-that-everybody-makes-once">Three mistakes that everybody makes once</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The van drives away</span></p><figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">void</span> <span class="t-fn">send_status</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="2">{
+</span><span class="ln" data-n="3">    <span class="t-key">char</span> text[<span class="t-num">40</span>];                      <span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5">    <span class="t-fn">format_status</span>(text, <span class="t-key">sizeof</span> text);
+</span><span class="ln" data-n="6">    <span class="t-fn">dma_send</span>(text, <span class="t-fn">strlen</span>(text));       <span class="t-com">/* returns at once */</span>
+</span><span class="ln" data-n="7">}
+</span></code></pre></figure>
+<p><strong>What you see:</strong> the first characters of the message are right, and then there is nonsense.</p>
+<p><strong>Why:</strong> <code class="whole">dma_send</code> only gives the porter the list. Then the function ends, and <code class="whole">text</code> no longer exists. The next function call uses the same place on the stack for its own variables. The DMA reads them, and sends them.</p>
+<p><strong>How to avoid it:</strong> a buffer for DMA must live as long as the transfer: <code class="whole">static</code>, or from a pool. And do not change it before &quot;complete&quot; has come.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The wrong width</span></p><p><strong>What you see:</strong> every second value is 0, or the values are mixed up with their neighbours.</p>
+<p><strong>Why:</strong> the ADC delivers 16 bits, but the channel is set to 8 or 32 bits. Then it takes too little or too much, and moves on by the wrong number of bytes in the memory. The compiler cannot help, because for it, these are only addresses.</p>
+<p><strong>How to avoid it:</strong> the width of the register, the type of the array, and the setting in <code class="whole">CONTROL</code> must be the same. And <code class="whole">COUNT</code> counts <em>elements</em>, not bytes. On many chips, the addresses must also be divisible by the width.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The compiler does not know the porter</span></p><p><strong>What you see:</strong> with <code class="whole">-O0</code>, everything works. With <code class="whole">-O2</code>, the program waits for ever, or sees old values in the buffer.</p>
+<p><strong>Why:</strong> in the C program, nobody writes into <code class="whole">buffer</code>. So the compiler may assume that nothing changes in it, and read it only once.</p>
+<p><strong>How to avoid it:</strong> the flag that says &quot;ready&quot; must be <code class="whole">volatile</code>, and the compiler must not move the reading of the buffer in front of it. The simplest way is to make the buffer <code class="whole">volatile</code> as well. More exact ways (barriers), and what else a cache changes, follow in Part 18.</p>
+</section>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">A border every 64 kilobytes</span></p><p>The first IBM PC had a DMA controller, too. It came from an older, smaller computer, and could only count in 16 bits, so up to 65,535. But the PC had up to a million addresses. So a second small chip simply added the upper bits. When the controller had counted to the end, it began at 0 again, but the upper bits remained the same.</p>
+<p>So a buffer for the floppy disk must not lie across an address that is divisible by 65,536. Otherwise, the first part arrived correctly, and the rest landed 64 kilobytes too low, in the middle of something else. For many years, every programmer of drivers had to know this. Today's DMA controllers have borders, too. The manual says where they are.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">When is it worth it?</span></p><p>Setting up a transfer costs perhaps 50 to 100 cycles. For 4 bytes over SPI, the core is faster by itself. From about 16 or 32 elements on, DMA wins. It is indispensable where the <em>beat</em> must be exact: a DAC that needs a new value every 22.7 microseconds does not forgive any delay, and a DMA is never delayed by another interrupt.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The table of channels</span></p><p>On many chips, each peripheral can use only certain channels. Channel 4 may belong to UART 1 <em>or</em> SPI 2, but not to both. The manual contains a table for this. So look at it <em>before</em> the circuit board is drawn. If you notice later that the display and the microphone need the same channel, no program can help any more.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Does the DMA not disturb the core?</strong> A little. Both share the way to the memory. If both want it at the same moment, one has to wait for a cycle. With an ADC, one does not notice this. When copying large pictures, it can cost the core a fifth of its speed.</p>
+<p><strong>Is <code class="whole">memcpy</code> with DMA faster?</strong> Not necessarily. The core also copies 4 bytes in a few cycles. The advantage is that it can do something else in the meantime. If it has nothing else to do, nothing is won.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="chains-and-priorities">Chains and priorities</h2><span class="tag">Deeper</span></summary><ul>
+<li><strong>Priorities:</strong> if two channels have a request at the same time, the more important one goes first. The one whose peripheral has the least time to wait should get the highest priority: a fast receiver before a sender. A sender that has to wait only gets slower. A receiver that has to wait loses data.</li>
+<li><strong>Double buffer:</strong> some controllers have two destination registers, and switch between two separate buffers by themselves. It is the same idea as with the two halves.</li>
+<li><strong>Linked lists:</strong> larger ones read their next task from the memory by themselves (<em>scatter-gather</em>). A message then consists of a header here, the data there, and a checksum somewhere else, and goes out in one piece without anybody copying it together. Network cards work like this.</li>
+<li><strong>Error interrupt:</strong> if the address is wrong (an area without memory), the channel stops, and sets an error flag. Always permit this interrupt, and count it. Otherwise, the transfer never gets complete, and nobody knows why.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>They run on the PC. Save your answers in <code class="whole">my-work/17-13/</code>. <code class="whole">dma.h</code> and <code class="whole">dma.c</code> are in <code class="whole">code/17-13-dma/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">What stands where?</span></h3><p>What does this program print? Go through the five requests.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;dma.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">static</span> <span class="t-key">const</span> uint8_t source[<span class="t-num">4</span>] = {<span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">4</span>};
+</span><span class="ln" data-n="7">    <span class="t-key">static</span> uint8_t dest[<span class="t-num">4</span>];
+</span><span class="ln" data-n="8">    <span class="t-key">struct</span> dma d = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">dma_start</span>(&amp;d, source, dest, <span class="t-num">3</span>, DMA_WIDTH_1 | DMA_SOURCE_MOVES | DMA_DEST_MOVES);
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="12">        <span class="t-fn">dma_request</span>(&amp;d);
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u %u %u %u, still %u\n&quot;</span>, dest[<span class="t-num">0</span>], dest[<span class="t-num">1</span>], dest[<span class="t-num">2</span>], dest[<span class="t-num">3</span>], (<span class="t-key">unsigned</span>)d.count);
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="16">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c dma.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c dma.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>What changes if you leave out <code class="whole">DMA_DEST_MOVES</code>? And what if you leave out <code class="whole">DMA_SOURCE_MOVES</code> instead?</p>
+
+<details class="hint"><summary>Hint</summary><p>After how many requests does the channel switch itself off?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 2 3 0, still 0</samp></pre></figure>
+<p>The last two requests are ignored, because the channel is off after three. Without <code class="whole">DMA_DEST_MOVES</code>, all go to the first place, and there, a 3 is left: <code class="whole">3 0 0 0</code>. Without <code class="whole">DMA_SOURCE_MOVES</code>, it is <code class="whole">1 1 1 0</code>. The latter is a quick way to fill a memory area with one value.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Sending with DMA</span></h3><p>Complete <code class="whole">send</code> and <code class="whole">handler</code>. <code class="whole">send</code> starts the transfer of the text to the register <code class="whole">uart_data</code>. If one is still running, it returns <code class="whole">false</code>. The text is copied into <code class="whole">buffer</code> first, so that the caller can do with it what it wants. Texts that are longer than the buffer are refused as well. <code class="whole">handler</code> is called after each request.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;dma.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { SIZE = <span class="t-num">16</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">volatile</span> <span class="t-key">char</span> uart_data;
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">struct</span> dma d;
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">char</span> buffer[SIZE];
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> busy;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">send</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="16">    (<span class="t-key">void</span>)text;
+</span><span class="ln" data-n="17">    (<span class="t-key">void</span>)buffer;
+</span><span class="ln" data-n="18">    (<span class="t-key">void</span>)busy;
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">handler</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="25">}
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27"><span class="t-com">/* The UART has room for one more character. */</span>
+</span><span class="ln" data-n="28"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">uart_step</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    uart_data = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="31">    <span class="t-fn">dma_request</span>(&amp;d);
+</span><span class="ln" data-n="32">    <span class="t-key">if</span> (uart_data != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="33">        <span class="t-fn">putchar</span>(uart_data);
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-fn">handler</span>();
+</span><span class="ln" data-n="36">}
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="39">{
+</span><span class="ln" data-n="40">    <span class="t-key">char</span> text[<span class="t-num">20</span>] = <span class="t-str">&quot;first &quot;</span>;
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">send</span>(text));
+</span><span class="ln" data-n="43">    <span class="t-fn">strcpy</span>(text, <span class="t-str">&quot;XXXXXX&quot;</span>);                     <span class="t-com">/* must not matter */</span>
+</span><span class="ln" data-n="44">    <span class="t-fn">uart_step</span>();
+</span><span class="ln" data-n="45">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">send</span>(<span class="t-str">&quot;too early &quot;</span>));
+</span><span class="ln" data-n="46">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">20</span>; i++) {
+</span><span class="ln" data-n="47">        <span class="t-fn">uart_step</span>();
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">send</span>(<span class="t-str">&quot;second&quot;</span>));
+</span><span class="ln" data-n="50">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">20</span>; i++) {
+</span><span class="ln" data-n="51">        <span class="t-fn">uart_step</span>();
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">send</span>(<span class="t-str">&quot;much too long for this buffer&quot;</span>));
+</span><span class="ln" data-n="54">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="55">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c dma.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c dma.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Here, the source moves, and the destination stands still. The width is one byte.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;dma.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { SIZE = <span class="t-num">16</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> <span class="t-key">volatile</span> <span class="t-key">char</span> uart_data;
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">struct</span> dma d;
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">char</span> buffer[SIZE];
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> busy;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">send</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    size_t length = <span class="t-fn">strlen</span>(text);
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (busy || length == <span class="t-num">0</span> || length &gt; SIZE) {
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">memcpy</span>(buffer, text, length);
+</span><span class="ln" data-n="21">    busy = <span class="t-key">true</span>;                                <span class="t-com">/* before the start! */</span>
+</span><span class="ln" data-n="22">    <span class="t-fn">dma_start</span>(&amp;d, buffer, &amp;uart_data, (uint32_t)length, DMA_WIDTH_1 | DMA_SOURCE_MOVES);
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">handler</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">if</span> (d.flags &amp; DMA_COMPLETE) {
+</span><span class="ln" data-n="29">        d.flags = <span class="t-num">0</span>;
+</span><span class="ln" data-n="30">        busy = <span class="t-key">false</span>;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-com">/* The UART has room for one more character. */</span>
+</span><span class="ln" data-n="35"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">uart_step</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    uart_data = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="38">    <span class="t-fn">dma_request</span>(&amp;d);
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> (uart_data != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="40">        <span class="t-fn">putchar</span>(uart_data);
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-fn">handler</span>();
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    <span class="t-key">char</span> text[<span class="t-num">20</span>] = <span class="t-str">&quot;first &quot;</span>;
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">send</span>(text));
+</span><span class="ln" data-n="50">    <span class="t-fn">strcpy</span>(text, <span class="t-str">&quot;XXXXXX&quot;</span>);                     <span class="t-com">/* must not matter */</span>
+</span><span class="ln" data-n="51">    <span class="t-fn">uart_step</span>();
+</span><span class="ln" data-n="52">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">send</span>(<span class="t-str">&quot;too early &quot;</span>));
+</span><span class="ln" data-n="53">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">20</span>; i++) {
+</span><span class="ln" data-n="54">        <span class="t-fn">uart_step</span>();
+</span><span class="ln" data-n="55">    }
+</span><span class="ln" data-n="56">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d&quot;</span>, <span class="t-fn">send</span>(<span class="t-str">&quot;second&quot;</span>));
+</span><span class="ln" data-n="57">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">20</span>; i++) {
+</span><span class="ln" data-n="58">        <span class="t-fn">uart_step</span>();
+</span><span class="ln" data-n="59">    }
+</span><span class="ln" data-n="60">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">send</span>(<span class="t-str">&quot;much too long for this buffer&quot;</span>));
+</span><span class="ln" data-n="61">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="62">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c dma.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c dma.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1f0irst 1second0</samp></pre></figure></div></div></div>
+<p>Between the letters, one sees the return values: <code class="whole">1</code>, then <code class="whole">0</code> after the first <code class="whole">f</code>, then <code class="whole">1</code>, and <code class="whole">0</code> at the end. On a chip, <code class="whole">busy = true</code> must stand <em>before</em> <code class="whole">dma_start</code>. With a very short text, the handler could otherwise come before this line, and <code class="whole">busy</code> would then remain <code class="whole">true</code> for ever.</p>
+</details><p>Save your program as <code>my-work/17-13/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-13 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-13 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-13#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The address of a room that no longer exists</span></h3><p>This program starts a transfer in one function, and another function uses the stack in the meantime. It should print <code class="whole">temperature</code>. Repair <code class="whole">start_message</code>, and change nothing else.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;dma.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">struct</span> dma d;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">volatile</span> <span class="t-key">char</span> wire;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* Plays the stack: the next function gets the same place again. */</span>
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">char</span> stack[<span class="t-num">32</span>];
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">char</span> *<span class="t-fn">new_room</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-fn">memset</span>(stack, <span class="t-str">&#x27;#&#x27;</span>, <span class="t-key">sizeof</span> stack);
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> stack;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">start_message</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">char</span> *text = <span class="t-fn">new_room</span>();
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-fn">strcpy</span>(text, <span class="t-str">&quot;temperature&quot;</span>);
+</span><span class="ln" data-n="22">    <span class="t-fn">dma_start</span>(&amp;d, text, &amp;wire, <span class="t-num">11</span>, DMA_WIDTH_1 | DMA_SOURCE_MOVES);
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">something_else</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">char</span> *numbers = <span class="t-fn">new_room</span>();
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    numbers[<span class="t-num">0</span>] = <span class="t-str">&#x27;1&#x27;</span>;
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-fn">start_message</span>();
+</span><span class="ln" data-n="35">    <span class="t-fn">dma_request</span>(&amp;d);
+</span><span class="ln" data-n="36">    <span class="t-fn">putchar</span>(wire);
+</span><span class="ln" data-n="37">    <span class="t-fn">something_else</span>();
+</span><span class="ln" data-n="38">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">10</span>; i++) {
+</span><span class="ln" data-n="39">        <span class="t-fn">dma_request</span>(&amp;d);
+</span><span class="ln" data-n="40">        <span class="t-fn">putchar</span>(wire);
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c dma.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c dma.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Which kind of variable remains until the end of the program?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;dma.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">struct</span> dma d;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">volatile</span> <span class="t-key">char</span> wire;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* Plays the stack: the next function gets the same place again. */</span>
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">char</span> stack[<span class="t-num">32</span>];
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">char</span> *<span class="t-fn">new_room</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-fn">memset</span>(stack, <span class="t-str">&#x27;#&#x27;</span>, <span class="t-key">sizeof</span> stack);
+</span><span class="ln" data-n="14">    <span class="t-key">return</span> stack;
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">start_message</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">static</span> <span class="t-key">char</span> text[] = <span class="t-str">&quot;temperature&quot;</span>;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-fn">dma_start</span>(&amp;d, text, &amp;wire, <span class="t-num">11</span>, DMA_WIDTH_1 | DMA_SOURCE_MOVES);
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">something_else</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">char</span> *numbers = <span class="t-fn">new_room</span>();
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    numbers[<span class="t-num">0</span>] = <span class="t-str">&#x27;1&#x27;</span>;
+</span><span class="ln" data-n="29">}
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-fn">start_message</span>();
+</span><span class="ln" data-n="34">    <span class="t-fn">dma_request</span>(&amp;d);
+</span><span class="ln" data-n="35">    <span class="t-fn">putchar</span>(wire);
+</span><span class="ln" data-n="36">    <span class="t-fn">something_else</span>();
+</span><span class="ln" data-n="37">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">10</span>; i++) {
+</span><span class="ln" data-n="38">        <span class="t-fn">dma_request</span>(&amp;d);
+</span><span class="ln" data-n="39">        <span class="t-fn">putchar</span>(wire);
+</span><span class="ln" data-n="40">    }
+</span><span class="ln" data-n="41">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c dma.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c dma.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>temperature</samp></pre></figure></div></div></div>
+<p>The old version printed <code class="whole">t</code> and then only <code class="whole">#</code>. In a real program, neither the compiler nor a sanitizer notices this mistake, because neither knows that the hardware is still reading. A <code class="whole">const</code> text in the flash would also be a good source. It never disappears.</p>
+</details><p>Save your program as <code>my-work/17-13/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-13 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-13 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-13#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">How large must the halves be?</span></h3><p>Write <code class="whole">ex4.c</code>, a simulation. <code class="whole">./ex4 HALF RATE</code> gets the number of values in half a buffer (1 to 100,000) and the number of values per second (1 to 1,000,000). Each line of standard input is the time in microseconds (0 to 10,000,000) that the core needs for one half, for the first, second, third half and so on.</p>
+<p>The DMA writes without a pause from time 0 on. Half number n (beginning with 1) is ready at <code class="whole">n * HALF / RATE</code> seconds. The core processes the halves in order. It begins with one as soon as it is ready and the one before is finished. It is <strong>in time</strong> if it is finished <em>at the latest</em> when the next half is ready, because then the DMA begins to write into it again. Otherwise, it is too late.</p>
+<p>For each half, print <code>1: ready 10000, done 14000, ok</code> or <code>2: ready 20000, done 31000, too late</code> (times in microseconds, rounded), and at the end <code class="whole">late N of M, load N%</code>: the sum of all working times relative to the time in which these halves arrived, rounded. Without any input: <code class="whole">late 0 of 0, load 0%</code>.</p>
+<p>Wrong use: <code class="whole">Usage: ex4 HALF RATE</code> on stderr and exit status 2. A wrong line: <code class="whole">line N: wrong</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p><code>begin = fmax(ready, finished_before)</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;math.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">long</span> most, <span class="t-key">long</span> *n)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    *n = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> end != text &amp;&amp; *end == <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; *n &gt;= <span class="t-num">1</span> &amp;&amp; *n &lt;= most;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">long</span> half = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">    <span class="t-key">long</span> rate = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="19">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> late = <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">    <span class="t-key">double</span> finished = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">    <span class="t-key">double</span> work = <span class="t-num">0</span>;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (argc != <span class="t-num">3</span> || !<span class="t-fn">parse</span>(argv[<span class="t-num">1</span>], <span class="t-num">100000</span>, &amp;half) || !<span class="t-fn">parse</span>(argv[<span class="t-num">2</span>], <span class="t-num">1000000</span>, &amp;rate)) {
+</span><span class="ln" data-n="25">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 HALF RATE\n&quot;</span>);
+</span><span class="ln" data-n="26">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">double</span> period = (<span class="t-key">double</span>)half * <span class="t-num">1e6</span> / (<span class="t-key">double</span>)rate;
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="32">        <span class="t-key">long</span> needed = <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">        count++;
+</span><span class="ln" data-n="36">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%ld %1s&quot;</span>, &amp;needed, rest) != <span class="t-num">1</span> || needed &lt; <span class="t-num">0</span> || needed &gt; <span class="t-num">10000000</span>) {
+</span><span class="ln" data-n="37">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, count);
+</span><span class="ln" data-n="38">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="39">        }
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">        <span class="t-key">double</span> ready = count * period;
+</span><span class="ln" data-n="42">        <span class="t-key">bool</span> ok = <span class="t-key">false</span>;
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">        finished = <span class="t-fn">fmax</span>(ready, finished) + (<span class="t-key">double</span>)needed;
+</span><span class="ln" data-n="45">        work += (<span class="t-key">double</span>)needed;
+</span><span class="ln" data-n="46">        ok = finished &lt;= ready + period + <span class="t-num">1e-6</span>;
+</span><span class="ln" data-n="47">        late += !ok;
+</span><span class="ln" data-n="48">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d: ready %.0f, done %.0f, %s\n&quot;</span>, count, ready, finished,
+</span><span class="ln" data-n="49">               ok ? <span class="t-str">&quot;ok&quot;</span> : <span class="t-str">&quot;too late&quot;</span>);
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-fn">printf</span>(<span class="t-str">&quot;late %d of %d, load %.0f%%\n&quot;</span>, late, count,
+</span><span class="ln" data-n="52">           count == <span class="t-num">0</span> ? <span class="t-num">0</span> : <span class="t-num">100</span> * work / (count * period));
+</span><span class="ln" data-n="53">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="54">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4 -lm</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4 -lm">Copy</button></div><div class="cmd"><code>./ex4 480 48000</code><button type="button" class="copy" data-copy="./ex4 480 48000">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 480 48000)</span></figcaption><pre tabindex="0"><samp>1: ready 10000, done 14000, ok
+2: ready 20000, done 31000, too late
+3: ready 30000, done 40500, too late
+4: ready 40000, done 42500, ok
+5: ready 50000, done 60000, ok
+late 2 of 5, load 73%</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 480 48000; exit status 2)</span></figcaption><pre tabindex="0"><samp>abc
+line 1: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 0 1; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 HALF RATE</samp></pre></figure></div></div></div>
+<p>The load is only 73 percent, and still, two halves come too late, because a single one took 11 milliseconds. So the average is not enough. The <em>longest</em> case decides, and the one after it suffers as well.</p>
+</details><p>Save your program as <code>my-work/17-13/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-13 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-13 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-13#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">Several channels</span></h3><p>Write <code class="whole">ex5.c</code>, a DMA controller with 4 channels that share one way to the memory. Standard input first contains lines of the form <code>channel N PRIORITY EVERY COUNT</code> (N from 0 to 3, each at most once). The peripheral of this channel sends a request at the times EVERY, 2 x EVERY, 3 x EVERY and so on, COUNT times all in all (each 1 to 1000). PRIORITY is from 0 to 3. A larger number is more important.</p>
+<p>The controller carries exactly <em>one</em> element in each clock cycle. In cycle t (beginning with 1), all requests come first that belong to this time. Then the controller chooses the most important channel among those that are waiting. If the priorities are equal, the smaller channel number wins.</p>
+<p>Each channel can remember only <em>one</em> request. If the next one comes while the old one is still waiting, this is an <strong>overrun</strong>: the new one is lost.</p>
+<p>The line <code class="whole">run</code> starts the simulation. It ends when all requests have come and nothing is waiting any more. Then print one line for each channel that was given, in the order of their numbers: <code>channel 0: 10 carried, 0 lost, longest wait 1</code>. The wait is the number of cycles between the request and the carrying (0 if in the same cycle). At the end, <code class="whole">busy N of M cycles</code>: in how many cycles something was carried, and how many cycles there were. Everything after <code class="whole">run</code> is ignored. If <code class="whole">run</code> is missing, or no channel was given: <code class="whole">nothing to do</code> on stderr and exit status 1. A wrong line: <code class="whole">line N: wrong</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>For each channel: how many requests have already come, whether one is waiting, and since when.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { CHANNELS = <span class="t-num">4</span>, MOST = <span class="t-num">1000</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> channel {
+</span><span class="ln" data-n="8">    <span class="t-key">bool</span> used;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> priority;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> every;
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> count;
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> came;                                   <span class="t-com">/* requests so far */</span>
+</span><span class="ln" data-n="13">    <span class="t-key">bool</span> waiting;
+</span><span class="ln" data-n="14">    <span class="t-key">int</span> since;
+</span><span class="ln" data-n="15">    <span class="t-key">int</span> carried;
+</span><span class="ln" data-n="16">    <span class="t-key">int</span> lost;
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> longest;
+</span><span class="ln" data-n="18">};
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">requests</span>(<span class="t-key">struct</span> channel *c, <span class="t-key">int</span> now)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (!c-&gt;used || c-&gt;came == c-&gt;count || now % c-&gt;every != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="23">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    c-&gt;came++;
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (c-&gt;waiting) {
+</span><span class="ln" data-n="27">        c-&gt;lost++;
+</span><span class="ln" data-n="28">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="29">        c-&gt;waiting = <span class="t-key">true</span>;
+</span><span class="ln" data-n="30">        c-&gt;since = now;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">static</span> <span class="t-key">struct</span> channel *<span class="t-fn">most_important</span>(<span class="t-key">struct</span> channel *all)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">struct</span> channel *best = NULL;
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; CHANNELS; i++) {
+</span><span class="ln" data-n="39">        <span class="t-key">if</span> (all[i].waiting &amp;&amp; (best == NULL || all[i].priority &gt; best-&gt;priority)) {
+</span><span class="ln" data-n="40">            best = &amp;all[i];
+</span><span class="ln" data-n="41">        }
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> best;
+</span><span class="ln" data-n="44">}
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">finished</span>(<span class="t-key">const</span> <span class="t-key">struct</span> channel *all)
+</span><span class="ln" data-n="47">{
+</span><span class="ln" data-n="48">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; CHANNELS; i++) {
+</span><span class="ln" data-n="49">        <span class="t-key">if</span> (all[i].used &amp;&amp; (all[i].waiting || all[i].came &lt; all[i].count)) {
+</span><span class="ln" data-n="50">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="51">        }
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="54">}
+</span><span class="ln" data-n="55"> 
+</span><span class="ln" data-n="56"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run</span>(<span class="t-key">struct</span> channel *all)
+</span><span class="ln" data-n="57">{
+</span><span class="ln" data-n="58">    <span class="t-key">int</span> now = <span class="t-num">0</span>;
+</span><span class="ln" data-n="59">    <span class="t-key">int</span> busy = <span class="t-num">0</span>;
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61">    <span class="t-key">while</span> (!<span class="t-fn">finished</span>(all)) {
+</span><span class="ln" data-n="62">        <span class="t-key">struct</span> channel *c = NULL;
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64">        now++;
+</span><span class="ln" data-n="65">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; CHANNELS; i++) {
+</span><span class="ln" data-n="66">            <span class="t-fn">requests</span>(&amp;all[i], now);
+</span><span class="ln" data-n="67">        }
+</span><span class="ln" data-n="68">        c = <span class="t-fn">most_important</span>(all);
+</span><span class="ln" data-n="69">        <span class="t-key">if</span> (c != NULL) {
+</span><span class="ln" data-n="70">            <span class="t-key">int</span> wait = now - c-&gt;since;
+</span><span class="ln" data-n="71"> 
+</span><span class="ln" data-n="72">            c-&gt;waiting = <span class="t-key">false</span>;
+</span><span class="ln" data-n="73">            c-&gt;carried++;
+</span><span class="ln" data-n="74">            c-&gt;longest = wait &gt; c-&gt;longest ? wait : c-&gt;longest;
+</span><span class="ln" data-n="75">            busy++;
+</span><span class="ln" data-n="76">        }
+</span><span class="ln" data-n="77">    }
+</span><span class="ln" data-n="78">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; CHANNELS; i++) {
+</span><span class="ln" data-n="79">        <span class="t-key">if</span> (all[i].used) {
+</span><span class="ln" data-n="80">            <span class="t-fn">printf</span>(<span class="t-str">&quot;channel %d: %d carried, %d lost, longest wait %d\n&quot;</span>, i, all[i].carried,
+</span><span class="ln" data-n="81">                   all[i].lost, all[i].longest);
+</span><span class="ln" data-n="82">        }
+</span><span class="ln" data-n="83">    }
+</span><span class="ln" data-n="84">    <span class="t-fn">printf</span>(<span class="t-str">&quot;busy %d of %d cycles\n&quot;</span>, busy, now);
+</span><span class="ln" data-n="85">}
+</span><span class="ln" data-n="86"> 
+</span><span class="ln" data-n="87"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="88">{
+</span><span class="ln" data-n="89">    <span class="t-key">struct</span> channel all[CHANNELS] = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="90">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="91">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="92">    <span class="t-key">bool</span> any = <span class="t-key">false</span>;
+</span><span class="ln" data-n="93"> 
+</span><span class="ln" data-n="94">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="95">        <span class="t-key">struct</span> channel c = {.used = <span class="t-key">true</span>};
+</span><span class="ln" data-n="96">        <span class="t-key">int</span> n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="97">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="98"> 
+</span><span class="ln" data-n="99">        number++;
+</span><span class="ln" data-n="100">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(line, <span class="t-str">&quot;run\n&quot;</span>) == <span class="t-num">0</span> &amp;&amp; any) {
+</span><span class="ln" data-n="101">            <span class="t-fn">run</span>(all);
+</span><span class="ln" data-n="102">            <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="103">        }
+</span><span class="ln" data-n="104">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(line, <span class="t-str">&quot;run\n&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="105">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="106">        }
+</span><span class="ln" data-n="107">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;channel %d %d %d %d %1s&quot;</span>, &amp;n, &amp;c.priority, &amp;c.every, &amp;c.count,
+</span><span class="ln" data-n="108">                   rest) != <span class="t-num">4</span>
+</span><span class="ln" data-n="109">            || n &lt; <span class="t-num">0</span> || n &gt;= CHANNELS || all[n].used || c.priority &lt; <span class="t-num">0</span> || c.priority &gt; <span class="t-num">3</span>
+</span><span class="ln" data-n="110">            || c.every &lt; <span class="t-num">1</span> || c.every &gt; MOST || c.count &lt; <span class="t-num">1</span> || c.count &gt; MOST) {
+</span><span class="ln" data-n="111">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="112">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="113">        }
+</span><span class="ln" data-n="114">        all[n] = c;
+</span><span class="ln" data-n="115">        any = <span class="t-key">true</span>;
+</span><span class="ln" data-n="116">    }
+</span><span class="ln" data-n="117">    <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;nothing to do\n&quot;</span>);
+</span><span class="ln" data-n="118">    <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="119">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>channel 0: 4 carried, 0 lost, longest wait 1
+channel 1: 6 carried, 0 lost, longest wait 0
+channel 2: 3 carried, 3 lost, longest wait 5
+busy 13 of 14 cycles</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>channel 0 1 3
+line 1: wrong</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>run
+nothing to do</samp></pre></figure></div></div></div>
+<p>Channels 1 and 2 together want one element in every cycle, so all the time there is. Channel 0 comes on top. So something must get lost, and it hits the least important one. If channel 2 were a receiver and channel 1 a sender, the priorities would be the wrong way round.</p>
+</details><p>Save your program as <code>my-work/17-13/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-13 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-13 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-13#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A DMA sends a text from an array to the data register of a UART. Which address moves on?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>both</span><span class="fb" hidden>The register always stays at the same place.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>only the source</span><span class="fb" hidden>Yes. The array is read from front to back, and the register stands still.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>only the destination</span><span class="fb" hidden>This would be right for receiving.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The side of the memory moves, the side of the peripheral stands still.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does the interrupt &quot;half complete&quot; mean in circular mode?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>Half of the values were lost</span><span class="fb" hidden>Nothing is lost.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The core has processed half</span><span class="fb" hidden>The DMA knows nothing about the core.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>The first half is ready, and the DMA is now writing into the second one</span><span class="fb" hidden>Yes. So the core may work on the first one.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Always work on the half that is being left alone.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A function starts a DMA with a local array, and returns at once. What is wrong?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>The array no longer exists when the DMA reads it</span><span class="fb" hidden>Yes. The stack is used by others.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>Local arrays are not aligned</span><span class="fb" hidden>The compiler does take care of this.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>DMA works only with global registers</span><span class="fb" hidden>It works with every memory that it can reach.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The buffer must live at least as long as the transfer.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>In a ring with 64 places, <code class="whole">COUNT</code> is 50. Where will the DMA write next?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>at place 50</span><span class="fb" hidden><code class="whole">COUNT</code> counts what is still missing.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>at place 14</span><span class="fb" hidden>Yes. 64 - 50.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>at place 0</span><span class="fb" hidden>Only at the beginning, when <code class="whole">COUNT</code> is 64.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code class="whole">size - COUNT</code> is the <code class="whole">in</code> of the ring.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>When is DMA <em>not</em> worth it?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>with an ADC that delivers 48,000 values per second</span><span class="fb" hidden>This is just what it is made for.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>for 3 bytes to a sensor</span><span class="fb" hidden>Yes. Setting it up takes longer than sending.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>when the core has much to do</span><span class="fb" hidden>Then it is worth most of all.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Setting up costs about as much as a few dozen elements.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>DMA carries data between peripherals and memory without the core. It needs source, destination, number, width, and which side moves.</li>
+<li>Circular with &quot;half&quot; and &quot;complete&quot;: the core works on the half that is being left alone.</li>
+<li>For an unknown length: run in a circle, and calculate the place out of <code class="whole">COUNT</code>.</li>
+<li>The buffer must live long enough. Width and type must fit. The flag must be <code class="whole">volatile</code>.</li>
+<li>Too late means overwritten, without any error message. So check it yourself.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>You see</th>
+  <th>Look at</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>nonsense after the first characters</td>
+  <td>the buffer was on the stack</td>
+</tr>
+<tr>
+  <td>every second value 0</td>
+  <td>width</td>
+</tr>
+<tr>
+  <td>crackling, mixed values</td>
+  <td>overtaken: processing takes too long</td>
+</tr>
+<tr>
+  <td>nothing at all</td>
+  <td>clock of the DMA, the right channel, request permitted in the peripheral</td>
+</tr>
+<tr>
+  <td>works with <code class="whole">-O0</code> only</td>
+  <td><code class="whole">volatile</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>All the data that we have collected so far are gone as soon as somebody pulls the plug. In the next chapter, we store them, in a memory that does not forget, but which one must not write to too often: <span class="soon" title="This chapter is not written yet">Flash and EEPROM</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="17-13-dma"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="17-12-can.html"><small>Previous</small>CAN</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

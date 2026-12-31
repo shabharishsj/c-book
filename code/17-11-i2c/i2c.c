@@ -35,6 +35,8 @@ static bool stop(void)
 {
     bool ok = false;
 
+    scl(false);                                 /* only now may SDA change */
+    wires_wait();
     sda(false);
     wires_wait();
     ok = raise_clock();
@@ -134,8 +136,8 @@ bool i2c_write_read(uint8_t address, const uint8_t *out, size_t out_size, uint8_
 
 bool i2c_recover(void)
 {
-    sda(true);
-    for (int i = 0; i < 9 && !sda_is_high(); i++) {
+    sda(true);                                  /* let go: also means "no ACK" */
+    for (int i = 0; i < 9; i++) {
         scl(false);
         wires_wait();
         raise_clock();

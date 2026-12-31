@@ -5,7 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* address: 7 bits. false: nobody answered, or the bus is blocked. */
+/* address: 7 bits. false: nobody answered, or the bus is blocked.
+   size may be 0: then only the address is sent, to see whether anybody is there. */
 bool i2c_write(uint8_t address, const uint8_t *data, size_t size);
 bool i2c_read(uint8_t address, uint8_t *data, size_t size);
 

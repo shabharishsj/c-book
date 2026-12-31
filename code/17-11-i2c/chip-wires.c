@@ -1,7 +1,7 @@
 #include <stdint.h>
 #include "wires.h"
 
-#define LET_GO (*(volatile uint32_t *)0x4002A000)       /* reading: the levels */
+#define LET_GO (*(volatile uint32_t *)0x4002A000)       /* reading: the level of SDA */
 #define PULL   (*(volatile uint32_t *)0x4002A004)
 
 enum { SCL = 1u << 0, SDA = 1u << 1 };
@@ -16,7 +16,7 @@ void sda(bool high)
     *(high ? &LET_GO : &PULL) = SDA;
 }
 
-/* This simple peripheral cannot read SCL back. So nobody may stretch here. */
+/* This board cannot see the real level of SCL. So nobody may hold it here. */
 bool scl_is_high(void)
 {
     return true;
