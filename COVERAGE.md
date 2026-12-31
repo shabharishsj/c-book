@@ -899,7 +899,7 @@ Before finishing a chapter, check its text against its lines here and update the
 90-01 | reviewed | glossary
 90-02 | reviewed | precedence table
 90-03 | reviewed | printf/scanf formats
-90-04 | todo | library reference
+90-04 | reviewed | library reference
 90-05 | todo | common errors
 90-06 | todo | GCC flags
 90-07 | todo | CMake cheat sheet

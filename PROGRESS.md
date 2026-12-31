@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 90-04**. 20-01 has status.h/status.c (one enum, `MUST_USE`), error.h/error.c (text that grows on the way up), and the pattern "let call n fail" (parts.c, test_garden.c), useful for 20-04. Part 19 is finished. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
+**Write 90-05**. 20-01 has status.h/status.c (one enum, `MUST_USE`), error.h/error.c (text that grows on the way up), and the pattern "let call n fail" (parts.c, test_garden.c), useful for 20-04. Part 19 is finished. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v14 with tasks is in 19-99 (code/19-99-wrap-up). Thermostat v13 is in 18-99 (code/18-99-wrap-up: board.h, heater.c, chip.c, sim.c, app.c, keeper.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
@@ -1639,7 +1639,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 90-01-glossary | Glossary | reviewed
 - 90-02-precedence | Precedence | reviewed
 - 90-03-printf-and-scanf-formats | Printf and scanf formats | reviewed
-- 90-04-library-reference | Library reference | todo
+- 90-04-library-reference | Library reference | reviewed
 - 90-05-common-errors | Common errors | todo
 - 90-06-gcc-flags | GCC flags | todo
 - 90-07-cmake-cheat-sheet | CMake cheat sheet | todo
