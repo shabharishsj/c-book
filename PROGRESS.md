@@ -1,12 +1,13 @@
 # Progress
 
 ## Next step
-**Write 17-01 (GPIO; a driver tested against simulated registers)**. Part 16 is finished.
+**Write 17-03 to 17-99 one after the other** (17-02 is being reviewed). Chips in QEMU: timer0 0x40000000 (NVIC 8), dual timer 0x40002000 (NVIC 10), UART0 (NVIC 0, 1), PL022 SPI, I2C at 0x40022000.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v11 is in 16-99 (code/16-99-wrap-up: board.h, chip.c, sim.c, app.c, print.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 16-10; systick.h: 16-13.
 
 ## Approvals and feedback
+- 2026-12-31: "Finish chapter 17": all of Part 17 written in one session, each chapter checked, reviewed and committed on its own.
 - 2026-12-31: "complete the chapter 16": 16-12, 16-13 and 16-99 written in one session, each one checked, reviewed and committed on its own.
 - 2026-12-31: Wanted more colourful pages with character. Approved after a trial: a colour for each part, coloured boxes, and three themes: White, Warm, Dark. Rejected: a warm dark theme, streaks, animations, pop-ups.
 - 2026-12-31: "Continue the book, I am going to sleep. keep going until you hit your limit": several chapters in a row from 14-01 on, each one checked, reviewed and committed on its own. Not pushed.
@@ -124,6 +125,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 17-01, Nick Holonyak, the visible red LED, 1962, "the magic one": general knowledge. The driver and the fake: tried out on the PC and compiled for Arm.
 - 16-99, Voyager 1, November 2023 to April 2024 (seen in a search): science.nasa.gov/blogs/voyager/2024/04/04/engineers-pinpoint-cause-of-voyager-1-issue-are-working-on-solution, blogs.nasa.gov/voyager/2024/04, spectrum.ieee.org/voyager-1. Distance and time of travel: general knowledge.
 - 16-13, DYSEAC and SEAC, 1954 (seen in a search): nvlpubs.nist.gov/nistpubs/sp958-lide/086-089.pdf; the truck, and the Linux counter that starts 5 minutes before the overflow (INITIAL_JIFFIES): general knowledge. Everything else tried out in QEMU with -icount shift=5.
 - 16-12, Intel HEX, 1973, Intellec, paper tape (seen in a search): en.wikipedia.org/wiki/Intel_HEX. The BIN file of 536,870,916 bytes was really made once (513M); the check script limits files to 64 MB, so the chapter shows only readelf. Flash times and cycles, SWD, flash loader: general knowledge.
@@ -603,6 +605,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | program files | a removal van, a row of furniture, numbered packets | a row can have gaps, a BIN file cannot | 16-12 |
 | interrupt | the doorbell while cooking | you decide when you go, the core goes at once | 16-13 |
 | border to the hardware | (a rule, not an analogy) | - | 16-99 |
+| GPIO port | a team of 16 workers with a list on the wall, in a dark room | a worker would complain about the dark, a port says nothing | 17-01 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -808,6 +811,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 16-12 | image, BIN, HEX, record, type, checksum of a record, page, sector, erase, flash wear, SWD, debug probe, flash loader, `load`, `compare-sections`, `monitor`, OpenOCD, `--gap-fill`, `--pad-to`, read-out protection, [Deeper] joining HEX files, [Expert] UF2, ECC, XIP, option bytes |
 | 16-13 | polling, interrupt, interrupt handler (ISR), SysTick CONTROL, LOAD, VALUE, systick.h (`systick_start`), eight saved registers, flag, two counters with one writer each, torn time, `now - last >= period`, overflow after 49.7 days, `wfi`, [Deeper] `cpsid` before `wfi`, [Expert] `EXC_RETURN`, `IPSR`, tail-chaining, `COUNTFLAG`, jitter |
 | 16-99 | thermostat 11: board.h with chip.c, sim.c and a test board, app.c, print.c (`%T`), kept settings in `.noinit`, reset by software (`0xE000ED0C`), `__assert_func`, soft `double` (`__aeabi_d...`), `nm -S` |
+| 17-01 | GPIO, port (A, B), MODE, PULL, IN, OUT, SET, CLEAR, driver, gpio.h, reg.h (`reg_write`, `reg_read`), fake (fake.h, fake.c, `fake_level`, `fake_was`), pin names in one file, scanning a keypad, [Deeper] bit-banging, slew rate, lock |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1010,6 +1014,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 16-12 | erase, write, check; a BIN file has no address; keep each ELF file | writing to flash replaces the old value | puzzle: 476 bytes become half a gigabyte |
 | 16-13 | note it, and go; delete the flag first, then work; values that belong together: lock, copy, unlock | a volatile flag counts events | question with numbers: ten presses, three seen |
 | 16-99 | a library that only calculates runs everywhere; one header is the border to the device | a program for a chip can only be tested on the chip | true story: Voyager 1 and the lost memory chip |
+| 17-01 | clock, level, mode; all accesses through two functions, and the PC can play the chip | a test on the PC is worth nothing without the chip | broken lines: the lamp that stays dark |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1293,7 +1298,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
   - Project: thermostat v11: registers, running in QEMU
 
 ### Part 17: Embedded peripherals
-- 17-01-gpio | GPIO | todo
+- 17-01-gpio | GPIO | reviewed
 - 17-02-button-debounce | Button debounce | todo
 - 17-03-timers | Timers | todo
 - 17-04-input-capture-and-encoders | Input capture and encoders | todo

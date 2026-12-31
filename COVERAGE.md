@@ -752,8 +752,8 @@ Before finishing a chapter, check its text against its lines here and update the
 16-99 | reviewed | part project and mixed revision quiz
 
 ## Part 17: Embedded peripherals
-17-01 | todo | GPIO
-17-01 | todo | a driver tested against simulated registers
+17-01 | reviewed | GPIO
+17-01 | reviewed | a driver tested against simulated registers
 17-02 | todo | button debounce
 17-03 | todo | timers
 17-03 | todo | prescaler and reload

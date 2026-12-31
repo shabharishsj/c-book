@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 125">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timers - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="17-03" data-slug="17-03-timers">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 17: Embedded peripherals <i>/</i> <b>Timers</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 17-03</p>
+<h1>Timers</h1><span class="huge" aria-hidden="true">17</span></div>
+<p>In 1981, the clock of the first IBM PC ticked 18.2 times per second. Not 10 times, not 100 times, but 18.2. Programs that wanted to wait for a second waited for 18 ticks, and were a little wrong each time. How does somebody get the idea of building such a clock?</p>
+<p>Nobody wanted this number. It is the result of a calculation with three steps, and each step alone was sensible:</p>
+<ol>
+<li>The computer contained a crystal with 14.31818 MHz, because colour televisions in America needed a signal derived from it, and one could buy such crystals cheaply.</li>
+<li>The timer chip got a twelfth of this: 1,193,182 beats per second.</li>
+<li>The timer could count to at most 65,536 before it began again. It was set to count as far as possible, so that the processor was interrupted as rarely as possible.</li>
+</ol>
+<p>1,193,182 divided by 65,536 is 18.2.</p>
+<p>Every timer in every chip works in this way until today: a clock, a divider, and a counter with a limit. After this chapter, you can do this calculation in both directions. And you know how to choose the numbers so that 100 comes out, and not 18.2.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Name the parts of a timer: clock, prescaler, counter, reload value, flag</li>
+<li>Calculate the numbers for a wished frequency, and know how large the error is</li>
+<li>Permit an interrupt in the interrupt controller (NVIC)</li>
+<li>Write a driver for a timer, and test its calculation on the PC</li>
+<li>Measure how long something takes</li>
+</ul>
+</section>
+
+<h2 id="a-counter-that-runs-by-itself">A counter that runs by itself</h2>
+<p>A <strong>timer</strong> is a counter that is driven by the clock, and not by the program. While the core does something else, it goes on counting. You know a simple one, SysTick. It is part of the core. The timers outside of it are peripherals, and most chips have several, often more than ten.</p>
+
+<figure class="diagram layers" role="img" aria-label="Clock 25 MHz goes into the prescaler, which divides by 256. Then 97656 beats per second reach the counter, which counts from the reload value down to 0. At 0, the flag is set and the counter begins again."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b><strong>Clock</strong></b><span>25,000,000 beats per second</span></div><div class="layer"><b><strong>Prescaler</strong></b><span>lets only every 256th beat through</span><span>97,656 per second</span></div><div class="layer"><b><strong>Counter</strong></b><span>goes from the reload value down to 0, and begins again</span></div><div class="layer"><b><strong>Flag</strong></b><span>is set at each new beginning, and can report an interrupt</span></div></div></div></figure>
+<ul>
+<li>The <strong>prescaler</strong> divides the clock <em>before</em> the counter. Without it, a 16-bit counter would run over 381 times per second at 25 MHz.</li>
+<li>The <strong>reload value</strong> says where the counter begins again. (Many timers count upwards instead: from 0 to the reload value. For our calculations, it makes no difference.)</li>
+<li>The <strong>flag</strong> notes that a round is over. It remains set until the program deletes it.</li>
+</ul>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The water wheel with a bucket</span></p><p>A stream (the clock) drives a wheel. The prescaler is a gear: the wheel turns 256 times until the small bucket moves on by one notch. After so many notches as you have set (the reload value), the bucket tips over, a bell rings (the flag), and everything begins again. You need not stand beside it. You only have to choose the gear and the number of notches.</p>
+<p><strong>Where this breaks down:</strong> a stream flows sometimes faster, sometimes slower. The clock from a crystal is right to a few millionths. All errors that you see come from your calculation, and not from the wheel.</p>
+</section>
+
+<h3 id="the-calculation">The calculation</h3>
+<p>The time for one round is:</p>
+<p><code>round = prescaler x (reload + 1) / clock</code></p>
+<p>Why <code class="whole">+ 1</code>? The counter shows the reload value itself, and also the 0. With 4, it goes through 4, 3, 2, 1, 0. These are five beats.</p>
+<p>An example: 100 interrupts per second at 25 MHz. One round is 250,000 beats. This does not fit into 16 bits (at most 65,536). So take a prescaler of 16: 250,000 / 16 = 15,625. This fits, and there is no remainder. So <code class="whole">reload = 15,624</code>.</p>
+<p>With a prescaler of 256, it would be 976.56. So one must round to 977, and gets 99.96 interrupts per second. This means: <strong>take the smallest prescaler with which the number still fits.</strong> The larger the number in the counter, the smaller the error from rounding.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">choose.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> uint32_t clock = <span class="t-num">25000000</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> uint32_t wished = <span class="t-num">100</span>;                <span class="t-com">/* rounds per second */</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (uint32_t prescaler = <span class="t-num">1</span>; prescaler &lt;= <span class="t-num">256</span>; prescaler *= <span class="t-num">16</span>) {
+</span><span class="ln" data-n="10">        uint32_t beats = (clock / prescaler + wished / <span class="t-num">2</span>) / wished;     <span class="t-com">/* rounded */</span>
+</span><span class="ln" data-n="11">        <span class="t-key">double</span> real = (<span class="t-key">double</span>)clock / prescaler / beats;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">        <span class="t-fn">printf</span>(<span class="t-str">&quot;prescaler %3u: count %6u%s, really %.3f per second\n&quot;</span>, (<span class="t-key">unsigned</span>)prescaler,
+</span><span class="ln" data-n="14">               (<span class="t-key">unsigned</span>)beats, beats &gt; <span class="t-num">65536</span> ? <span class="t-str">&quot; (too large)&quot;</span> : <span class="t-str">&quot;&quot;</span>, real);
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic choose.c -o choose</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic choose.c -o choose">Copy</button></div><div class="cmd"><code>./choose</code><button type="button" class="copy" data-copy="./choose">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>prescaler   1: count 250000 (too large), really 100.000 per second
+prescaler  16: count  15625, really 100.000 per second
+prescaler 256: count    977, really 99.955 per second</samp></pre></figure></div></div></div>
+<h2 id="a-timer-on-our-board">A timer on our board</h2>
+<p>Our board has, among others, a <em>dual timer</em>: two counters in one peripheral. We use the first one. These are its registers, from address <code class="whole">0x40002000</code> on:</p>
+<table>
+<thead>
+<tr>
+  <th>Register</th>
+  <th>Place</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">LOAD</code></td>
+  <td><code class="whole">0x00</code></td>
+  <td>reload value. Writing it also starts the round anew</td>
+</tr>
+<tr>
+  <td><code class="whole">VALUE</code></td>
+  <td><code class="whole">0x04</code></td>
+  <td>the present count (read only)</td>
+</tr>
+<tr>
+  <td><code class="whole">CONTROL</code></td>
+  <td><code class="whole">0x08</code></td>
+  <td>see below</td>
+</tr>
+<tr>
+  <td><code class="whole">CLEAR</code></td>
+  <td><code class="whole">0x0C</code></td>
+  <td>writing anything deletes the flag</td>
+</tr>
+</tbody>
+</table>
+<p>And the bits in <code class="whole">CONTROL</code>:</p>
+<table>
+<thead>
+<tr>
+  <th>Bits</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>1</td>
+  <td>0: counts to 65,535 (16 bits). 1: 32 bits</td>
+</tr>
+<tr>
+  <td>3, 2</td>
+  <td>prescaler: 0 is 1, 1 is 16, 2 is 256</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td>with interrupt</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td>1: begin again from <code class="whole">LOAD</code> each time</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td>on</td>
+</tr>
+</tbody>
+</table>
+
+<h3 id="one-more-switch-the-nvic">One more switch: the NVIC</h3>
+<p>With SysTick, one bit was enough to permit the interrupt. It belongs to the core. All other peripherals report to the <strong>NVIC</strong> (<em>nested vectored interrupt controller</em>), and it only passes on what you have permitted there. Each peripheral has a number, which is in the manual of the chip. The dual timer is number 10. In the register <code class="whole">ISER</code> (<code class="whole">0xE000E100</code>), there is one bit for each number from 0 to 31. Writing a 1 permits this interrupt, and a 0 changes nothing.</p>
+<p>The place in the vector table is this number plus 16, because the first 16 places belong to the core. So our function <code class="whole">dualtimer</code> is in place 26. (The startup file has names for these places from this chapter on.) How the NVIC decides between several interrupts follows in Part 18.</p>
+<p>So for an interrupt to arrive, it must be permitted at <em>two</em> places: in the peripheral (bit 5), and in the NVIC.</p>
+
+<h3 id="the-driver">The driver</h3>
+
+<figure class="code"><figcaption><span class="file">timer.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> TIMER_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> TIMER_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* The numbers for a timer with 16 bits. */</span>
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> timer_setting {
+</span><span class="ln" data-n="9">    uint32_t prescaler;                 <span class="t-com">/* 1, 16 or 256 */</span>
+</span><span class="ln" data-n="10">    uint32_t reload;                    <span class="t-com">/* 0 to 65535 */</span>
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* The best setting for so many rounds per second. false: impossible. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">bool</span> <span class="t-fn">timer_calculate</span>(uint32_t clock, uint32_t per_second, <span class="t-key">struct</span> timer_setting *s);
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-com">/* From now on, dualtimer() is called so many times per second.</span>
+</span><span class="ln" data-n="17"><span class="t-com">   The handler must call timer_done(). */</span>
+</span><span class="ln" data-n="18"><span class="t-key">bool</span> <span class="t-fn">timer_start</span>(uint32_t per_second);
+</span><span class="ln" data-n="19"><span class="t-key">void</span> <span class="t-fn">timer_done</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+<p>The calculation is in a file of its own. It needs no register, so it can be tested on the PC:</p>
+
+<figure class="code"><figcaption><span class="file">calculate.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;timer.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { LARGEST = <span class="t-num">65536</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">bool</span> <span class="t-fn">timer_calculate</span>(uint32_t clock, uint32_t per_second, <span class="t-key">struct</span> timer_setting *s)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">if</span> (per_second == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="8">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="9">    }
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (uint32_t prescaler = <span class="t-num">1</span>; prescaler &lt;= <span class="t-num">256</span>; prescaler *= <span class="t-num">16</span>) {
+</span><span class="ln" data-n="11">        uint32_t beats = (clock / prescaler + per_second / <span class="t-num">2</span>) / per_second;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">        <span class="t-key">if</span> (beats &gt;= <span class="t-num">1</span> &amp;&amp; beats &lt;= LARGEST) {
+</span><span class="ln" data-n="14">            s-&gt;prescaler = prescaler;
+</span><span class="ln" data-n="15">            s-&gt;reload = beats - <span class="t-num">1</span>;
+</span><span class="ln" data-n="16">            <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre></figure>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">test-timer.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;assert.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;timer.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">struct</span> timer_setting s = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">assert</span>(<span class="t-fn">timer_calculate</span>(<span class="t-num">25000000</span>, <span class="t-num">1000</span>, &amp;s));
+</span><span class="ln" data-n="10">    <span class="t-fn">assert</span>(s.prescaler == <span class="t-num">1</span> &amp;&amp; s.reload == <span class="t-num">24999</span>);
+</span><span class="ln" data-n="11">    <span class="t-fn">assert</span>(<span class="t-fn">timer_calculate</span>(<span class="t-num">25000000</span>, <span class="t-num">100</span>, &amp;s));
+</span><span class="ln" data-n="12">    <span class="t-fn">assert</span>(s.prescaler == <span class="t-num">16</span> &amp;&amp; s.reload == <span class="t-num">15624</span>);
+</span><span class="ln" data-n="13">    <span class="t-fn">assert</span>(<span class="t-fn">timer_calculate</span>(<span class="t-num">25000000</span>, <span class="t-num">2</span>, &amp;s));
+</span><span class="ln" data-n="14">    <span class="t-fn">assert</span>(s.prescaler == <span class="t-num">256</span> &amp;&amp; s.reload == <span class="t-num">48827</span>);
+</span><span class="ln" data-n="15">    <span class="t-fn">assert</span>(!<span class="t-fn">timer_calculate</span>(<span class="t-num">25000000</span>, <span class="t-num">1</span>, &amp;s));          <span class="t-com">/* too slow for 16 bits */</span>
+</span><span class="ln" data-n="16">    <span class="t-fn">assert</span>(!<span class="t-fn">timer_calculate</span>(<span class="t-num">25000000</span>, <span class="t-num">0</span>, &amp;s));
+</span><span class="ln" data-n="17">    <span class="t-fn">assert</span>(!<span class="t-fn">timer_calculate</span>(<span class="t-num">1000</span>, <span class="t-num">5000</span>, &amp;s));           <span class="t-com">/* faster than the clock */</span>
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;all calculations are right\n&quot;</span>);
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic test-timer.c calculate.c -o test-timer</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic test-timer.c calculate.c -o test-timer">Copy</button></div><div class="cmd"><code>./test-timer</code><button type="button" class="copy" data-copy="./test-timer">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>all calculations are right</samp></pre></figure></div></div></div>
+<p>And the part for the chip:</p>
+
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">timer.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;timer.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">struct</span> dualtimer {
+</span><span class="ln" data-n="4">    <span class="t-key">volatile</span> uint32_t load;
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">volatile</span> uint32_t value;
+</span><span class="ln" data-n="6">    <span class="t-key">volatile</span> uint32_t control;
+</span><span class="ln" data-n="7">    <span class="t-key">volatile</span> uint32_t clear;            <span class="t-com">/* write only */</span>
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-pre">#define</span> DUALTIMER ((<span class="t-key">struct</span> dualtimer *)<span class="t-num">0x40002000</span>)
+</span><span class="ln" data-n="11"><span class="t-pre">#define</span> NVIC_ISER (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0xE000E100</span>)
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">enum</span> { CLOCK = <span class="t-num">25000000</span>, DUALTIMER_NUMBER = <span class="t-num">10</span> };
+</span><span class="ln" data-n="14"><span class="t-key">enum</span> { INTERRUPT = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">5</span>, PERIODIC = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">6</span>, ON = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">7</span> };
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">bool</span> <span class="t-fn">timer_start</span>(uint32_t per_second)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">struct</span> timer_setting s = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (!<span class="t-fn">timer_calculate</span>(CLOCK, per_second, &amp;s)) {
+</span><span class="ln" data-n="21">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    uint32_t divide = s.prescaler == <span class="t-num">1</span> ? <span class="t-num">0u</span> : s.prescaler == <span class="t-num">16</span> ? <span class="t-num">1u</span> : <span class="t-num">2u</span>;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    DUALTIMER-&gt;control = <span class="t-num">0</span>;                     <span class="t-com">/* off while we change it */</span>
+</span><span class="ln" data-n="27">    DUALTIMER-&gt;load = s.reload;
+</span><span class="ln" data-n="28">    DUALTIMER-&gt;clear = <span class="t-num">1</span>;                       <span class="t-com">/* an old flag */</span>
+</span><span class="ln" data-n="29">    NVIC_ISER = <span class="t-num">1u</span> &lt;&lt; DUALTIMER_NUMBER;
+</span><span class="ln" data-n="30">    DUALTIMER-&gt;control = divide &lt;&lt; <span class="t-num">2</span> | INTERRUPT | PERIODIC | ON;
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">void</span> <span class="t-fn">timer_done</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    DUALTIMER-&gt;clear = <span class="t-num">1</span>;
+</span><span class="ln" data-n="37">}
+</span></code></pre></figure>
+<p>Now we compare it with SysTick. Both begin at the same time. After one second by SysTick, the timer must have come 100 times:</p>
+
+<figure class="code"><figcaption><span class="file">compare.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;systick.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;timer.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t ms;
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t rounds;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="9"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    ms++;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">void</span> <span class="t-fn">dualtimer</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="15"><span class="t-key">void</span> <span class="t-fn">dualtimer</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-fn">timer_done</span>();                               <span class="t-com">/* first delete the flag */</span>
+</span><span class="ln" data-n="18">    rounds++;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">const</span> uint32_t wishes[] = {<span class="t-num">100</span>, <span class="t-num">50</span>, <span class="t-num">1000</span>};
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25">    <span class="t-fn">systick_start</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="26">    <span class="t-key">for</span> (<span class="t-key">unsigned</span> <span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="27">        uint32_t start = <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">        uint32_t before = <span class="t-num">0</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">        <span class="t-key">if</span> (!<span class="t-fn">timer_start</span>(wishes[i])) {
+</span><span class="ln" data-n="31">            <span class="t-fn">say</span>(<span class="t-str">&quot;not possible\n&quot;</span>);
+</span><span class="ln" data-n="32">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="33">        }
+</span><span class="ln" data-n="34">        start = ms;
+</span><span class="ln" data-n="35">        before = rounds;
+</span><span class="ln" data-n="36">        <span class="t-key">while</span> (ms - start &lt;= <span class="t-num">1000</span>) {
+</span><span class="ln" data-n="37">            <span class="t-com">/* wait for a second */</span>
+</span><span class="ln" data-n="38">        }
+</span><span class="ln" data-n="39">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;wished&quot;</span>, wishes[i]);
+</span><span class="ln" data-n="40">        <span class="t-fn">say_number</span>(<span class="t-str">&quot;counted&quot;</span>, rounds - before);
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build compare.c timer.c calculate.c -o compare.elf</kbd>
+<kbd>$ board -kernel compare.elf</kbd>
+wished 100
+counted 100
+wished 50
+counted 50
+wished 1000
+counted 1000</samp></pre></figure>
+<p>(Such a comparison can be wrong by one, depending on which of the two comes first at the end.)</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The flag that nobody deletes</span></p><p><strong>What you see:</strong> after the first interrupt, the main program stands still. The debugger shows that the handler is called again and again without a pause.</p>
+<p><strong>Why:</strong> the flag in the timer is still set. As long as it is, the timer says &quot;interrupt, please&quot;. So the handler ends, and is called again at once. SysTick was an exception: there, nothing has to be deleted.</p>
+<p><strong>How to avoid it:</strong> in every handler of a peripheral, the <em>first</em> line deletes the flag. Why not the last one? The write needs a few clock cycles until it arrives at the timer. If the handler is over before that, the core still sees the old request, and calls it a second time.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Everything set, but nothing comes</span></p><p><strong>What you see:</strong> the timer runs, <code class="whole">VALUE</code> changes, but the handler is never called.</p>
+<p><strong>Why:</strong> one of the switches is missing. Go through them in this order: is the flag set (then the timer itself works)? Is the interrupt permitted in the timer? In the NVIC, with the right number? Does the function have exactly the name from the vector table? Has somebody locked all interrupts with <code class="whole">cpsid i</code>?</p>
+<p><strong>How to avoid it:</strong> put all switches into <em>one</em> function, as in <code class="whole">timer_start</code>.</p>
+</section>
+
+<h2 id="a-stopwatch">A stopwatch</h2>
+<p>A timer can also run without any interrupt, only so that one can look at it. This is how you find out how long a piece of code takes. The board has another simple timer at <code class="whole">0x40000000</code>, which counts down with the full clock and 32 bits:</p>
+
+<figure class="code"><figcaption><span class="file">stopwatch.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-pre">#define</span> TIMER0_CONTROL (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40000000</span>)
+</span><span class="ln" data-n="4"><span class="t-pre">#define</span> TIMER0_VALUE   (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40000004</span>)
+</span><span class="ln" data-n="5"><span class="t-pre">#define</span> TIMER0_RELOAD  (*(<span class="t-key">volatile</span> uint32_t *)<span class="t-num">0x40000008</span>)
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">stopwatch_start</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    TIMER0_RELOAD = <span class="t-num">0xFFFFFFFF</span>;                 <span class="t-com">/* as far as possible */</span>
+</span><span class="ln" data-n="10">    TIMER0_VALUE = <span class="t-num">0xFFFFFFFF</span>;
+</span><span class="ln" data-n="11">    TIMER0_CONTROL = <span class="t-num">1</span>;                         <span class="t-com">/* on, no interrupt */</span>
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> uint32_t <span class="t-fn">now</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0u</span> - TIMER0_VALUE;                   <span class="t-com">/* it counts down: turn it round */</span>
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">static</span> uint32_t <span class="t-fn">sum</span>(uint32_t n)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">volatile</span> uint32_t total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (uint32_t i = <span class="t-num">0</span>; i &lt; n; i++) {
+</span><span class="ln" data-n="24">        total += i;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> total;
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    uint32_t start = <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">    uint32_t small = <span class="t-num">0</span>;
+</span><span class="ln" data-n="33">    uint32_t large = <span class="t-num">0</span>;
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">    <span class="t-fn">stopwatch_start</span>();
+</span><span class="ln" data-n="36">    start = <span class="t-fn">now</span>();
+</span><span class="ln" data-n="37">    <span class="t-fn">sum</span>(<span class="t-num">100</span>);
+</span><span class="ln" data-n="38">    small = <span class="t-fn">now</span>() - start;
+</span><span class="ln" data-n="39">    start = <span class="t-fn">now</span>();
+</span><span class="ln" data-n="40">    <span class="t-fn">sum</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="41">    large = <span class="t-fn">now</span>() - start;
+</span><span class="ln" data-n="42">    <span class="t-fn">say</span>(large &gt; <span class="t-num">9</span> * small &amp;&amp; large &lt; <span class="t-num">11</span> * small ? <span class="t-str">&quot;ten times the work, ten times the time\n&quot;</span>
+</span><span class="ln" data-n="43">                                                : <span class="t-str">&quot;strange\n&quot;</span>);
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build stopwatch.c -o stopwatch.elf</kbd>
+<kbd>$ board -kernel stopwatch.elf</kbd>
+ten times the work, ten times the time</samp></pre></figure>
+<p>(We print only the comparison. QEMU does not imitate how many cycles a real Cortex-M3 needs for each instruction. So a number from it would tell you nothing about a real chip.)</p>
+<p><code class="whole">now() - start</code> is right even if the counter has run over in between, as with the milliseconds in <a href="16-13-interrupt-basics.html">Interrupt basics</a>. At 25 MHz, this happens every 172 seconds.</p>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Which timer for what?</span></p><p>Use SysTick for the general beat of the program, and count milliseconds in it. Take a peripheral timer if you need something exact, fast or special: sampling a signal 8000 times per second, creating a pulse, or measuring a time between two edges. Write a list in your project of who uses which timer. Two modules that both change timer 2 are a mistake that one searches for a long time.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The clock is not always the clock</span></p><p>Timers often do not get the full clock of the core, but a divided one, depending on the settings of the clock tree. If all your times are wrong by exactly a factor of 2 or 4, this is the reason. And if somebody lowers the clock later to save power, all timers run slower, too. So never write <code class="whole">25000000</code> in ten places. Have <em>one</em> function that says how fast the timer clock really is.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why do timers have a prescaler, if one could simply count further?</strong> Each additional bit in the counter costs transistors and current. In a chip with 14 timers, 16 bits each are much cheaper than 32. And a slower counter also needs less current.</p>
+<p><strong>What happens if I change the reload value while the timer is running?</strong> With many timers, a new value counts only from the next round on (<em>preload</em>). With others, it counts at once. If the counter has already passed it, it runs once through its complete range. Look into the manual, or switch the timer off first.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="long-times-and-exact-times">Long times and exact times</h2><span class="tag">Deeper</span></summary><p><strong>Longer than a round can be.</strong> At 25 MHz with a prescaler of 256, a 16-bit timer reaches at most 0.67 seconds. For one minute, let it come twice per second, and count to 120 in the handler. Or, if the chip can do it, <em>chain</em> two timers: the second one counts how many times the first one has run over.</p>
+<p><strong>No remainder.</strong> If the numbers do not fit, one can spread the error. For 3 rounds per 10 beats, one takes 3, 3, 4, and begins again. On average, it is right exactly. In a handler, this is a small sum:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">spread.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">int</span> clock = <span class="t-num">10</span>;                       <span class="t-com">/* beats */</span>
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">int</span> wished = <span class="t-num">3</span>;                       <span class="t-com">/* rounds in this time */</span>
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> rest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> total = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> round = <span class="t-num">0</span>; round &lt; <span class="t-num">6</span>; round++) {
+</span><span class="ln" data-n="11">        <span class="t-key">int</span> beats = (clock + rest) / wished;    <span class="t-com">/* the next reload + 1 */</span>
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">        rest = (clock + rest) % wished;
+</span><span class="ln" data-n="14">        total += beats;
+</span><span class="ln" data-n="15">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d &quot;</span>, beats);
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;= %d beats for 6 rounds\n&quot;</span>, total);
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic spread.c -o spread</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic spread.c -o spread">Copy</button></div><div class="cmd"><code>./spread</code><button type="button" class="copy" data-copy="./spread">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3 3 4 3 3 4 = 20 beats for 6 rounds</samp></pre></figure></div></div></div>
+<p>The remainder is not thrown away, but taken along into the next round. You will meet this idea again with <span class="soon" title="This chapter is not written yet">UART</span>, where the speed rarely fits exactly.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>They run on the PC. Save your answers in <code class="whole">my-work/17-03/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Calculate first</span></h3><p>Which numbers does this program print? Calculate them by hand first.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">rounds_per_second</span>(<span class="t-key">long</span> clock, <span class="t-key">long</span> prescaler, <span class="t-key">long</span> reload)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">return</span> clock / prescaler / (reload + <span class="t-num">1</span>);
+</span><span class="ln" data-n="6">}
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld\n&quot;</span>, <span class="t-fn">rounds_per_second</span>(<span class="t-num">16000000</span>, <span class="t-num">16</span>, <span class="t-num">999</span>));
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld\n&quot;</span>, <span class="t-fn">rounds_per_second</span>(<span class="t-num">8000000</span>, <span class="t-num">8</span>, <span class="t-num">9999</span>));
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld\n&quot;</span>, <span class="t-fn">rounds_per_second</span>(<span class="t-num">1000000</span>, <span class="t-num">1</span>, <span class="t-num">0</span>));
+</span><span class="ln" data-n="13">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>Then: which reload value do you need for 200 rounds per second at 16 MHz with a prescaler of 16? Try it in the program.</p>
+
+<details class="hint"><summary>Hint</summary><p>In the third line, the counter only goes through the 0.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1000
+100
+1000000</samp></pre></figure>
+<p>16,000,000 / 16 = 1,000,000 beats, and 1000 of them for each round. For 200 rounds per second, a round has 5000 beats, so the reload value is 4999. Whoever writes 5000 gets 199.96, and wonders years later why the clock goes slow.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Any prescaler</span></h3><p>With many chips, the prescaler can be <em>any</em> number from 1 to 65,536. Complete <code class="whole">calculate</code>: the smallest prescaler with which the reload value fits into 16 bits, and the reload value rounded to the nearest number.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">struct</span> setting {
+</span><span class="ln" data-n="6">    uint32_t prescaler;                         <span class="t-com">/* 1 to 65536 */</span>
+</span><span class="ln" data-n="7">    uint32_t reload;                            <span class="t-com">/* 0 to 65535 */</span>
+</span><span class="ln" data-n="8">};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* false if it is impossible. */</span>
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">calculate</span>(uint32_t clock, uint32_t per_second, <span class="t-key">struct</span> setting *s)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="14">    (<span class="t-key">void</span>)clock;
+</span><span class="ln" data-n="15">    (<span class="t-key">void</span>)per_second;
+</span><span class="ln" data-n="16">    (<span class="t-key">void</span>)s;
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(uint32_t clock, uint32_t per_second)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">struct</span> setting s = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (<span class="t-fn">calculate</span>(clock, per_second, &amp;s)) {
+</span><span class="ln" data-n="25">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%u per second: prescaler %u, reload %u\n&quot;</span>, (<span class="t-key">unsigned</span>)per_second,
+</span><span class="ln" data-n="26">               (<span class="t-key">unsigned</span>)s.prescaler, (<span class="t-key">unsigned</span>)s.reload);
+</span><span class="ln" data-n="27">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="28">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%u per second: impossible\n&quot;</span>, (<span class="t-key">unsigned</span>)per_second);
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-fn">show</span>(<span class="t-num">72000000</span>, <span class="t-num">1000</span>);
+</span><span class="ln" data-n="35">    <span class="t-fn">show</span>(<span class="t-num">72000000</span>, <span class="t-num">1</span>);
+</span><span class="ln" data-n="36">    <span class="t-fn">show</span>(<span class="t-num">72000000</span>, <span class="t-num">440</span>);
+</span><span class="ln" data-n="37">    <span class="t-fn">show</span>(<span class="t-num">72000000</span>, <span class="t-num">36000000</span>);
+</span><span class="ln" data-n="38">    <span class="t-fn">show</span>(<span class="t-num">72000000</span>, <span class="t-num">0</span>);
+</span><span class="ln" data-n="39">    <span class="t-fn">show</span>(<span class="t-num">100</span>, <span class="t-num">1000</span>);
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="41">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>All in all, a round has <code>beats = clock / per_second</code> beats. The prescaler must be at least <code class="whole">beats / 65536</code>, rounded up.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Rounded up: <code class="whole">(beats + 65535) / 65536</code>. Rounded to the nearest: <code>(clock / prescaler + per_second / 2) / per_second</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { LARGEST = <span class="t-num">65536</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">struct</span> setting {
+</span><span class="ln" data-n="8">    uint32_t prescaler;                         <span class="t-com">/* 1 to 65536 */</span>
+</span><span class="ln" data-n="9">    uint32_t reload;                            <span class="t-com">/* 0 to 65535 */</span>
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* false if it is impossible. */</span>
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">calculate</span>(uint32_t clock, uint32_t per_second, <span class="t-key">struct</span> setting *s)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (per_second == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    uint32_t beats = clock / per_second;
+</span><span class="ln" data-n="20">    uint32_t prescaler = beats / LARGEST + (beats % LARGEST != <span class="t-num">0</span>);
+</span><span class="ln" data-n="21">    uint32_t count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">if</span> (beats == <span class="t-num">0</span> || prescaler &gt; LARGEST) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    count = (clock / prescaler + per_second / <span class="t-num">2</span>) / per_second;
+</span><span class="ln" data-n="27">    <span class="t-key">if</span> (count &gt; LARGEST) {                      <span class="t-com">/* only because of rounding */</span>
+</span><span class="ln" data-n="28">        count = LARGEST;
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    s-&gt;prescaler = prescaler;
+</span><span class="ln" data-n="31">    s-&gt;reload = count - <span class="t-num">1</span>;
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(uint32_t clock, uint32_t per_second)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">struct</span> setting s = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> (<span class="t-fn">calculate</span>(clock, per_second, &amp;s)) {
+</span><span class="ln" data-n="40">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%u per second: prescaler %u, reload %u\n&quot;</span>, (<span class="t-key">unsigned</span>)per_second,
+</span><span class="ln" data-n="41">               (<span class="t-key">unsigned</span>)s.prescaler, (<span class="t-key">unsigned</span>)s.reload);
+</span><span class="ln" data-n="42">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="43">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%u per second: impossible\n&quot;</span>, (<span class="t-key">unsigned</span>)per_second);
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">}
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="48">{
+</span><span class="ln" data-n="49">    <span class="t-fn">show</span>(<span class="t-num">72000000</span>, <span class="t-num">1000</span>);
+</span><span class="ln" data-n="50">    <span class="t-fn">show</span>(<span class="t-num">72000000</span>, <span class="t-num">1</span>);
+</span><span class="ln" data-n="51">    <span class="t-fn">show</span>(<span class="t-num">72000000</span>, <span class="t-num">440</span>);
+</span><span class="ln" data-n="52">    <span class="t-fn">show</span>(<span class="t-num">72000000</span>, <span class="t-num">36000000</span>);
+</span><span class="ln" data-n="53">    <span class="t-fn">show</span>(<span class="t-num">72000000</span>, <span class="t-num">0</span>);
+</span><span class="ln" data-n="54">    <span class="t-fn">show</span>(<span class="t-num">100</span>, <span class="t-num">1000</span>);
+</span><span class="ln" data-n="55">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="56">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1000 per second: prescaler 2, reload 35999
+1 per second: prescaler 1099, reload 65513
+440 per second: prescaler 3, reload 54544
+36000000 per second: prescaler 1, reload 1
+0 per second: impossible
+1000 per second: impossible</samp></pre></figure></div></div></div>
+<p><code class="whole">beats % LARGEST != 0</code> is 1 or 0. This is another way to round up. It has the advantage that nothing can overflow, even with very large numbers.</p>
+</details><p>Save your program as <code>my-work/17-03/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-03 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-03 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-03#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The clock that loses a minute per day</span></h3><p>This program imitates a clock: a timer comes 1000 times per second (or so everybody thinks), and the handler counts. After one simulated hour, it should print <code class="whole">3600 seconds</code>. Find the mistake, and repair only the constant that is wrong.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { CLOCK = <span class="t-num">1000000</span>, PRESCALER = <span class="t-num">1</span>, RELOAD = <span class="t-num">1000</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">long</span> counter = RELOAD;
+</span><span class="ln" data-n="8">    <span class="t-key">long</span> ticks = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">long</span> beat = <span class="t-num">0</span>; beat &lt; <span class="t-num">3600L</span> * CLOCK / PRESCALER; beat++) {
+</span><span class="ln" data-n="11">        <span class="t-key">if</span> (counter == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="12">            counter = RELOAD;
+</span><span class="ln" data-n="13">            ticks++;                            <span class="t-com">/* the handler */</span>
+</span><span class="ln" data-n="14">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="15">            counter--;
+</span><span class="ln" data-n="16">        }
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld seconds\n&quot;</span>, ticks / <span class="t-num">1000</span>);
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Let it begin at 3. How many beats pass until the handler comes?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> { CLOCK = <span class="t-num">1000000</span>, PRESCALER = <span class="t-num">1</span>, RELOAD = CLOCK / PRESCALER / <span class="t-num">1000</span> - <span class="t-num">1</span> };
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">long</span> counter = RELOAD;
+</span><span class="ln" data-n="8">    <span class="t-key">long</span> ticks = <span class="t-num">0</span>;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">long</span> beat = <span class="t-num">0</span>; beat &lt; <span class="t-num">3600L</span> * CLOCK / PRESCALER; beat++) {
+</span><span class="ln" data-n="11">        <span class="t-key">if</span> (counter == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="12">            counter = RELOAD;
+</span><span class="ln" data-n="13">            ticks++;                            <span class="t-com">/* the handler */</span>
+</span><span class="ln" data-n="14">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="15">            counter--;
+</span><span class="ln" data-n="16">        }
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%ld seconds\n&quot;</span>, ticks / <span class="t-num">1000</span>);
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3600 seconds</samp></pre></figure></div></div></div>
+<p>With 1000, a round has 1001 beats. This is an error of only one thousandth. But in an hour, it is nearly 4 seconds, and in a day, a minute and a half. So calculate the constant out of the wish, and write the <code class="whole">- 1</code> visibly behind it.</p>
+</details><p>Save your program as <code>my-work/17-03/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-03 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-03 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-03#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Which frequency is best?</span></h3><p>A musical box is to play notes. The timer must run over 2 times per vibration (once to switch the loudspeaker on, once to switch it off). Write <code class="whole">ex4.c</code>. <code class="whole">./ex4 CLOCK</code> reads one line for each note from standard input: <code class="whole">NAME HZ</code>, for example <code class="whole">A 440.00</code>. For each one, it prints the setting (any prescaler from 1 to 65,536, as small as possible, and a reload value with 16 bits), the frequency that really comes out, and the error in <em>cent</em>. A cent is the hundredth part of a semitone: <code>1200 * log2(real / wished)</code>.</p>
+<p>The form: <code>A: prescaler 1, reload 18181, 439.99 Hz, -0.0 cent</code>. If it is impossible: <code class="whole">A: impossible</code>. At the end: <code class="whole">worst 0.1 cent</code>, the largest error without its sign (0.0 if there was none).</p>
+<p>CLOCK is from 1000 to 200,000,000, HZ from 1 to 100,000, NAME has at most 7 characters. Wrong use: <code class="whole">Usage: ex4 CLOCK</code> on stderr and exit status 2. A wrong line: <code class="whole">line N: wrong</code> on stderr and 2. &quot;Impossible&quot; means that the timer would have to be faster than its clock (fewer than 1 beat for each round after rounding).</p>
+
+<details class="hint"><summary>Hint</summary><p>Calculate with <code class="whole">double</code>. <code class="whole">beats = CLOCK / (2 * HZ)</code>, then the prescaler, then <code class="whole">round(beats / prescaler)</code>. <code class="whole">log2</code> and <code class="whole">round</code> are in <code class="whole">math.h</code>, so link with <code class="whole">-lm</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;math.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { LARGEST = <span class="t-num">65536</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="10">    <span class="t-key">double</span> clock = argc == <span class="t-num">2</span> ? <span class="t-fn">strtod</span>(argv[<span class="t-num">1</span>], &amp;end) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">    <span class="t-key">double</span> worst = <span class="t-num">0</span>;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || end == argv[<span class="t-num">1</span>] || *end != <span class="t-str">&#x27;\0&#x27;</span> || !(clock &gt;= <span class="t-num">1000</span> &amp;&amp; clock &lt;= <span class="t-num">200e6</span>)) {
+</span><span class="ln" data-n="16">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 CLOCK\n&quot;</span>);
+</span><span class="ln" data-n="17">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="20">        <span class="t-key">char</span> name[<span class="t-num">8</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="21">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="22">        <span class="t-key">double</span> hz = <span class="t-num">0</span>;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">        number++;
+</span><span class="ln" data-n="25">        <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%7s %lf %1s&quot;</span>, name, &amp;hz, rest) != <span class="t-num">2</span> || !(hz &gt;= <span class="t-num">1</span> &amp;&amp; hz &lt;= <span class="t-num">100000</span>)) {
+</span><span class="ln" data-n="26">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="27">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">        <span class="t-key">double</span> beats = clock / (<span class="t-num">2</span> * hz);
+</span><span class="ln" data-n="31">        <span class="t-key">double</span> prescaler = <span class="t-fn">ceil</span>(beats / LARGEST);
+</span><span class="ln" data-n="32">        <span class="t-key">double</span> count = <span class="t-fn">round</span>(beats / prescaler);
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34">        <span class="t-key">if</span> (count &lt; <span class="t-num">1</span>) {
+</span><span class="ln" data-n="35">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: impossible\n&quot;</span>, name);
+</span><span class="ln" data-n="36">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="37">        }
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">        <span class="t-key">double</span> real = clock / prescaler / count / <span class="t-num">2</span>;
+</span><span class="ln" data-n="40">        <span class="t-key">double</span> cent = <span class="t-num">1200</span> * <span class="t-fn">log2</span>(real / hz);
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: prescaler %.0f, reload %.0f, %.2f Hz, %.1f cent\n&quot;</span>, name, prescaler,
+</span><span class="ln" data-n="43">               count - <span class="t-num">1</span>, real, cent);
+</span><span class="ln" data-n="44">        worst = <span class="t-fn">fmax</span>(worst, <span class="t-fn">fabs</span>(cent));
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-fn">printf</span>(<span class="t-str">&quot;worst %.1f cent\n&quot;</span>, worst);
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4 -lm</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4 -lm">Copy</button></div><div class="cmd"><code>./ex4 16000000</code><button type="button" class="copy" data-copy="./ex4 16000000">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 16000000)</span></figcaption><pre tabindex="0"><samp>A: prescaler 1, reload 18181, 440.00 Hz, -0.0 cent
+C: prescaler 1, reload 30577, 261.63 Hz, -0.0 cent
+low: prescaler 5, reload 58181, 27.50 Hz, -0.0 cent
+high: prescaler 1, reload 399, 20000.00 Hz, 0.0 cent
+worst 0.0 cent</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 1000)</span></figcaption><pre tabindex="0"><samp>A: prescaler 1, reload 0, 500.00 Hz, 221.3 cent
+high: impossible
+worst 221.3 cent</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 50; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 CLOCK</samp></pre></figure></div></div></div>
+<p>With 16 MHz, nobody can hear any error. Trained ears notice about 5 cent. In the second test, the clock is so slow that the A becomes an entirely different note: 1000 beats per second cannot be divided finely enough.</p>
+</details><p>Save your program as <code>my-work/17-03/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-03 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-03 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-03#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A timer made of registers</span></h3><p>Write <code class="whole">ex5.c</code>, a simulation of our dual timer. Standard input contains one command per line:</p>
+<ul>
+<li><code class="whole">load N</code>: writes the reload value (0 to 65,535). The counter begins anew from there.</li>
+<li><code class="whole">control N</code>: a hexadecimal number with the bits from the table in this chapter. The prescaler begins at 0 again. Bit 1 (32 bits) is ignored.</li>
+<li><code class="whole">clear</code>: deletes the flag.</li>
+<li><code class="whole">beats N</code>: lets N beats of the clock pass (0 to 1,000,000,000).</li>
+<li><code class="whole">show</code>: prints <code>value 5, flag 1, interrupts 2</code>.</li>
+</ul>
+<p>The rules: if the timer is on, it counts down by one after each 1, 16 or 256 beats. If it is at 0 at such a moment, it takes the reload value again instead (if bit 6 is set), and sets the flag. If bit 6 is not set, it goes on from 65,535. <code class="whole">interrupts</code> counts how many times the flag has changed from 0 to 1 while bit 5 was set. Bits 3 and 2 with the value 3 count as 256.</p>
+<p>At the beginning, everything is 0, but the counter is at 65,535. A wrong line: <code class="whole">line N: wrong</code> on stderr and exit status 2.</p>
+<p>A billion beats one by one takes a few seconds. Can you do it without a loop over every beat?</p>
+
+<details class="hint"><summary>Hint</summary><p>How many steps does the counter make in N beats? <code class="whole">(phase + N) / prescaler</code>, and the new phase is the remainder.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>As long as <code class="whole">steps &gt; value</code>, a round comes to its end. That is a loop over the <em>rounds</em>, and not over the beats. With a reload value of 0, there are still a billion of them. There, division helps: only the first round can change the flag from 0 to 1.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { INTERRUPT = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">5</span>, PERIODIC = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">6</span>, ON = <span class="t-num">1u</span> &lt;&lt; <span class="t-num">7</span>, TOP = <span class="t-num">65535</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> timer {
+</span><span class="ln" data-n="9">    uint32_t load;
+</span><span class="ln" data-n="10">    uint32_t value;
+</span><span class="ln" data-n="11">    uint32_t control;
+</span><span class="ln" data-n="12">    uint32_t phase;                             <span class="t-com">/* beats in the prescaler */</span>
+</span><span class="ln" data-n="13">    <span class="t-key">bool</span> flag;
+</span><span class="ln" data-n="14">    <span class="t-key">unsigned</span> <span class="t-key">int</span> interrupts;
+</span><span class="ln" data-n="15">};
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> uint32_t <span class="t-fn">prescaler_of</span>(uint32_t control)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">static</span> <span class="t-key">const</span> uint32_t values[<span class="t-num">4</span>] = {<span class="t-num">1</span>, <span class="t-num">16</span>, <span class="t-num">256</span>, <span class="t-num">256</span>};
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> values[control &gt;&gt; <span class="t-num">2</span> &amp; <span class="t-num">3u</span>];
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">run</span>(<span class="t-key">struct</span> timer *t, uint32_t beats)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    uint32_t prescaler = <span class="t-fn">prescaler_of</span>(t-&gt;control);
+</span><span class="ln" data-n="27">    uint32_t begin = t-&gt;control &amp; PERIODIC ? t-&gt;load : TOP;
+</span><span class="ln" data-n="28">    uint32_t steps = <span class="t-num">0</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> ((t-&gt;control &amp; ON) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="31">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    steps = (t-&gt;phase + beats) / prescaler;
+</span><span class="ln" data-n="34">    t-&gt;phase = (t-&gt;phase + beats) % prescaler;
+</span><span class="ln" data-n="35">    <span class="t-key">if</span> (steps &lt;= t-&gt;value) {
+</span><span class="ln" data-n="36">        t-&gt;value -= steps;                      <span class="t-com">/* the round is not over */</span>
+</span><span class="ln" data-n="37">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    steps -= t-&gt;value + <span class="t-num">1</span>;                      <span class="t-com">/* this one is over */</span>
+</span><span class="ln" data-n="40">    steps %= begin + <span class="t-num">1</span>;                         <span class="t-com">/* complete rounds change nothing */</span>
+</span><span class="ln" data-n="41">    t-&gt;value = begin - steps;
+</span><span class="ln" data-n="42">    <span class="t-key">if</span> (!t-&gt;flag &amp;&amp; (t-&gt;control &amp; INTERRUPT)) {
+</span><span class="ln" data-n="43">        t-&gt;interrupts++;
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    t-&gt;flag = <span class="t-key">true</span>;
+</span><span class="ln" data-n="46">}
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="49">{
+</span><span class="ln" data-n="50">    <span class="t-key">struct</span> timer t = {.value = TOP};
+</span><span class="ln" data-n="51">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="52">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="53"> 
+</span><span class="ln" data-n="54">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="55">        <span class="t-key">char</span> word[<span class="t-num">10</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="56">        <span class="t-key">char</span> rest[<span class="t-num">2</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="57">        <span class="t-key">unsigned</span> <span class="t-key">int</span> n = <span class="t-num">0</span>;
+</span><span class="ln" data-n="58">        <span class="t-key">int</span> count = <span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;%9s %u %1s&quot;</span>, word, &amp;n, rest);
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60">        number++;
+</span><span class="ln" data-n="61">        <span class="t-key">if</span> (count == <span class="t-num">2</span> &amp;&amp; <span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;load&quot;</span>) == <span class="t-num">0</span> &amp;&amp; n &lt;= TOP) {
+</span><span class="ln" data-n="62">            t.load = n;
+</span><span class="ln" data-n="63">            t.value = n;
+</span><span class="ln" data-n="64">        } <span class="t-key">else</span> <span class="t-key">if</span> (count == <span class="t-num">2</span> &amp;&amp; <span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;beats&quot;</span>) == <span class="t-num">0</span> &amp;&amp; n &lt;= <span class="t-num">1000000000</span>) {
+</span><span class="ln" data-n="65">            <span class="t-fn">run</span>(&amp;t, n);
+</span><span class="ln" data-n="66">        } <span class="t-key">else</span> <span class="t-key">if</span> (count == <span class="t-num">1</span> &amp;&amp; <span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;clear&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="67">            t.flag = <span class="t-key">false</span>;
+</span><span class="ln" data-n="68">        } <span class="t-key">else</span> <span class="t-key">if</span> (count == <span class="t-num">1</span> &amp;&amp; <span class="t-fn">strcmp</span>(word, <span class="t-str">&quot;show&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="69">            <span class="t-fn">printf</span>(<span class="t-str">&quot;value %u, flag %d, interrupts %u\n&quot;</span>, (<span class="t-key">unsigned</span>)t.value, t.flag,
+</span><span class="ln" data-n="70">                   t.interrupts);
+</span><span class="ln" data-n="71">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">sscanf</span>(line, <span class="t-str">&quot;control %x %1s&quot;</span>, &amp;n, rest) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="72">            t.control = n;
+</span><span class="ln" data-n="73">            t.phase = <span class="t-num">0</span>;
+</span><span class="ln" data-n="74">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="75">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="76">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="77">        }
+</span><span class="ln" data-n="78">    }
+</span><span class="ln" data-n="79">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="80">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>value 0, flag 0, interrupts 0
+value 4, flag 1, interrupts 1
+value 4, flag 1, interrupts 1
+value 4, flag 1, interrupts 2
+value 4, flag 1, interrupts 2
+value 3, flag 1, interrupts 2
+value 3, flag 1, interrupts 2</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>load 70000
+line 1: wrong</samp></pre></figure></div></div></div>
+<p>Look at the line after <code class="whole">beats 5</code> for the first time: the flag is still set, and no new interrupt was counted. On the real chip, it would be similar. Whoever does not delete the flag cannot count how many rounds have passed.</p>
+</details><p>Save your program as <code>my-work/17-03/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-03 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-03 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-03#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Clock 8 MHz, prescaler 8, reload value 999. How many rounds per second?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>1001</span><span class="fb" hidden>Then the reload value would have to be 998.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>1000</span><span class="fb" hidden>Yes. 1,000,000 beats per second, and 1000 for each round.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>8000</span><span class="fb" hidden>The prescaler is missing here.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p><code>clock / prescaler / (reload + 1)</code>.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does one take the smallest prescaler that is possible?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>It saves current</span><span class="fb" hidden>It is the other way round: a slower counter needs less.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>Otherwise, the counter overflows</span><span class="fb" hidden>A larger prescaler makes the numbers smaller.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>Then the counter has more steps, and the error from rounding is smaller</span><span class="fb" hidden>Yes. 15,625 without a remainder, instead of 976.56.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Dividing roughly first throws away exactness that the counter cannot bring back.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The handler of a timer is called again and again, and <code class="whole">main</code> stands still. What is missing?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>deleting the flag in the timer</span><span class="fb" hidden>Yes. As long as it is set, it asks for an interrupt.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span><code class="whole">volatile</code> at the counter variable</span><span class="fb" hidden>Then <code class="whole">main</code> would run, but read an old number.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>permitting it in the NVIC</span><span class="fb" hidden>Then the handler would never be called.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>First line of each handler: delete the flag.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>At how many places must the interrupt of a peripheral be permitted?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>at one, in the peripheral</span><span class="fb" hidden>This was enough for SysTick, because it belongs to the core.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>in the peripheral and in the NVIC, and it must not be locked by <code class="whole">cpsid i</code></span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>in the vector table only</span><span class="fb" hidden>There, the address of the function is, but no permission.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>If one switch is missing, nothing comes, without any message.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You want an interrupt once per minute, but the timer reaches at most 0.67 seconds. What do you do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>use a larger reload value</span><span class="fb" hidden>It has only 16 bits.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>lower the clock of the whole chip</span><span class="fb" hidden>Then everything else becomes slower.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>let it come twice per second, and count to 120 in the handler</span><span class="fb" hidden>Yes. This costs nearly nothing.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Or chain two timers, if the chip can do it.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A timer counts beats of the clock without the program. Prescaler: divides before. Reload value: length of a round.</li>
+<li><code>rounds per second = clock / prescaler / (reload + 1)</code>. Do not forget the <code class="whole">+ 1</code>.</li>
+<li>Take the smallest prescaler with which the number still fits.</li>
+<li>Interrupts of peripherals need two permissions: in the peripheral and in the NVIC. And the handler deletes the flag first.</li>
+<li>A free-running timer is a stopwatch: <code class="whole">now() - start</code>.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>You see</th>
+  <th>Look at</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>all times wrong by a factor of 2 or 4</td>
+  <td>clock of the timer</td>
+</tr>
+<tr>
+  <td>slightly wrong, 1 in 1000</td>
+  <td>the forgotten <code class="whole">- 1</code></td>
+</tr>
+<tr>
+  <td>handler never comes</td>
+  <td>peripheral, NVIC, name, <code class="whole">cpsid i</code></td>
+</tr>
+<tr>
+  <td>handler comes without end</td>
+  <td>the flag</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Until now, we have looked at the timer. But it can also look for itself: at the moment when something changes at a pin, it notes its own count, exact to one beat, without any program. With this, one can measure how fast a wheel turns. More about this in <span class="soon" title="This chapter is not written yet">Input capture and encoders</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="17-03-timers"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="17-02-button-debounce.html"><small>Previous</small>Button debounce</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

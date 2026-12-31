@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 125">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Button debounce - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="17-02" data-slug="17-02-button-debounce">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 17: Embedded peripherals <i>/</i> <b>Button debounce</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 17-02</p>
+<h1>Button debounce</h1><span class="huge" aria-hidden="true">17</span></div>
+<p>Jack Ganssle, an engineer who has written about embedded systems for decades, once collected 18 different switches: from old devices, from new ones, cheap and expensive. He pressed each of them many times, and recorded with a measuring device what really happened at the wire.</p>
+<p>Everybody had told him: &quot;A switch bounces for a few milliseconds.&quot; Most of them did. But one of them, a nice red button, stood out. When it was pressed, everything was calm. When it was <em>released</em>, it needed up to 157 milliseconds until the wire was quiet, almost a sixth of a second. During this time, the contact opened and closed again and again.</p>
+<p>A program that looks at such a button 1000 times per second sees many presses where there was only one. So in this chapter, we do two things: we build a button that bounces, and then a function that is not impressed by it.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Explain what bouncing is, and why it does not disturb a lamp, but a program</li>
+<li>Write a debouncer that depends on time, and test it with a bouncing button</li>
+<li>Turn a state (&quot;is down&quot;) into an event (&quot;was pressed just now&quot;)</li>
+<li>Recognise long presses</li>
+<li>Say why an interrupt at a button pin is usually the wrong tool</li>
+</ul>
+</section>
+
+<h2 id="one-press-many-edges">One press, many edges</h2>
+<p>A button is a springy piece of metal that touches another one. When they meet, it springs back a little, touches again, springs back again, like a ball on the floor. This is called <strong>bouncing</strong>. It takes some milliseconds. For a person, this is nothing. For a chip with 25 million clock cycles per second, it is an eternity.</p>
+
+<figure class="diagram timeline" role="img" aria-label="The wire of a button with a pull-up. At first it is high. Then the button bounces: low, high, low, high, low. After that it is low for a long time. On release it bounces again."><div aria-hidden="true"><div class="lane"><b>high</b><div class="track"><span class="bar" style="left:0.00%;width:13.16%">released</span><span class="bar" style="left:18.42%;width:5.26%">up</span><span class="bar" style="left:28.95%;width:5.26%">up</span><span class="bar" style="left:71.05%;width:5.26%">up</span><span class="bar" style="left:81.58%;width:18.42%">released</span></div></div><div class="lane"><b>low</b><div class="track"><span class="bar" style="left:13.16%;width:5.26%">down</span><span class="bar" style="left:23.68%;width:5.26%">down</span><span class="bar" style="left:34.21%;width:36.84%">pressed</span><span class="bar" style="left:76.32%;width:5.26%">down</span></div></div><div class="lane ticks"><b>Time (ms)</b><div class="track"><span style="left:0.00%">0</span><span style="left:13.16%">5</span><span style="left:18.42%">7</span><span style="left:23.68%">9</span><span style="left:28.95%">11</span><span style="left:34.21%">13</span><span style="left:71.05%">27</span><span style="left:76.32%">29</span><span style="left:81.58%">31</span><span style="left:100.00%">38</span></div></div></div></figure>
+<p>We need such a button for our tests. Its behaviour is written down as a text, one character for each millisecond: <code class="whole">1</code> for high (released, because of the pull-up), and <code class="whole">0</code> for low (pressed). Here, a naive program counts how many times the button was pressed. It compares each value with the one before:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">naive.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">char</span> *wire = <span class="t-str">&quot;11110100101000000000000000000001011011111111111&quot;</span>;
+</span><span class="ln" data-n="6">    <span class="t-key">char</span> before = <span class="t-str">&#x27;1&#x27;</span>;
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> presses = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">const</span> <span class="t-key">char</span> *now = wire; *now != <span class="t-str">&#x27;\0&#x27;</span>; now++) {
+</span><span class="ln" data-n="10">        <span class="t-key">if</span> (before == <span class="t-str">&#x27;1&#x27;</span> &amp;&amp; *now == <span class="t-str">&#x27;0&#x27;</span>) {     <span class="t-com">/* high, then low: pressed */</span>
+</span><span class="ln" data-n="11">            presses++;
+</span><span class="ln" data-n="12">        }
+</span><span class="ln" data-n="13">        before = *now;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15">    <span class="t-fn">printf</span>(<span class="t-str">&quot;pressed %d times\n&quot;</span>, presses);
+</span><span class="ln" data-n="16">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic naive.c -o naive</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic naive.c -o naive">Copy</button></div><div class="cmd"><code>./naive</code><button type="button" class="copy" data-copy="./naive">Copy</button></div></details></figure><div class="outs"><section class="activity predict"><p class="act-head">Predict the output</p><label for="p1">Type what you think this program prints, then compare.</label><textarea id="p1" rows="3" spellcheck="false"></textarea><button type="button" class="btn">Compare</button><p class="verdict" role="status"></p><details><summary>Show the recorded output</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>pressed 6 times</samp></pre></figure></details></section></div></div></div>
+<p>The button was pressed once. The change from high to low is called a <strong>falling edge</strong>, and the one from low to high a <strong>rising edge</strong>. The program has counted the falling edges correctly. It is only that falling edges and presses are not the same thing.</p>
+<p>If the button switches a lamp directly, nobody notices any of this. The lamp flickers for a few milliseconds. But if a program counts, or inverts something at each press, one press becomes six.</p>
+
+<h2 id="wait-until-it-is-quiet">Wait until it is quiet</h2>
+<p>The solution is called <strong>debouncing</strong>: believe a new level only when it has not changed for a certain time. Every change starts the time anew.</p>
+
+<figure class="diagram flow" role="img" aria-label="Read the wire every millisecond. Is it the same as the accepted level? Then set the counter to 0. Otherwise count up. Has it been different for 20 in a row? Then accept the new level. If not, wait."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>Read the wire, once per millisecond</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Different from the accepted level?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node still"><span>Counter to 0</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>no</b></div><div class="down" style="grid-area:4/1/5/2"><b>yes</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Counter + 1. Is it 20 now?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node still"><span>Wait for the next millisecond</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>no</b></div><div class="down" style="grid-area:6/1/7/2"><b>yes</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node good"><span>Accept the new level</span></span></div></div></div></figure>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The cautious receptionist</span></p><p>At the entrance, a receptionist notes who is in the building. Somebody comes in, goes out again, comes in, looks for their keys outside, comes in. The receptionist does not write anything down as long as this goes on. Only when the person has been inside for a while without a break, they write: &quot;is here.&quot;</p>
+<p><strong>Where this breaks down:</strong> a receptionist recognises the person. The function only sees high and low. If somebody really presses twice very quickly, within the waiting time, it takes this for bouncing, too.</p>
+</section>
+<p>Here is the module. It knows nothing about pins and nothing about time. Somebody has to call it once per millisecond, and tell it what is at the wire:</p>
+
+<figure class="code"><figcaption><span class="file">button.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> BUTTON_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> BUTTON_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { BUTTON_QUIET = <span class="t-num">20</span> };             <span class="t-com">/* so many ms without a change */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> button_event { BUTTON_NOTHING, BUTTON_PRESSED, BUTTON_RELEASED };
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* One for each button. Begin with {0}: it is released. */</span>
+</span><span class="ln" data-n="11"><span class="t-key">struct</span> button {
+</span><span class="ln" data-n="12">    <span class="t-key">bool</span> down;                          <span class="t-com">/* what we believe */</span>
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> different;                      <span class="t-com">/* for so long, the wire has said otherwise */</span>
+</span><span class="ln" data-n="14">};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-com">/* Call it once per millisecond. raw: is the button down at this moment? */</span>
+</span><span class="ln" data-n="17"><span class="t-key">enum</span> button_event <span class="t-fn">button_update</span>(<span class="t-key">struct</span> button *b, <span class="t-key">bool</span> raw);
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">button.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;button.h&quot;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">enum</span> button_event <span class="t-fn">button_update</span>(<span class="t-key">struct</span> button *b, <span class="t-key">bool</span> raw)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">if</span> (raw == b-&gt;down) {
+</span><span class="ln" data-n="6">        b-&gt;different = <span class="t-num">0</span>;                       <span class="t-com">/* all as before */</span>
+</span><span class="ln" data-n="7">        <span class="t-key">return</span> BUTTON_NOTHING;
+</span><span class="ln" data-n="8">    }
+</span><span class="ln" data-n="9">    b-&gt;different++;
+</span><span class="ln" data-n="10">    <span class="t-key">if</span> (b-&gt;different &lt; BUTTON_QUIET) {
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> BUTTON_NOTHING;                  <span class="t-com">/* perhaps it only bounces */</span>
+</span><span class="ln" data-n="12">    }
+</span><span class="ln" data-n="13">    b-&gt;down = raw;
+</span><span class="ln" data-n="14">    b-&gt;different = <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> raw ? BUTTON_PRESSED : BUTTON_RELEASED;
+</span><span class="ln" data-n="16">}
+</span></code></pre></figure>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">calm.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;button.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">char</span> *wire = <span class="t-str">&quot;111101001010000000000000000000000000000000&quot;</span>
+</span><span class="ln" data-n="7">                       <span class="t-str">&quot;010110111111111111111111111111111&quot;</span>;
+</span><span class="ln" data-n="8">    <span class="t-key">struct</span> button b = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-key">for</span> (<span class="t-key">int</span> ms = <span class="t-num">0</span>; wire[ms] != <span class="t-str">&#x27;\0&#x27;</span>; ms++) {
+</span><span class="ln" data-n="11">        <span class="t-key">switch</span> (<span class="t-fn">button_update</span>(&amp;b, wire[ms] == <span class="t-str">&#x27;0&#x27;</span>)) {
+</span><span class="ln" data-n="12">        <span class="t-key">case</span> BUTTON_PRESSED:
+</span><span class="ln" data-n="13">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d ms: pressed\n&quot;</span>, ms);
+</span><span class="ln" data-n="14">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="15">        <span class="t-key">case</span> BUTTON_RELEASED:
+</span><span class="ln" data-n="16">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d ms: released\n&quot;</span>, ms);
+</span><span class="ln" data-n="17">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="18">        <span class="t-key">case</span> BUTTON_NOTHING:
+</span><span class="ln" data-n="19">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="20">        }
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic calm.c button.c -o calm</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic calm.c button.c -o calm">Copy</button></div><div class="cmd"><code>./calm</code><button type="button" class="copy" data-copy="./calm">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>30 ms: pressed
+67 ms: released</samp></pre></figure></div></div></div>
+<p>One press, one release. Follow the beginning by hand. The first character is number 0. At millisecond 4, there is a <code class="whole">0</code>, but at 5, a <code class="whole">1</code> comes again. So the counter goes back to 0. Only from 11 on does the wire remain at <code class="whole">0</code>. The twentieth one in a row comes at 30. There, the function believes it.</p>
+<p>The price is a delay: we find out about it 26 milliseconds after the finger. Nobody notices this. Only from about 100 milliseconds on do people begin to feel that a device is slow.</p>
+
+<h3 id="which-time-is-the-right-one">Which time is the right one?</h3>
+<table>
+<thead>
+<tr>
+  <th>Time</th>
+  <th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>1 to 5 ms</td>
+  <td>too short for many buttons</td>
+</tr>
+<tr>
+  <td>10 to 30 ms</td>
+  <td>good for most of them</td>
+</tr>
+<tr>
+  <td>50 ms</td>
+  <td>safe, also for old ones, and still not noticeable</td>
+</tr>
+<tr>
+  <td>over 100 ms</td>
+  <td>feels slow, and quick double presses get lost</td>
+</tr>
+</tbody>
+</table>
+<p>Measure <em>your</em> button if you can, also after a year in dust and cold. Buttons bounce more when they get old. The red one from the beginning would need more than 157 milliseconds. For this one, only one advice helps: take a different button.</p>
+
+<h2 id="state-and-event">State and event</h2>
+<p>Notice what <code class="whole">button_update</code> returns: an <em>event</em>. It comes exactly once for each press. <code class="whole">b.down</code>, on the other hand, is a <em>state</em>. It lasts as long as the finger does. Confusing these two is the second frequent mistake with buttons:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">if</span> (b.down) {
+</span><span class="ln" data-n="2">    target++;                           <span class="t-com">/* BROKEN - do not copy */</span>
+</span><span class="ln" data-n="3">}
+</span></code></pre></figure>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Thirty degrees at once</span></p><p><strong>What you see:</strong> you press &quot;warmer&quot; briefly, and the target jumps from 20 to the maximum.</p>
+<p><strong>Why:</strong> a short press lasts about 100 milliseconds. The main loop comes by many times during this time, and adds one each time.</p>
+<p><strong>How to avoid it:</strong> use the event for everything that should happen <em>once</em>. Use the state for everything that should last <em>as long as</em> the button is down, such as a motor that moves a blind.</p>
+</section>
+<p>With both together, one can do more. A <strong>long press</strong>, for example: the event says when it has begun, and the state says that it is still going on. Many devices use it for &quot;switch off&quot;, because nobody does this by accident:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">long.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;button.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { LONG = <span class="t-num">1000</span> };                           <span class="t-com">/* ms */</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> press {
+</span><span class="ln" data-n="7">    <span class="t-key">struct</span> button button;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> held;                                   <span class="t-com">/* ms since &quot;pressed&quot; */</span>
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* Called once per millisecond. */</span>
+</span><span class="ln" data-n="12"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">update</span>(<span class="t-key">struct</span> press *p, <span class="t-key">bool</span> raw, <span class="t-key">int</span> now)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">switch</span> (<span class="t-fn">button_update</span>(&amp;p-&gt;button, raw)) {
+</span><span class="ln" data-n="15">    <span class="t-key">case</span> BUTTON_PRESSED:
+</span><span class="ln" data-n="16">        p-&gt;held = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="18">    <span class="t-key">case</span> BUTTON_RELEASED:
+</span><span class="ln" data-n="19">        <span class="t-key">if</span> (p-&gt;held &lt; LONG) {
+</span><span class="ln" data-n="20">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d ms: short press\n&quot;</span>, now);
+</span><span class="ln" data-n="21">        }
+</span><span class="ln" data-n="22">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="23">    <span class="t-key">case</span> BUTTON_NOTHING:
+</span><span class="ln" data-n="24">        <span class="t-key">if</span> (p-&gt;button.down) {
+</span><span class="ln" data-n="25">            p-&gt;held++;
+</span><span class="ln" data-n="26">            <span class="t-key">if</span> (p-&gt;held == LONG) {              <span class="t-com">/* exactly once */</span>
+</span><span class="ln" data-n="27">                <span class="t-fn">printf</span>(<span class="t-str">&quot;%d ms: long press\n&quot;</span>, now);
+</span><span class="ln" data-n="28">            }
+</span><span class="ln" data-n="29">        }
+</span><span class="ln" data-n="30">        <span class="t-key">break</span>;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-key">struct</span> press p = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-key">for</span> (<span class="t-key">int</span> ms = <span class="t-num">0</span>; ms &lt; <span class="t-num">3000</span>; ms++) {
+</span><span class="ln" data-n="39">        <span class="t-key">bool</span> raw = (ms &gt;= <span class="t-num">100</span> &amp;&amp; ms &lt; <span class="t-num">250</span>) || (ms &gt;= <span class="t-num">500</span> &amp;&amp; ms &lt; <span class="t-num">2000</span>);
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">        <span class="t-fn">update</span>(&amp;p, raw, ms);
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic long.c button.c -o long</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic long.c button.c -o long">Copy</button></div><div class="cmd"><code>./long</code><button type="button" class="copy" data-copy="./long">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>269 ms: short press
+1519 ms: long press</samp></pre></figure></div></div></div>
+<p>The long press is reported while the finger is still on the button. So the user feels at once that it has worked. The short one can only be reported when the button is released, because before, it could still become a long one.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A button is to switch the light on and off alternately. What do you use?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q2"> <span>the event &quot;pressed&quot;, and invert the lamp at each one</span><span class="fb" hidden>Yes. Exactly once per press.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>the state &quot;down&quot;, and invert the lamp while it lasts</span><span class="fb" hidden>Then it would flicker as long as the finger is there.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>each falling edge of the wire</span><span class="fb" hidden>With bouncing, there are several for one press.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>&quot;Once&quot; needs an event, &quot;as long as&quot; needs a state.</p></details></fieldset>
+
+<h2 id="who-calls-it-every-millisecond">Who calls it every millisecond?</h2>
+<p>There are two good places. Either the SysTick handler calls <code class="whole">button_update</code>, and leaves the event as a flag for <code class="whole">main</code>. Or <code class="whole">main</code> does it itself whenever the millisecond counter has moved on, as in <a href="16-13-interrupt-basics.html">Interrupt basics</a>. The second way is simpler, because nothing is shared.</p>
+<p>It is not important that it is <em>exactly</em> one millisecond. If <code class="whole">main</code> is late once, the button is only looked at a little later. That is why some people call the function only every 5 or 10 milliseconds, and then with a smaller number: 4 in a row at 5 milliseconds are also 20 milliseconds.</p>
+<p>Here it runs on the chip. We have no finger for QEMU, so a table plays the wire. The time comes from the real SysTick:</p>
+
+
+
+
+
+
+
+
+
+
+<figure class="code"><figcaption><span class="file">chip.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span> <span class="t-str">&quot;button.h&quot;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;say.h&quot;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;systick.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">volatile</span> uint32_t ticks;
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>);
+</span><span class="ln" data-n="8"><span class="t-key">void</span> <span class="t-fn">systick</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    ticks++;
+</span><span class="ln" data-n="11">}
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* From this moment on (in ms), the wire has the other level. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">const</span> uint16_t changes[] = {<span class="t-num">50</span>, <span class="t-num">52</span>, <span class="t-num">53</span>, <span class="t-num">57</span>, <span class="t-num">58</span>, <span class="t-num">200</span>, <span class="t-num">203</span>, <span class="t-num">204</span>};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">raw_at</span>(uint32_t ms)
+</span><span class="ln" data-n="17">{
+</span><span class="ln" data-n="18">    <span class="t-key">bool</span> down = <span class="t-key">false</span>;
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (<span class="t-key">unsigned</span> <span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> changes / <span class="t-key">sizeof</span> changes[<span class="t-num">0</span>]; i++) {
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (ms &gt;= changes[i]) {
+</span><span class="ln" data-n="22">            down = !down;
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">    }
+</span><span class="ln" data-n="25">    <span class="t-key">return</span> down;
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-key">struct</span> button button = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="31">    uint32_t last = <span class="t-num">0</span>;
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-fn">systick_start</span>(<span class="t-num">1000</span>);
+</span><span class="ln" data-n="34">    <span class="t-key">while</span> (last &lt; <span class="t-num">300</span>) {
+</span><span class="ln" data-n="35">        <span class="t-key">if</span> (ticks == last) {
+</span><span class="ln" data-n="36">            <span class="t-key">continue</span>;                           <span class="t-com">/* here, one could sleep */</span>
+</span><span class="ln" data-n="37">        }
+</span><span class="ln" data-n="38">        last++;
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">        <span class="t-key">enum</span> button_event e = <span class="t-fn">button_update</span>(&amp;button, <span class="t-fn">raw_at</span>(last));
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">        <span class="t-key">if</span> (e == BUTTON_PRESSED) {
+</span><span class="ln" data-n="43">            <span class="t-fn">say_number</span>(<span class="t-str">&quot;pressed at&quot;</span>, last);
+</span><span class="ln" data-n="44">        } <span class="t-key">else</span> <span class="t-key">if</span> (e == BUTTON_RELEASED) {
+</span><span class="ln" data-n="45">            <span class="t-fn">say_number</span>(<span class="t-str">&quot;released at&quot;</span>, last);
+</span><span class="ln" data-n="46">        }
+</span><span class="ln" data-n="47">    }
+</span><span class="ln" data-n="48">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="49">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ build chip.c button.c -o button.elf</kbd>
+<kbd>$ board -kernel button.elf</kbd>
+pressed at 77
+released at 223</samp></pre></figure>
+<p>The table contains eight changes, and out come two events. <code class="whole">button.c</code> is the same file as on the PC. (<code class="whole">last++</code> instead of <code class="whole">last = ticks</code>: so no millisecond is skipped, even if <code class="whole">say_number</code> has taken longer.)</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The interrupt at the button</span></p><p><strong>What you see:</strong> somebody lets the pin trigger an interrupt at each falling edge. With one press, the handler runs six times. &quot;So I wait 20 milliseconds in the handler&quot;, they think. After that, the clock of the device goes slow.</p>
+<p><strong>Why:</strong> the bouncing delivers many edges, and each one is an interrupt. And waiting in a handler stops everything else, as you know from <a href="16-13-interrupt-basics.html">Interrupt basics</a>.</p>
+<p><strong>How to avoid it:</strong> ask regularly. A finger is slow. Once per 5 milliseconds is quick enough for every human being. An interrupt at a button pin is useful for only one purpose: waking the device from a deep sleep. After waking up, one asks regularly again.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">The capacitor</span></p><p>One can also calm a button with hardware: a resistor and a small capacitor smooth the voltage, so that the short breaks disappear. This costs a few cents per device, and the program becomes simpler. For ten devices, take the capacitor. For a million, take the software, because it costs nothing per device.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Not only buttons</span></p><p>Everything that comes from a mechanical contact bounces: relays, door contacts, the float in a water tank, plugs that somebody is just pushing in. Signals from other chips do not bounce. But on a long cable, they can catch interference. Then the same function helps, with a shorter time.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why does it not matter which level I see while it is bouncing?</strong> Because <code class="whole">button_update</code> does not believe any of them. Only the last long quiet phase counts.</p>
+<p><strong>Can I not simply ignore everything for 20 ms after the first edge?</strong> This also works, and the reaction comes at once, without a delay. The disadvantage: a single short disturbance on the wire counts as a press. This is exercise 5.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="eight-buttons-at-once">Eight buttons at once</h2><span class="tag">Deeper</span></summary><p>For each button, <code class="whole">struct button</code> needs a few bytes and a call. There is a well-known trick with which one can debounce 8 or 32 buttons with a few bit operations, all at the same time. The counters do not stand one after the other, but <em>vertically</em>: bit 0 of the counter for all buttons in one variable, and bit 1 for all buttons in another one.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">vertical.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> uint8_t state;                   <span class="t-com">/* believed: 1 is down */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> uint8_t count0 = <span class="t-num">0xFF</span>;           <span class="t-com">/* the lower bits of eight counters */</span>
+</span><span class="ln" data-n="6"><span class="t-key">static</span> uint8_t count1 = <span class="t-num">0xFF</span>;           <span class="t-com">/* the upper bits */</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* Returns the buttons that have just been pressed. 4 equal values are needed. */</span>
+</span><span class="ln" data-n="9"><span class="t-key">static</span> uint8_t <span class="t-fn">update</span>(uint8_t raw)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    uint8_t different = state ^ raw;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    count0 = (uint8_t)~(count0 &amp; different);
+</span><span class="ln" data-n="14">    count1 = count0 ^ (count1 &amp; different);
+</span><span class="ln" data-n="15">    different &amp;= count0 &amp; count1;               <span class="t-com">/* the counter has run over */</span>
+</span><span class="ln" data-n="16">    state ^= different;
+</span><span class="ln" data-n="17">    <span class="t-key">return</span> state &amp; different;
+</span><span class="ln" data-n="18">}
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="21">{
+</span><span class="ln" data-n="22">    <span class="t-key">const</span> uint8_t wire[] = {<span class="t-num">0x01</span>, <span class="t-num">0x81</span>, <span class="t-num">0x01</span>, <span class="t-num">0x81</span>, <span class="t-num">0x81</span>, <span class="t-num">0x81</span>, <span class="t-num">0x81</span>, <span class="t-num">0x80</span>, <span class="t-num">0x80</span>};
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">for</span> (<span class="t-key">unsigned</span> <span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-key">sizeof</span> wire; i++) {
+</span><span class="ln" data-n="25">        uint8_t pressed = <span class="t-fn">update</span>(wire[i]);
+</span><span class="ln" data-n="26"> 
+</span><span class="ln" data-n="27">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%u: raw %02X, pressed %02X, state %02X\n&quot;</span>, i, (<span class="t-key">unsigned</span>)wire[i],
+</span><span class="ln" data-n="28">               (<span class="t-key">unsigned</span>)pressed, (<span class="t-key">unsigned</span>)state);
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic vertical.c -o vertical</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic vertical.c -o vertical">Copy</button></div><div class="cmd"><code>./vertical</code><button type="button" class="copy" data-copy="./vertical">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0: raw 01, pressed 00, state 00
+1: raw 81, pressed 00, state 00
+2: raw 01, pressed 00, state 00
+3: raw 81, pressed 01, state 01
+4: raw 81, pressed 00, state 01
+5: raw 81, pressed 00, state 01
+6: raw 81, pressed 80, state 81
+7: raw 80, pressed 00, state 81
+8: raw 80, pressed 00, state 81</samp></pre></figure></div></div></div>
+<p>Button 0 (bit 0) is there from the beginning, and is accepted at the fourth value. Button 7 bounces once, so it takes longer. Each bit goes its own way, although there is no loop over the buttons. It is worth drawing this on paper for a single bit.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>Save your answers in <code class="whole">my-work/17-02/</code>. The files <code class="whole">button.h</code> and <code class="whole">button.c</code> are in <code>code/17-02-button-debounce/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">With a shorter time</span></h3><p>Here, <code class="whole">QUIET</code> is only 3. When does this program report something? Write it down first.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { QUIET = <span class="t-num">3</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">const</span> <span class="t-key">char</span> *wire = <span class="t-str">&quot;110010000110011111&quot;</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">bool</span> down = <span class="t-key">false</span>;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> different = <span class="t-num">0</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-key">for</span> (<span class="t-key">int</span> ms = <span class="t-num">0</span>; wire[ms] != <span class="t-str">&#x27;\0&#x27;</span>; ms++) {
+</span><span class="ln" data-n="13">        <span class="t-key">bool</span> raw = wire[ms] == <span class="t-str">&#x27;0&#x27;</span>;
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">        different = raw == down ? <span class="t-num">0</span> : different + <span class="t-num">1</span>;
+</span><span class="ln" data-n="16">        <span class="t-key">if</span> (different == QUIET) {
+</span><span class="ln" data-n="17">            down = raw;
+</span><span class="ln" data-n="18">            different = <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d: %s\n&quot;</span>, ms, down ? <span class="t-str">&quot;pressed&quot;</span> : <span class="t-str">&quot;released&quot;</span>);
+</span><span class="ln" data-n="20">        }
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>And what would it print with <code class="whole">QUIET = 1</code>?</p>
+
+<details class="hint"><summary>Hint</summary><p>Number the characters from 0 on. Look for the first three equal ones in a row that are different from the accepted level.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>7: pressed
+15: released</samp></pre></figure>
+<p>The zeros at 2 and 3 are only two. From 5 on, there are four, so the third one is at 7. The two ones at 9 and 10 do not suffice for &quot;released&quot;, but those from 13 on do.</p>
+<p>With <code class="whole">QUIET = 1</code>, every change counts: 2 pressed, 4 released, 5 pressed, 9 released, 11 pressed, 13 released. This is the naive program.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Up and down</span></h3><p>Complete <code class="whole">buttons_round</code>. There are two buttons, &quot;warmer&quot; and &quot;colder&quot;. Each <em>press</em> changes the target by 5 tenths of a degree, within 50 to 300. If both are held down at the same time, nothing should change: when one is pressed while the other one is down, this press does not count.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;button.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { STEP = <span class="t-num">5</span>, LEAST = <span class="t-num">50</span>, MOST = <span class="t-num">300</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> panel {
+</span><span class="ln" data-n="7">    <span class="t-key">struct</span> button warmer;
+</span><span class="ln" data-n="8">    <span class="t-key">struct</span> button colder;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> target;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* Called once per millisecond. */</span>
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">buttons_round</span>(<span class="t-key">struct</span> panel *p, <span class="t-key">bool</span> raw_warmer, <span class="t-key">bool</span> raw_colder)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="16">    (<span class="t-key">void</span>)p;
+</span><span class="ln" data-n="17">    (<span class="t-key">void</span>)raw_warmer;
+</span><span class="ln" data-n="18">    (<span class="t-key">void</span>)raw_colder;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">hold</span>(<span class="t-key">struct</span> panel *p, <span class="t-key">bool</span> warmer, <span class="t-key">bool</span> colder, <span class="t-key">int</span> ms)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; ms; i++) {
+</span><span class="ln" data-n="24">        <span class="t-fn">buttons_round</span>(p, warmer, colder);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">}
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="29">{
+</span><span class="ln" data-n="30">    <span class="t-key">struct</span> panel p = {.target = <span class="t-num">290</span>};
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="33">        <span class="t-fn">hold</span>(&amp;p, <span class="t-key">true</span>, <span class="t-key">false</span>, <span class="t-num">100</span>);
+</span><span class="ln" data-n="34">        <span class="t-fn">hold</span>(&amp;p, <span class="t-key">false</span>, <span class="t-key">false</span>, <span class="t-num">100</span>);
+</span><span class="ln" data-n="35">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, p.target);
+</span><span class="ln" data-n="36">    }
+</span><span class="ln" data-n="37">    <span class="t-fn">hold</span>(&amp;p, <span class="t-key">false</span>, <span class="t-key">true</span>, <span class="t-num">100</span>);
+</span><span class="ln" data-n="38">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, p.target);
+</span><span class="ln" data-n="39">    <span class="t-fn">hold</span>(&amp;p, <span class="t-key">true</span>, <span class="t-key">true</span>, <span class="t-num">100</span>);
+</span><span class="ln" data-n="40">    <span class="t-fn">hold</span>(&amp;p, <span class="t-key">false</span>, <span class="t-key">false</span>, <span class="t-num">100</span>);
+</span><span class="ln" data-n="41">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, p.target);
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c button.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c button.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Call <code class="whole">button_update</code> for <em>both</em> buttons first, and store both events. <code class="whole">down</code> of the other button then already has its new value.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;button.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { STEP = <span class="t-num">5</span>, LEAST = <span class="t-num">50</span>, MOST = <span class="t-num">300</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> panel {
+</span><span class="ln" data-n="7">    <span class="t-key">struct</span> button warmer;
+</span><span class="ln" data-n="8">    <span class="t-key">struct</span> button colder;
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> target;
+</span><span class="ln" data-n="10">};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* Called once per millisecond. */</span>
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">buttons_round</span>(<span class="t-key">struct</span> panel *p, <span class="t-key">bool</span> raw_warmer, <span class="t-key">bool</span> raw_colder)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">enum</span> button_event warmer = <span class="t-fn">button_update</span>(&amp;p-&gt;warmer, raw_warmer);
+</span><span class="ln" data-n="16">    <span class="t-key">enum</span> button_event colder = <span class="t-fn">button_update</span>(&amp;p-&gt;colder, raw_colder);
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (warmer == BUTTON_PRESSED &amp;&amp; !p-&gt;colder.down &amp;&amp; p-&gt;target + STEP &lt;= MOST) {
+</span><span class="ln" data-n="19">        p-&gt;target += STEP;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">if</span> (colder == BUTTON_PRESSED &amp;&amp; !p-&gt;warmer.down &amp;&amp; p-&gt;target - STEP &gt;= LEAST) {
+</span><span class="ln" data-n="22">        p-&gt;target -= STEP;
+</span><span class="ln" data-n="23">    }
+</span><span class="ln" data-n="24">}
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">hold</span>(<span class="t-key">struct</span> panel *p, <span class="t-key">bool</span> warmer, <span class="t-key">bool</span> colder, <span class="t-key">int</span> ms)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; ms; i++) {
+</span><span class="ln" data-n="29">        <span class="t-fn">buttons_round</span>(p, warmer, colder);
+</span><span class="ln" data-n="30">    }
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">struct</span> panel p = {.target = <span class="t-num">290</span>};
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">3</span>; i++) {
+</span><span class="ln" data-n="38">        <span class="t-fn">hold</span>(&amp;p, <span class="t-key">true</span>, <span class="t-key">false</span>, <span class="t-num">100</span>);
+</span><span class="ln" data-n="39">        <span class="t-fn">hold</span>(&amp;p, <span class="t-key">false</span>, <span class="t-key">false</span>, <span class="t-num">100</span>);
+</span><span class="ln" data-n="40">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, p.target);
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-fn">hold</span>(&amp;p, <span class="t-key">false</span>, <span class="t-key">true</span>, <span class="t-num">100</span>);
+</span><span class="ln" data-n="43">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, p.target);
+</span><span class="ln" data-n="44">    <span class="t-fn">hold</span>(&amp;p, <span class="t-key">true</span>, <span class="t-key">true</span>, <span class="t-num">100</span>);
+</span><span class="ln" data-n="45">    <span class="t-fn">hold</span>(&amp;p, <span class="t-key">false</span>, <span class="t-key">false</span>, <span class="t-num">100</span>);
+</span><span class="ln" data-n="46">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, p.target);
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c button.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c button.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>295
+300
+300
+295
+295</samp></pre></figure></div></div></div>
+<p>A trap would be <code>if (button_update(...) == ... &amp;&amp; button_update(...) == ...)</code>. Because of the short circuit of <code class="whole">&amp;&amp;</code>, the second button would often not be asked at all.</p>
+</details><p>Save your program as <code>my-work/17-02/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-02 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-02 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-02#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">It never lets go</span></h3><p>This version reports &quot;pressed&quot;, but never &quot;released&quot;, and a second press is not reported either. Repair <code class="whole">update</code> without changing <code class="whole">main</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { QUIET = <span class="t-num">4</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> down;
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-com">/* 1: pressed just now. -1: released just now. 0: nothing. */</span>
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">update</span>(<span class="t-key">bool</span> raw)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (raw) {
+</span><span class="ln" data-n="13">        count++;
+</span><span class="ln" data-n="14">        <span class="t-key">if</span> (count == QUIET) {
+</span><span class="ln" data-n="15">            down = <span class="t-key">true</span>;
+</span><span class="ln" data-n="16">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    <span class="t-key">const</span> <span class="t-key">char</span> *wire = <span class="t-str">&quot;1100000001111111000010000011111&quot;</span>;
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">    <span class="t-key">for</span> (<span class="t-key">int</span> ms = <span class="t-num">0</span>; wire[ms] != <span class="t-str">&#x27;\0&#x27;</span>; ms++) {
+</span><span class="ln" data-n="27">        <span class="t-key">int</span> event = <span class="t-fn">update</span>(wire[ms] == <span class="t-str">&#x27;0&#x27;</span>);
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">        <span class="t-key">if</span> (event != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="30">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d: %s\n&quot;</span>, ms, event == <span class="t-num">1</span> ? <span class="t-str">&quot;pressed&quot;</span> : <span class="t-str">&quot;released&quot;</span>);
+</span><span class="ln" data-n="31">        }
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;at the end: %s\n&quot;</span>, down ? <span class="t-str">&quot;down&quot;</span> : <span class="t-str">&quot;up&quot;</span>);
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>What must be counted is not &quot;low&quot;, but &quot;different from what we believe&quot;.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { QUIET = <span class="t-num">4</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">bool</span> down;
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> count;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-com">/* 1: pressed just now. -1: released just now. 0: nothing. */</span>
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">update</span>(<span class="t-key">bool</span> raw)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">if</span> (raw == down) {
+</span><span class="ln" data-n="13">        count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="14">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    count++;
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (count &lt; QUIET) {
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    down = raw;
+</span><span class="ln" data-n="21">    count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> down ? <span class="t-num">1</span> : -<span class="t-num">1</span>;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">const</span> <span class="t-key">char</span> *wire = <span class="t-str">&quot;1100000001111111000010000011111&quot;</span>;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> ms = <span class="t-num">0</span>; wire[ms] != <span class="t-str">&#x27;\0&#x27;</span>; ms++) {
+</span><span class="ln" data-n="30">        <span class="t-key">int</span> event = <span class="t-fn">update</span>(wire[ms] == <span class="t-str">&#x27;0&#x27;</span>);
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">        <span class="t-key">if</span> (event != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="33">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d: %s\n&quot;</span>, ms, event == <span class="t-num">1</span> ? <span class="t-str">&quot;pressed&quot;</span> : <span class="t-str">&quot;released&quot;</span>);
+</span><span class="ln" data-n="34">        }
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-fn">printf</span>(<span class="t-str">&quot;at the end: %s\n&quot;</span>, down ? <span class="t-str">&quot;down&quot;</span> : <span class="t-str">&quot;up&quot;</span>);
+</span><span class="ln" data-n="37">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="38">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5: pressed
+12: released
+19: pressed
+29: released
+at the end: up</samp></pre></figure></div></div></div>
+<p>The old version had a second mistake: its counter never went back to 0 while bouncing. So it added up short contacts until there were four.</p>
+</details><p>Save your program as <code>my-work/17-02/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-02 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-02 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-02#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">How long does it bounce?</span></h3><p>Before you choose a time, you want to measure. Write <code class="whole">ex4.c</code>. It reads recordings of a wire from standard input, one per line, as a text of <code class="whole">0</code> and <code class="whole">1</code>, one character per millisecond, at most 200. For each line, it prints the longest bouncing: a bounce begins with a change, and ends when the wire has been quiet for at least 50 characters, or at the end of the line. Its length is the distance from the first to the last change of this group.</p>
+<p>The form: <code>edges 9, longest bounce 6 ms</code>. At the end, over all lines: <code class="whole">recommended: N ms</code>, namely the longest bounce plus half of it, rounded up, but at least 10. A line with other characters: <code class="whole">line N: wrong</code> on stderr and exit status 2. A line without any change has 0 edges and bounce 0. Empty lines are wrong, too.</p>
+
+<details class="hint"><summary>Hint</summary><p>Remember the place of the first and the last change of the present group. If the next change comes 50 or more later, a new group begins.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>Half of it, rounded up: <code>longest + (longest + 1) / 2</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { LINE = <span class="t-num">210</span>, GAP = <span class="t-num">50</span>, LEAST = <span class="t-num">10</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">struct</span> result {
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> edges;
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> longest;
+</span><span class="ln" data-n="9">};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">struct</span> result <span class="t-fn">measure</span>(<span class="t-key">const</span> <span class="t-key">char</span> *wire)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">struct</span> result r = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="14">    <span class="t-key">int</span> first = <span class="t-num">0</span>;
+</span><span class="ln" data-n="15">    <span class="t-key">int</span> last = <span class="t-num">0</span>;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; wire[i] != <span class="t-str">&#x27;\0&#x27;</span>; i++) {
+</span><span class="ln" data-n="18">        <span class="t-key">if</span> (wire[i] == wire[i - <span class="t-num">1</span>]) {
+</span><span class="ln" data-n="19">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="20">        }
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (r.edges == <span class="t-num">0</span> || i - last &gt;= GAP) {
+</span><span class="ln" data-n="22">            first = i;                          <span class="t-com">/* a new group */</span>
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">        last = i;
+</span><span class="ln" data-n="25">        r.edges++;
+</span><span class="ln" data-n="26">        <span class="t-key">if</span> (last - first &gt; r.longest) {
+</span><span class="ln" data-n="27">            r.longest = last - first;
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> r;
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">char</span> line[LINE];
+</span><span class="ln" data-n="36">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="37">    <span class="t-key">int</span> longest = <span class="t-num">0</span>;
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="40">        number++;
+</span><span class="ln" data-n="41">        line[<span class="t-fn">strcspn</span>(line, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="42">        <span class="t-key">if</span> (line[<span class="t-num">0</span>] == <span class="t-str">&#x27;\0&#x27;</span> || line[<span class="t-fn">strspn</span>(line, <span class="t-str">&quot;01&quot;</span>)] != <span class="t-str">&#x27;\0&#x27;</span> || <span class="t-fn">strlen</span>(line) &gt; <span class="t-num">200</span>) {
+</span><span class="ln" data-n="43">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="44">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="45">        }
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47">        <span class="t-key">struct</span> result r = <span class="t-fn">measure</span>(line);
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49">        <span class="t-fn">printf</span>(<span class="t-str">&quot;edges %d, longest bounce %d ms\n&quot;</span>, r.edges, r.longest);
+</span><span class="ln" data-n="50">        <span class="t-key">if</span> (r.longest &gt; longest) {
+</span><span class="ln" data-n="51">            longest = r.longest;
+</span><span class="ln" data-n="52">        }
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54">    longest += (longest + <span class="t-num">1</span>) / <span class="t-num">2</span>;
+</span><span class="ln" data-n="55">    <span class="t-fn">printf</span>(<span class="t-str">&quot;recommended: %d ms\n&quot;</span>, longest &lt; LEAST ? LEAST : longest);
+</span><span class="ln" data-n="56">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="57">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>edges 12, longest bounce 7 ms
+edges 1, longest bounce 0 ms
+edges 0, longest bounce 0 ms
+recommended: 11 ms</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>10x
+line 1: wrong</samp></pre></figure></div></div></div>
+<p>With a real button, one would record a few hundred presses, and not three. And one would do it with an old one from a used device as well.</p>
+</details><p>Save your program as <code>my-work/17-02/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-02 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-02 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-02#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">At once, and still calm</span></h3><p>For a game, 20 milliseconds of delay are too many. Write <code class="whole">ex5.c</code> with a debouncer that reports a change <em>immediately</em>, and then ignores everything for <code class="whole">LOCK</code> milliseconds. It gets both programs' work done in comparison: <code class="whole">./ex5 LOCK</code> reads one recording (a line as in exercise 4) from standard input, and prints one line for each event:</p>
+<p><code class="whole">4 pressed</code> or <code class="whole">43 released</code></p>
+<p>When the lock ends, and the wire has a different level from the believed one at this moment, this is a new event, at once. At the end, it prints <code class="whole">presses N</code>.</p>
+<p>LOCK from 1 to 1000. Wrong use: <code class="whole">Usage: ex5 LOCK</code> on stderr and exit status 2. A wrong line: <code class="whole">wrong</code> on stderr and 2.</p>
+<p>Then test it with a disturbance: a single <code class="whole">0</code> in the middle of many ones. What happens, and what did <code class="whole">button.c</code> do in this case?</p>
+
+<details class="hint"><summary>Hint</summary><p>Remember until which millisecond the lock lasts. An event at <code class="whole">ms</code> locks everything before <code class="whole">ms + LOCK</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { LINE = <span class="t-num">210</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">struct</span> quick {
+</span><span class="ln" data-n="9">    <span class="t-key">bool</span> down;
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> locked_until;
+</span><span class="ln" data-n="11">};
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-com">/* true if the believed level has changed just now. */</span>
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">update</span>(<span class="t-key">struct</span> quick *q, <span class="t-key">bool</span> raw, <span class="t-key">int</span> ms, <span class="t-key">int</span> lock)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (ms &lt; q-&gt;locked_until || raw == q-&gt;down) {
+</span><span class="ln" data-n="17">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    q-&gt;down = raw;
+</span><span class="ln" data-n="20">    q-&gt;locked_until = ms + lock;
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">char</span> line[LINE] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="27">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="28">    <span class="t-key">long</span> lock = argc == <span class="t-num">2</span> ? <span class="t-fn">strtol</span>(argv[<span class="t-num">1</span>], &amp;end, <span class="t-num">10</span>) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">    <span class="t-key">struct</span> quick q = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="30">    <span class="t-key">int</span> presses = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">if</span> (argc != <span class="t-num">2</span> || end == argv[<span class="t-num">1</span>] || *end != <span class="t-str">&#x27;\0&#x27;</span> || lock &lt; <span class="t-num">1</span> || lock &gt; <span class="t-num">1000</span>) {
+</span><span class="ln" data-n="33">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 LOCK\n&quot;</span>);
+</span><span class="ln" data-n="34">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-key">if</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="37">        line[<span class="t-fn">strcspn</span>(line, <span class="t-str">&quot;\n&quot;</span>)] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-key">if</span> (line[<span class="t-num">0</span>] == <span class="t-str">&#x27;\0&#x27;</span> || line[<span class="t-fn">strspn</span>(line, <span class="t-str">&quot;01&quot;</span>)] != <span class="t-str">&#x27;\0&#x27;</span> || <span class="t-fn">strlen</span>(line) &gt; <span class="t-num">200</span>) {
+</span><span class="ln" data-n="40">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;wrong\n&quot;</span>);
+</span><span class="ln" data-n="41">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">for</span> (<span class="t-key">int</span> ms = <span class="t-num">0</span>; line[ms] != <span class="t-str">&#x27;\0&#x27;</span>; ms++) {
+</span><span class="ln" data-n="44">        <span class="t-key">if</span> (<span class="t-fn">update</span>(&amp;q, line[ms] == <span class="t-str">&#x27;0&#x27;</span>, ms, (<span class="t-key">int</span>)lock)) {
+</span><span class="ln" data-n="45">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %s\n&quot;</span>, ms, q.down ? <span class="t-str">&quot;pressed&quot;</span> : <span class="t-str">&quot;released&quot;</span>);
+</span><span class="ln" data-n="46">            presses += q.down;
+</span><span class="ln" data-n="47">        }
+</span><span class="ln" data-n="48">    }
+</span><span class="ln" data-n="49">    <span class="t-fn">printf</span>(<span class="t-str">&quot;presses %d\n&quot;</span>, presses);
+</span><span class="ln" data-n="50">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="51">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 20</code><button type="button" class="copy" data-copy="./ex5 20">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 20)</span></figcaption><pre tabindex="0"><samp>4 pressed
+43 released
+presses 1</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 20)</span></figcaption><pre tabindex="0"><samp>5 pressed
+25 released
+presses 1</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 0; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 LOCK</samp></pre></figure></div></div></div>
+<p>The press is reported at millisecond 4, and not only at 30. But a disturbance of one single millisecond also counts as a press here, and <code class="whole">button.c</code> would have ignored it. So you have the choice: quick, or safe against disturbances. For a game controller with short wires, take the first. For the emergency stop of a machine with a cable of 10 metres, take the second.</p>
+</details><p>Save your program as <code>my-work/17-02/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-02 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-02 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-02#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does a button bounce?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The program reads it too often</span><span class="fb" hidden>The program only makes it visible.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>Its metal springs back several times when it touches</span><span class="fb" hidden>Yes. Like a ball on the floor.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The pull-up resistor is too large</span><span class="fb" hidden>Even with the best resistor, the metal bounces.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>It is mechanics, not electronics.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The debouncer needs 20 equal values in a row. After 15, a different one comes. What happens?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>It begins to count from 0 again</span><span class="fb" hidden>Yes. Only an uninterrupted quiet phase counts.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It goes on counting at 15</span><span class="fb" hidden>Then many short contacts would add up to a press.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It accepts the level, because most of them were equal</span><span class="fb" hidden>This would be a different method.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Otherwise, bouncing itself could look like a press.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A person holds the button &quot;warmer&quot; for one second. The target rises by 1. What did the program use?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>the state</span><span class="fb" hidden>Then it would have risen many times.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>the event</span><span class="fb" hidden>Yes. It comes once per press.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>an interrupt</span><span class="fb" hidden>This would have come several times because of the bouncing.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>What should happen once needs an event.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You call <code class="whole">button_update</code> only every 10 ms, and still want about 20 ms of quiet. What must be changed?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>nothing</span><span class="fb" hidden>Then it would need 20 calls, so 200 ms.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span><code class="whole">BUTTON_QUIET</code> to 2</span><span class="fb" hidden>Yes. The function counts calls, not milliseconds.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>the pull-up</span><span class="fb" hidden>It has nothing to do with time.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The module knows no time. It trusts that somebody calls it regularly.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>When is an interrupt at a button pin useful?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q7"> <span>always, because it is the quickest</span><span class="fb" hidden>The bouncing makes many interrupts out of one press.</span></label><label class="opt" data-ok="0"><input type="radio" name="q7"> <span>when the main loop is slow</span><span class="fb" hidden>Then ask in the timer handler.</span></label><label class="opt" data-ok="1"><input type="radio" name="q7"> <span>to wake up a sleeping device</span><span class="fb" hidden>Yes. After that, one asks regularly again.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Nobody can ask while the core is asleep.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Buttons bounce when pressed and when released, usually for a few milliseconds, sometimes much longer.</li>
+<li>Believe a new level only when it has remained the same for 10 to 50 milliseconds without a break.</li>
+<li>Event: once per press. State: as long as the finger is there. A long press needs both.</li>
+<li>Ask regularly, every 1 to 10 milliseconds. An interrupt at the button only helps for waking up.</li>
+<li>The module knows neither pins nor time. So it can be tested with a text of ones and zeros.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Situation</th>
+  <th>Solution</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>normal button</td>
+  <td>wait for 20 ms of quiet</td>
+</tr>
+<tr>
+  <td>game, short wire</td>
+  <td>report at once, then ignore for 20 ms</td>
+</tr>
+<tr>
+  <td>long press</td>
+  <td>event starts the time, state keeps it running</td>
+</tr>
+<tr>
+  <td>8 buttons at once</td>
+  <td>vertical counters (Deeper)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Again and again, we needed something that counts milliseconds. Until now, this was SysTick. But a chip has many more timers, and they can do much more: count slower, count outside events, and report when a certain number is reached. The <a href="17-03-timers.html">next chapter</a> looks inside one.</p>
+
+<label class="tick read"><input type="checkbox" data-read="17-02-button-debounce"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="17-01-gpio.html"><small>Previous</small>GPIO</a><a class="next" href="17-03-timers.html"><small>Next</small>Timers</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
