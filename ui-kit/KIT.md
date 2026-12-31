@@ -115,12 +115,18 @@ use lines with one right order.
   Space and type do the work. Before adding a border, a tint or a colour, try without it.
 - Layout: contents on the left, chapter in the middle, progress, sections and exercises as plain
   text on the right. Light and dark mode; colours are variables at the top of style.css.
-- One accent, blue: things to click, the current place, progress, and what changed. Green is right,
-  red is wrong or broken. Code uses three quiet colours.
+- Each part has its own colour (HUES in build.py, written into the page as --h): title area with the part
+  number, links, buttons, the line above a section, the current place. Green is right, red is wrong or
+  broken. Code uses three quiet colours. Approved by the reader on 2026-12-31.
+- Diagrams do not use the colour of the part: blue is always the stack or a question, orange the heap.
+- Three themes: White, Warm, Dark (data-theme, and data-warm for Warm). A new grey needs all three.
+  Colours are oklch() with fixed lightness, so every hue keeps a contrast of at least 4.5.
 - Everything visual (diagrams, memory, step-through, bits) has the "version A" style, approved
   2026-12-30: soft fills, thin outlines, dark arrows. Blue is a question or the stack, orange the
   heap, red a wrong end, green a right end, grey everything else. Samples: ui-kit/samples/.
-- All boxes share one soft grey surface and differ by line icon and label (LABELS in build.py).
+- Each kind of box has its own colour, always with the same meaning (--bh in style.css), and also a line
+  icon and a label (LABELS in build.py). Green: tip. Amber: stories. Violet: mental model. Pink: wondering.
+  Teal: firmware, under the hood. Blue: goals, summary. Red: mistake. Exercises: the colour of the part.
   Exercises and mistakes stand on the page under a thin line, because they hold code.
 - A tab in code or output is eight places wide, as in a terminal.
 - Code has a grey surface; output has only an outline, so the two are easy to tell apart.

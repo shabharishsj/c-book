@@ -7,6 +7,7 @@ From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include
 Thermostat v10 is in 15-99 (module ring, events, recorder, network service). v11 (16-99) starts from there: only the library control moves onto the chip.
 
 ## Approvals and feedback
+- 2026-12-31: Wanted more colourful pages with character. Approved after a trial: a colour for each part, coloured boxes, and three themes: White, Warm, Dark. Rejected: a warm dark theme, streaks, animations, pop-ups.
 - 2026-12-31: "Continue the book, I am going to sleep. keep going until you hit your limit": several chapters in a row from 14-01 on, each one checked, reviewed and committed on its own. Not pushed.
 - 2026-12-31: Asked for the data types and specifiers in the basics, and a link to a complete list. Agreed: overviews added to 04-06, 04-11, 04-13 and 04-15, and a new chapter 13-23 as the last one before the wrap-up. No appendix for it. 13-23 is also in the firmware route.
 - 2026-12-31: "complete chapter 13 fully and then stop": 13-17 to 13-99 written in one session, each one checked, reviewed and committed on its own.

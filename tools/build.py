@@ -445,6 +445,15 @@ class Book:
         self.titles[slug] = title
 
 
+# One hue for each part, so far apart that neighbours never look alike.
+HUES = (265, 200, 310, 65, 235, 345, 170, 285, 90, 215,
+        325, 145, 250, 50, 185, 300, 125, 225, 335, 75)
+
+
+def hue_of(number):
+    return HUES[(int(number) - 1) % len(HUES)]
+
+
 def number_of(slug):
     """The number shown in the contents: 2 for 06-02, a star for a wrap-up."""
     number = slug.split("-")[1].lstrip("0")
@@ -486,6 +495,7 @@ def build_site(source, target):
                            f'{escape(book.titles[other])}</a>')
         part = next(p for p, chapters in book.parts if slug in dict(chapters))
         pages[slug + ".html"] = fill(template, part=escape(part), title=escape(chapter.title), id=chapter.id,
+                                     hue=str(hue_of(slug[:2])), number=str(int(slug[:2])),
                                      slug=slug, body=body, around=around)
 
     contents, done = "", 0
@@ -502,13 +512,13 @@ def build_site(source, target):
         m = re.match(r"(?:Part (\d+): )?(.+)", part)
         total = f"{len(chapters)} chapter{'s' if len(chapters) > 1 else ''}"
         is_open = " open" if any(s in book.written for s, _ in chapters) else ""
-        contents += (f'<details class="part"{is_open}><summary><span class="num">{m[1] or ""}'
+        contents += (f'<details class="part"{is_open}><summary><span class="num hue" style="--ph: {hue_of(m[1] or 1)}">{m[1] or ""}'
                      f'</span>{escape(m[2])}<small>{total}</small></summary><ol>{rows}</ol>'
                      f'</details>')
     start = f'<a class="btn" href="{order[0]}.html" id="start">Start reading</a>' if order else ""
     pages["index.html"] = fill(index, contents=contents, start=start,
                                count=f"{done} of {len(book.titles)}")
-    data = {"parts": [{"title": part, "chapters": [[s, t, s in book.written, number_of(s)]
+    data = {"parts": [{"title": part, "hue": hue_of((re.findall(r"\d+", part) or [1])[0]), "chapters": [[s, t, s in book.written, number_of(s)]
                                                        for s, t in chapters]}
                       for part, chapters in book.parts]}
 

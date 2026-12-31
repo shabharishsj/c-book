@@ -22,6 +22,7 @@
   const root = document.documentElement;
   const wantsDark = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
   root.dataset.theme = saved.theme || (wantsDark ? "dark" : "light");
+  root.toggleAttribute("data-warm", !!saved.warm && saved.theme === "light");
   root.classList.toggle("core-only", !!saved.core);
 
   const all = (sel, from) => Array.from((from || document).querySelectorAll(sel));
@@ -58,16 +59,7 @@
   // ---- Page frame
   function topBar() {
     const theme = one("#theme"), core = one("#core"), menu = one("#menu"), side = one("#side");
-    const label = function () {
-      theme.title = root.dataset.theme === "dark" ? "Light mode" : "Dark mode";
-      theme.setAttribute("aria-label", theme.title);
-    };
-    label();
-    theme.onclick = function () {
-      saved.theme = root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
-      label();
-      save();
-    };
+    themes(theme);
     core.setAttribute("aria-pressed", String(!!saved.core));
     core.onclick = function () {
       saved.core = !saved.core;
@@ -85,6 +77,36 @@
       if (e.key === "Escape" && side.classList.contains("open")) { open(false); menu.focus(); }
     });
     one("main").addEventListener("click", () => open(false));
+  }
+
+  // Three themes. Warm is the light one with other greys.
+  function themes(button) {
+    const list = make("div", { className: "themes", hidden: true });
+    const choices = [["White", "light", false, "#ffffff"], ["Warm", "light", true, "#f5ead2"],
+      ["Dark", "dark", false, "#111215"]].map(function ([name, theme, warm, colour]) {
+      const dot = make("i"), choice = make("button", { type: "button" }, dot, name);
+      dot.style.background = colour;
+      choice.onclick = function () {
+        saved.theme = root.dataset.theme = theme;
+        saved.warm = warm;
+        root.toggleAttribute("data-warm", warm);
+        save(); mark();
+      };
+      list.append(choice);
+      return [choice, theme, warm];
+    });
+    const mark = () => choices.forEach(([choice, theme, warm]) => choice.setAttribute("aria-pressed",
+      String(root.dataset.theme === theme && root.hasAttribute("data-warm") === warm)));
+    const open = function (yes) {
+      list.hidden = !yes;
+      button.setAttribute("aria-expanded", String(yes));
+    };
+    button.title = "Theme";
+    button.onclick = () => open(list.hidden);
+    button.after(list);
+    document.addEventListener("click", (e) => { if (!list.contains(e.target) && !button.contains(e.target)) open(false); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !list.hidden) { open(false); button.focus(); } });
+    mark();
   }
 
   function contents() {
@@ -114,7 +136,9 @@
   // "Part 6: Pointers" becomes a number and a name.
   function partSummary(part) {
     const [, number, name] = /^(?:Part (\d+): )?(.*)$/.exec(part.title);
-    return make("summary", {}, make("small", { textContent: number || "" }), make("span", { textContent: name }));
+    const badge = make("small", { className: "hue", textContent: number || "" });
+    badge.style.setProperty("--ph", part.hue);
+    return make("summary", {}, badge, make("span", { textContent: name }));
   }
 
   function markRead() {

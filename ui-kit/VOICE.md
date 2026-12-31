@@ -47,7 +47,8 @@ What makes it work:
   a few plain sentences, with a clear link to the topic. Have one in every chapter where it fits.
 - Dislikes code split over two lines and text that stops short of the code panel. Keep code
   inside sentences short.
-- Wants calm, modern, minimal pages: no added colour, no decoration.
+- Wants calm, modern pages. Since 2026-12-31 with some colour, for character: a colour for each part and
+  for each kind of box, and three themes. Did not like streaks, animations and pop-ups.
 
 - **Clear comes before short** (2026-12-30, after the opening of 10-07). Never compress an explanation.
   Take the extra sentences. This holds above all for stories and for the start of a chapter:
