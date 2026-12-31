@@ -1,0 +1,1093 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inside the kernel - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="15-14" data-slug="15-14-inside-the-kernel">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 15: System programming basics (Linux) <i>/</i> <b>Inside the kernel</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 15-14</p>
+<h1>Inside the kernel</h1>
+<p>In <a href="15-09-tcp-sockets.html">TCP sockets</a>, you wrote a server that manages a coffee pot. Whoever wanted to know how much was left needed a special client, with an address, a port and a protocol.</p>
+<p>There is a much simpler way to ask. What if the pot were a <em>file</em>?</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">cat /dev/cups               how much is left?
+</span><span class="ln" data-n="2">echo 1 &gt; /dev/cups          take a cup
+</span></code></pre></figure>
+<p>No client, no protocol. Every program that can read a file could ask: <code class="whole">cat</code>, a shell script, Python, your own programs with <code class="whole">open</code> and <code class="whole">read</code>. On the disk, there would be no such file. Behind the name, there would be a <em>function</em>, and it would be called each time somebody reads.</p>
+<p>That is exactly what <code class="whole">/dev/null</code> is, and <code class="whole">/dev/ttyUSB0</code>, and every camera and every keyboard. Until now, you have stood in front of the counter of the kernel and asked for things. In this chapter, you go to the other side of it, and write what answers a <code class="whole">read</code>: a driver.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what is different when programming in the kernel</li>
+<li>Read a small driver, and explain each of its functions</li>
+<li>Check data from user programs as strictly as the kernel must</li>
+<li>Say what a device tree is good for, and read a simple one</li>
+<li>Decide whether a driver is necessary at all</li>
+</ul>
+</section>
+
+<h2 id="behind-the-counter">Behind the counter</h2>
+<p>The kernel is a C program, too, one of the largest in the world. It is loaded when the computer starts, and then never ends. A <strong>driver</strong> is a part of it that knows one kind of device. Drivers can be built in, or be loaded later as a <strong>kernel module</strong>, a file ending in <code class="whole">.ko</code>. This is the plugin from <a href="15-13-ioctl-and-plugins.html">the last chapter</a>, with a table of functions and everything.</p>
+<p>But behind the counter, other rules apply:</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th>Your program</th>
+  <th>In the kernel</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>a wrong pointer</td>
+  <td>this program crashes</td>
+  <td>the whole computer can stop, or go on with damaged data</td>
+</tr>
+<tr>
+  <td>the C library</td>
+  <td><code class="whole">printf</code>, <code class="whole">malloc</code>, <code class="whole">fopen</code></td>
+  <td>none. There are other functions: <code class="whole">pr_info</code>, <code class="whole">kmalloc</code></td>
+</tr>
+<tr>
+  <td>stack</td>
+  <td>8 MB</td>
+  <td>16 KB for each program that is just inside the kernel</td>
+</tr>
+<tr>
+  <td>floating point</td>
+  <td>yes</td>
+  <td>practically no</td>
+</tr>
+<tr>
+  <td>who calls?</td>
+  <td><code class="whole">main</code>, one after the other</td>
+  <td>all programs at once, on all cores</td>
+</tr>
+<tr>
+  <td>at the end</td>
+  <td>the kernel frees everything</td>
+  <td>nobody frees anything for you</td>
+</tr>
+</tbody>
+</table>
+<p>The last-but-one line is the most important one for your code. While one program is in your <code class="whole">read</code> function, a second one can call <code class="whole">write</code> at the same moment on another core. So from the very beginning, common data needs a lock.</p>
+<p>And the first line explains why one writes as little as possible in the kernel.</p>
+
+<h2 id="a-driver-for-the-coffee-pot">A driver for the coffee pot</h2>
+<p>Here is the complete driver, about 80 lines. First look at it as a whole, and find the table of functions at the bottom. (In the kernel, indenting is done with tabs. And the bracket-free <code class="whole">if</code> with one line is usual there.)</p>
+
+<figure class="code"><figcaption><span class="file">cups.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;linux/fs.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;linux/ioctl.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;linux/miscdevice.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;linux/module.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;linux/mutex.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;linux/uaccess.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-pre">#define</span> CUPS_FILL <span class="t-fn">_IOW</span>(<span class="t-str">&#x27;c&#x27;</span>, <span class="t-num">1</span>, <span class="t-key">int</span>)
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-fn">DEFINE_MUTEX</span>(lock);
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">int</span> cups = <span class="t-num">2</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> ssize_t <span class="t-fn">cups_read</span>(<span class="t-key">struct</span> file *file, <span class="t-key">char</span> __user *buffer, size_t size, loff_t *place)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">	<span class="t-key">char</span> text[<span class="t-num">20</span>];
+</span><span class="ln" data-n="16">	<span class="t-key">int</span> length;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">	<span class="t-fn">mutex_lock</span>(&amp;lock);
+</span><span class="ln" data-n="19">	length = <span class="t-fn">scnprintf</span>(text, <span class="t-key">sizeof</span>(text), <span class="t-str">&quot;%d cups\n&quot;</span>, cups);
+</span><span class="ln" data-n="20">	<span class="t-fn">mutex_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="21">	<span class="t-key">return</span> <span class="t-fn">simple_read_from_buffer</span>(buffer, size, place, text, length);
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> ssize_t <span class="t-fn">cups_write</span>(<span class="t-key">struct</span> file *file, <span class="t-key">const</span> <span class="t-key">char</span> __user *data, size_t size, loff_t *place)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">	<span class="t-key">int</span> result;
+</span><span class="ln" data-n="27">	<span class="t-key">int</span> wanted;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">	result = <span class="t-fn">kstrtoint_from_user</span>(data, size, <span class="t-num">10</span>, &amp;wanted);
+</span><span class="ln" data-n="30">	<span class="t-key">if</span> (result != <span class="t-num">0</span>)
+</span><span class="ln" data-n="31">		<span class="t-key">return</span> result;
+</span><span class="ln" data-n="32">	<span class="t-key">if</span> (wanted &lt; <span class="t-num">1</span>)
+</span><span class="ln" data-n="33">		<span class="t-key">return</span> -EINVAL;
+</span><span class="ln" data-n="34">	<span class="t-fn">mutex_lock</span>(&amp;lock);
+</span><span class="ln" data-n="35">	<span class="t-key">if</span> (wanted &gt; cups)
+</span><span class="ln" data-n="36">		result = -ENOSPC;
+</span><span class="ln" data-n="37">	<span class="t-key">else</span>
+</span><span class="ln" data-n="38">		cups -= wanted;
+</span><span class="ln" data-n="39">	<span class="t-fn">mutex_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="40">	<span class="t-key">return</span> result != <span class="t-num">0</span> ? result : size;
+</span><span class="ln" data-n="41">}
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">cups_ioctl</span>(<span class="t-key">struct</span> file *file, <span class="t-key">unsigned</span> <span class="t-key">int</span> request, <span class="t-key">unsigned</span> <span class="t-key">long</span> argument)
+</span><span class="ln" data-n="44">{
+</span><span class="ln" data-n="45">	<span class="t-key">int</span> more;
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47">	<span class="t-key">if</span> (request != CUPS_FILL)
+</span><span class="ln" data-n="48">		<span class="t-key">return</span> -ENOTTY;
+</span><span class="ln" data-n="49">	<span class="t-key">if</span> (<span class="t-fn">copy_from_user</span>(&amp;more, (<span class="t-key">int</span> __user *)argument, <span class="t-key">sizeof</span>(more)) != <span class="t-num">0</span>)
+</span><span class="ln" data-n="50">		<span class="t-key">return</span> -EFAULT;
+</span><span class="ln" data-n="51">	<span class="t-key">if</span> (more &lt; <span class="t-num">1</span> || more &gt; <span class="t-num">100</span>)
+</span><span class="ln" data-n="52">		<span class="t-key">return</span> -EINVAL;
+</span><span class="ln" data-n="53">	<span class="t-fn">mutex_lock</span>(&amp;lock);
+</span><span class="ln" data-n="54">	cups += more;
+</span><span class="ln" data-n="55">	<span class="t-fn">mutex_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="56">	<span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="57">}
+</span><span class="ln" data-n="58"> 
+</span><span class="ln" data-n="59"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> file_operations cups_operations = {
+</span><span class="ln" data-n="60">	.owner = THIS_MODULE,
+</span><span class="ln" data-n="61">	.read = cups_read,
+</span><span class="ln" data-n="62">	.write = cups_write,
+</span><span class="ln" data-n="63">	.unlocked_ioctl = cups_ioctl,
+</span><span class="ln" data-n="64">};
+</span><span class="ln" data-n="65"> 
+</span><span class="ln" data-n="66"><span class="t-key">static</span> <span class="t-key">struct</span> miscdevice cups_device = {
+</span><span class="ln" data-n="67">	.minor = MISC_DYNAMIC_MINOR,
+</span><span class="ln" data-n="68">	.name = <span class="t-str">&quot;cups&quot;</span>,
+</span><span class="ln" data-n="69">	.fops = &amp;cups_operations,
+</span><span class="ln" data-n="70">	.mode = <span class="t-num">0666</span>,
+</span><span class="ln" data-n="71">};
+</span><span class="ln" data-n="72"> 
+</span><span class="ln" data-n="73"><span class="t-fn">module_misc_device</span>(cups_device);
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75"><span class="t-fn">MODULE_LICENSE</span>(<span class="t-str">&quot;GPL&quot;</span>);
+</span><span class="ln" data-n="76"><span class="t-fn">MODULE_DESCRIPTION</span>(<span class="t-str">&quot;A coffee pot that is read like a file&quot;</span>);
+</span></code></pre></figure>
+<p>NOT TESTED in a real kernel: for loading a module, one needs the rights of the administrator and the matching sources of the kernel. Neither was available for this book. But the file itself was compiled and tried out, with a trick that you will see in a moment.</p>
+
+<h3 id="the-table">The table</h3>
+<p><code class="whole">struct file_operations</code> has the same purpose as <code class="whole">struct plugin</code> in the last chapter: it is the agreed form for a table of functions. Each member is a pointer to a function that the kernel calls when a program does something with the device:</p>
+<table>
+<thead>
+<tr>
+  <th>The program calls</th>
+  <th>The kernel calls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">read(fd, ...)</code></td>
+  <td><code class="whole">cups_read</code></td>
+</tr>
+<tr>
+  <td><code class="whole">write(fd, ...)</code></td>
+  <td><code class="whole">cups_write</code></td>
+</tr>
+<tr>
+  <td><code class="whole">ioctl(fd, ...)</code></td>
+  <td><code class="whole">cups_ioctl</code></td>
+</tr>
+<tr>
+  <td>something that is missing in the table</td>
+  <td>nothing. It returns a standard answer or an error</td>
+</tr>
+</tbody>
+</table>
+<p><code class="whole">struct miscdevice</code> gives the whole thing a name. <code class="whole">module_misc_device</code> takes care that the device is registered when the module is loaded, and removed when it is unloaded. Then the file <code class="whole">/dev/cups</code> appears, with the permissions 0666. (<code class="whole">MISC_DYNAMIC_MINOR</code> means &quot;choose a free number for this device&quot;. <code class="whole">THIS_MODULE</code> tells the kernel to whom the table belongs, so that it does not unload a module that is in use. The member for <code class="whole">ioctl</code> is called <code class="whole">unlocked_ioctl</code> for historical reasons: formerly, the kernel held one big lock during the call, and today, the driver has to look after its own.)</p>
+<p>All functions get a <code class="whole">struct file *</code>. It stands for one <em>opening</em>, as you know it from <a href="15-01-system-calls-and-file-descriptors.html">System calls</a>. <code class="whole">loff_t *place</code> points to its position in the &quot;file&quot;.</p>
+
+<h3 id="errors-are-negative-numbers">Errors are negative numbers</h3>
+<p>A function in the kernel returns the negative number of an error, for example <code class="whole">-EINVAL</code>. You have already seen this from the other side: in <a href="15-01-system-calls-and-file-descriptors.html">System calls</a>, <code class="whole">write</code> without the library returned -9. The C library turns it into -1 and <code class="whole">errno</code>. Now you see where the number comes from.</p>
+
+<h3 id="never-trust-an-address">Never trust an address</h3>
+<p>The most important word in the driver is <code class="whole">__user</code>. It marks an address that comes from a program. This address can be anything: <code class="whole">NULL</code>, already freed, or, with bad intention, an address <em>in the kernel itself</em>. If the driver simply wrote <code class="whole">*(int *)argument</code>, an attacker could read or change any memory of the computer.</p>
+<p>So one never touches such an address directly, but only with these functions:</p>
+<table>
+<thead>
+<tr>
+  <th>Function</th>
+  <th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>copy_from_user(to, from, size)</code></td>
+  <td>fetches data from the program</td>
+</tr>
+<tr>
+  <td><code>copy_to_user(to, from, size)</code></td>
+  <td>brings data to the program</td>
+</tr>
+</tbody>
+</table>
+<p>Both check first whether the address really belongs to the program. They return the number of bytes that could <em>not</em> be copied, so 0 if all went well. For any other result, the driver returns <code class="whole">-EFAULT</code>.</p>
+<p>In <code class="whole">cups_read</code> and <code class="whole">cups_write</code>, they are hidden in two ready-made helpers. <code class="whole">kstrtoint_from_user</code> fetches a text from the program and turns it into a number. <code>simple_read_from_buffer(buffer, size, place, text, length)</code> answers a <code class="whole">read</code> from a finished text with <code class="whole">length</code> bytes. It copies at most <code class="whole">size</code> bytes to the program, beginning at <code class="whole">*place</code>, moves <code class="whole">*place</code> on by this amount, and returns it. If <code class="whole">*place</code> is already at the end, it returns 0. This is why the second <code class="whole">read</code> returns 0, and <code class="whole">cat</code> ends. (<code class="whole">scnprintf</code> is like <code class="whole">snprintf</code>, but returns how many characters were really written.)</p>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The customs officer</span></p><p>Whoever wants to bring something into the country puts it onto the table. The officer never reaches into the suitcase just because the traveller says &quot;take the thing at the bottom left&quot;. The officer has it taken out, looks at it, checks weight and papers, and only then lets it pass. And the other way round, too, everything goes over the table.</p>
+<p><code class="whole">copy_from_user</code> is the table. Everything behind it, one may trust, because one has a <em>copy</em> of one's own that nobody can change any more.</p>
+<p><strong>Where this breaks down:</strong> an officer sees a suspicious person. The driver sees nothing. Each call can come from an attacker, and looks like all the others.</p>
+</section>
+
+<h2 id="trying-it-out-without-a-kernel">Trying it out without a kernel</h2>
+<p>How does one test such code without endangering the computer? The driver only knows a handful of functions of the kernel. If somebody offers functions with the same names in a normal program, the file <code class="whole">cups.c</code> can be compiled there <em>unchanged</em>. One then has all the tools of the last parts: gdb, AddressSanitizer, tests.</p>
+<p>This is what <code class="whole">box.h</code> does, a header with about 180 lines, which belongs to this chapter. (You find it in <code>code/15-14-inside-the-kernel/</code>. It is not shown here.) A few small files such as <code class="whole">box/linux/fs.h</code> lead to it, so that even the <code class="whole">#include</code> lines in the driver fit:</p>
+
+
+<p>The program plays the kernel and the user at the same time. It calls the functions of the table, as the kernel would, and turns negative numbers into -1 and <code class="whole">errno</code>, as the C library would:</p>
+
+<figure class="code"><figcaption><span class="file">try-cups.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;box.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-pre">#define</span> CUPS_FILL <span class="t-fn">_IOW</span>(<span class="t-str">&#x27;c&#x27;</span>, <span class="t-num">1</span>, <span class="t-key">int</span>)
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">extern</span> <span class="t-key">const</span> <span class="t-key">struct</span> miscdevice *<span class="t-key">const</span> box_device;       <span class="t-com">/* from cups.c */</span>
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-com">/* What `cat /dev/cups` does. */</span>
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">look</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="12">{
+</span><span class="ln" data-n="13">    <span class="t-key">struct</span> file f = <span class="t-fn">box_open</span>(box_device-&gt;fops);
+</span><span class="ln" data-n="14">    <span class="t-key">char</span> text[<span class="t-num">50</span>];
+</span><span class="ln" data-n="15">    ssize_t got = <span class="t-num">0</span>;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-key">do</span> {
+</span><span class="ln" data-n="18">        got = <span class="t-fn">box_read</span>(&amp;f, text, <span class="t-key">sizeof</span> text);
+</span><span class="ln" data-n="19">        <span class="t-fn">printf</span>(<span class="t-str">&quot;read:      %zd %.*s&quot;</span>, got, got &gt; <span class="t-num">0</span> ? (<span class="t-key">int</span>)got : <span class="t-num">1</span>, got &gt; <span class="t-num">0</span> ? text : <span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="20">    } <span class="t-key">while</span> (got &gt; <span class="t-num">0</span>);
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-com">/* What `echo TEXT &gt; /dev/cups` does. */</span>
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">take</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">struct</span> file f = <span class="t-fn">box_open</span>(box_device-&gt;fops);
+</span><span class="ln" data-n="27">    ssize_t written = <span class="t-fn">box_write</span>(&amp;f, text, <span class="t-fn">strlen</span>(text));
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-fn">printf</span>(<span class="t-str">&quot;take %-5s %s\n&quot;</span>, text, written == -<span class="t-num">1</span> ? <span class="t-fn">strerror</span>(errno) : <span class="t-str">&quot;ok&quot;</span>);
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">wish</span>(<span class="t-key">const</span> <span class="t-key">char</span> *what, <span class="t-key">unsigned</span> <span class="t-key">int</span> request, <span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-key">struct</span> file f = <span class="t-fn">box_open</span>(box_device-&gt;fops);
+</span><span class="ln" data-n="35">    <span class="t-key">int</span> result = <span class="t-fn">box_ioctl</span>(&amp;f, request, argument);
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%-10s %s\n&quot;</span>, what, result == -<span class="t-num">1</span> ? <span class="t-fn">strerror</span>(errno) : <span class="t-str">&quot;ok&quot;</span>);
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    <span class="t-key">int</span> more = <span class="t-num">3</span>;
+</span><span class="ln" data-n="43"> 
+</span><span class="ln" data-n="44">    <span class="t-fn">look</span>();
+</span><span class="ln" data-n="45">    <span class="t-fn">take</span>(<span class="t-str">&quot;1&quot;</span>);
+</span><span class="ln" data-n="46">    <span class="t-fn">take</span>(<span class="t-str">&quot;5&quot;</span>);
+</span><span class="ln" data-n="47">    <span class="t-fn">take</span>(<span class="t-str">&quot;abc&quot;</span>);
+</span><span class="ln" data-n="48">    <span class="t-fn">take</span>(<span class="t-str">&quot;0&quot;</span>);
+</span><span class="ln" data-n="49">    <span class="t-fn">wish</span>(<span class="t-str">&quot;fill 3&quot;</span>, CUPS_FILL, &amp;more);
+</span><span class="ln" data-n="50">    <span class="t-fn">wish</span>(<span class="t-str">&quot;unknown&quot;</span>, <span class="t-num">12345</span>, &amp;more);
+</span><span class="ln" data-n="51">    <span class="t-fn">wish</span>(<span class="t-str">&quot;bad fill&quot;</span>, CUPS_FILL, NULL);
+</span><span class="ln" data-n="52">    <span class="t-fn">look</span>();
+</span><span class="ln" data-n="53">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="54">}
+</span></code></pre></figure>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ gcc -std=gnu17 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -g -fsanitize=address,undefined -Ibox try-cups.c cups.c -o try-cups</kbd>
+<kbd>$ ./try-cups</kbd>
+read:      7 2 cups
+read:      0 
+take 1     ok
+take 5     No space left on device
+take abc   Invalid argument
+take 0     Invalid argument
+fill 3     ok
+unknown    Inappropriate ioctl for device
+bad fill   Bad address
+read:      7 4 cups
+read:      0 </samp></pre></figure>
+<p>Go through the output together with the driver:</p>
+<ul>
+<li>After the first <code class="whole">read</code>, the second one returns 0: the end of the &quot;file&quot;. <code class="whole">cat</code> would end here.</li>
+<li>5 cups were too many: <code class="whole">ENOSPC</code>, &quot;No space left on device&quot;. The name does not fit perfectly, but one chooses from the existing ones.</li>
+<li><code class="whole">take abc</code> and <code class="whole">take 0</code> are refused, before anything is changed.</li>
+<li>An unknown <code class="whole">ioctl</code> gives <code class="whole">ENOTTY</code>. That is the message from the last chapter, and now you know the line from which it comes.</li>
+<li>A wrong address leads to <code class="whole">EFAULT</code>, and not to a crash.</li>
+</ul>
+<p>This method has a limit: it finds mistakes in <em>your</em> logic. Whether you use the real functions of the kernel correctly, only the real kernel shows.</p>
+
+<h3 id="with-a-real-kernel">With a real kernel</h3>
+<p>On a computer of your own with Linux, or better in a virtual machine, the way would be this. NOT TESTED for this book:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">sudo apt install build-essential linux-headers-$(uname -r)
+</span></code></pre></figure>
+<p><code class="whole">Makefile</code> (the indented lines begin with a tab). The first line says which module is to be built. The second command starts the build system of the kernel, and <code class="whole">M=</code> tells it in which folder our sources are:</p>
+
+<figure class="code"><figcaption><span class="file">Kbuild-example.txt</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">obj-m := cups.o
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3">all:
+</span><span class="ln" data-n="4">	make -C /lib/modules/$(shell uname -r)/build M=$(PWD) modules
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">make
+</span><span class="ln" data-n="2">sudo insmod cups.ko         load it
+</span><span class="ln" data-n="3">cat /dev/cups
+</span><span class="ln" data-n="4">echo 1 &gt; /dev/cups
+</span><span class="ln" data-n="5">sudo rmmod cups             remove it
+</span><span class="ln" data-n="6">sudo dmesg | tail           what has the kernel written?
+</span></code></pre></figure>
+<p>In WSL, this does not work without further ado, because the usual package with the headers does not exist for its kernel. With <code class="whole">lsmod</code>, you can see everywhere which modules are loaded.</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does the driver not simply write <code class="whole">more = *(int *)argument;</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>It would be slower</span><span class="fb" hidden>It would even be faster.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>The address comes from the program and could be wrong or malicious</span><span class="fb" hidden>Yes. <code class="whole">copy_from_user</code> checks it, and copies.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">argument</code> is not a pointer</span><span class="fb" hidden>It is an address, stored as a number.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Nothing from the other side of the counter is used unchecked.</p></details></fieldset>
+
+<h2 id="files-that-are-none">Files that are none</h2>
+<p>On Linux, there are whole folders in which nothing lies on the disk. Each <code class="whole">read</code> there calls a function in the kernel:</p>
+<table>
+<thead>
+<tr>
+  <th>Folder</th>
+  <th>What is there</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">/dev</code></td>
+  <td>the devices</td>
+</tr>
+<tr>
+  <td><code class="whole">/proc</code></td>
+  <td>the processes, and information about the kernel</td>
+</tr>
+<tr>
+  <td><code class="whole">/sys</code></td>
+  <td>all devices, drivers and their settings, usually one value per file</td>
+</tr>
+</tbody>
+</table>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ cat /sys/class/net/lo/mtu</kbd>
+65536
+<kbd>$ stat -c &quot;%s bytes, %F&quot; /sys/class/net/lo/mtu</kbd>
+4096 bytes, regular file
+<kbd>$ cat /sys/class/net/lo/mtu | wc -c</kbd>
+6
+<kbd>$ stat -c &quot;%F, numbers %Hr and %Lr&quot; /dev/null</kbd>
+character special file, numbers 1 and 3</samp></pre></figure>
+<p>The file claims to have 4096 bytes, but <code class="whole">cat</code> gets 6. The size is only a standard number, because the content does not exist until somebody reads. So never trust <code class="whole">st_size</code> for such files, but read until 0.</p>
+<p>The last line shows how the kernel finds the right driver. A device file contains no data, but two numbers. The first one (<em>major</em>) says which driver is responsible, and the second one (<em>minor</em>) which of its devices is meant.</p>
+<p>There are three kinds of devices: <strong>character devices</strong> deliver a stream of bytes, like our pot, the keyboard, or a serial port. <strong>Block devices</strong> store data in blocks at fixed places, like disks. <strong>Network cards</strong> are not in <code class="whole">/dev</code> at all. They have sockets.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Only half of the mistakes are visible</span></p><p><strong>What you see:</strong> the module works. You unload it, and the computer stops.</p>
+<p><strong>Why:</strong> something was still registered with the kernel: a timer, a device, or a function for an <em>interrupt</em>. (An interrupt is a signal from a device to the processor: &quot;something has happened, interrupt your work for a moment&quot;.) The kernel calls the function, but its code has disappeared. In a normal program, the end would have tidied up. In the kernel, nobody does.</p>
+<p><strong>How to avoid it:</strong> whatever is registered when loading must be given back when unloading, in the opposite order. For most things, there are functions beginning with <code class="whole">devm_</code>, for example <code class="whole">devm_kzalloc</code> for memory. What was got with them is given back automatically when the device is removed. And try out drivers in a virtual machine, never on the computer with your photos.</p>
+</section>
+
+<h2 id="who-is-connected-here-the-device-tree">Who is connected here? The device tree</h2>
+<p>A USB stick introduces itself: &quot;I am a storage device from this maker.&quot; So the kernel can choose the driver by itself. But most parts on a small board cannot do that. A temperature sensor often hangs on two wires called <em>I²C</em>, over which the processor talks to several small parts, each with an address of its own. A lamp is simply connected to one pin of the chip. Neither of them says anything by itself. The kernel cannot find out that they exist.</p>
+<p>Earlier, this was solved with C code. For each board, there was a file in the kernel: &quot;on this board, there is a sensor of this kind at this address&quot;.</p>
+
+<section class="box box-bug-story"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H4M20 12h-4M8 16l-3 3M16 16l3 3M8 8L5 5M16 8l3-3M8 12h8"/></svg> A real bug <span class="box-title">A kernel for each board</span></p><p>In the spring of 2011, Linus Torvalds, the inventor of Linux, lost his patience. Again and again, he was sent large changes for devices with ARM processors, so for telephones, routers and small computers. When he looked at them, he found the same thing each time: long files that only listed which part was connected where on a certain board. Every maker had written its own, often by copying somebody else's.</p>
+<p>There were two problems with this. The kernel grew and grew, without being able to do anything new. And each kernel only ran on the one board for which it had been built. For a PC, there is <em>one</em> Linux for all. For ARM, one would have needed hundreds.</p>
+<p>He demanded that such descriptions should disappear from the kernel. The solution that was finally chosen had already existed for other processors: a description of the board in a file of its own, outside of the program code. The kernel reads it when starting. So one and the same kernel runs on many boards. For a new board, a new description is enough, as long as there are drivers for all of its parts.</p>
+</section>
+<p>This description is called the <strong>device tree</strong>. It is a text with nodes and properties:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1">/ {
+</span><span class="ln" data-n="2">    model = <span class="t-str">&quot;Coffee kitchen, board 1&quot;</span>;
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4">    i2c@40005400 {
+</span><span class="ln" data-n="5">        compatible = <span class="t-str">&quot;example,simple-i2c&quot;</span>;
+</span><span class="ln" data-n="6">        reg = &lt;0x40005400 0x400&gt;;           /* address of its registers, size */
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">        thermometer@48 {
+</span><span class="ln" data-n="9">            compatible = <span class="t-str">&quot;ti,tmp102&quot;</span>;       /* which driver fits */
+</span><span class="ln" data-n="10">            reg = &lt;0x48&gt;;                   /* its address on the two wires */
+</span><span class="ln" data-n="11">            interrupts = &lt;12 2&gt;;
+</span><span class="ln" data-n="12">        };
+</span><span class="ln" data-n="13">    };
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    lamp {
+</span><span class="ln" data-n="16">        compatible = <span class="t-str">&quot;gpio-leds&quot;</span>;
+</span><span class="ln" data-n="17">        ready {
+</span><span class="ln" data-n="18">            gpios = &lt;&amp;gpio0 17 0&gt;;          /* pin 17 */
+</span><span class="ln" data-n="19">        };
+</span><span class="ln" data-n="20">    };
+</span><span class="ln" data-n="21">};
+</span></code></pre></figure>
+<p>(An example for reading, NOT TESTED.) Read it from the outside to the inside: a board has a connection of the kind I²C, and a thermometer hangs on it. The indentation shows what is connected to what. What the numbers mean depends on the kind of the part, and is described in the documentation of the kernel for each one. <code class="whole">&lt;&amp;gpio0 17 0&gt;</code>, for example, means: the group of pins that is called <code class="whole">gpio0</code>, pin 17, no special wishes.</p>
+<p>The most important word is <strong><code class="whole">compatible</code></strong>. It is the name by which the kernel searches for a driver. Each driver has a table with the names that it knows (<code class="whole">of</code> stands for <em>Open Firmware</em>, the older system from which the format comes):</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> of_device_id tmp102_names[] = {
+</span><span class="ln" data-n="2">    {.compatible = <span class="t-str">&quot;ti,tmp102&quot;</span>},
+</span><span class="ln" data-n="3">    { }
+</span><span class="ln" data-n="4">};
+</span></code></pre></figure>
+<p>When a driver registers, it hands over this table, and a function that is usually called <code class="whole">probe</code>. If a name in the table agrees with one in the device tree, the kernel calls <code class="whole">probe</code>, and hands over the description of this part. The driver reads its address from it, checks whether the device answers, and registers it. So the driver knows <em>how</em> one talks to the thermometer, and the device tree <em>where</em> it is.</p>
+
+<figure class="diagram flow" role="img" aria-label="The kernel reads the device tree, finds a node with a compatible name, looks for a driver with this name in its table. If there is one, it calls probe, and the device appears. If not, the device remains unused."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span>The kernel reads the device tree</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node "><span>A node: <code class="whole">compatible = &quot;ti,tmp102&quot;</code></span></span></div><div class="down" style="grid-area:4/1/5/2"></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Does a driver know this name?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node bad"><span>the device stays unused</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>no</b></div><div class="down" style="grid-area:6/1/7/2"><b>yes</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node good"><span><code class="whole">probe</code>: the driver sets up the device</span></span></div></div></div></figure>
+<p>The text (<code class="whole">.dts</code>) is translated into a compact form (<code class="whole">.dtb</code>) with the tool <code class="whole">dtc</code>. The boot loader, the small program that starts the kernel, hands it over. On a Raspberry Pi, for example, you can look at it under <code>/sys/firmware/devicetree/base</code>. A PC normally has none. There, a different description from the maker of the board does the same job (<em>ACPI</em>).</p>
+
+<h2 id="do-i-need-a-driver-at-all">Do I need a driver at all?</h2>
+<p>Usually not. For the simple connections, there are finished drivers which pass everything on to normal programs:</p>
+<table>
+<thead>
+<tr>
+  <th>You want to</th>
+  <th>Without a driver of your own</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>talk to a sensor over I²C</td>
+  <td><code class="whole">/dev/i2c-1</code> with <code class="whole">ioctl</code>, <code class="whole">read</code>, <code class="whole">write</code></td>
+</tr>
+<tr>
+  <td>SPI</td>
+  <td><code class="whole">/dev/spidev0.0</code></td>
+</tr>
+<tr>
+  <td>switch pins</td>
+  <td>the library <em>libgpiod</em></td>
+</tr>
+<tr>
+  <td>USB</td>
+  <td>the library <em>libusb</em></td>
+</tr>
+<tr>
+  <td>serial devices</td>
+  <td><code class="whole">/dev/ttyUSB0</code> (<a href="15-12-clocks-and-serial-ports.html">Clocks and serial ports</a>)</td>
+</tr>
+<tr>
+  <td>the registers of a device of your own</td>
+  <td><code class="whole">/dev/uio0</code> with <code class="whole">mmap</code></td>
+</tr>
+<tr>
+  <td>build a file system</td>
+  <td><em>FUSE</em>: the functions run in your program</td>
+</tr>
+</tbody>
+</table>
+<p>Write a driver only if</p>
+<ul>
+<li>the device must be answered within microseconds,</li>
+<li>large amounts of data must be moved without the processor (a camera, a network card),</li>
+<li>or many different programs should share the device, and the kernel has to keep order.</li>
+</ul>
+<p>In all other cases, a normal program is easier to write, easier to test, and a mistake costs only this program.</p>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Device trees without Linux</span></p><p>The small operating system Zephyr uses the same format of device trees for microcontrollers. But a chip with 64 KB of memory cannot read such a description at the start. So it is already evaluated during <em>compiling</em>, and turned into constants for C. The idea remains: what is connected where stands in one file, and not scattered over the code. If you change the board, you change this file. You will need this in the part about real-time operating systems.</p>
+<p>And even without any of this: if you write firmware, collect all pins and addresses in one single header, for example <code class="whole">board.h</code>. This is the smallest device tree in the world.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Look around</span></p><p>All sources of the kernel can be read and searched in the browser: <code class="whole">elixir.bootlin.com</code>. Look at a small driver there, for example <code class="whole">drivers/char/mem.c</code>. In it, you find <code class="whole">/dev/null</code> and <code class="whole">/dev/zero</code>. Its <code class="whole">write_null</code> consists of a single line: <code class="whole">return count;</code>.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering <span class="box-title">Why is the kernel not written in a safer language?</span></p><p>C was the best tool for it when it began in 1991. Many millions of lines have been added since then, and nobody can rewrite them. But since 2022, new drivers may also be written in Rust, a language whose compiler prevents many mistakes with memory. Both live side by side in the same kernel.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="waiting-and-interrupts">Waiting and interrupts</h2><span class="tag">Deeper</span></summary><p>Our driver always answers at once. Most real ones have to wait: a key has not been pressed yet, a byte has not arrived yet. What does <code class="whole">read</code> do then?</p>
+<p>It puts the calling program to sleep. For this, there is the <strong>wait queue</strong>, a list of sleepers:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">static</span> <span class="t-fn">DECLARE_WAIT_QUEUE_HEAD</span>(sleepers);
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-com">/* count: how many bytes are ready. In read: */</span>
+</span><span class="ln" data-n="4"><span class="t-key">if</span> (<span class="t-fn">wait_event_interruptible</span>(sleepers, count &gt; <span class="t-num">0</span>) != <span class="t-num">0</span>)
+</span><span class="ln" data-n="5">	<span class="t-key">return</span> -ERESTARTSYS;            <span class="t-com">/* a signal came: this becomes EINTR */</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-com">/* in the interrupt function: */</span>
+</span><span class="ln" data-n="8">count++;
+</span><span class="ln" data-n="9"><span class="t-fn">wake_up_interruptible</span>(&amp;sleepers);
+</span></code></pre></figure>
+<p>You know this pattern from condition variables: a condition, sleeping, waking up. And here you see the origin of <code class="whole">EINTR</code>: a signal wakes up the sleeper, and the driver breaks off the <code class="whole">read</code>.</p>
+<p><strong>An interrupt function</strong>, so the function that the kernel calls when a device reports something, <strong>must not sleep.</strong> It does not belong to any program that one could put to sleep. So it must not call anything that could wait: no mutex, no normal <code class="whole">kmalloc</code>, no <code class="whole">copy_to_user</code>. For common data, it uses a <strong>spinlock</strong>, which does not sleep, but runs in a small circle until it is free. For this reason, drivers divide their work in two halves: the <em>top half</em> fetches the data from the device as quickly as possible. The <em>bottom half</em> deals with it afterwards in peace.</p>
+<p>You will build this division in the part about interrupts, for a chip without any operating system. It is the same there.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="rules-of-the-house">Rules of the house</h2><span class="tag">Expert</span></summary><ul>
+<li><strong>System calls never change, but the inside does.</strong> A program from 2005 still runs. A driver from 2005 no longer even compiles. For drivers that are in the official kernel, the developers adapt them themselves with each change. That is a good reason to offer one's own driver to the kernel project.</li>
+<li><strong>The licence:</strong> the kernel is under the GPL. <code class="whole">MODULE_LICENSE(&quot;GPL&quot;)</code> is not a comment. Many functions are only available to modules with this line, and other modules mark the kernel as &quot;tainted&quot;.</li>
+<li><strong>Signed modules:</strong> with Secure Boot, the kernel only loads modules with a valid signature.</li>
+<li><strong>Tools:</strong> the kernel has its own AddressSanitizer (<em>KASAN</em>), and a checker that finds possible deadlocks (<em>lockdep</em>). <code class="whole">sparse</code> checks whether <code class="whole">__user</code> addresses are used directly. <code class="whole">scripts/checkpatch.pl</code> criticises the style.</li>
+<li><strong>When it crashes,</strong> the kernel writes an <em>oops</em>: registers, and the way of the calls, as in gdb. <code class="whole">dmesg</code> shows it. The driver concerned is then in an undefined state, so restart the computer.</li>
+<li><strong>eBPF</strong> is a third way between program and driver: small programs that the kernel checks before it lets them run inside. They cannot crash, because the checker refuses everything that is not provably safe. They are used for measuring and for filtering network packets.</li>
+<li><strong>The gap between checking and using</strong> exists here as well: if a driver reads a value twice from the program's memory, another thread of the program can change it in between. So copy once, and then only use the copy.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>The exercises use <code class="whole">box.h</code>, the small stand-in for the kernel. Copy it from <code>code/15-14-inside-the-kernel/</code> into your folder for this chapter. The program plays both sides. <code class="whole">box_open(&amp;operations)</code> opens the device, and <code class="whole">box_read</code>, <code class="whole">box_write</code> and <code class="whole">box_ioctl</code> behave like the functions of the C library. Compile with <code>gcc -std=gnu17 -pthread ex1.c -o ex1</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Reading in small pieces</span></h3><p>What does this program print? The device delivers the text <code class="whole">kernel</code> with its line end, so 7 characters. Think of the position that <code class="whole">simple_read_from_buffer</code> moves on.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;box.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> ssize_t <span class="t-fn">word_read</span>(<span class="t-key">struct</span> file *file, <span class="t-key">char</span> __user *buffer, size_t size, loff_t *place)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">	(<span class="t-key">void</span>)file;
+</span><span class="ln" data-n="7">	<span class="t-key">return</span> <span class="t-fn">simple_read_from_buffer</span>(buffer, size, place, <span class="t-str">&quot;kernel\n&quot;</span>, <span class="t-num">7</span>);
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> file_operations operations = {.read = word_read};
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="13">{
+</span><span class="ln" data-n="14">    <span class="t-key">struct</span> file f = <span class="t-fn">box_open</span>(&amp;operations);
+</span><span class="ln" data-n="15">    <span class="t-key">char</span> text[<span class="t-num">5</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zd\n&quot;</span>, <span class="t-fn">box_read</span>(&amp;f, text, <span class="t-num">4</span>));
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%.4s\n&quot;</span>, text);
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zd\n&quot;</span>, <span class="t-fn">box_read</span>(&amp;f, text, <span class="t-num">4</span>));
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zd\n&quot;</span>, <span class="t-fn">box_read</span>(&amp;f, text, <span class="t-num">4</span>));
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zd\n&quot;</span>, <span class="t-fn">box_write</span>(&amp;f, <span class="t-str">&quot;x&quot;</span>, <span class="t-num">1</span>));
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>The table has no <code class="whole">write</code>. What does a program get for a device that cannot be written to?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>4
+kern
+3
+0
+-1</samp></pre></figure>
+<p>First 4 characters, <code class="whole">kern</code>, then the remaining 3, and then the end. Writing fails, because the table contains no function for it. The real kernel returns <code class="whole">EINVAL</code> in this case.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">A device that counts</span></h3><p>Complete <code class="whole">counter_read</code>. The device <code class="whole">/dev/counter</code> delivers a number that is one larger with each <em>opening</em>, as text with a line end: <code class="whole">1</code>, then <code class="whole">2</code>, and so on. The number may only be increased for the first <code class="whole">read</code> after opening, so if <code class="whole">*place</code> is 0. Every other <code class="whole">read</code> belongs to the same text. In <code class="whole">file-&gt;private_data</code>, one can store something for this opening. Here, it is a number, hidden in the pointer. Several programs can read at the same time.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;box.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-fn">DEFINE_MUTEX</span>(lock);
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> last = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> ssize_t <span class="t-fn">counter_read</span>(<span class="t-key">struct</span> file *file, <span class="t-key">char</span> __user *buffer, size_t size,
+</span><span class="ln" data-n="9">                            loff_t *place)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">	<span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="12">	(<span class="t-key">void</span>)file;
+</span><span class="ln" data-n="13">	(<span class="t-key">void</span>)buffer;
+</span><span class="ln" data-n="14">	(<span class="t-key">void</span>)size;
+</span><span class="ln" data-n="15">	(<span class="t-key">void</span>)place;
+</span><span class="ln" data-n="16">	(<span class="t-key">void</span>)last;
+</span><span class="ln" data-n="17">	(<span class="t-key">void</span>)lock;
+</span><span class="ln" data-n="18">	<span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> file_operations operations = {.read = counter_read};
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-com">/* What cat does, but only 1 byte at a time. */</span>
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">cat</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">struct</span> file f = <span class="t-fn">box_open</span>(&amp;operations);
+</span><span class="ln" data-n="27">    <span class="t-key">char</span> c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">while</span> (<span class="t-fn">box_read</span>(&amp;f, &amp;c, <span class="t-num">1</span>) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="30">        <span class="t-fn">putchar</span>(c);
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">}
+</span><span class="ln" data-n="33"> 
+</span><span class="ln" data-n="34"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="35">{
+</span><span class="ln" data-n="36">    <span class="t-fn">cat</span>();
+</span><span class="ln" data-n="37">    <span class="t-fn">cat</span>();
+</span><span class="ln" data-n="38">    <span class="t-fn">cat</span>();
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="40">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p><code>file-&gt;private_data = (void *)(intptr_t)number;</code> and back with <code>(int)(intptr_t)file-&gt;private_data</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span> <span class="t-str">&quot;box.h&quot;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-fn">DEFINE_MUTEX</span>(lock);
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> last = <span class="t-num">0</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> ssize_t <span class="t-fn">counter_read</span>(<span class="t-key">struct</span> file *file, <span class="t-key">char</span> __user *buffer, size_t size,
+</span><span class="ln" data-n="9">                            loff_t *place)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">	<span class="t-key">char</span> text[<span class="t-num">20</span>];
+</span><span class="ln" data-n="12">	<span class="t-key">int</span> length;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">	<span class="t-key">if</span> (*place == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="15">		<span class="t-fn">mutex_lock</span>(&amp;lock);
+</span><span class="ln" data-n="16">		last++;
+</span><span class="ln" data-n="17">		file-&gt;private_data = (<span class="t-key">void</span> *)(intptr_t)last;
+</span><span class="ln" data-n="18">		<span class="t-fn">mutex_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="19">	}
+</span><span class="ln" data-n="20">	length = <span class="t-fn">scnprintf</span>(text, <span class="t-key">sizeof</span>(text), <span class="t-str">&quot;%d\n&quot;</span>, (<span class="t-key">int</span>)(intptr_t)file-&gt;private_data);
+</span><span class="ln" data-n="21">	<span class="t-key">return</span> <span class="t-fn">simple_read_from_buffer</span>(buffer, size, place, text, length);
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> file_operations operations = {.read = counter_read};
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26"><span class="t-com">/* What cat does, but only 1 byte at a time. */</span>
+</span><span class="ln" data-n="27"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">cat</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="28">{
+</span><span class="ln" data-n="29">    <span class="t-key">struct</span> file f = <span class="t-fn">box_open</span>(&amp;operations);
+</span><span class="ln" data-n="30">    <span class="t-key">char</span> c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">while</span> (<span class="t-fn">box_read</span>(&amp;f, &amp;c, <span class="t-num">1</span>) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="33">        <span class="t-fn">putchar</span>(c);
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    <span class="t-fn">cat</span>();
+</span><span class="ln" data-n="40">    <span class="t-fn">cat</span>();
+</span><span class="ln" data-n="41">    <span class="t-fn">cat</span>();
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1
+2
+3</samp></pre></figure></div></div></div>
+<p>If the number were increased in every call, <code class="whole">cat</code> with 1 byte would get a mixture: the first digit of one number and the line end of the next. A driver never knows in which pieces it will be read.</p>
+</details><p>Save your program as <code>my-work/15-14/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-14 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-14 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-14#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">The endless echo</span></h3><p>This device stores a number. Programs write it as text. But <code class="whole">echo 7 &gt; /dev/number</code> would never end. (For the test, <code class="whole">write_all</code> gives up after 5 attempts.) Repair the driver, so that <code class="whole">written after 1 attempts</code> and <code class="whole">value 7</code> appear.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;box.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> ssize_t <span class="t-fn">number_write</span>(<span class="t-key">struct</span> file *file, <span class="t-key">const</span> <span class="t-key">char</span> __user *data, size_t size,
+</span><span class="ln" data-n="7">                            loff_t *place)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">	(<span class="t-key">void</span>)file;
+</span><span class="ln" data-n="10">	(<span class="t-key">void</span>)place;
+</span><span class="ln" data-n="11">	<span class="t-key">return</span> <span class="t-fn">kstrtoint_from_user</span>(data, size, <span class="t-num">10</span>, &amp;value);
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> file_operations operations = {.write = number_write};
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-com">/* Like every good program: go on until everything is written. */</span>
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">write_all</span>(<span class="t-key">struct</span> file *f, <span class="t-key">const</span> <span class="t-key">char</span> *data, size_t size)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    size_t done = <span class="t-num">0</span>;
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">    <span class="t-key">for</span> (<span class="t-key">int</span> attempt = <span class="t-num">1</span>; attempt &lt;= <span class="t-num">5</span>; attempt++) {
+</span><span class="ln" data-n="22">        ssize_t written = <span class="t-fn">box_write</span>(f, data + done, size - done);
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">        <span class="t-key">if</span> (written == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="25">            <span class="t-fn">perror</span>(<span class="t-str">&quot;write&quot;</span>);
+</span><span class="ln" data-n="26">            <span class="t-key">return</span>;
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">        done += (size_t)written;
+</span><span class="ln" data-n="29">        <span class="t-key">if</span> (done == size) {
+</span><span class="ln" data-n="30">            <span class="t-fn">printf</span>(<span class="t-str">&quot;written after %d attempts\n&quot;</span>, attempt);
+</span><span class="ln" data-n="31">            <span class="t-key">return</span>;
+</span><span class="ln" data-n="32">        }
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;given up\n&quot;</span>);
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    <span class="t-key">struct</span> file f = <span class="t-fn">box_open</span>(&amp;operations);
+</span><span class="ln" data-n="40"> 
+</span><span class="ln" data-n="41">    <span class="t-fn">write_all</span>(&amp;f, <span class="t-str">&quot;7\n&quot;</span>, <span class="t-num">2</span>);
+</span><span class="ln" data-n="42">    <span class="t-fn">printf</span>(<span class="t-str">&quot;value %d\n&quot;</span>, value);
+</span><span class="ln" data-n="43">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>What does <code class="whole">kstrtoint_from_user</code> return if all went well? And what does a program expect from <code class="whole">write</code>?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span> <span class="t-str">&quot;box.h&quot;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">int</span> value = <span class="t-num">0</span>;
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> ssize_t <span class="t-fn">number_write</span>(<span class="t-key">struct</span> file *file, <span class="t-key">const</span> <span class="t-key">char</span> __user *data, size_t size,
+</span><span class="ln" data-n="7">                            loff_t *place)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">	<span class="t-key">int</span> result = <span class="t-fn">kstrtoint_from_user</span>(data, size, <span class="t-num">10</span>, &amp;value);
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">	(<span class="t-key">void</span>)file;
+</span><span class="ln" data-n="12">	(<span class="t-key">void</span>)place;
+</span><span class="ln" data-n="13">	<span class="t-key">return</span> result != <span class="t-num">0</span> ? result : (ssize_t)size;
+</span><span class="ln" data-n="14">}
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> file_operations operations = {.write = number_write};
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-com">/* Like every good program: go on until everything is written. */</span>
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">write_all</span>(<span class="t-key">struct</span> file *f, <span class="t-key">const</span> <span class="t-key">char</span> *data, size_t size)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    size_t done = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23">    <span class="t-key">for</span> (<span class="t-key">int</span> attempt = <span class="t-num">1</span>; attempt &lt;= <span class="t-num">5</span>; attempt++) {
+</span><span class="ln" data-n="24">        ssize_t written = <span class="t-fn">box_write</span>(f, data + done, size - done);
+</span><span class="ln" data-n="25"> 
+</span><span class="ln" data-n="26">        <span class="t-key">if</span> (written == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="27">            <span class="t-fn">perror</span>(<span class="t-str">&quot;write&quot;</span>);
+</span><span class="ln" data-n="28">            <span class="t-key">return</span>;
+</span><span class="ln" data-n="29">        }
+</span><span class="ln" data-n="30">        done += (size_t)written;
+</span><span class="ln" data-n="31">        <span class="t-key">if</span> (done == size) {
+</span><span class="ln" data-n="32">            <span class="t-fn">printf</span>(<span class="t-str">&quot;written after %d attempts\n&quot;</span>, attempt);
+</span><span class="ln" data-n="33">            <span class="t-key">return</span>;
+</span><span class="ln" data-n="34">        }
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-fn">printf</span>(<span class="t-str">&quot;given up\n&quot;</span>);
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="40">{
+</span><span class="ln" data-n="41">    <span class="t-key">struct</span> file f = <span class="t-fn">box_open</span>(&amp;operations);
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">    <span class="t-fn">write_all</span>(&amp;f, <span class="t-str">&quot;7\n&quot;</span>, <span class="t-num">2</span>);
+</span><span class="ln" data-n="44">    <span class="t-fn">printf</span>(<span class="t-str">&quot;value %d\n&quot;</span>, value);
+</span><span class="ln" data-n="45">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="46">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>written after 1 attempts
+value 7</samp></pre></figure></div></div></div>
+<p>In the kernel, 0 often means &quot;success&quot;. But for <code class="whole">write</code>, 0 means &quot;I have taken 0 bytes&quot;, and so the program tries again, for ever. This is a real classic among the first drivers.</p>
+</details><p>Save your program as <code>my-work/15-14/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-14 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-14 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-14#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">The memo</span></h3><p>Write a driver and its test program in <code class="whole">ex4.c</code>. The device keeps a short text of at most 15 characters. Writing replaces it, a line end at the end is not stored. Reading returns it with a line end. If the text is too long, <code class="whole">write</code> fails with <code class="whole">EMSGSIZE</code>, and the old text remains. At the beginning, the memo is empty, and reading returns only a line end. If the address is wrong, <code class="whole">EFAULT</code>.</p>
+<p>The program treats its arguments as commands: <code class="whole">read</code> prints what a complete reading returns. <code class="whole">bad</code> calls <code class="whole">write</code> with the address <code class="whole">NULL</code> and the size 3. Everything else is written into the device with a line end added, as <code class="whole">echo</code> does. If something fails, it prints the text from <code class="whole">strerror</code>. A new opening for each command.</p>
+<p><code>./ex4 read &quot;buy milk&quot; read bad &quot;much too long for the memo&quot; read</code></p>
+
+<details class="hint"><summary>Hint</summary><p>First copy into a local buffer, check there, and only then change the stored text while holding the lock.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span> <span class="t-str">&quot;box.h&quot;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { MEMO = <span class="t-num">15</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* ---- the driver ---- */</span>
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-fn">DEFINE_MUTEX</span>(lock);
+</span><span class="ln" data-n="11"><span class="t-key">static</span> <span class="t-key">char</span> memo[MEMO + <span class="t-num">1</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> ssize_t <span class="t-fn">memo_read</span>(<span class="t-key">struct</span> file *file, <span class="t-key">char</span> __user *buffer, size_t size, loff_t *place)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">	<span class="t-key">char</span> text[MEMO + <span class="t-num">2</span>];
+</span><span class="ln" data-n="16">	<span class="t-key">int</span> length;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">	(<span class="t-key">void</span>)file;
+</span><span class="ln" data-n="19">	<span class="t-fn">mutex_lock</span>(&amp;lock);
+</span><span class="ln" data-n="20">	length = <span class="t-fn">scnprintf</span>(text, <span class="t-key">sizeof</span>(text), <span class="t-str">&quot;%s\n&quot;</span>, memo);
+</span><span class="ln" data-n="21">	<span class="t-fn">mutex_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="22">	<span class="t-key">return</span> <span class="t-fn">simple_read_from_buffer</span>(buffer, size, place, text, length);
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">static</span> ssize_t <span class="t-fn">memo_write</span>(<span class="t-key">struct</span> file *file, <span class="t-key">const</span> <span class="t-key">char</span> __user *data, size_t size,
+</span><span class="ln" data-n="26">                          loff_t *place)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">	<span class="t-key">char</span> text[MEMO + <span class="t-num">2</span>];            <span class="t-com">/* text, &#x27;\n&#x27; and 0 */</span>
+</span><span class="ln" data-n="29">	size_t length = size;
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">	(<span class="t-key">void</span>)file;
+</span><span class="ln" data-n="32">	(<span class="t-key">void</span>)place;
+</span><span class="ln" data-n="33">	<span class="t-key">if</span> (size &gt; MEMO + <span class="t-num">1</span>)
+</span><span class="ln" data-n="34">		<span class="t-key">return</span> -EMSGSIZE;       <span class="t-com">/* before anything is copied */</span>
+</span><span class="ln" data-n="35">	<span class="t-key">if</span> (<span class="t-fn">copy_from_user</span>(text, data, size) != <span class="t-num">0</span>)
+</span><span class="ln" data-n="36">		<span class="t-key">return</span> -EFAULT;
+</span><span class="ln" data-n="37">	<span class="t-key">if</span> (length &gt; <span class="t-num">0</span> &amp;&amp; text[length - <span class="t-num">1</span>] == <span class="t-str">&#x27;\n&#x27;</span>)
+</span><span class="ln" data-n="38">		length--;
+</span><span class="ln" data-n="39">	<span class="t-key">if</span> (length &gt; MEMO)
+</span><span class="ln" data-n="40">		<span class="t-key">return</span> -EMSGSIZE;
+</span><span class="ln" data-n="41">	text[length] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">	<span class="t-fn">mutex_lock</span>(&amp;lock);
+</span><span class="ln" data-n="44">	<span class="t-fn">memcpy</span>(memo, text, length + <span class="t-num">1</span>);
+</span><span class="ln" data-n="45">	<span class="t-fn">mutex_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="46">	<span class="t-key">return</span> (ssize_t)size;
+</span><span class="ln" data-n="47">}
+</span><span class="ln" data-n="48"> 
+</span><span class="ln" data-n="49"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> file_operations operations = {.read = memo_read, .write = memo_write};
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51"><span class="t-com">/* ---- the user ---- */</span>
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">print_all</span>(<span class="t-key">struct</span> file *f)
+</span><span class="ln" data-n="54">{
+</span><span class="ln" data-n="55">    <span class="t-key">char</span> piece[<span class="t-num">4</span>];
+</span><span class="ln" data-n="56">    ssize_t got = <span class="t-num">0</span>;
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58">    <span class="t-key">while</span> ((got = <span class="t-fn">box_read</span>(f, piece, <span class="t-key">sizeof</span> piece)) &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="59">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%.*s&quot;</span>, (<span class="t-key">int</span>)got, piece);
+</span><span class="ln" data-n="60">    }
+</span><span class="ln" data-n="61">    <span class="t-key">return</span> got == <span class="t-num">0</span>;
+</span><span class="ln" data-n="62">}
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="65">{
+</span><span class="ln" data-n="66">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="67">        <span class="t-key">struct</span> file f = <span class="t-fn">box_open</span>(&amp;operations);
+</span><span class="ln" data-n="68">        <span class="t-key">bool</span> ok = <span class="t-key">false</span>;
+</span><span class="ln" data-n="69"> 
+</span><span class="ln" data-n="70">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[i], <span class="t-str">&quot;read&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="71">            ok = <span class="t-fn">print_all</span>(&amp;f);
+</span><span class="ln" data-n="72">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(argv[i], <span class="t-str">&quot;bad&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="73">            ok = <span class="t-fn">box_write</span>(&amp;f, NULL, <span class="t-num">3</span>) == <span class="t-num">3</span>;
+</span><span class="ln" data-n="74">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="75">            <span class="t-key">char</span> line[<span class="t-num">1000</span>];
+</span><span class="ln" data-n="76">            <span class="t-key">int</span> size = <span class="t-fn">snprintf</span>(line, <span class="t-key">sizeof</span> line, <span class="t-str">&quot;%.900s\n&quot;</span>, argv[i]);
+</span><span class="ln" data-n="77"> 
+</span><span class="ln" data-n="78">            ok = <span class="t-fn">box_write</span>(&amp;f, line, (size_t)size) == size;
+</span><span class="ln" data-n="79">        }
+</span><span class="ln" data-n="80">        <span class="t-key">if</span> (!ok) {
+</span><span class="ln" data-n="81">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="82">        }
+</span><span class="ln" data-n="83">    }
+</span><span class="ln" data-n="84">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="85">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 read &#x27;buy milk&#x27; read bad &#x27;much too long for the memo&#x27; read</code><button type="button" class="copy" data-copy="./ex4 read &#x27;buy milk&#x27; read bad &#x27;much too long for the memo&#x27; read">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 read &#x27;buy milk&#x27; read bad &#x27;much too long for the memo&#x27; read)</span></figcaption><pre tabindex="0"><samp>
+buy milk
+Bad address
+Message too long
+buy milk</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 123456789012345 read 1234567890123456 read)</span></figcaption><pre tabindex="0"><samp>123456789012345
+Message too long
+123456789012345</samp></pre></figure></div></div></div>
+<p>The length is checked <em>before</em> copying. If one copied first and checked afterwards, the array would already have overflowed: a gift for every attacker.</p>
+</details><p>Save your program as <code>my-work/15-14/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-14 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-14 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-14#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A pipe of your own</span></h3><p>Write a driver with a ring buffer for exactly 8 bytes in <code class="whole">ex5.c</code>. What is written can be read again in the same order, by whomever.</p>
+<ul>
+<li><code class="whole">write</code> takes as many bytes as fit, and returns their number. If nothing fits at all, it fails with <code class="whole">EAGAIN</code>.</li>
+<li><code class="whole">read</code> delivers what is there, at most as much as wanted. If nothing is there, also <code class="whole">EAGAIN</code>. (The real one would put the program to sleep.)</li>
+<li><code class="whole">ioctl</code> with the request <code class="whole">RING_COUNT</code>, defined as <code class="whole">_IOR('r', 1, int)</code>, tells how many bytes are waiting. Anything else gives <code class="whole">ENOTTY</code>.</li>
+<li>If copying fails (<code class="whole">EFAULT</code>), nothing in the ring may change.</li>
+</ul>
+<p>The program treats its arguments as commands: <code class="whole">w:TEXT</code> writes TEXT and prints <code class="whole">wrote N</code>. <code class="whole">r:N</code> reads at most N bytes (1 to 100), and prints <code class="whole">read &quot;...&quot;</code>. <code class="whole">c</code> prints <code class="whole">waiting N</code>. For errors, it prints the text from <code class="whole">strerror</code>.</p>
+
+<details class="hint"><summary>Hint</summary><p>Copying to and from the program while holding the mutex is allowed, because a mutex may sleep. With a spinlock, it would be forbidden.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>At the end of the array, the data may have to be copied in two pieces. It is easier with a local array of 8 bytes in between: first copy everything there, and then byte by byte into the ring.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span> <span class="t-str">&quot;box.h&quot;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { PLACES = <span class="t-num">8</span>, MOST = <span class="t-num">100</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-pre">#define</span> RING_COUNT <span class="t-fn">_IOR</span>(<span class="t-str">&#x27;r&#x27;</span>, <span class="t-num">1</span>, <span class="t-key">int</span>)
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-com">/* ---- the driver ---- */</span>
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-fn">DEFINE_MUTEX</span>(lock);
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">char</span> items[PLACES];
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> in = <span class="t-num">0</span>;
+</span><span class="ln" data-n="16"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> out = <span class="t-num">0</span>;
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">static</span> size_t <span class="t-fn">smaller</span>(size_t a, size_t b)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">	<span class="t-key">return</span> a &lt; b ? a : b;
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">static</span> ssize_t <span class="t-fn">ring_read</span>(<span class="t-key">struct</span> file *file, <span class="t-key">char</span> __user *buffer, size_t size, loff_t *place)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">	<span class="t-key">char</span> text[PLACES];
+</span><span class="ln" data-n="26">	ssize_t result;
+</span><span class="ln" data-n="27">	size_t n;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">	(<span class="t-key">void</span>)file;
+</span><span class="ln" data-n="30">	(<span class="t-key">void</span>)place;
+</span><span class="ln" data-n="31">	<span class="t-fn">mutex_lock</span>(&amp;lock);
+</span><span class="ln" data-n="32">	n = <span class="t-fn">smaller</span>(size, in - out);
+</span><span class="ln" data-n="33">	<span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; n; i++)
+</span><span class="ln" data-n="34">		text[i] = items[(out + i) % PLACES];
+</span><span class="ln" data-n="35">	<span class="t-key">if</span> (in == out &amp;&amp; size &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="36">		result = -EAGAIN;
+</span><span class="ln" data-n="37">	} <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">copy_to_user</span>(buffer, text, n) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="38">		result = -EFAULT;               <span class="t-com">/* out stays: nothing is lost */</span>
+</span><span class="ln" data-n="39">	} <span class="t-key">else</span> {
+</span><span class="ln" data-n="40">		out += (<span class="t-key">unsigned</span> <span class="t-key">int</span>)n;
+</span><span class="ln" data-n="41">		result = (ssize_t)n;
+</span><span class="ln" data-n="42">	}
+</span><span class="ln" data-n="43">	<span class="t-fn">mutex_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="44">	<span class="t-key">return</span> result;
+</span><span class="ln" data-n="45">}
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47"><span class="t-key">static</span> ssize_t <span class="t-fn">ring_write</span>(<span class="t-key">struct</span> file *file, <span class="t-key">const</span> <span class="t-key">char</span> __user *data, size_t size,
+</span><span class="ln" data-n="48">                          loff_t *place)
+</span><span class="ln" data-n="49">{
+</span><span class="ln" data-n="50">	<span class="t-key">char</span> text[PLACES];
+</span><span class="ln" data-n="51">	ssize_t result;
+</span><span class="ln" data-n="52">	size_t n;
+</span><span class="ln" data-n="53"> 
+</span><span class="ln" data-n="54">	(<span class="t-key">void</span>)file;
+</span><span class="ln" data-n="55">	(<span class="t-key">void</span>)place;
+</span><span class="ln" data-n="56">	<span class="t-fn">mutex_lock</span>(&amp;lock);
+</span><span class="ln" data-n="57">	n = <span class="t-fn">smaller</span>(size, PLACES - (in - out));
+</span><span class="ln" data-n="58">	<span class="t-key">if</span> (n == <span class="t-num">0</span> &amp;&amp; size &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="59">		result = -EAGAIN;
+</span><span class="ln" data-n="60">	} <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">copy_from_user</span>(text, data, n) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="61">		result = -EFAULT;
+</span><span class="ln" data-n="62">	} <span class="t-key">else</span> {
+</span><span class="ln" data-n="63">		<span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; n; i++)
+</span><span class="ln" data-n="64">			items[(in + i) % PLACES] = text[i];
+</span><span class="ln" data-n="65">		in += (<span class="t-key">unsigned</span> <span class="t-key">int</span>)n;
+</span><span class="ln" data-n="66">		result = (ssize_t)n;
+</span><span class="ln" data-n="67">	}
+</span><span class="ln" data-n="68">	<span class="t-fn">mutex_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="69">	<span class="t-key">return</span> result;
+</span><span class="ln" data-n="70">}
+</span><span class="ln" data-n="71"> 
+</span><span class="ln" data-n="72"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-fn">ring_ioctl</span>(<span class="t-key">struct</span> file *file, <span class="t-key">unsigned</span> <span class="t-key">int</span> request, <span class="t-key">unsigned</span> <span class="t-key">long</span> argument)
+</span><span class="ln" data-n="73">{
+</span><span class="ln" data-n="74">	<span class="t-key">int</span> count;
+</span><span class="ln" data-n="75"> 
+</span><span class="ln" data-n="76">	(<span class="t-key">void</span>)file;
+</span><span class="ln" data-n="77">	<span class="t-key">if</span> (request != RING_COUNT)
+</span><span class="ln" data-n="78">		<span class="t-key">return</span> -ENOTTY;
+</span><span class="ln" data-n="79">	<span class="t-fn">mutex_lock</span>(&amp;lock);
+</span><span class="ln" data-n="80">	count = (<span class="t-key">int</span>)(in - out);
+</span><span class="ln" data-n="81">	<span class="t-fn">mutex_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="82">	<span class="t-key">return</span> <span class="t-fn">copy_to_user</span>((<span class="t-key">int</span> __user *)argument, &amp;count, <span class="t-key">sizeof</span>(count)) != <span class="t-num">0</span> ? -EFAULT : <span class="t-num">0</span>;
+</span><span class="ln" data-n="83">}
+</span><span class="ln" data-n="84"> 
+</span><span class="ln" data-n="85"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">struct</span> file_operations operations = {
+</span><span class="ln" data-n="86">	.read = ring_read, .write = ring_write, .unlocked_ioctl = ring_ioctl
+</span><span class="ln" data-n="87">};
+</span><span class="ln" data-n="88"> 
+</span><span class="ln" data-n="89"><span class="t-com">/* ---- the user ---- */</span>
+</span><span class="ln" data-n="90"> 
+</span><span class="ln" data-n="91"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">execute</span>(<span class="t-key">struct</span> file *f, <span class="t-key">const</span> <span class="t-key">char</span> *command)
+</span><span class="ln" data-n="92">{
+</span><span class="ln" data-n="93">    <span class="t-key">char</span> text[MOST];
+</span><span class="ln" data-n="94"> 
+</span><span class="ln" data-n="95">    <span class="t-key">if</span> (<span class="t-fn">strncmp</span>(command, <span class="t-str">&quot;w:&quot;</span>, <span class="t-num">2</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="96">        ssize_t n = <span class="t-fn">box_write</span>(f, command + <span class="t-num">2</span>, <span class="t-fn">strlen</span>(command + <span class="t-num">2</span>));
+</span><span class="ln" data-n="97"> 
+</span><span class="ln" data-n="98">        <span class="t-key">if</span> (n &gt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="99">            <span class="t-fn">printf</span>(<span class="t-str">&quot;wrote %zd\n&quot;</span>, n);
+</span><span class="ln" data-n="100">        }
+</span><span class="ln" data-n="101">        <span class="t-key">return</span> n &gt;= <span class="t-num">0</span>;
+</span><span class="ln" data-n="102">    }
+</span><span class="ln" data-n="103">    <span class="t-key">if</span> (<span class="t-fn">strncmp</span>(command, <span class="t-str">&quot;r:&quot;</span>, <span class="t-num">2</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="104">        <span class="t-key">int</span> wanted = <span class="t-fn">atoi</span>(command + <span class="t-num">2</span>);
+</span><span class="ln" data-n="105"> 
+</span><span class="ln" data-n="106">        <span class="t-key">if</span> (wanted &gt;= <span class="t-num">1</span> &amp;&amp; wanted &lt;= MOST) {
+</span><span class="ln" data-n="107">            ssize_t n = <span class="t-fn">box_read</span>(f, text, (size_t)wanted);
+</span><span class="ln" data-n="108"> 
+</span><span class="ln" data-n="109">            <span class="t-key">if</span> (n &gt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="110">                <span class="t-fn">printf</span>(<span class="t-str">&quot;read \&quot;%.*s\&quot;\n&quot;</span>, (<span class="t-key">int</span>)n, text);
+</span><span class="ln" data-n="111">            }
+</span><span class="ln" data-n="112">            <span class="t-key">return</span> n &gt;= <span class="t-num">0</span>;
+</span><span class="ln" data-n="113">        }
+</span><span class="ln" data-n="114">    }
+</span><span class="ln" data-n="115">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(command, <span class="t-str">&quot;c&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="116">        <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="117">        <span class="t-key">bool</span> ok = <span class="t-fn">box_ioctl</span>(f, RING_COUNT, &amp;count) == <span class="t-num">0</span>;
+</span><span class="ln" data-n="118"> 
+</span><span class="ln" data-n="119">        <span class="t-key">if</span> (ok) {
+</span><span class="ln" data-n="120">            <span class="t-fn">printf</span>(<span class="t-str">&quot;waiting %d\n&quot;</span>, count);
+</span><span class="ln" data-n="121">        }
+</span><span class="ln" data-n="122">        <span class="t-key">return</span> ok;
+</span><span class="ln" data-n="123">    }
+</span><span class="ln" data-n="124">    errno = EINVAL;
+</span><span class="ln" data-n="125">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="126">}
+</span><span class="ln" data-n="127"> 
+</span><span class="ln" data-n="128"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="129">{
+</span><span class="ln" data-n="130">    <span class="t-key">struct</span> file f = <span class="t-fn">box_open</span>(&amp;operations);
+</span><span class="ln" data-n="131"> 
+</span><span class="ln" data-n="132">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="133">        <span class="t-key">if</span> (!<span class="t-fn">execute</span>(&amp;f, argv[i])) {
+</span><span class="ln" data-n="134">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="135">        }
+</span><span class="ln" data-n="136">    }
+</span><span class="ln" data-n="137">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="138">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 w:hello r:2 w:abcdefgh c r:100 r:1 w: c</code><button type="button" class="copy" data-copy="./ex5 w:hello r:2 w:abcdefgh c r:100 r:1 w: c">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 w:hello r:2 w:abcdefgh c r:100 r:1 w: c)</span></figcaption><pre tabindex="0"><samp>wrote 5
+read &quot;he&quot;
+wrote 5
+waiting 8
+read &quot;lloabcde&quot;
+Resource temporarily unavailable
+wrote 0
+waiting 0</samp></pre></figure></div></div></div>
+<p><code class="whole">w:abcdefgh</code> only finds room for 5 bytes, and <code class="whole">write</code> says so honestly: 5. Now you see the other side of <a href="15-02-when-reads-come-up-short.html">When reads come up short</a>. The driver does nothing wrong when it takes less than was offered. Dealing with it is the job of the program.</p>
+</details><p>Save your program as <code>my-work/15-14/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-14 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-14 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-14#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What happens when a program calls <code class="whole">read</code> for <code class="whole">/dev/cups</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>The kernel reads a file from the disk</span><span class="fb" hidden>There is no content on the disk.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>The kernel calls the function that stands under <code class="whole">.read</code> in the table of the driver</span><span class="fb" hidden>Yes. The driver makes up the answer in this moment.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>The driver sends a signal to the program</span><span class="fb" hidden>The answer comes as the return value.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A device file is a name for a table of functions.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A driver gets a pointer from a program. What may it do with it?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>use it directly, the program knows what it does</span><span class="fb" hidden>It may be wrong, or an attack.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>check it for <code class="whole">NULL</code>, and then use it</span><span class="fb" hidden>There are many other wrong addresses.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>only copy with <code class="whole">copy_from_user</code> and <code class="whole">copy_to_user</code></span><span class="fb" hidden>Yes, and return <code class="whole">-EFAULT</code> if this fails.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Only these functions check whether the memory really belongs to the program.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the device tree good for?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>It tells the kernel which parts are connected where on a board</span><span class="fb" hidden>Yes. They cannot say it themselves.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It contains the drivers</span><span class="fb" hidden>These are in the kernel or in modules.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It is the folder <code class="whole">/dev</code></span><span class="fb" hidden>This one only comes into being afterwards.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The driver knows how, and the device tree knows where.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You want to read a temperature sensor over I²C every second. What do you write?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>a kernel module</span><span class="fb" hidden>Possible, but unnecessarily difficult and dangerous.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>a device tree with C code</span><span class="fb" hidden>A device tree contains no code.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>a normal program that uses <code class="whole">/dev/i2c-1</code></span><span class="fb" hidden>Yes. The finished driver passes everything on.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>As little as possible in the kernel.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A device reports something, and the kernel calls the interrupt function of the driver. Why must this one not lock a mutex?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>A mutex is too slow</span><span class="fb" hidden>The time is not the reason.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>It could have to sleep, and there is nobody whom one could put to sleep</span><span class="fb" hidden>Yes. That is what a spinlock is for.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>Interrupts have no common data</span><span class="fb" hidden>They nearly always have some.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Only a program can sleep. The interrupt function does not belong to any.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>A driver is a table of functions behind a file name. <code class="whole">read</code> in the program becomes a call of <code class="whole">.read</code> in the driver.</li>
+<li>In the kernel, there is no C library and little stack, and a mistake can stop the whole computer. Everything can happen at the same time.</li>
+<li>Addresses from programs are only used with <code class="whole">copy_from_user</code> and <code class="whole">copy_to_user</code>. Errors are negative numbers.</li>
+<li>The device tree describes the board. With <code class="whole">compatible</code>, the kernel finds the driver that fits.</li>
+<li>For most purposes, a normal program with a finished driver is enough.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>In the kernel</th>
+  <th>Known from the other side</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">return -EINVAL;</code></td>
+  <td>-1, and <code class="whole">errno</code> is <code class="whole">EINVAL</code></td>
+</tr>
+<tr>
+  <td><code class="whole">return size;</code> from <code class="whole">write</code></td>
+  <td>everything was written</td>
+</tr>
+<tr>
+  <td><code class="whole">return 0;</code> from <code class="whole">read</code></td>
+  <td>the end of the file</td>
+</tr>
+<tr>
+  <td><code class="whole">struct file_operations</code></td>
+  <td>what one can do with the descriptor</td>
+</tr>
+<tr>
+  <td><code class="whole">kmalloc</code>, <code class="whole">kfree</code></td>
+  <td><code class="whole">malloc</code>, <code class="whole">free</code></td>
+</tr>
+<tr>
+  <td><code class="whole">pr_info</code></td>
+  <td><code class="whole">printf</code>, visible with <code class="whole">dmesg</code></td>
+</tr>
+<tr>
+  <td><code class="whole">insmod</code>, <code class="whole">rmmod</code>, <code class="whole">lsmod</code></td>
+  <td>load, unload and list modules</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>With this, you know both sides of the counter. In the last chapter of this part, everything comes together: your thermostat gets a door to the network, and works off many things at once. After that, in Part 16, the kernel disappears. Then there is only your program and the bare chip.</p>
+
+<label class="tick read"><input type="checkbox" data-read="15-14-inside-the-kernel"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="15-13-ioctl-and-plugins.html"><small>Previous</small>ioctl and plugins</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

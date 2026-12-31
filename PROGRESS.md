@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 15-14 (Inside the kernel)**.
+**Write 15-99 (Part 15 wrap-up)**: thermostat v10 as a network service (poll, signalfd, timerfd). The code is ready and tested in tools/tmp/a19/t10/.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -122,6 +122,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 15-14, ARM and Linus Torvalds, spring 2011: "ARM wrestling", Jonathan Corbet, LWN, 6 April 2011 (read): lwn.net/Articles/437162/. The rest: kernel documentation and general knowledge.
 - 15-13, Counter-Strike, Minh Le and Jess Cliffe, 1999 (read): en.wikipedia.org/wiki/Counter-Strike_(video_game). That the rules of Half-Life were in a library of their own: general knowledge (its published SDK).
 - 15-12, line discipline, termios, timers: man pages and tried out with pseudo-terminals.
 - 15-11, "The C10K problem", Dan Kegel, with cdrom.com and its 10,000 clients in 1999 (read): kegel.com/c10k.html
@@ -333,6 +334,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 15-14: the driver cups.c was never loaded into a real kernel (needs sudo and kernel sources, which are missing in WSL). It was compiled unchanged against box.h, a stand-in, and tested there. Also not tested: Makefile, insmod, the device tree example (dtc is not installed), the snippets with wait queues.
 - 15-13: the two sentences about I2C and SPI in the in-firmware box (no such device was connected).
 - 15-12: no real serial device was connected. `serial_open` was only compiled; `usbipd-win`, `picocom`, `dialout` and the USB latency timer come from documentation and general knowledge.
 - 13-23: the sizes on Windows are described, not run. Those of the Cortex-M were asked from arm-none-eabi-gcc (-dM -E).
@@ -557,6 +559,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | poll | the night porter with the board of lamps | a long conversation in one room stops everything | 15-11 |
 | regular work | the bus at 8:00 and the walk 24 hours after coming back | if the work is too long, the bus has left | 15-12 |
 | plugin interface | the power socket | a wrong plugin fits perfectly and destroys something afterwards | 15-13 |
+| copy_from_user | the customs officer and the table | an officer sees suspicious people, a driver does not | 15-14 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -746,6 +749,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 15-11 | `poll`, `POLLIN`, `POLLOUT`, `POLLHUP`, event loop, `MSG_DONTWAIT`, appointments with `next += 100`, `select`, `epoll`, [Deeper] level- and edge-triggered, [Expert] `ppoll`, `EPOLLEXCLUSIVE`, io_uring |
 | 15-12 | `CLOCK_BOOTTIME`, `CLOCK_PROCESS_CPUTIME_ID`, `nanosleep`, `clock_nanosleep` with `TIMER_ABSTIME`, serial port, baud rate, start and stop bit, 8N1, parity, line discipline, raw and cooked mode, `termios`, `cfmakeraw`, serial.h and serial.c, `openpty`, [Deeper] `timerfd`, `ICANON`, `ECHO`, [Expert] `VMIN`, `VTIME`, RS-485 |
 | 15-13 | `dlopen`, `dlsym`, `dlerror`, `dlclose`, `RTLD_NOW`, plugin.h with version and table of functions, `ioctl`, `TIOCGWINSZ`, `FIONREAD`, `SIOCGIFADDR`, `SIGWINCH`, [Deeper] `_IOR`, `LD_PRELOAD`, `RTLD_NEXT`, [Expert] `-rdynamic`, constructor in libraries |
+| 15-14 | driver, kernel module, `struct file_operations`, `copy_from_user`, `copy_to_user`, `__user`, box.h, character and block devices, major and minor, `/sys`, device tree, `compatible`, `probe`, interrupt (first explanation), [Deeper] wait queue, spinlock, top and bottom half, [Expert] oops, KASAN, eBPF |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -932,6 +936,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 15-11 | never wait except in poll; remove what has ended; a buffer for each visitor | ready means that a whole message is there | problem: a quiz with a time limit |
 | 15-12 | sleep until, not for; raw mode for devices; 10 bits per byte | a serial port passes on every byte unchanged | riddle: five of seven bytes are missing |
 | 15-13 | nobody checks types; one name, one structure, one version | a plugin crashes only itself | true story: Counter-Strike |
+| 15-14 | nothing from the program is used unchecked; as little as possible in the kernel | every device needs a driver of one's own | idea: the coffee pot as a file |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1191,7 +1196,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 15-11-waiting-for-many-things | Waiting for many things | reviewed
 - 15-12-clocks-and-serial-ports | Clocks and serial ports | reviewed
 - 15-13-ioctl-and-plugins | ioctl and plugins | reviewed
-- 15-14-inside-the-kernel | Inside the kernel | todo
+- 15-14-inside-the-kernel | Inside the kernel | reviewed
 - 15-99 Part 15 wrap-up - todo
   - Project: thermostat v10: read over a socket
 

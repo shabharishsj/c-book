@@ -698,9 +698,9 @@ Before finishing a chapter, check its text against its lines here and update the
 15-12 | reviewed | termios serial ports
 15-13 | reviewed | ioctl
 15-13 | reviewed | dlopen
-15-14 | todo | overview of kernel modules
-15-14 | todo | drivers
-15-14 | todo | device tree
+15-14 | reviewed | overview of kernel modules
+15-14 | reviewed | drivers
+15-14 | reviewed | device tree
 15-99 | todo | part project and mixed revision quiz
 
 ## Part 16: Embedded foundations
