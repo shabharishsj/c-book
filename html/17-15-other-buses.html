@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="en" style="--h: 125">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Other buses - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="17-15" data-slug="17-15-other-buses">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 17: Embedded peripherals <i>/</i> <b>Other buses</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Theme" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<div class="opening"><p class="chapter-id">Chapter 17-15</p>
+<h1>Other buses</h1><span class="huge" aria-hidden="true">17</span></div>
+<p>Look at a phone, and count how many ways it has to talk to something else: the socket at the bottom, the memory card, the loudspeaker, the headphones without a cable, the camera, the network at home. Behind each of them, there is a different kind of connection, with its own thick manual. The one for USB alone has several thousand pages in all its versions.</p>
+<p>Nobody can learn all of this in one chapter, and nobody has to. If you need one of them some day, you will take a ready-made library, and read for some weeks. But one thing helps enormously before that: knowing what it is about. What is it made for? What does it consist of? Which part does the hardware do, and which part do you do?</p>
+<p>This chapter is a map. You get to know six connections, each with one picture, one small program, and the traps at which most people stumble first. You will notice something on the way: nearly everything in them, you already know.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say for each of the six connections what it is made for</li>
+<li>Recognise the building blocks that you know: clock, frame, descriptor, DMA, checksum</li>
+<li>Take apart the first bytes of each one yourself</li>
+<li>Decide which of them a device needs, and which would be too much</li>
+</ul>
+</section>
+
+<h2 id="two-questions-for-every-bus">Two questions for every bus</h2>
+<p>There are dozens of connections. But two questions sort them quickly:</p>
+<ol>
+<li><strong>Who gives the beat?</strong> One wire for the clock (SPI, I2C, I2S, SDIO), or none, and the receiver has to find it out from the data (UART, CAN, USB, Ethernet).</li>
+<li><strong>How does one find out what is at the other end?</strong> Not at all, one has to know it (SPI, I2S). By an address (I2C). Or the other side <em>describes itself</em> (USB, PCIe, BLE). This is the great difference between a sensor and a USB stick: you can plug in something that your program has never seen before.</li>
+</ol>
+
+<figure class="diagram layers" role="img" aria-label="Six connections, each with its purpose and typical speed."><div aria-hidden="true"><div class="grid" style="--cols:2"><div class="layer"><b><strong>I2S</strong></b><span>sound between chips</span><span>1 to 12 Mbit/s</span></div><div class="layer"><b><strong>SDIO</strong></b><span>memory cards, WLAN chips</span><span>100 to 800 Mbit/s</span></div><div class="layer"><b><strong>USB</strong></b><span>everything that a person plugs in</span><span>12 Mbit/s to many Gbit/s</span></div><div class="layer"><b><strong>Ethernet</strong></b><span>networks with cables</span><span>10 Mbit/s to many Gbit/s</span></div><div class="layer"><b><strong>BLE</strong></b><span>small devices without a cable</span><span>below 1 Mbit/s in practice</span></div><div class="layer"><b><strong>PCIe</strong></b><span>graphics cards, SSDs in the PC</span><span>many Gbit/s</span></div></div></div></figure>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">Six kinds of delivery</span></p><p>I2S is a water pipe: always the same amount, without a pause. SDIO is a lorry: always whole pallets of 512 bytes. USB is a waiter, who asks each table in turn: &quot;would you like something?&quot; Ethernet is the post: everybody can write to everybody, with sender and receiver on the envelope, and without a guarantee. BLE is somebody who calls out their name on the market square now and then, so that those who are interested can come. And PCIe is a door between two rooms: one simply reaches through.</p>
+<p><strong>Where this breaks down:</strong> in reality, these connections are layered on top of each other. The post can arrive through USB, and the lorry can carry music.</p>
+</section>
+
+<h2 id="i2s-sound">I2S: sound</h2>
+<p><strong>I2S</strong> (<em>inter-IC sound</em>) connects a chip with a sound converter. It is SPI with a small addition. There are three wires: the bit clock (<strong>BCK</strong>), the data (<strong>SD</strong>), and one more, <strong>WS</strong> (<em>word select</em>): low means &quot;left ear&quot;, and high &quot;right ear&quot;. The two take turns, for ever:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">i2s.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">enum</span> { BITS = <span class="t-num">16</span> };
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">const</span> int16_t left = <span class="t-num">0x1234</span>;
+</span><span class="ln" data-n="9">    <span class="t-key">const</span> int16_t right = -<span class="t-num">2</span>;
+</span><span class="ln" data-n="10">    <span class="t-key">const</span> uint16_t words[<span class="t-num">2</span>] = {(uint16_t)left, (uint16_t)right};
+</span><span class="ln" data-n="11">    <span class="t-key">char</span> ws[<span class="t-num">2</span> * BITS + <span class="t-num">1</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="12">    <span class="t-key">char</span> sd[<span class="t-num">2</span> * BITS + <span class="t-num">1</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span> * BITS; i++) {
+</span><span class="ln" data-n="15">        <span class="t-key">int</span> bit = BITS - <span class="t-num">1</span> - i % BITS;                  <span class="t-com">/* the highest one first */</span>
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17">        sd[i] = words[i / BITS] &gt;&gt; bit &amp; <span class="t-num">1</span> ? <span class="t-str">&#x27;1&#x27;</span> : <span class="t-str">&#x27;0&#x27;</span>;
+</span><span class="ln" data-n="18">        ws[i] = (i + <span class="t-num">1</span>) / BITS % <span class="t-num">2</span> ? <span class="t-str">&#x27;1&#x27;</span> : <span class="t-str">&#x27;0&#x27;</span>;         <span class="t-com">/* one beat earlier */</span>
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;WS %s\nSD %s\n&quot;</span>, ws, sd);
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;bit clock for 48 kHz: %d Hz\n&quot;</span>, <span class="t-num">48000</span> * <span class="t-num">2</span> * BITS);
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic i2s.c -o i2s</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic i2s.c -o i2s">Copy</button></div><div class="cmd"><code>./i2s</code><button type="button" class="copy" data-copy="./i2s">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>WS 00000000000000011111111111111110
+SD 00010010001101001111111111111110
+bit clock for 48 kHz: 1536000 Hz</samp></pre></figure></div></div></div>
+<p>The strange thing about it is that WS changes one beat <em>before</em> the first bit of the new word. If your sound is far too quiet or distorted, everything is often shifted by just this one bit.</p>
+<p>A UART or an SPI may make a pause. I2S may not: every pause is a crackling in the ear. So I2S without <a href="17-13-dma.html">DMA</a> with two halves is practically impossible. And there is a second trap: both sides must take their beat from the <em>same</em> clock. If the converter has its own crystal, one of the two is a little faster, and after some minutes, a value is missing or left over.</p>
+
+<h2 id="sdio-memory-cards">SDIO: memory cards</h2>
+<p>A memory card can talk in two ways: slowly over SPI, which every chip can do, and quickly over <strong>SDIO</strong>, with a clock, one wire for commands, and four for data. In both cases, one gives it commands of 6 bytes: the number, four bytes for an address or something else, and a small checksum (<em>CRC-7</em>). The first command after switching on is number 0, &quot;go back to the beginning&quot;:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">sdcard.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* The checksum of the commands. More about CRC in Part 18. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> uint8_t <span class="t-fn">crc7</span>(<span class="t-key">const</span> uint8_t *bytes, <span class="t-key">int</span> count)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">unsigned</span> <span class="t-key">int</span> crc = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="10">        <span class="t-key">for</span> (<span class="t-key">int</span> bit = <span class="t-num">7</span>; bit &gt;= <span class="t-num">0</span>; bit--) {
+</span><span class="ln" data-n="11">            <span class="t-key">unsigned</span> <span class="t-key">int</span> top = crc &gt;&gt; <span class="t-num">6</span> &amp; <span class="t-num">1</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">            crc = crc &lt;&lt; <span class="t-num">1</span> &amp; <span class="t-num">0x7F</span>;
+</span><span class="ln" data-n="14">            <span class="t-key">if</span> (top != (bytes[i] &gt;&gt; bit &amp; <span class="t-num">1u</span>)) {
+</span><span class="ln" data-n="15">                crc ^= <span class="t-num">0x09</span>;
+</span><span class="ln" data-n="16">            }
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> (uint8_t)(crc &lt;&lt; <span class="t-num">1</span> | <span class="t-num">1</span>);
+</span><span class="ln" data-n="20">}
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">command</span>(uint8_t number, uint32_t argument)
+</span><span class="ln" data-n="23">{
+</span><span class="ln" data-n="24">    uint8_t c[<span class="t-num">6</span>] = {
+</span><span class="ln" data-n="25">        (uint8_t)(<span class="t-num">0x40</span> | number), (uint8_t)(argument &gt;&gt; <span class="t-num">24</span>), (uint8_t)(argument &gt;&gt; <span class="t-num">16</span>),
+</span><span class="ln" data-n="26">        (uint8_t)(argument &gt;&gt; <span class="t-num">8</span>), (uint8_t)argument
+</span><span class="ln" data-n="27">    };
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    c[<span class="t-num">5</span>] = <span class="t-fn">crc7</span>(c, <span class="t-num">5</span>);
+</span><span class="ln" data-n="30">    <span class="t-fn">printf</span>(<span class="t-str">&quot;CMD%-2d&quot;</span>, number);
+</span><span class="ln" data-n="31">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">6</span>; i++) {
+</span><span class="ln" data-n="32">        <span class="t-fn">printf</span>(<span class="t-str">&quot; %02X&quot;</span>, (<span class="t-key">unsigned</span>)c[i]);
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    <span class="t-fn">command</span>(<span class="t-num">0</span>, <span class="t-num">0</span>);
+</span><span class="ln" data-n="40">    <span class="t-fn">command</span>(<span class="t-num">8</span>, <span class="t-num">0x1AA</span>);
+</span><span class="ln" data-n="41">    <span class="t-fn">command</span>(<span class="t-num">17</span>, <span class="t-num">1234</span>);                          <span class="t-com">/* read block 1234 */</span>
+</span><span class="ln" data-n="42">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic sdcard.c -o sdcard</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic sdcard.c -o sdcard">Copy</button></div><div class="cmd"><code>./sdcard</code><button type="button" class="copy" data-copy="./sdcard">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>CMD0  40 00 00 00 00 95
+CMD8  48 00 00 01 AA 87
+CMD17 51 00 00 04 D2 51</samp></pre></figure></div></div></div>
+<p>The first line, <code class="whole">40 00 00 00 00 95</code>, is known to everybody who has ever started a memory card. You find it in thousands of programs.</p>
+<p>One reads and writes only whole <strong>blocks</strong> of 512 bytes. What is <em>in</em> them, files and folders, is not the business of the card. For this, one needs a file system, such as the ready-made library <em>FatFs</em>, so that a PC can read the card, too. And the card itself is a small computer that spreads the writes over its flash, as in <a href="17-14-flash-and-eeprom.html">Flash and EEPROM</a>. When it does this, it can suddenly be busy for a quarter of a second. So keep a large buffer, and never write directly from an interrupt.</p>
+
+<h2 id="usb-whoever-is-plugged-in-introduces-itself">USB: whoever is plugged in introduces itself</h2>
+<p>With <strong>USB</strong>, there is one <strong>host</strong> (the PC) and up to 127 <strong>devices</strong>. Only the host begins to speak. It asks each device regularly: &quot;do you have something?&quot; Even a mouse may not simply report that it was moved. It has to wait until it is asked, usually every 8 milliseconds or more often.</p>
+<p>A device consists of up to 30 <strong>endpoints</strong>. These are small mailboxes, each with one direction and one of four kinds:</p>
+<table>
+<thead>
+<tr>
+  <th>Kind</th>
+  <th>Promise</th>
+  <th>For example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>control</td>
+  <td>always there, for questions about the device</td>
+  <td>setting up</td>
+</tr>
+<tr>
+  <td>interrupt</td>
+  <td>is asked regularly, small amounts</td>
+  <td>mouse, keyboard</td>
+</tr>
+<tr>
+  <td>bulk</td>
+  <td>large amounts, without a mistake, but no time is promised</td>
+  <td>memory stick, printer</td>
+</tr>
+<tr>
+  <td>isochronous</td>
+  <td>a fixed time, but lost is lost</td>
+  <td>microphone, camera</td>
+</tr>
+</tbody>
+</table>
+<p>When a device is plugged in, the host asks for its <strong>descriptors</strong>. These are small structures in which it describes itself. The first one has 18 bytes:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">usb.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* USB always sends the lower byte first. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">u16</span>(<span class="t-key">const</span> uint8_t *b)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> b[<span class="t-num">0</span>] | (<span class="t-key">unsigned</span>)b[<span class="t-num">1</span>] &lt;&lt; <span class="t-num">8</span>;
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">const</span> uint8_t d[<span class="t-num">18</span>] = {
+</span><span class="ln" data-n="13">        <span class="t-num">18</span>, <span class="t-num">1</span>, <span class="t-num">0x00</span>, <span class="t-num">0x02</span>, <span class="t-num">2</span>, <span class="t-num">0</span>, <span class="t-num">0</span>, <span class="t-num">64</span>, <span class="t-num">0x83</span>, <span class="t-num">0x04</span>, <span class="t-num">0x40</span>, <span class="t-num">0x57</span>, <span class="t-num">0x00</span>, <span class="t-num">0x02</span>, <span class="t-num">1</span>, <span class="t-num">2</span>, <span class="t-num">3</span>, <span class="t-num">1</span>
+</span><span class="ln" data-n="14">    };
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (d[<span class="t-num">0</span>] != <span class="t-key">sizeof</span> d || d[<span class="t-num">1</span>] != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="17">        <span class="t-fn">printf</span>(<span class="t-str">&quot;no device descriptor\n&quot;</span>);
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;USB %u.%u, class %u\n&quot;</span>, <span class="t-fn">u16</span>(d + <span class="t-num">2</span>) &gt;&gt; <span class="t-num">8</span>, <span class="t-fn">u16</span>(d + <span class="t-num">2</span>) &gt;&gt; <span class="t-num">4</span> &amp; <span class="t-num">15</span>, d[<span class="t-num">4</span>]);
+</span><span class="ln" data-n="21">    <span class="t-fn">printf</span>(<span class="t-str">&quot;maker %04X, product %04X\n&quot;</span>, <span class="t-fn">u16</span>(d + <span class="t-num">8</span>), <span class="t-fn">u16</span>(d + <span class="t-num">10</span>));
+</span><span class="ln" data-n="22">    <span class="t-fn">printf</span>(<span class="t-str">&quot;packets of up to %u bytes\n&quot;</span>, d[<span class="t-num">7</span>]);
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic usb.c -o usb</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic usb.c -o usb">Copy</button></div><div class="cmd"><code>./usb</code><button type="button" class="copy" data-copy="./usb">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>USB 2.0, class 2
+maker 0483, product 5740
+packets of up to 64 bytes</samp></pre></figure></div></div></div>
+<p>From the two numbers for maker and product, the PC knows which driver it needs. And the <strong>class</strong> says what kind of device it is. For the usual classes (keyboard, memory, serial port, sound), every PC already has a driver. So if you build a device, let it look like a <em>serial port</em> (class 2, <em>CDC</em>), or like a keyboard. Then nobody has to install anything.</p>
+<p>You would never program USB from the registers up. Take the library of the chip maker, or <em>TinyUSB</em>. Your part is the descriptors, and the functions &quot;something has arrived&quot; and &quot;there is room again&quot;. And with Linux, <code class="whole">lsusb -v</code> shows the descriptors of all devices that are plugged in.</p>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">The device that disappears during debugging</span></p><p><strong>What you see:</strong> you stop your USB device at a breakpoint. When you let it go on, the PC says &quot;device not recognised&quot;.</p>
+<p><strong>Why:</strong> the host asks all the time. If nobody answers for some milliseconds, it takes the device for dead, and throws it out.</p>
+<p><strong>How to avoid it:</strong> do not stop with a debugger while USB is running. Write into a ring buffer in the RAM, and look at it afterwards. The handler for USB must always come quickly, so do not lock interrupts for long.</p>
+</section>
+
+<h2 id="ethernet-and-lwip">Ethernet and lwIP</h2>
+<p><strong>Ethernet</strong> you know from the other side: sockets, TCP and UDP. In the chip, one sees what is below. A network chip delivers <strong>frames</strong> of up to 1518 bytes. Each one begins with the address of the receiver, that of the sender (6 bytes each, the <em>MAC address</em>), and a number that says what is in it:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ethernet.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-com">/* In the network, the higher byte comes first. */</span>
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">be16</span>(<span class="t-key">const</span> uint8_t *b)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">return</span> (<span class="t-key">unsigned</span>)b[<span class="t-num">0</span>] &lt;&lt; <span class="t-num">8</span> | b[<span class="t-num">1</span>];
+</span><span class="ln" data-n="8">}
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_mac</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">const</span> uint8_t *mac)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s&quot;</span>, name);
+</span><span class="ln" data-n="13">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">6</span>; i++) {
+</span><span class="ln" data-n="14">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%c%02X&quot;</span>, i == <span class="t-num">0</span> ? <span class="t-str">&#x27; &#x27;</span> : <span class="t-str">&#x27;:&#x27;</span>, (<span class="t-key">unsigned</span>)mac[i]);
+</span><span class="ln" data-n="15">    }
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="17">}
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="20">{
+</span><span class="ln" data-n="21">    <span class="t-key">const</span> uint8_t frame[] = {
+</span><span class="ln" data-n="22">        <span class="t-num">0xFF</span>, <span class="t-num">0xFF</span>, <span class="t-num">0xFF</span>, <span class="t-num">0xFF</span>, <span class="t-num">0xFF</span>, <span class="t-num">0xFF</span>, <span class="t-num">0x02</span>, <span class="t-num">0x00</span>, <span class="t-num">0x00</span>, <span class="t-num">0x12</span>, <span class="t-num">0x34</span>, <span class="t-num">0x56</span>, <span class="t-num">0x08</span>, <span class="t-num">0x00</span>,
+</span><span class="ln" data-n="23">        <span class="t-num">0x45</span>, <span class="t-num">0x00</span>, <span class="t-num">0x00</span>, <span class="t-num">0x1C</span>, <span class="t-num">0x00</span>, <span class="t-num">0x01</span>, <span class="t-num">0x00</span>, <span class="t-num">0x00</span>, <span class="t-num">0x40</span>, <span class="t-num">0x11</span>, <span class="t-num">0x00</span>, <span class="t-num">0x00</span>,
+</span><span class="ln" data-n="24">        <span class="t-num">192</span>, <span class="t-num">168</span>, <span class="t-num">1</span>, <span class="t-num">50</span>, <span class="t-num">192</span>, <span class="t-num">168</span>, <span class="t-num">1</span>, <span class="t-num">255</span>
+</span><span class="ln" data-n="25">    };
+</span><span class="ln" data-n="26">    <span class="t-key">const</span> uint8_t *ip = frame + <span class="t-num">14</span>;
+</span><span class="ln" data-n="27"> 
+</span><span class="ln" data-n="28">    <span class="t-fn">print_mac</span>(<span class="t-str">&quot;to  &quot;</span>, frame);
+</span><span class="ln" data-n="29">    <span class="t-fn">print_mac</span>(<span class="t-str">&quot;from&quot;</span>, frame + <span class="t-num">6</span>);
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (<span class="t-fn">be16</span>(frame + <span class="t-num">12</span>) == <span class="t-num">0x0800</span>) {
+</span><span class="ln" data-n="31">        <span class="t-fn">printf</span>(<span class="t-str">&quot;IPv4 from %u.%u.%u.%u, protocol %u (%s)\n&quot;</span>, ip[<span class="t-num">12</span>], ip[<span class="t-num">13</span>], ip[<span class="t-num">14</span>], ip[<span class="t-num">15</span>],
+</span><span class="ln" data-n="32">               ip[<span class="t-num">9</span>], ip[<span class="t-num">9</span>] == <span class="t-num">17</span> ? <span class="t-str">&quot;UDP&quot;</span> : ip[<span class="t-num">9</span>] == <span class="t-num">6</span> ? <span class="t-str">&quot;TCP&quot;</span> : <span class="t-str">&quot;other&quot;</span>);
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ethernet.c -o ethernet</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ethernet.c -o ethernet">Copy</button></div><div class="cmd"><code>./ethernet</code><button type="button" class="copy" data-copy="./ethernet">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>to   FF:FF:FF:FF:FF:FF
+from 02:00:00:12:34:56
+IPv4 from 192.168.1.50, protocol 17 (UDP)</samp></pre></figure></div></div></div>
+<p>A receiver address with only ones means &quot;to everybody&quot;.</p>
+<p>Under Linux, the kernel does everything above this: answering questions, repeating lost TCP packets, putting the pieces in order. On a chip, there is no kernel. This work is done by a library called a <strong>network stack</strong>. The best-known small one is <strong>lwIP</strong> (<em>lightweight IP</em>). It gets along with about 40 KB of flash and 20 to 30 KB of RAM.</p>
+<p>Your part consists of three things:</p>
+<ol>
+<li><strong>A driver below it:</strong> &quot;here is a frame that has arrived&quot;, and &quot;send this frame&quot;. Between the network chip and the memory, DMA carries the data, with a chain of descriptors.</li>
+<li><strong>A regular call:</strong> lwIP has clocks, for example for repeating packets. In the main loop, one calls <code class="whole">sys_check_timeouts()</code>.</li>
+<li><strong>Functions above it:</strong> without an operating system, there is no <code class="whole">read</code> that waits. In place of it, you register functions that lwIP calls: &quot;somebody has connected&quot;, &quot;data have arrived&quot;. With an RTOS, lwIP also offers the sockets that you know from <a href="15-09-tcp-sockets.html">TCP sockets</a>.</li>
+</ol>
+<p>And a chip in a network can be reached by everybody in this network. Everything from <a href="15-14-inside-the-kernel.html">Inside the kernel</a> about data that one may not trust applies here as well: check each length <em>before</em> you use it.</p>
+
+<h2 id="bluetooth-low-energy">Bluetooth Low Energy</h2>
+<p><strong>BLE</strong> is made for devices that have to live from a button cell for a year. The most important idea: the radio is <em>off</em> nearly all the time.</p>
+<p>A thermometer calls out its name once per second, for about a millisecond: &quot;I am here, my name is Room 5.&quot; This is called <strong>advertising</strong>. A phone that is interested listens for it. If it wants to know more, it connects. Then both agree on a rhythm, for example every 100 milliseconds, meet briefly at each of these moments, and sleep in between.</p>
+<p>An advertising message has at most 31 bytes. It consists of pieces, and each has the same form: length, kind, content. (This form is called <strong>TLV</strong>, <em>type, length, value</em>. You will meet it in many protocols.)</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ble.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> uint8_t message[] = {
+</span><span class="ln" data-n="7">        <span class="t-num">2</span>, <span class="t-num">0x01</span>, <span class="t-num">0x06</span>, <span class="t-num">7</span>, <span class="t-num">0x09</span>, <span class="t-str">&#x27;R&#x27;</span>, <span class="t-str">&#x27;o&#x27;</span>, <span class="t-str">&#x27;o&#x27;</span>, <span class="t-str">&#x27;m&#x27;</span>, <span class="t-str">&#x27; &#x27;</span>, <span class="t-str">&#x27;5&#x27;</span>, <span class="t-num">3</span>, <span class="t-num">0x03</span>, <span class="t-num">0x1A</span>, <span class="t-num">0x18</span>
+</span><span class="ln" data-n="8">    };
+</span><span class="ln" data-n="9">    <span class="t-key">const</span> <span class="t-key">int</span> size = <span class="t-key">sizeof</span> message;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; size &amp;&amp; message[i] &gt; <span class="t-num">0</span>; i += <span class="t-num">1</span> + message[i]) {
+</span><span class="ln" data-n="12">        <span class="t-key">int</span> length = message[i];
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">        <span class="t-key">if</span> (i + <span class="t-num">1</span> + length &gt; size) {
+</span><span class="ln" data-n="15">            <span class="t-fn">printf</span>(<span class="t-str">&quot;cut off\n&quot;</span>);                <span class="t-com">/* never trust a length */</span>
+</span><span class="ln" data-n="16">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="17">        }
+</span><span class="ln" data-n="18">        <span class="t-fn">printf</span>(<span class="t-str">&quot;kind %02X:&quot;</span>, (<span class="t-key">unsigned</span>)message[i + <span class="t-num">1</span>]);
+</span><span class="ln" data-n="19">        <span class="t-key">for</span> (<span class="t-key">int</span> k = <span class="t-num">2</span>; k &lt;= length; k++) {
+</span><span class="ln" data-n="20">            <span class="t-key">if</span> (message[i + <span class="t-num">1</span>] == <span class="t-num">0x09</span>) {
+</span><span class="ln" data-n="21">                <span class="t-fn">putchar</span>(message[i + k]);
+</span><span class="ln" data-n="22">            } <span class="t-key">else</span> {
+</span><span class="ln" data-n="23">                <span class="t-fn">printf</span>(<span class="t-str">&quot; %02X&quot;</span>, (<span class="t-key">unsigned</span>)message[i + k]);
+</span><span class="ln" data-n="24">            }
+</span><span class="ln" data-n="25">        }
+</span><span class="ln" data-n="26">        <span class="t-fn">printf</span>(<span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ble.c -o ble</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ble.c -o ble">Copy</button></div><div class="cmd"><code>./ble</code><button type="button" class="copy" data-copy="./ble">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>kind 01: 06
+kind 09:Room 5
+kind 03: 1A 18</samp></pre></figure></div></div></div>
+<p>Kind <code class="whole">09</code> is the name. Kind <code class="whole">03</code> contains numbers of <em>services</em> that the device offers, here <code class="whole">181A</code> (the lower byte comes first), &quot;environment&quot;. After connecting, one finds the values below it: <em>characteristics</em>, such as &quot;temperature&quot;, each with a number of its own. One can read them, write them, or have oneself informed when they change. This tree is called <strong>GATT</strong>.</p>
+<p>BLE is also something that nobody programs from the radio up. The makers deliver a finished part of the software, often without the source code. Your part is the tree of services, and the question how often the radio is switched on. This decides about the battery.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">A king with a bad tooth</span></p><p>In the 1990s, several companies worked on a radio connection between phones and computers. Jim Kardach of Intel was just reading a novel about Vikings. In it, there was King Harald of Denmark, who lived in the 10th century, and had united quarrelling tribes under one crown. His nickname was <em>Blåtand</em>, &quot;blue tooth&quot;, perhaps because of a dead tooth.</p>
+<p>Kardach suggested the name for the time being, until somebody from marketing found a better one. The better one did not come in time. And the sign on your phone consists of the two runes for H and B, the first letters of the king's name.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>You are building a small weather station with a USB plug. It is to send its values to the PC, and nobody should have to install a driver. What do you choose?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>a class of your own, and write a driver for each operating system</span><span class="fb" hidden>This would be three drivers, and much trouble.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>the class CDC, so it appears as a serial port</span><span class="fb" hidden>Yes. Every PC knows it, and every program can open it.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>isochronous endpoints, because they are the fastest</span><span class="fb" hidden>They are for sound and pictures, and data may get lost.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The descriptors decide what the PC takes your device for.</p></details></fieldset>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Take the smallest one that is enough</span></p><p>Each of these connections brings a library with it, and each library brings its mistakes. A device that sends 20 bytes per hour needs neither Ethernet nor USB. If a UART is enough, take a UART. If you need a network, think first of a <em>ready-made module</em>: a small chip with WLAN or Bluetooth, to which you talk over UART or SPI. Then the difficult part is in it, already tested and approved. For everything that sends by radio, there are laws, and the approval of a device of your own costs a lot of money.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Watch before you write</span></p><p>For each of these, there are programs that listen in and take the messages apart: <em>Wireshark</em> for Ethernet and USB, <em>nRF Connect</em> on the phone for BLE, a cheap logic analyser for I2S and SDIO. Look at how a finished device does it, and compare it with yours. This saves more time than any manual.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering</p><p><strong>Why does USB need so many versions and plugs?</strong> It began in 1996 with 12 Mbit/s for mice and printers. Today, it charges notebooks, and carries pictures to monitors. The basic idea, one host that asks and devices that describe themselves, has remained the same.</p>
+<p><strong>And WLAN?</strong> For your program, it looks like Ethernet: frames go in and out, and above it, lwIP is running. Below it, the radio is so complicated that there is always a ready-made chip for it, usually connected by SDIO or SPI.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="pcie-a-door-in-the-wall">PCIe: a door in the wall</h2><span class="tag">Deeper</span></summary><p><strong>PCIe</strong> (<em>PCI Express</em>) is in every PC, and in larger chips with Linux. In small microcontrollers, you will not find it. Its idea is different from all the others: the device appears <em>in the memory map of the processor</em>. One reads and writes at an address, and the hardware makes messages out of it, which travel to the card and back. So a driver uses it like the registers that you know since Part 16, only with a cable in between.</p>
+<p>At the start, the PC looks through all places. Each card has an area of 256 bytes or more in which it introduces itself (<em>configuration space</em>). It says who it is, and how large the areas are that it would like to have (<strong>BAR</strong>, <em>base address register</em>). The size is asked for in a clever way: one writes only ones into the register, and reads it back. The bits that have remained 0 cannot be changed, and they tell the size:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">pcie.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> uint8_t space[<span class="t-num">8</span>] = {<span class="t-num">0x86</span>, <span class="t-num">0x80</span>, <span class="t-num">0x3E</span>, <span class="t-num">0x15</span>, <span class="t-num">0x06</span>, <span class="t-num">0x04</span>, <span class="t-num">0x10</span>, <span class="t-num">0x00</span>};
+</span><span class="ln" data-n="7">    <span class="t-key">const</span> uint32_t read_back = <span class="t-num">0xFFFE0000</span>;      <span class="t-com">/* after writing FFFFFFFF */</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;maker %02X%02X, device %02X%02X\n&quot;</span>, (<span class="t-key">unsigned</span>)space[<span class="t-num">1</span>], (<span class="t-key">unsigned</span>)space[<span class="t-num">0</span>],
+</span><span class="ln" data-n="10">           (<span class="t-key">unsigned</span>)space[<span class="t-num">3</span>], (<span class="t-key">unsigned</span>)space[<span class="t-num">2</span>]);
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;wants %u KB\n&quot;</span>, (<span class="t-key">unsigned</span>)((~(read_back &amp; <span class="t-num">0xFFFFFFF0u</span>) + <span class="t-num">1</span>) / <span class="t-num">1024</span>));
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic pcie.c -o pcie</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic pcie.c -o pcie">Copy</button></div><div class="cmd"><code>./pcie</code><button type="button" class="copy" data-copy="./pcie">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>maker 8086, device 153E
+wants 128 KB</samp></pre></figure></div></div></div>
+<p><code class="whole">8086</code> is the number of Intel. (Whoever knows the name of their first famous processor will smile.) With <code class="whole">lspci -v</code>, you can see all cards in your Linux PC, with these numbers and areas. The PC then puts an address into each BAR, and from then on, the card answers there. Large amounts are not fetched by the processor. The card itself has a DMA, and writes directly into the memory of the PC (<em>bus master</em>).</p>
+<p>The wires are pairs, as with USB and CAN, and each pair goes in one direction. One pair for each direction is a <strong>lane</strong>. A graphics card has 16 of them, and an SSD usually 4.</p>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>They run on the PC. Save your answers in <code class="whole">my-work/17-15/</code>.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Is it fast enough?</span></h3><p>What does this program print? Calculate the first two lines by hand.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="4">{
+</span><span class="ln" data-n="5">    <span class="t-key">const</span> <span class="t-key">long</span> sound = <span class="t-num">44100L</span> * <span class="t-num">2</span> * <span class="t-num">16</span>;                 <span class="t-com">/* bits per second */</span>
+</span><span class="ln" data-n="6">    <span class="t-key">const</span> <span class="t-key">long</span> picture = <span class="t-num">320L</span> * <span class="t-num">240</span> * <span class="t-num">16</span> * <span class="t-num">25</span>;
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8">    <span class="t-fn">printf</span>(<span class="t-str">&quot;sound %ld kbit/s\n&quot;</span>, sound / <span class="t-num">1000</span>);
+</span><span class="ln" data-n="9">    <span class="t-fn">printf</span>(<span class="t-str">&quot;picture %ld kbit/s\n&quot;</span>, picture / <span class="t-num">1000</span>);
+</span><span class="ln" data-n="10">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, sound &lt; <span class="t-num">12000000</span> * <span class="t-num">8</span> / <span class="t-num">10</span> ? <span class="t-str">&quot;fits&quot;</span> : <span class="t-str">&quot;does not fit&quot;</span>);
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, picture &lt; <span class="t-num">12000000</span> * <span class="t-num">8</span> / <span class="t-num">10</span> ? <span class="t-str">&quot;fits&quot;</span> : <span class="t-str">&quot;does not fit&quot;</span>);
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="13">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>The last two lines ask whether it fits through USB with 12 Mbit/s, if 80 percent of it can be used.</p>
+
+<details class="hint"><summary>Hint</summary><p>Left and right, 16 bits each, 44,100 times per second. And 25 pictures per second, with 16 bits for each dot.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>sound 1411 kbit/s
+picture 30720 kbit/s
+fits
+does not fit</samp></pre></figure>
+<p>Sound easily fits. The moving picture would need three times as much as there is. That is why simple cameras with USB compress their pictures first.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Looking for a piece</span></h3><p>Complete <code class="whole">find</code>. It looks for a piece with a certain kind in a message made of pieces of the form &quot;length, kind, content&quot;, as in BLE. It returns a pointer to the content and stores its length, or <code class="whole">NULL</code> if the kind does not occur. A length of 0 ends the message. If a piece reaches beyond the end, <code class="whole">NULL</code> as well.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">const</span> uint8_t *<span class="t-fn">find</span>(<span class="t-key">const</span> uint8_t *message, size_t size, uint8_t kind, size_t *length)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="8">    (<span class="t-key">void</span>)message;
+</span><span class="ln" data-n="9">    (<span class="t-key">void</span>)size;
+</span><span class="ln" data-n="10">    (<span class="t-key">void</span>)kind;
+</span><span class="ln" data-n="11">    *length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">const</span> uint8_t message[] = {<span class="t-num">2</span>, <span class="t-num">0x01</span>, <span class="t-num">0x06</span>, <span class="t-num">5</span>, <span class="t-num">0x09</span>, <span class="t-str">&#x27;L&#x27;</span>, <span class="t-str">&#x27;a&#x27;</span>, <span class="t-str">&#x27;m&#x27;</span>, <span class="t-str">&#x27;p&#x27;</span>, <span class="t-num">1</span>, <span class="t-num">0x0A</span>, <span class="t-num">9</span>, <span class="t-num">0xFF</span>, <span class="t-num">1</span>};
+</span><span class="ln" data-n="18">    <span class="t-key">const</span> uint8_t kinds[] = {<span class="t-num">0x01</span>, <span class="t-num">0x09</span>, <span class="t-num">0x0A</span>, <span class="t-num">0xFF</span>, <span class="t-num">0x33</span>};
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="21">        size_t length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">        <span class="t-key">const</span> uint8_t *content = <span class="t-fn">find</span>(message, <span class="t-key">sizeof</span> message, kinds[i], &amp;length);
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">        <span class="t-key">if</span> (content == NULL) {
+</span><span class="ln" data-n="25">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X: not there\n&quot;</span>, (<span class="t-key">unsigned</span>)kinds[i]);
+</span><span class="ln" data-n="26">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="27">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X: %zu bytes\n&quot;</span>, (<span class="t-key">unsigned</span>)kinds[i], length);
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>The length counts the kind as well. So the content has <code class="whole">length - 1</code> bytes, and the next piece begins at <code class="whole">i + 1 + length</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">static</span> <span class="t-key">const</span> uint8_t *<span class="t-fn">find</span>(<span class="t-key">const</span> uint8_t *message, size_t size, uint8_t kind, size_t *length)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    size_t i = <span class="t-num">0</span>;
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9">    <span class="t-key">while</span> (i &lt; size &amp;&amp; message[i] &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="10">        size_t piece = message[i];
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">        <span class="t-key">if</span> (piece &gt; size - i - <span class="t-num">1</span>) {
+</span><span class="ln" data-n="13">            <span class="t-key">return</span> NULL;                                <span class="t-com">/* reaches beyond the end */</span>
+</span><span class="ln" data-n="14">        }
+</span><span class="ln" data-n="15">        <span class="t-key">if</span> (message[i + <span class="t-num">1</span>] == kind) {
+</span><span class="ln" data-n="16">            *length = piece - <span class="t-num">1</span>;
+</span><span class="ln" data-n="17">            <span class="t-key">return</span> message + i + <span class="t-num">2</span>;
+</span><span class="ln" data-n="18">        }
+</span><span class="ln" data-n="19">        i += <span class="t-num">1</span> + piece;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="22">}
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">const</span> uint8_t message[] = {<span class="t-num">2</span>, <span class="t-num">0x01</span>, <span class="t-num">0x06</span>, <span class="t-num">5</span>, <span class="t-num">0x09</span>, <span class="t-str">&#x27;L&#x27;</span>, <span class="t-str">&#x27;a&#x27;</span>, <span class="t-str">&#x27;m&#x27;</span>, <span class="t-str">&#x27;p&#x27;</span>, <span class="t-num">1</span>, <span class="t-num">0x0A</span>, <span class="t-num">9</span>, <span class="t-num">0xFF</span>, <span class="t-num">1</span>};
+</span><span class="ln" data-n="27">    <span class="t-key">const</span> uint8_t kinds[] = {<span class="t-num">0x01</span>, <span class="t-num">0x09</span>, <span class="t-num">0x0A</span>, <span class="t-num">0xFF</span>, <span class="t-num">0x33</span>};
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">5</span>; i++) {
+</span><span class="ln" data-n="30">        size_t length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">        <span class="t-key">const</span> uint8_t *content = <span class="t-fn">find</span>(message, <span class="t-key">sizeof</span> message, kinds[i], &amp;length);
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">        <span class="t-key">if</span> (content == NULL) {
+</span><span class="ln" data-n="34">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X: not there\n&quot;</span>, (<span class="t-key">unsigned</span>)kinds[i]);
+</span><span class="ln" data-n="35">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="36">            <span class="t-fn">printf</span>(<span class="t-str">&quot;%02X: %zu bytes\n&quot;</span>, (<span class="t-key">unsigned</span>)kinds[i], length);
+</span><span class="ln" data-n="37">        }
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="40">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>01: 1 bytes
+09: 4 bytes
+0A: 0 bytes
+FF: not there
+33: not there</samp></pre></figure></div></div></div>
+<p>The piece with the kind <code class="whole">FF</code> says that it has 9 bytes, but only 2 are left. Whoever believes this length reads foreign memory. Serious security holes in Bluetooth and network devices consisted of exactly this one missing comparison.</p>
+</details><p>Save your program as <code>my-work/17-15/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-15 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-15 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-15#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Two orders</span></h3><p>This program reads a number from a USB descriptor and one from a network packet. Both should be 1156, but one of them is wrong. Repair the <em>call</em>, and not the functions.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">low_first</span>(<span class="t-key">const</span> uint8_t *b)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> b[<span class="t-num">0</span>] | (<span class="t-key">unsigned</span>)b[<span class="t-num">1</span>] &lt;&lt; <span class="t-num">8</span>;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">high_first</span>(<span class="t-key">const</span> uint8_t *b)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> (<span class="t-key">unsigned</span>)b[<span class="t-num">0</span>] &lt;&lt; <span class="t-num">8</span> | b[<span class="t-num">1</span>];
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> uint8_t from_usb[<span class="t-num">2</span>] = {<span class="t-num">0x84</span>, <span class="t-num">0x04</span>};
+</span><span class="ln" data-n="17">    <span class="t-key">const</span> uint8_t from_network[<span class="t-num">2</span>] = {<span class="t-num">0x04</span>, <span class="t-num">0x84</span>};
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, <span class="t-fn">low_first</span>(from_usb));
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, <span class="t-fn">low_first</span>(from_network));
+</span><span class="ln" data-n="21">    (<span class="t-key">void</span>)high_first;
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="23">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Which byte comes first in the network?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">low_first</span>(<span class="t-key">const</span> uint8_t *b)
+</span><span class="ln" data-n="5">{
+</span><span class="ln" data-n="6">    <span class="t-key">return</span> b[<span class="t-num">0</span>] | (<span class="t-key">unsigned</span>)b[<span class="t-num">1</span>] &lt;&lt; <span class="t-num">8</span>;
+</span><span class="ln" data-n="7">}
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">high_first</span>(<span class="t-key">const</span> uint8_t *b)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> (<span class="t-key">unsigned</span>)b[<span class="t-num">0</span>] &lt;&lt; <span class="t-num">8</span> | b[<span class="t-num">1</span>];
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">const</span> uint8_t from_usb[<span class="t-num">2</span>] = {<span class="t-num">0x84</span>, <span class="t-num">0x04</span>};
+</span><span class="ln" data-n="17">    <span class="t-key">const</span> uint8_t from_network[<span class="t-num">2</span>] = {<span class="t-num">0x04</span>, <span class="t-num">0x84</span>};
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, <span class="t-fn">low_first</span>(from_usb));
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, <span class="t-fn">high_first</span>(from_network));
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1156
+1156</samp></pre></figure></div></div></div>
+<p>USB, BLE and PCIe: low byte first. Ethernet, IP and TCP: high byte first. Good names such as <code class="whole">le16</code> and <code class="whole">be16</code> (<em>little</em> and <em>big endian</em>) in the call help more than any comment.</p>
+</details><p>Save your program as <code>my-work/17-15/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-15 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-15 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-15#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Taking a frame apart</span></h3><p>Write <code class="whole">ex4.c</code>. Each line of standard input is an Ethernet frame as hexadecimal digits without spaces (at most 1518 bytes). For each frame, print one line:</p>
+<ul>
+<li><code class="whole">too short</code>, if it has fewer than 14 bytes</li>
+<li><code class="whole">ARP</code>, for the type <code class="whole">0806</code></li>
+<li><code>IPv4 192.168.1.50 -&gt; 192.168.1.255 UDP 5000 -&gt; 5001, 4 bytes</code>, for the type <code class="whole">0800</code> with protocol 17: the ports are the first 4 bytes behind the IP header, and the number is the length field of UDP (bytes 4 and 5 of its header) minus 8</li>
+<li>the same with <code class="whole">TCP</code> for protocol 6, but without <code class="whole">, 4 bytes</code></li>
+<li><code>IPv4 192.168.1.50 -&gt; 192.168.1.255 protocol 1</code>, for all other protocols</li>
+<li><code class="whole">type 86DD</code>, for everything else (4 hexadecimal digits)</li>
+</ul>
+<p>The IP header begins at byte 14. The lower 4 bits of its first byte are its length in steps of 4 bytes (at least 5), and the upper ones must be 4. Protocol: byte 9 of the header. Addresses: bytes 12 to 15 and 16 to 19. If something does not fit (version, length, not enough bytes for the header and the first 8 bytes behind it with UDP and TCP, UDP length below 8): <code class="whole">broken IPv4</code>.</p>
+<p>A line with other characters, an odd number of digits, an empty one, or a too long one: <code class="whole">line N: wrong</code> on stderr and exit status 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>Check first, then read. A function <code>static bool has(size_t size, size_t needed)</code> is not necessary. But ask before each access: how many bytes do I need up to here?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { MOST = <span class="t-num">1518</span>, HEADER = <span class="t-num">14</span>, UDP = <span class="t-num">17</span>, TCP = <span class="t-num">6</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">be16</span>(<span class="t-key">const</span> uint8_t *b)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> (<span class="t-key">unsigned</span>)b[<span class="t-num">0</span>] &lt;&lt; <span class="t-num">8</span> | b[<span class="t-num">1</span>];
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-com">/* The number of bytes, or -1. */</span>
+</span><span class="ln" data-n="15"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line, uint8_t *bytes)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    size_t digits = <span class="t-num">0</span>;
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">while</span> (<span class="t-fn">isxdigit</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)line[digits])) {
+</span><span class="ln" data-n="20">        digits++;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">if</span> (digits == <span class="t-num">0</span> || digits % <span class="t-num">2</span> != <span class="t-num">0</span> || digits &gt; <span class="t-num">2</span> * MOST
+</span><span class="ln" data-n="23">        || (line[digits] != <span class="t-str">&#x27;\n&#x27;</span> &amp;&amp; line[digits] != <span class="t-str">&#x27;\0&#x27;</span>)) {
+</span><span class="ln" data-n="24">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">for</span> (size_t i = <span class="t-num">0</span>; i &lt; digits / <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="27">        <span class="t-key">unsigned</span> <span class="t-key">int</span> byte = <span class="t-num">0</span>;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">        <span class="t-fn">sscanf</span>(line + <span class="t-num">2</span> * i, <span class="t-str">&quot;%2x&quot;</span>, &amp;byte);
+</span><span class="ln" data-n="30">        bytes[i] = (uint8_t)byte;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> (<span class="t-key">int</span>)(digits / <span class="t-num">2</span>);
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_address</span>(<span class="t-key">const</span> uint8_t *a)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u.%u.%u.%u&quot;</span>, a[<span class="t-num">0</span>], a[<span class="t-num">1</span>], a[<span class="t-num">2</span>], a[<span class="t-num">3</span>]);
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_ipv4</span>(<span class="t-key">const</span> uint8_t *ip, <span class="t-key">int</span> size)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    <span class="t-key">int</span> header = size &gt;= <span class="t-num">20</span> ? (ip[<span class="t-num">0</span>] &amp; <span class="t-num">15</span>) * <span class="t-num">4</span> : <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">    <span class="t-key">const</span> uint8_t *inner = ip + header;
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45">    <span class="t-key">if</span> (size &lt; <span class="t-num">20</span> || ip[<span class="t-num">0</span>] &gt;&gt; <span class="t-num">4</span> != <span class="t-num">4</span> || header &lt; <span class="t-num">20</span> || header &gt; size
+</span><span class="ln" data-n="46">        || ((ip[<span class="t-num">9</span>] == UDP || ip[<span class="t-num">9</span>] == TCP) &amp;&amp; size - header &lt; <span class="t-num">8</span>)
+</span><span class="ln" data-n="47">        || (ip[<span class="t-num">9</span>] == UDP &amp;&amp; <span class="t-fn">be16</span>(inner + <span class="t-num">4</span>) &lt; <span class="t-num">8</span>)) {
+</span><span class="ln" data-n="48">        <span class="t-fn">printf</span>(<span class="t-str">&quot;broken IPv4\n&quot;</span>);
+</span><span class="ln" data-n="49">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-fn">printf</span>(<span class="t-str">&quot;IPv4 &quot;</span>);
+</span><span class="ln" data-n="52">    <span class="t-fn">print_address</span>(ip + <span class="t-num">12</span>);
+</span><span class="ln" data-n="53">    <span class="t-fn">printf</span>(<span class="t-str">&quot; -&gt; &quot;</span>);
+</span><span class="ln" data-n="54">    <span class="t-fn">print_address</span>(ip + <span class="t-num">16</span>);
+</span><span class="ln" data-n="55">    <span class="t-key">if</span> (ip[<span class="t-num">9</span>] == UDP) {
+</span><span class="ln" data-n="56">        <span class="t-fn">printf</span>(<span class="t-str">&quot; UDP %u -&gt; %u, %u bytes\n&quot;</span>, <span class="t-fn">be16</span>(inner), <span class="t-fn">be16</span>(inner + <span class="t-num">2</span>), <span class="t-fn">be16</span>(inner + <span class="t-num">4</span>) - <span class="t-num">8</span>);
+</span><span class="ln" data-n="57">    } <span class="t-key">else</span> <span class="t-key">if</span> (ip[<span class="t-num">9</span>] == TCP) {
+</span><span class="ln" data-n="58">        <span class="t-fn">printf</span>(<span class="t-str">&quot; TCP %u -&gt; %u\n&quot;</span>, <span class="t-fn">be16</span>(inner), <span class="t-fn">be16</span>(inner + <span class="t-num">2</span>));
+</span><span class="ln" data-n="59">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="60">        <span class="t-fn">printf</span>(<span class="t-str">&quot; protocol %u\n&quot;</span>, ip[<span class="t-num">9</span>]);
+</span><span class="ln" data-n="61">    }
+</span><span class="ln" data-n="62">}
+</span><span class="ln" data-n="63"> 
+</span><span class="ln" data-n="64"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="65">{
+</span><span class="ln" data-n="66">    <span class="t-key">static</span> <span class="t-key">char</span> line[<span class="t-num">2</span> * MOST + <span class="t-num">10</span>];
+</span><span class="ln" data-n="67">    <span class="t-key">static</span> uint8_t frame[MOST];
+</span><span class="ln" data-n="68">    <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="69"> 
+</span><span class="ln" data-n="70">    <span class="t-key">while</span> (<span class="t-fn">fgets</span>(line, <span class="t-key">sizeof</span> line, stdin) != NULL) {
+</span><span class="ln" data-n="71">        <span class="t-key">int</span> size = <span class="t-fn">parse</span>(line, frame);
+</span><span class="ln" data-n="72"> 
+</span><span class="ln" data-n="73">        number++;
+</span><span class="ln" data-n="74">        <span class="t-key">if</span> (size == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="75">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;line %d: wrong\n&quot;</span>, number);
+</span><span class="ln" data-n="76">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="77">        }
+</span><span class="ln" data-n="78">        <span class="t-key">if</span> (size &lt; HEADER) {
+</span><span class="ln" data-n="79">            <span class="t-fn">printf</span>(<span class="t-str">&quot;too short\n&quot;</span>);
+</span><span class="ln" data-n="80">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="81">        }
+</span><span class="ln" data-n="82"> 
+</span><span class="ln" data-n="83">        <span class="t-key">unsigned</span> <span class="t-key">int</span> type = <span class="t-fn">be16</span>(frame + <span class="t-num">12</span>);
+</span><span class="ln" data-n="84"> 
+</span><span class="ln" data-n="85">        <span class="t-key">if</span> (type == <span class="t-num">0x0800</span>) {
+</span><span class="ln" data-n="86">            <span class="t-fn">print_ipv4</span>(frame + HEADER, size - HEADER);
+</span><span class="ln" data-n="87">        } <span class="t-key">else</span> <span class="t-key">if</span> (type == <span class="t-num">0x0806</span>) {
+</span><span class="ln" data-n="88">            <span class="t-fn">printf</span>(<span class="t-str">&quot;ARP\n&quot;</span>);
+</span><span class="ln" data-n="89">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="90">            <span class="t-fn">printf</span>(<span class="t-str">&quot;type %04X\n&quot;</span>, type);
+</span><span class="ln" data-n="91">        }
+</span><span class="ln" data-n="92">    }
+</span><span class="ln" data-n="93">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="94">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4</code><button type="button" class="copy" data-copy="./ex4">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>FFFFFFFFFFFF02000012345G
+line 1: wrong</samp></pre></figure><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>IPv4 192.168.1.50 -&gt; 192.168.1.255 UDP 5000 -&gt; 5001, 4 bytes
+IPv4 192.168.1.50 -&gt; 192.168.1.255 TCP 80 -&gt; 49153
+IPv4 192.168.1.50 -&gt; 192.168.1.255 protocol 1
+ARP
+type 86DD
+broken IPv4
+too short</samp></pre></figure></div></div></div>
+<p>This is the beginning of a program such as Wireshark. It looks harmless, but count the checks: about half of the code only makes sure that nothing is read that is not there.</p>
+</details><p>Save your program as <code>my-work/17-15/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-15 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-15 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-15#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The family of descriptors</span></h3><p>After the device descriptor, the host asks for the <em>configuration</em>. It gets many descriptors one behind the other, and each begins with its length and its kind. Write <code class="whole">ex5.c</code>. It reads the bytes as hexadecimal numbers from standard input, with spaces or new lines between them (at most 1000), and prints a tree:</p>
+<ul>
+<li>Kind 2 (configuration, at least 9 bytes): <code>configuration: N interfaces, N mA</code>. The number of interfaces is byte 4. Byte 8 is the current in steps of 2 mA.</li>
+<li>Kind 4 (interface, at least 9 bytes): two spaces, <code class="whole">interface N: class N</code>. Byte 2 is the number, byte 5 the class. For the classes 2, 3, 8 and 10, append <code class="whole"> (communication)</code>, <code class="whole"> (input device)</code>, <code class="whole"> (memory)</code>, <code class="whole"> (data)</code>.</li>
+<li>Kind 5 (endpoint, at least 7 bytes): four spaces, <code>endpoint 1 in, bulk, 64 bytes</code>. Byte 2: the lower 4 bits are the number, bit 7 set means <code class="whole">in</code>, otherwise <code class="whole">out</code>. The lower 2 bits of byte 3: 0 <code class="whole">control</code>, 1 <code class="whole">isochronous</code>, 2 <code class="whole">bulk</code>, 3 <code class="whole">interrupt</code>. Bytes 4 and 5: the size, lower byte first, and of it only the lowest 11 bits.</li>
+<li>All other kinds are skipped.</li>
+</ul>
+<p>At the end, compare the number of interfaces that were found (different numbers; the same one can occur several times) with the one in the configuration: <code class="whole">ok</code>, or <code>N interfaces promised, N found</code> and exit status 1.</p>
+<p>If a length is below 2 or reaches beyond the end, or if a known kind is too short: <code class="whole">broken at byte N</code> on stderr (the place at which the descriptor begins, counted from 0), and 1. If the first descriptor is not of kind 2: <code class="whole">no configuration</code> on stderr and 1. Something that is not a byte: <code class="whole">wrong</code> on stderr and 2.</p>
+
+<details class="hint"><summary>Hint</summary><p>First read everything into an array. Then a loop as in <code class="whole">ble.c</code>, only that here, the length counts itself as well.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { MOST = <span class="t-num">1000</span>, CONFIGURATION = <span class="t-num">2</span>, INTERFACE = <span class="t-num">4</span>, ENDPOINT = <span class="t-num">5</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-fn">class_name</span>(<span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-key">class</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">switch</span> (<span class="t-key">class</span>) {
+</span><span class="ln" data-n="10">    <span class="t-key">case</span> <span class="t-num">2</span>:
+</span><span class="ln" data-n="11">        <span class="t-key">return</span> <span class="t-str">&quot; (communication)&quot;</span>;
+</span><span class="ln" data-n="12">    <span class="t-key">case</span> <span class="t-num">3</span>:
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-str">&quot; (input device)&quot;</span>;
+</span><span class="ln" data-n="14">    <span class="t-key">case</span> <span class="t-num">8</span>:
+</span><span class="ln" data-n="15">        <span class="t-key">return</span> <span class="t-str">&quot; (memory)&quot;</span>;
+</span><span class="ln" data-n="16">    <span class="t-key">case</span> <span class="t-num">10</span>:
+</span><span class="ln" data-n="17">        <span class="t-key">return</span> <span class="t-str">&quot; (data)&quot;</span>;
+</span><span class="ln" data-n="18">    <span class="t-key">default</span>:
+</span><span class="ln" data-n="19">        <span class="t-key">return</span> <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-com">/* So long must a descriptor of this kind be at least. */</span>
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> <span class="t-fn">least_length</span>(<span class="t-key">unsigned</span> <span class="t-key">int</span> kind)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">return</span> kind == CONFIGURATION || kind == INTERFACE ? <span class="t-num">9</span> : kind == ENDPOINT ? <span class="t-num">7</span> : <span class="t-num">2</span>;
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_endpoint</span>(<span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> *d)
+</span><span class="ln" data-n="30">{
+</span><span class="ln" data-n="31">    <span class="t-key">static</span> <span class="t-key">const</span> <span class="t-key">char</span> *<span class="t-key">const</span> kinds[<span class="t-num">4</span>] = {<span class="t-str">&quot;control&quot;</span>, <span class="t-str">&quot;isochronous&quot;</span>, <span class="t-str">&quot;bulk&quot;</span>, <span class="t-str">&quot;interrupt&quot;</span>};
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;    endpoint %u %s, %s, %u bytes\n&quot;</span>, d[<span class="t-num">2</span>] &amp; <span class="t-num">15</span>, d[<span class="t-num">2</span>] &amp; <span class="t-num">0x80</span> ? <span class="t-str">&quot;in&quot;</span> : <span class="t-str">&quot;out&quot;</span>,
+</span><span class="ln" data-n="34">           kinds[d[<span class="t-num">3</span>] &amp; <span class="t-num">3</span>], (d[<span class="t-num">4</span>] | d[<span class="t-num">5</span>] &lt;&lt; <span class="t-num">8</span>) &amp; <span class="t-num">0x7FF</span>);
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    <span class="t-key">static</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> bytes[MOST];
+</span><span class="ln" data-n="40">    <span class="t-key">bool</span> seen[<span class="t-num">256</span>] = {<span class="t-key">false</span>};
+</span><span class="ln" data-n="41">    <span class="t-key">char</span> word[<span class="t-num">10</span>];
+</span><span class="ln" data-n="42">    <span class="t-key">int</span> count = <span class="t-num">0</span>;
+</span><span class="ln" data-n="43">    <span class="t-key">unsigned</span> <span class="t-key">int</span> promised = <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">    <span class="t-key">unsigned</span> <span class="t-key">int</span> found = <span class="t-num">0</span>;
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">    <span class="t-key">while</span> (<span class="t-fn">scanf</span>(<span class="t-str">&quot;%9s&quot;</span>, word) == <span class="t-num">1</span>) {
+</span><span class="ln" data-n="47">        <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="48">        <span class="t-key">unsigned</span> <span class="t-key">long</span> n = <span class="t-fn">strtoul</span>(word, &amp;end, <span class="t-num">16</span>);
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">        <span class="t-key">if</span> (*end != <span class="t-str">&#x27;\0&#x27;</span> || n &gt; <span class="t-num">0xFF</span> || word[<span class="t-num">0</span>] == <span class="t-str">&#x27;-&#x27;</span> || count == MOST) {
+</span><span class="ln" data-n="51">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;wrong\n&quot;</span>);
+</span><span class="ln" data-n="52">            <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="53">        }
+</span><span class="ln" data-n="54">        bytes[count] = (<span class="t-key">unsigned</span> <span class="t-key">int</span>)n;
+</span><span class="ln" data-n="55">        count++;
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; count; i += (<span class="t-key">int</span>)bytes[i]) {
+</span><span class="ln" data-n="58">        <span class="t-key">const</span> <span class="t-key">unsigned</span> <span class="t-key">int</span> *d = bytes + i;
+</span><span class="ln" data-n="59"> 
+</span><span class="ln" data-n="60">        <span class="t-key">if</span> (count - i &lt; <span class="t-num">2</span> || d[<span class="t-num">0</span>] &lt; <span class="t-fn">least_length</span>(d[<span class="t-num">1</span>]) || d[<span class="t-num">0</span>] &gt; (<span class="t-key">unsigned</span>)(count - i)) {
+</span><span class="ln" data-n="61">            <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;broken at byte %d\n&quot;</span>, i);
+</span><span class="ln" data-n="62">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="63">        }
+</span><span class="ln" data-n="64">        <span class="t-key">if</span> (i == <span class="t-num">0</span> &amp;&amp; d[<span class="t-num">1</span>] != CONFIGURATION) {
+</span><span class="ln" data-n="65">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="66">        }
+</span><span class="ln" data-n="67">        <span class="t-key">if</span> (d[<span class="t-num">1</span>] == CONFIGURATION) {
+</span><span class="ln" data-n="68">            promised = d[<span class="t-num">4</span>];
+</span><span class="ln" data-n="69">            <span class="t-fn">printf</span>(<span class="t-str">&quot;configuration: %u interfaces, %u mA\n&quot;</span>, promised, d[<span class="t-num">8</span>] * <span class="t-num">2</span>);
+</span><span class="ln" data-n="70">        } <span class="t-key">else</span> <span class="t-key">if</span> (d[<span class="t-num">1</span>] == INTERFACE) {
+</span><span class="ln" data-n="71">            <span class="t-fn">printf</span>(<span class="t-str">&quot;  interface %u: class %u%s\n&quot;</span>, d[<span class="t-num">2</span>], d[<span class="t-num">5</span>], <span class="t-fn">class_name</span>(d[<span class="t-num">5</span>]));
+</span><span class="ln" data-n="72">            found += !seen[d[<span class="t-num">2</span>]];
+</span><span class="ln" data-n="73">            seen[d[<span class="t-num">2</span>]] = <span class="t-key">true</span>;
+</span><span class="ln" data-n="74">        } <span class="t-key">else</span> <span class="t-key">if</span> (d[<span class="t-num">1</span>] == ENDPOINT) {
+</span><span class="ln" data-n="75">            <span class="t-fn">print_endpoint</span>(d);
+</span><span class="ln" data-n="76">        }
+</span><span class="ln" data-n="77">    }
+</span><span class="ln" data-n="78">    <span class="t-key">if</span> (count == <span class="t-num">0</span> || bytes[<span class="t-num">1</span>] != CONFIGURATION) {
+</span><span class="ln" data-n="79">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;no configuration\n&quot;</span>);
+</span><span class="ln" data-n="80">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="81">    }
+</span><span class="ln" data-n="82">    <span class="t-key">if</span> (found != promised) {
+</span><span class="ln" data-n="83">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%u interfaces promised, %u found\n&quot;</span>, promised, found);
+</span><span class="ln" data-n="84">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="85">    }
+</span><span class="ln" data-n="86">    <span class="t-fn">printf</span>(<span class="t-str">&quot;ok\n&quot;</span>);
+</span><span class="ln" data-n="87">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="88">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>configuration: 2 interfaces, 100 mA
+  interface 0: class 2 (communication)
+    endpoint 2 in, interrupt, 8 bytes
+  interface 1: class 10 (data)
+    endpoint 1 out, bulk, 64 bytes
+    endpoint 1 in, bulk, 64 bytes
+ok</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>09 02 09 00 01 01 00 80 32 09 04 00
+configuration: 1 interfaces, 100 mA
+broken at byte 9</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 1)</span></figcaption><pre tabindex="0"><samp>12 01 00 02 02 00 00 40 83 04 40 57 00 02 01 02 03 01
+no configuration</samp></pre></figure></div></div></div>
+<p>These are the descriptors of a serial port over USB, so of class CDC. It has two interfaces: one for control messages, and one with two bulk endpoints for the data. The kind <code class="whole">24</code> in between is an addition of this class. A host that does not know it simply skips it, and this is only possible because each descriptor begins with its length.</p>
+</details><p>Save your program as <code>my-work/17-15/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 17-15 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 17-15 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="17-15#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Which connection must never make a pause?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>USB</span><span class="fb" hidden>Between the packets, there are always pauses.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>I2S</span><span class="fb" hidden>Yes. Each missing value is a crackling in the ear.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>SDIO</span><span class="fb" hidden>A card may even be busy for a while.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>That is why it needs DMA with two halves.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A mouse is moved. How does the PC learn about it?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The mouse sends an interrupt over the cable</span><span class="fb" hidden>This is what the endpoint is called, but a device never begins by itself.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>The PC asks regularly, and the mouse answers</span><span class="fb" hidden>Yes. Only the host begins to speak.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The mouse writes into the memory of the PC</span><span class="fb" hidden>This could be done by a PCIe card.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The kind &quot;interrupt&quot; only means: is asked regularly and quickly.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What is the task of lwIP?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It controls the network chip</span><span class="fb" hidden>You write or take a driver for this.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>It does what the kernel does on a PC: IP, UDP, TCP</span><span class="fb" hidden>Yes. Your program is above it, and the driver below.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>It encrypts the connection</span><span class="fb" hidden>This is done by a further library (TLS).</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Without a kernel, somebody has to repeat lost packets.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does a BLE sensor live on a button cell for a year?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q5"> <span>Its radio is off nearly all the time, and both sides agree on when they meet</span><span class="fb" hidden>Yes.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>Bluetooth needs no current</span><span class="fb" hidden>While sending, it needs thousands of times more than while sleeping.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The phone supplies it with power</span><span class="fb" hidden>This is done by NFC, over a few centimetres.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>How often the radio wakes up decides about the lifetime.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>In a protocol, each piece begins with its length. What must every reader do?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>read the piece, and see whether it makes sense</span><span class="fb" hidden>Then it may already be too late.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>assume that the sender is right</span><span class="fb" hidden>The sender can be broken, or malicious.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>compare the length with the number of bytes that are still there, before using it</span><span class="fb" hidden>Yes.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>This single comparison has been forgotten in many well-known security holes.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>Ask for every bus: who gives the beat, and how does one find out what is at the other end?</li>
+<li>I2S: sound, left and right in turn, without a pause, with DMA.</li>
+<li>SDIO: memory cards, commands of 6 bytes, blocks of 512, and a file system above it.</li>
+<li>USB: the host asks, the device describes itself with descriptors. Use a known class.</li>
+<li>Ethernet: frames with two addresses. lwIP does the work of the kernel.</li>
+<li>BLE: calls out its name now and then, sleeps in between. PCIe: a card appears as memory.</li>
+<li>Take a finished library, understand its limits, and check every length.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>You need</th>
+  <th>Take</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>a sensor on the same board</td>
+  <td>I2C or SPI</td>
+</tr>
+<tr>
+  <td>many devices in a machine</td>
+  <td>CAN or RS-485</td>
+</tr>
+<tr>
+  <td>sound</td>
+  <td>I2S</td>
+</tr>
+<tr>
+  <td>gigabytes of recordings</td>
+  <td>SD card</td>
+</tr>
+<tr>
+  <td>a plug for the PC</td>
+  <td>USB as a serial port</td>
+</tr>
+<tr>
+  <td>the network in the house</td>
+  <td>a ready-made module, or Ethernet with lwIP</td>
+</tr>
+<tr>
+  <td>a phone as a display</td>
+  <td>BLE</td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>Now you have the parts: pins, timers, converters, and connections to nearly everything. In the <span class="soon" title="This chapter is not written yet">wrap-up</span>, some of them come together in your thermostat. It gets a real thermometer, a button, and a memory that survives when somebody pulls the plug.</p>
+
+<label class="tick read"><input type="checkbox" data-read="17-15-other-buses"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="17-14-flash-and-eeprom.html"><small>Previous</small>Flash and EEPROM</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>

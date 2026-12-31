@@ -7,9 +7,9 @@
 struct dma {
     const volatile void *source;
     volatile void *dest;
-    uint32_t count;                     /* elements still to come */
+    volatile uint32_t count;            /* elements still to come */
     uint32_t control;
-    uint32_t flags;                     /* set by the hardware */
+    volatile uint32_t flags;            /* set by the hardware */
 };
 
 enum {

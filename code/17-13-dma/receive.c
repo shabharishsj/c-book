@@ -32,7 +32,7 @@ static void somebody_sends(const char *text)
 int main(void)
 {
     dma_start(&d, &uart_data, ring, SIZE, DMA_WIDTH_1 | DMA_DEST_MOVES | DMA_CIRCULAR);
-    somebody_sends("on");
+    somebody_sends("stop");
     take_all();
     somebody_sends("status");
     take_all();

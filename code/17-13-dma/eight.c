@@ -7,7 +7,7 @@ static volatile uint16_t adc_data;              /* the register of the ADC */
 
 int main(void)
 {
-    static uint16_t buffer[COUNT];              /* static: see below */
+    static uint16_t buffer[COUNT];              /* not on the stack: a good habit */
     struct dma d = {0};
     int calculated = 0;
 

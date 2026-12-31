@@ -27,7 +27,7 @@ void dma_start(struct dma *d, const volatile void *source, volatile void *dest,
 
 void dma_request(struct dma *d)
 {
-    uint32_t width = 1u << (d->control >> 1 & 3u);
+    uint32_t width = 1u << (d->control >> 1 & 3u);      /* bits 1 and 2: 1, 2 or 4 */
     uint32_t source_step = d->control & DMA_SOURCE_MOVES ? done * width : 0;
     uint32_t dest_step = d->control & DMA_DEST_MOVES ? done * width : 0;
 

@@ -16,16 +16,20 @@ static unsigned int sum_of(int from)
     return sum;
 }
 
+static int too_late;
+
 /* On the chip: the interrupt handler. */
 static void handler(struct dma *d)
 {
     if (d->flags & DMA_HALF) {
         d->flags &= ~(uint32_t)DMA_HALF;
         printf("first half:  %u\n", sum_of(0));
+        too_late += (d->flags & DMA_COMPLETE) != 0;     /* the DMA is back already */
     }
     if (d->flags & DMA_COMPLETE) {
         d->flags &= ~(uint32_t)DMA_COMPLETE;
         printf("second half: %u\n", sum_of(HALF));
+        too_late += (d->flags & DMA_HALF) != 0;
     }
 }
 
@@ -39,5 +43,6 @@ int main(void)
         dma_request(&d);
         handler(&d);
     }
+    printf("too late: %d\n", too_late);
     return 0;
 }
