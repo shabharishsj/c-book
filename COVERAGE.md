@@ -688,9 +688,9 @@ Before finishing a chapter, check its text against its lines here and update the
 15-07 | reviewed | pthreads vs C11 threads
 15-08 | reviewed | mmap
 15-08 | reviewed | shared memory
-15-09 | todo | TCP sockets
-15-09 | todo | network byte order
-15-09 | todo | client and server
+15-09 | reviewed | TCP sockets
+15-09 | reviewed | network byte order
+15-09 | reviewed | client and server
 15-10 | todo | UDP sockets
 15-10 | todo | TCP vs UDP
 15-11 | todo | select/poll/epoll

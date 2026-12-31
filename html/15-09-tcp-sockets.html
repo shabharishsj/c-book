@@ -1,0 +1,1069 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TCP sockets - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="15-09" data-slug="15-09-tcp-sockets">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 15: System programming basics (Linux) <i>/</i> <b>TCP sockets</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 15-09</p>
+<h1>TCP sockets</h1>
+<p>In 1991, about fifteen people were doing research on computer networks at the University of Cambridge in England. They had one coffee machine between them. It stood in a corridor, just outside a laboratory called the Trojan Room.</p>
+<p>Some of them worked on other floors. When they wanted coffee, they had to climb several flights of stairs. Often, they stood before an empty pot, because the people from the Trojan Room had been faster.</p>
+<p>So two of them built something. They pointed a camera at the coffee machine, and connected it to a computer that was not being used. Paul Jardetzky wrote a program for this computer, which took a picture every few seconds. Quentin Stafford-Fraser wrote a second program that everybody could start at their own desk. It connected to the first one over the network, fetched the picture, and showed it in a corner of the screen, very small, in grey. From now on, everybody could see whether it was worth walking there.</p>
+<p>Two years later, the picture was connected to the still young World Wide Web, and people from all over the world looked at a coffee pot. It is regarded as the first webcam.</p>
+<p>Two programs: one that has something, and waits for questions. And one that asks. The first is called a <strong>server</strong>, the second a <strong>client</strong>. Nearly everything on the internet still works like this today, and in this chapter, you will write both. About coffee, of course.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Say what an address and a port are</li>
+<li>Write a client: <code class="whole">socket</code>, <code class="whole">connect</code></li>
+<li>Write a server: <code class="whole">socket</code>, <code class="whole">bind</code>, <code class="whole">listen</code>, <code class="whole">accept</code></li>
+<li>Convert numbers into network byte order, and say why</li>
+<li>Agree on messages, and survive visitors who do not keep to the rules</li>
+</ul>
+</section>
+
+<h2 id="address-and-port">Address and port</h2>
+<p>To talk to a program on another computer, you need two things:</p>
+<ul>
+<li>the <strong>IP address</strong> of the computer, for example <code class="whole">192.168.1.20</code>. These are 4 bytes, written as four numbers from 0 to 255.</li>
+<li>the <strong>port</strong>: a number from 1 to 65535. (0 has a special meaning: &quot;choose a free one for me&quot;.) Many programs are running on one computer, and the port says which of them is meant.</li>
+</ul>
+<p>It is like a large house: the address leads to the house, and the port is the number of the flat.</p>
+<table>
+<thead>
+<tr>
+  <th>Port</th>
+  <th>Usual for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>22</td>
+  <td>logging in from a distance (SSH)</td>
+</tr>
+<tr>
+  <td>80, 443</td>
+  <td>web pages, without and with encryption</td>
+</tr>
+<tr>
+  <td>all from 1 to 1023</td>
+  <td>reserved for known services: on Linux, normally only the administrator may offer something here</td>
+</tr>
+<tr>
+  <td>from 1024 on</td>
+  <td>free for your programs</td>
+</tr>
+</tbody>
+</table>
+<p>One address is special: <code class="whole">127.0.0.1</code>, also called <code class="whole">localhost</code>. It always means &quot;this computer itself&quot;. So one can try out client and server without any network.</p>
+<p>How do the bytes get there? A network only transports small packets. Packets can get lost, arrive twice, or overtake each other. <strong>TCP</strong> repairs all that: it numbers the bytes, sends lost ones again, and puts them in order. At the end, a connection is there that behaves like two pipes, one for each direction. You already know everything that follows from this: <strong>a stream without borders</strong>.</p>
+
+<h2 id="the-client">The client</h2>
+<p>A connection end is called a <strong>socket</strong>. In your program, it is a file descriptor. So after connecting, you use <code class="whole">read</code>, <code class="whole">write</code> and <code class="whole">close</code>, as always.</p>
+<p>The client needs only two new functions:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">int</span> fd = <span class="t-fn">socket</span>(AF_INET, SOCK_STREAM, <span class="t-num">0</span>);               <span class="t-com">/* a TCP socket */</span>
+</span><span class="ln" data-n="2"><span class="t-fn">connect</span>(fd, (<span class="t-key">struct</span> sockaddr *)&amp;address, <span class="t-key">sizeof</span> address);
+</span></code></pre></figure>
+<p><code class="whole">AF_INET</code> stands for addresses with 4 bytes, and <code class="whole">SOCK_STREAM</code> for a stream. The 0 means &quot;the usual protocol for this&quot;, and this is TCP. The address stands in a structure, and <code class="whole">inet_pton</code> converts it from text into its 4 bytes. It returns 1 if this has worked:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">struct</span> sockaddr_in address = {.sin_family = AF_INET};
+</span><span class="ln" data-n="2"> 
+</span><span class="ln" data-n="3">address.sin_port = <span class="t-fn">htons</span>(<span class="t-num">5000</span>);                         <span class="t-com">/* see below */</span>
+</span><span class="ln" data-n="4"><span class="t-fn">inet_pton</span>(AF_INET, <span class="t-str">&quot;127.0.0.1&quot;</span>, &amp;address.sin_addr);     <span class="t-com">/* text to 4 bytes */</span>
+</span></code></pre></figure>
+<p>The cast to <code class="whole">struct sockaddr *</code> is necessary, because there are several kinds of addresses, and <code class="whole">connect</code> accepts all of them. The first member always says which kind it is. (Today, one would take a <code class="whole">void *</code> for this. But these functions are older than <code class="whole">void *</code>.)</p>
+
+<h3 id="why-htons">Why htons?</h3>
+<p>The port 5000 consists of two bytes: 0x13 and 0x88. Which one is sent first? On your computer, the <em>small</em> end, the byte with the lowest value, stands first in memory: 0x88 (<a href="13-03-bytes-behind-the-values.html">Bytes behind the values</a>). The internet has decided otherwise: the <em>large</em> end first, so 0x13. This is called <strong>network byte order</strong>. <code class="whole">htons</code> means &quot;host to network, short&quot;, so from your computer to the network, for a number with 16 bits.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">order.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;arpa/inet.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, uint16_t port)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">unsigned</span> <span class="t-key">char</span> bytes[<span class="t-num">2</span>];
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">memcpy</span>(bytes, &amp;port, <span class="t-key">sizeof</span> bytes);
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%-12s %02x %02x\n&quot;</span>, name, bytes[<span class="t-num">0</span>], bytes[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-fn">show</span>(<span class="t-str">&quot;5000&quot;</span>, <span class="t-num">5000</span>);
+</span><span class="ln" data-n="17">    <span class="t-fn">show</span>(<span class="t-str">&quot;htons(5000)&quot;</span>, <span class="t-fn">htons</span>(<span class="t-num">5000</span>));
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;without htons, 5000 becomes port %u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">ntohs</span>(<span class="t-num">5000</span>));
+</span><span class="ln" data-n="19">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="20">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic order.c -o order</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic order.c -o order">Copy</button></div><div class="cmd"><code>./order</code><button type="button" class="copy" data-copy="./order">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>5000         88 13
+htons(5000)  13 88
+without htons, 5000 becomes port 34835</samp></pre></figure></div></div></div>
+<p>If you forget <code class="whole">htons</code>, there is no error message. The server simply waits on port 34835, and nobody finds it. There are four of these functions: <code class="whole">htons</code> and <code class="whole">ntohs</code> for 16 bits, <code class="whole">htonl</code> and <code class="whole">ntohl</code> for 32 bits. On a computer with the large end first, they do nothing. So always write them, and your program is right everywhere.</p>
+
+<h2 id="the-server">The server</h2>
+<p>A server has more to do. It needs <em>two</em> kinds of sockets: one on which it waits for visitors, and one for each conversation.</p>
+
+<figure class="diagram flow" role="img" aria-label="Server: socket, bind to a port, listen, accept waits for a visitor and returns a new descriptor, read and write, close, back to accept. The client connects to it."><div aria-hidden="true"><div class="chart"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span><code class="whole">socket</code></span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node "><span><code class="whole">bind</code>: take the port</span></span></div><div class="down" style="grid-area:4/1/5/2"></div><div class="at" style="grid-area:5/1/6/2"><span class="node "><span><code class="whole">listen</code>: open the door</span></span></div><div class="down" style="grid-area:6/1/7/2"></div><div class="at" style="grid-area:7/1/8/2"><span class="node "><span><code class="whole">accept</code>: wait for a visitor</span></span></div><div class="down" style="grid-area:8/1/9/2"></div><div class="at" style="grid-area:9/1/10/2"><span class="node "><span><code class="whole">read</code> and <code class="whole">write</code> with the visitor</span></span></div><div class="down" style="grid-area:10/1/11/2"></div><div class="at" style="grid-area:11/1/12/2"><span class="node "><span><code class="whole">close</code> the visitor</span></span></div><div class="down" style="grid-area:12/1/13/2"></div><div class="at" style="grid-area:13/1/14/2"><span class="node jump"><span><i>↑ back to:</i> <code class="whole">accept</code>: wait for a visitor</span></span></div></div></div></figure>
+<ul>
+<li><strong><code class="whole">bind</code></strong> connects the socket with a port. If another program already has it, there is an error.</li>
+<li><strong><code class="whole">listen</code></strong> says: from now on, visitors may come. The second argument says how many may wait in the queue.</li>
+<li><strong><code class="whole">accept</code></strong> waits until somebody comes, and then returns a <em>new</em> descriptor. It belongs to this one conversation. (The two other arguments can receive the address of the visitor. <code class="whole">NULL</code> means that we are not interested.) The old one remains open for the next visitor.</li>
+</ul>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The telephone at the reception</span></p><p><code class="whole">socket</code> buys a telephone. <code class="whole">bind</code> gives it a number, <code class="whole">listen</code> switches the bell on. <code class="whole">accept</code> picks up as soon as it rings, and passes the call on to a <em>second</em> telephone at which the conversation takes place. So the first one is free again for the next caller.</p>
+<p>The client buys a telephone, too, but it does not need a fixed number. It just calls: <code class="whole">connect</code>.</p>
+<p><strong>Where this breaks down:</strong> on the telephone, you hear whether the other person is still there. With TCP, silence says nothing. If somebody pulls the cable out of the other computer, your <code class="whole">read</code> may wait for hours.</p>
+</section>
+<p>We put these steps into a small module, so that they do not have to be written again each time:</p>
+
+<figure class="code"><figcaption><span class="file">net.h</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#ifndef</span> NET_H
+</span><span class="ln" data-n="2"><span class="t-pre">#define</span> NET_H
+</span><span class="ln" data-n="3"> 
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stddef.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* Waits for visitors on this port. Port 0: the kernel chooses a free one.</span>
+</span><span class="ln" data-n="9"><span class="t-com">   Only this computer can connect, unless open_to_all. -1 for an error. */</span>
+</span><span class="ln" data-n="10"><span class="t-key">int</span> <span class="t-fn">tcp_listen</span>(uint16_t port, <span class="t-key">bool</span> open_to_all);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* The port on which fd is waiting. 0 for an error. */</span>
+</span><span class="ln" data-n="13">uint16_t <span class="t-fn">tcp_port</span>(<span class="t-key">int</span> fd);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-com">/* Connects to an address such as &quot;127.0.0.1&quot;. -1 for an error. */</span>
+</span><span class="ln" data-n="16"><span class="t-key">int</span> <span class="t-fn">tcp_connect</span>(<span class="t-key">const</span> <span class="t-key">char</span> *address, uint16_t port);
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-com">/* Sends everything. false if the other side is gone, or for another error. */</span>
+</span><span class="ln" data-n="19"><span class="t-key">bool</span> <span class="t-fn">send_all</span>(<span class="t-key">int</span> fd, <span class="t-key">const</span> <span class="t-key">char</span> *data, size_t size);
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-com">/* Reads one line. The &#x27;\n&#x27; is not stored, and there is a 0 at the end.</span>
+</span><span class="ln" data-n="22"><span class="t-com">   false: the end, an error, or a line that is too long for size. */</span>
+</span><span class="ln" data-n="23"><span class="t-key">bool</span> <span class="t-fn">read_line</span>(<span class="t-key">int</span> fd, <span class="t-key">char</span> *line, size_t size);
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-pre">#endif</span>
+</span></code></pre></figure>
+
+<figure class="code"><figcaption><span class="file">net.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;arpa/inet.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;netinet/in.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/socket.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span> <span class="t-str">&quot;net.h&quot;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-com">/* Closes fd, and leaves errno as it was. */</span>
+</span><span class="ln" data-n="9"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">give_up</span>(<span class="t-key">int</span> fd)
+</span><span class="ln" data-n="10">{
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> reason = errno;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-fn">close</span>(fd);
+</span><span class="ln" data-n="14">    errno = reason;
+</span><span class="ln" data-n="15">    <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="16">}
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-key">int</span> <span class="t-fn">tcp_listen</span>(uint16_t port, <span class="t-key">bool</span> open_to_all)
+</span><span class="ln" data-n="19">{
+</span><span class="ln" data-n="20">    <span class="t-key">struct</span> sockaddr_in address = {.sin_family = AF_INET};
+</span><span class="ln" data-n="21">    <span class="t-key">int</span> fd = <span class="t-fn">socket</span>(AF_INET, SOCK_STREAM, <span class="t-num">0</span>);
+</span><span class="ln" data-n="22">    <span class="t-key">int</span> yes = <span class="t-num">1</span>;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (fd == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="25">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    address.sin_port = <span class="t-fn">htons</span>(port);
+</span><span class="ln" data-n="28">    address.sin_addr.s_addr = <span class="t-fn">htonl</span>(open_to_all ? INADDR_ANY : INADDR_LOOPBACK);
+</span><span class="ln" data-n="29">    <span class="t-key">if</span> (<span class="t-fn">setsockopt</span>(fd, SOL_SOCKET, SO_REUSEADDR, &amp;yes, <span class="t-key">sizeof</span> yes) == -<span class="t-num">1</span>
+</span><span class="ln" data-n="30">        || <span class="t-fn">bind</span>(fd, (<span class="t-key">struct</span> sockaddr *)&amp;address, <span class="t-key">sizeof</span> address) == -<span class="t-num">1</span>
+</span><span class="ln" data-n="31">        || <span class="t-fn">listen</span>(fd, <span class="t-num">10</span>) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="32">        <span class="t-key">return</span> <span class="t-fn">give_up</span>(fd);
+</span><span class="ln" data-n="33">    }
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> fd;
+</span><span class="ln" data-n="35">}
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">uint16_t <span class="t-fn">tcp_port</span>(<span class="t-key">int</span> fd)
+</span><span class="ln" data-n="38">{
+</span><span class="ln" data-n="39">    <span class="t-key">struct</span> sockaddr_in address = {<span class="t-num">0</span>};
+</span><span class="ln" data-n="40">    socklen_t size = <span class="t-key">sizeof</span> address;
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-key">if</span> (<span class="t-fn">getsockname</span>(fd, (<span class="t-key">struct</span> sockaddr *)&amp;address, &amp;size) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="43">        <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="44">    }
+</span><span class="ln" data-n="45">    <span class="t-key">return</span> <span class="t-fn">ntohs</span>(address.sin_port);
+</span><span class="ln" data-n="46">}
+</span><span class="ln" data-n="47"> 
+</span><span class="ln" data-n="48"><span class="t-key">int</span> <span class="t-fn">tcp_connect</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, uint16_t port)
+</span><span class="ln" data-n="49">{
+</span><span class="ln" data-n="50">    <span class="t-key">struct</span> sockaddr_in address = {.sin_family = AF_INET};
+</span><span class="ln" data-n="51">    <span class="t-key">int</span> fd = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53">    address.sin_port = <span class="t-fn">htons</span>(port);
+</span><span class="ln" data-n="54">    <span class="t-key">if</span> (<span class="t-fn">inet_pton</span>(AF_INET, text, &amp;address.sin_addr) != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="55">        errno = EINVAL;                 <span class="t-com">/* not an address */</span>
+</span><span class="ln" data-n="56">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">    fd = <span class="t-fn">socket</span>(AF_INET, SOCK_STREAM, <span class="t-num">0</span>);
+</span><span class="ln" data-n="59">    <span class="t-key">if</span> (fd == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="60">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="61">    }
+</span><span class="ln" data-n="62">    <span class="t-key">if</span> (<span class="t-fn">connect</span>(fd, (<span class="t-key">struct</span> sockaddr *)&amp;address, <span class="t-key">sizeof</span> address) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="63">        <span class="t-key">return</span> <span class="t-fn">give_up</span>(fd);
+</span><span class="ln" data-n="64">    }
+</span><span class="ln" data-n="65">    <span class="t-key">return</span> fd;
+</span><span class="ln" data-n="66">}
+</span><span class="ln" data-n="67"> 
+</span><span class="ln" data-n="68"><span class="t-key">bool</span> <span class="t-fn">send_all</span>(<span class="t-key">int</span> fd, <span class="t-key">const</span> <span class="t-key">char</span> *data, size_t size)
+</span><span class="ln" data-n="69">{
+</span><span class="ln" data-n="70">    size_t done = <span class="t-num">0</span>;
+</span><span class="ln" data-n="71"> 
+</span><span class="ln" data-n="72">    <span class="t-key">while</span> (done &lt; size) {
+</span><span class="ln" data-n="73">        ssize_t sent = <span class="t-fn">send</span>(fd, data + done, size - done, MSG_NOSIGNAL);
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75">        <span class="t-key">if</span> (sent &gt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="76">            done += (size_t)sent;
+</span><span class="ln" data-n="77">        } <span class="t-key">else</span> <span class="t-key">if</span> (errno != EINTR) {
+</span><span class="ln" data-n="78">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="79">        }
+</span><span class="ln" data-n="80">    }
+</span><span class="ln" data-n="81">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="82">}
+</span><span class="ln" data-n="83"> 
+</span><span class="ln" data-n="84"><span class="t-key">bool</span> <span class="t-fn">read_line</span>(<span class="t-key">int</span> fd, <span class="t-key">char</span> *line, size_t size)
+</span><span class="ln" data-n="85">{
+</span><span class="ln" data-n="86">    size_t length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="87"> 
+</span><span class="ln" data-n="88">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="89">        <span class="t-key">char</span> c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="90">        ssize_t got = <span class="t-fn">read</span>(fd, &amp;c, <span class="t-num">1</span>);  <span class="t-com">/* simple, but one call for each byte */</span>
+</span><span class="ln" data-n="91"> 
+</span><span class="ln" data-n="92">        <span class="t-key">if</span> (got == -<span class="t-num">1</span> &amp;&amp; errno == EINTR) {
+</span><span class="ln" data-n="93">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="94">        }
+</span><span class="ln" data-n="95">        <span class="t-key">if</span> (got &lt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="96">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="97">        }
+</span><span class="ln" data-n="98">        <span class="t-key">if</span> (c == <span class="t-str">&#x27;\n&#x27;</span>) {
+</span><span class="ln" data-n="99">            line[length] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="100">            <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="101">        }
+</span><span class="ln" data-n="102">        <span class="t-key">if</span> (length + <span class="t-num">1</span> == size) {
+</span><span class="ln" data-n="103">            <span class="t-key">return</span> <span class="t-key">false</span>;               <span class="t-com">/* no room left for c and the 0 */</span>
+</span><span class="ln" data-n="104">        }
+</span><span class="ln" data-n="105">        line[length] = c;
+</span><span class="ln" data-n="106">        length++;
+</span><span class="ln" data-n="107">    }
+</span><span class="ln" data-n="108">}
+</span></code></pre></figure>
+<p>Some lines in it need an explanation:</p>
+<ul>
+<li><strong><code class="whole">send</code> with <code class="whole">MSG_NOSIGNAL</code></strong> is <code class="whole">write</code> with an option. Without it, <code class="whole">SIGPIPE</code> would end your whole server as soon as a visitor hangs up too early. (<a href="15-05-pipes.html">Pipes</a>) Now there is only an error, and the server goes on.</li>
+<li><strong><code class="whole">setsockopt</code></strong> switches on an option of a socket. The arguments: the socket, the group of options (<code class="whole">SOL_SOCKET</code> for the general ones), the option, and the address and size of the wanted value. Here, the value is an <code class="whole">int</code> with 1, for &quot;on&quot;. <strong><code class="whole">SO_REUSEADDR</code></strong> permits the port to be taken again at once after a restart. More about this under the mistakes.</li>
+<li><strong><code class="whole">getsockname</code></strong> is the opposite of <code class="whole">bind</code>: it writes the address of a socket into the structure. <code class="whole">socklen_t</code> is an integer type for the size of addresses. One passes it by address, because the function also reports how much it has written.</li>
+<li><strong><code class="whole">read_line</code></strong> returns <code class="whole">false</code> if a line is too long. Then the server ends the conversation. It would be wrong to deliver the first 99 characters, and the rest as if it were a second line.</li>
+<li><strong><code class="whole">INADDR_LOOPBACK</code></strong> means: only programs on this computer can connect. <code class="whole">INADDR_ANY</code> opens the door to everybody in the network. Begin with the first one, and open the door only if you really want to.</li>
+</ul>
+
+<h2 id="the-coffee-server">The coffee server</h2>
+<p>Client and server have to agree on what they say. Such an agreement is called a <strong>protocol</strong>. Ours fits into three lines:</p>
+<ul>
+<li>Each message is a line, and ends with <code class="whole">\n</code>.</li>
+<li>The client sends <code class="whole">level?</code>, and the server answers with <code class="whole">N cups</code>. Or the client sends <code class="whole">take</code>, and the server answers <code class="whole">enjoy</code> or <code class="whole">empty</code>.</li>
+<li>To everything else, the server answers <code class="whole">what?</code>. When the client closes the connection, the conversation is over.</li>
+</ul>
+
+<figure class="code"><figcaption><span class="file">coffee.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/socket.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span> <span class="t-str">&quot;net.h&quot;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> { LINE = <span class="t-num">100</span> };
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">int</span> cups = <span class="t-num">2</span>;
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-com">/* One conversation, until the visitor hangs up. */</span>
+</span><span class="ln" data-n="13"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">serve</span>(<span class="t-key">int</span> visitor)
+</span><span class="ln" data-n="14">{
+</span><span class="ln" data-n="15">    <span class="t-key">char</span> line[LINE];
+</span><span class="ln" data-n="16">    <span class="t-key">char</span> answer[LINE];
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">while</span> (<span class="t-fn">read_line</span>(visitor, line, <span class="t-key">sizeof</span> line)) {
+</span><span class="ln" data-n="19">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(line, <span class="t-str">&quot;level?&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="20">            <span class="t-fn">snprintf</span>(answer, <span class="t-key">sizeof</span> answer, <span class="t-str">&quot;%d cups\n&quot;</span>, cups);
+</span><span class="ln" data-n="21">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(line, <span class="t-str">&quot;take&quot;</span>) == <span class="t-num">0</span> &amp;&amp; cups &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="22">            cups--;
+</span><span class="ln" data-n="23">            <span class="t-fn">snprintf</span>(answer, <span class="t-key">sizeof</span> answer, <span class="t-str">&quot;enjoy\n&quot;</span>);
+</span><span class="ln" data-n="24">        } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(line, <span class="t-str">&quot;take&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="25">            <span class="t-fn">snprintf</span>(answer, <span class="t-key">sizeof</span> answer, <span class="t-str">&quot;empty\n&quot;</span>);
+</span><span class="ln" data-n="26">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="27">            <span class="t-fn">snprintf</span>(answer, <span class="t-key">sizeof</span> answer, <span class="t-str">&quot;what?\n&quot;</span>);
+</span><span class="ln" data-n="28">        }
+</span><span class="ln" data-n="29">        <span class="t-key">if</span> (!<span class="t-fn">send_all</span>(visitor, answer, <span class="t-fn">strlen</span>(answer))) {
+</span><span class="ln" data-n="30">            <span class="t-key">return</span>;
+</span><span class="ln" data-n="31">        }
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">int</span> port = argc == <span class="t-num">2</span> ? <span class="t-fn">atoi</span>(argv[<span class="t-num">1</span>]) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="38">    <span class="t-key">int</span> door = port &gt;= <span class="t-num">1</span> &amp;&amp; port &lt;= <span class="t-num">65535</span> ? <span class="t-fn">tcp_listen</span>((uint16_t)port, <span class="t-key">false</span>) : -<span class="t-num">1</span>;
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40">    <span class="t-key">if</span> (door == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="41">        <span class="t-fn">perror</span>(<span class="t-str">&quot;coffee&quot;</span>);
+</span><span class="ln" data-n="42">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="45">        <span class="t-key">int</span> visitor = <span class="t-fn">accept</span>(door, NULL, NULL);
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47">        <span class="t-key">if</span> (visitor == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="48">            <span class="t-key">continue</span>;                   <span class="t-com">/* somebody hung up while waiting */</span>
+</span><span class="ln" data-n="49">        }
+</span><span class="ln" data-n="50">        <span class="t-fn">serve</span>(visitor);
+</span><span class="ln" data-n="51">        <span class="t-fn">close</span>(visitor);
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic coffee.c net.c -o coffee</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic coffee.c net.c -o coffee">Copy</button></div></details></figure>
+<p>The client sends each of its arguments as a line, and prints the answer:</p>
+
+<figure class="code"><figcaption><span class="file">ask.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span> <span class="t-str">&quot;net.h&quot;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> answer[<span class="t-num">100</span>];
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (argc &lt; <span class="t-num">4</span>) {
+</span><span class="ln" data-n="12">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ask ADDRESS PORT TEXT...\n&quot;</span>);
+</span><span class="ln" data-n="13">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="14">    }
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">int</span> fd = <span class="t-fn">tcp_connect</span>(argv[<span class="t-num">1</span>], (uint16_t)<span class="t-fn">atoi</span>(argv[<span class="t-num">2</span>]));
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    <span class="t-key">if</span> (fd == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="19">        <span class="t-fn">perror</span>(<span class="t-str">&quot;ask&quot;</span>);
+</span><span class="ln" data-n="20">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">3</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="23">        <span class="t-key">if</span> (!<span class="t-fn">send_all</span>(fd, argv[i], <span class="t-fn">strlen</span>(argv[i])) || !<span class="t-fn">send_all</span>(fd, <span class="t-str">&quot;\n&quot;</span>, <span class="t-num">1</span>)
+</span><span class="ln" data-n="24">            || !<span class="t-fn">read_line</span>(fd, answer, <span class="t-key">sizeof</span> answer)) {
+</span><span class="ln" data-n="25">            <span class="t-fn">printf</span>(<span class="t-str">&quot;the server is gone\n&quot;</span>);
+</span><span class="ln" data-n="26">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, answer);
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-fn">close</span>(fd);
+</span><span class="ln" data-n="31">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="32">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ask.c net.c -o ask</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ask.c net.c -o ask">Copy</button></div></details></figure>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ./coffee 47101 &amp; sleep 0.3</kbd>
+<kbd>$ ./ask 127.0.0.1 47101 &quot;level?&quot; take &quot;level?&quot;</kbd>
+2 cups
+enjoy
+1 cups
+<kbd>$ ./ask 127.0.0.1 47101 take take tea</kbd>
+enjoy
+empty
+what?
+<kbd>$ kill %1; sleep 0.2</kbd>
+<kbd>$ ./ask 127.0.0.1 47101 &quot;level?&quot;</kbd>
+ask: Connection refused</samp></pre></figure>
+<p>(Your terminal will also report the program in the background.) The number of cups remains between the visitors, because the server goes on running. And at the end, there is <code class="whole">Connection refused</code>: the computer is reachable, but nobody is waiting on this port. This message is good news when searching for a mistake, because the way there is all right.</p>
+<p>If client and server run on two computers, nothing changes in the program, only the address. (And the server must be opened with <code class="whole">true</code>.)</p>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>The client sends <code class="whole">level?\ntake\n</code> with a single <code class="whole">write</code>. What does the server get with one <code class="whole">read(fd, buffer, 100)</code>?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>always exactly one line</span><span class="fb" hidden>TCP does not know any lines.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span>always both lines</span><span class="fb" hidden>This is frequent, but nothing guarantees it.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>any number of bytes, from 1 to all 12</span><span class="fb" hidden>Yes. That is why <code class="whole">read_line</code> collects until the <code class="whole">\n</code>.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>TCP guarantees the order and completeness, but no borders.</p></details></fieldset>
+
+<h2 id="several-visitors-at-once">Several visitors at once</h2>
+<p>Our server talks to one visitor after the other. If the first one connects and then says nothing, all others have to wait. This is easy to repair with what you know: one process for each visitor.</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">if</span> (<span class="t-fn">fork</span>() == <span class="t-num">0</span>) {                      <span class="t-com">/* the child has the conversation */</span>
+</span><span class="ln" data-n="2">    <span class="t-fn">close</span>(door);
+</span><span class="ln" data-n="3">    <span class="t-fn">serve</span>(visitor);
+</span><span class="ln" data-n="4">    <span class="t-fn">_exit</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="5">}
+</span><span class="ln" data-n="6"><span class="t-fn">close</span>(visitor);                         <span class="t-com">/* the parent only opens the door */</span>
+</span></code></pre></figure>
+<p>But there are two things to think of. The children must be collected (<code class="whole">SIGCHLD</code>), otherwise there will be zombies. And each child has its <em>own</em> variable <code class="whole">cups</code>! If one of them takes a cup, nobody else notices it. For this server, threads with a mutex are the better choice, or shared memory.</p>
+<p>For very many visitors at once, there is a third way, without any processes or threads. It comes in <span class="soon" title="This chapter is not written yet">Waiting for many things</span>.</p>
+
+<h2 id="mistakes-everyone-makes">Mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Address already in use</span></p><p><strong>What you see:</strong> you end your server, start it again, and <code class="whole">bind</code> fails: &quot;Address already in use&quot;. After a minute, it works.</p>
+<p><strong>Why:</strong> after a connection has been closed, the kernel still keeps it in mind for a while (the state is called <code class="whole">TIME_WAIT</code>, on Linux 60 seconds). A late packet could still arrive, and must not get into a new connection.</p>
+<p><strong>How to avoid it:</strong> set <code class="whole">SO_REUSEADDR</code> <em>before</em> <code class="whole">bind</code>, as in <code class="whole">tcp_listen</code>. If the message still comes, another program really has the port. <code class="whole">ss -ltnp</code> lists all ports on which somebody is waiting, with the name of the program at the end of each line.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">Trusting the visitor</span></p><p><strong>What you see:</strong> your server works for weeks. Then it crashes, or hangs, and you find very strange input.</p>
+<p><strong>Why:</strong> in the network, not only your own client talks to you. Within minutes, programs that search for holes also knock at every open port. They send too long lines, no line end, zeros, or nothing at all.</p>
+<p><strong>How to avoid it:</strong> check each length: <code class="whole">read_line</code> refuses lines that are too long. Check each number. Set a time limit, for example with <code class="whole">SO_RCVTIMEO</code> for <code class="whole">setsockopt</code>: then <code class="whole">read</code> returns -1 after some seconds, with <code class="whole">errno</code> set to <code class="whole">EAGAIN</code>. And only open the door to the network if it is necessary.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Talk to servers by hand</span></p><p><code class="whole">nc 127.0.0.1 47101</code> connects your keyboard to a server. You type lines, and see the answers. So you can test a server before the client exists, and the other way round: <code class="whole">nc -l 47101</code> is a server that shows everything that a client sends.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">Sockets on small devices</span></p><p>Even a chip with a few hundred kilobytes of RAM can speak TCP. The usual library for it is called <em>lwIP</em>, and it offers the same functions: <code class="whole">socket</code>, <code class="whole">connect</code>, <code class="whole">send</code>, and <code class="whole">recv</code>, which is <code class="whole">read</code> with options. What is different is the space. Each connection needs buffers of several kilobytes, so there are perhaps 5 to 10 connections, and not thousands. A forgotten <code class="whole">close</code> therefore already shows itself after minutes. And the network disappears more often: the device must be able to connect again by itself at any time, with a pause that gets longer after each failure.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering <span class="box-title">Is what I send encrypted?</span></p><p>No. TCP sends everything in plain text, and everybody on the way can read and change it. For secrets, one puts another layer on top: TLS. This is the difference between <code class="whole">http</code> and <code class="whole">https</code>. Never write such a thing yourself, but take a library, for example OpenSSL or mbedTLS.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="a-name-in-place-of-numbers-and-a-web-server">A name in place of numbers, and a web server</h2><span class="tag">Deeper</span></summary><p>People do not use addresses, but names such as <code class="whole">example.com</code>. <strong><code class="whole">getaddrinfo</code></strong> asks for the addresses belonging to a name. There can be several, also longer ones with 16 bytes (IPv6). So one tries them one after the other:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">names.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;netdb.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/socket.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-com">/* Connects to a name or an address, IPv4 or IPv6. -1 for an error. */</span>
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">connect_to</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name, <span class="t-key">const</span> <span class="t-key">char</span> *port)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">struct</span> addrinfo wish = {.ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM};
+</span><span class="ln" data-n="10">    <span class="t-key">struct</span> addrinfo *list = NULL;
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> fd = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> error = <span class="t-fn">getaddrinfo</span>(name, port, &amp;wish, &amp;list);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (error != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="15">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: cannot be found\n&quot;</span>, name);
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (<span class="t-key">struct</span> addrinfo *a = list; a != NULL; a = a-&gt;ai_next) {
+</span><span class="ln" data-n="19">        fd = <span class="t-fn">socket</span>(a-&gt;ai_family, a-&gt;ai_socktype, a-&gt;ai_protocol);
+</span><span class="ln" data-n="20">        <span class="t-key">if</span> (fd == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="21">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="22">        }
+</span><span class="ln" data-n="23">        <span class="t-key">if</span> (<span class="t-fn">connect</span>(fd, a-&gt;ai_addr, a-&gt;ai_addrlen) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="24">            <span class="t-key">break</span>;                      <span class="t-com">/* it has worked */</span>
+</span><span class="ln" data-n="25">        }
+</span><span class="ln" data-n="26">        <span class="t-fn">close</span>(fd);
+</span><span class="ln" data-n="27">        fd = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29">    <span class="t-fn">freeaddrinfo</span>(list);
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> fd;
+</span><span class="ln" data-n="31">}
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="34">{
+</span><span class="ln" data-n="35">    <span class="t-key">int</span> fd = <span class="t-fn">connect_to</span>(<span class="t-str">&quot;name.invalid&quot;</span>, <span class="t-str">&quot;80&quot;</span>);
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-key">if</span> (fd != -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="38">        <span class="t-fn">close</span>(fd);
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-fn">printf</span>(<span class="t-str">&quot;descriptor %d\n&quot;</span>, fd);
+</span><span class="ln" data-n="41">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="42">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic names.c -o names</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic names.c -o names">Copy</button></div><div class="cmd"><code>./names</code><button type="button" class="copy" data-copy="./names">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>name.invalid: cannot be found
+descriptor -1</samp></pre></figure></div></div></div>
+<p>(Names ending in <code class="whole">.invalid</code> are guaranteed never to exist.) <code class="whole">getaddrinfo</code> has error numbers of its own. <code class="whole">gai_strerror(error)</code> turns them into text.</p>
+<p>With the same means, you can also talk to a browser. The protocol of the web, HTTP, consists of lines of text in its simplest form. The browser sends <code class="whole">GET / HTTP/1.1</code>, a few more lines, and an empty line. Each line ends with <code class="whole">\r\n</code>, so an empty line is <code class="whole">\r</code> alone for our <code class="whole">read_line</code>. Then this answer is enough:</p>
+
+<figure class="code"><figcaption><span class="file">web.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/socket.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span> <span class="t-str">&quot;net.h&quot;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">const</span> <span class="t-key">char</span> *page = <span class="t-str">&quot;&lt;h1&gt;2 cups left&lt;/h1&gt;\n&quot;</span>;
+</span><span class="ln" data-n="10">    <span class="t-key">char</span> line[<span class="t-num">1000</span>];
+</span><span class="ln" data-n="11">    <span class="t-key">char</span> head[<span class="t-num">200</span>];
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> door = <span class="t-fn">tcp_listen</span>(<span class="t-num">47180</span>, <span class="t-key">false</span>);
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (door == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="15">        <span class="t-fn">perror</span>(<span class="t-str">&quot;web&quot;</span>);
+</span><span class="ln" data-n="16">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="17">    }
+</span><span class="ln" data-n="18">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="19">        <span class="t-key">int</span> visitor = <span class="t-fn">accept</span>(door, NULL, NULL);
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (visitor == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="22">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">        <span class="t-com">/* read up to the empty line: &quot;\r&quot; alone */</span>
+</span><span class="ln" data-n="25">        <span class="t-key">while</span> (<span class="t-fn">read_line</span>(visitor, line, <span class="t-key">sizeof</span> line) &amp;&amp; <span class="t-fn">strcmp</span>(line, <span class="t-str">&quot;\r&quot;</span>) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="26">            <span class="t-com">/* not interesting for us */</span>
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">        <span class="t-fn">snprintf</span>(head, <span class="t-key">sizeof</span> head,
+</span><span class="ln" data-n="29">                 <span class="t-str">&quot;HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n&quot;</span>
+</span><span class="ln" data-n="30">                 <span class="t-str">&quot;Content-Length: %zu\r\nConnection: close\r\n\r\n&quot;</span>, <span class="t-fn">strlen</span>(page));
+</span><span class="ln" data-n="31">        <span class="t-fn">send_all</span>(visitor, head, <span class="t-fn">strlen</span>(head));
+</span><span class="ln" data-n="32">        <span class="t-fn">send_all</span>(visitor, page, <span class="t-fn">strlen</span>(page));
+</span><span class="ln" data-n="33">        <span class="t-fn">close</span>(visitor);
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic web.c net.c -o web</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic web.c net.c -o web">Copy</button></div></details></figure>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ./web &amp; sleep 0.3</kbd>
+<kbd>$ curl -s http://127.0.0.1:47180/</kbd>
+&lt;h1&gt;2 cups left&lt;/h1&gt;
+<kbd>$ kill %1</kbd></samp></pre></figure>
+<p>Start it, and open <code class="whole">http://127.0.0.1:47180/</code> in your browser. <code class="whole">Content-Length</code> says beforehand how long the page is, so that the browser knows where the message ends. (<code class="whole">curl</code> fetches a page in the terminal. This server is only an example: it has no time limit, and a silent visitor would stop it.)</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="what-the-kernel-does-behind-it">What the kernel does behind it</h2><span class="tag">Expert</span></summary><ul>
+<li><strong>Closing in halves:</strong> <code class="whole">shutdown(fd, SHUT_WR)</code> says &quot;I will send nothing more, but I am still listening&quot;. The other side then reads 0, and can still answer.</li>
+<li><strong><code class="whole">close</code> and lost data:</strong> if there are still unread bytes in your buffer at <code class="whole">close</code>, the kernel does not end the connection politely, but with a reset (RST). The other side then gets <code class="whole">ECONNRESET</code>, and may lose your last answer. So first read everything, or use <code class="whole">shutdown</code>.</li>
+<li><strong><code class="whole">send</code> returning does not mean that the data has arrived.</strong> It only lies in the buffer of your kernel. If you need certainty, the other <em>program</em> must answer.</li>
+<li><strong>Nagle's algorithm</strong> collects small pieces, in order to send fewer packets. Together with delayed confirmations on the other side, pauses of 40 milliseconds can arise. For quick questions and answers, one switches it off with <code class="whole">TCP_NODELAY</code>, or sends each message with one single call.</li>
+<li><strong>Dead connections:</strong> without any traffic, TCP notices nothing of a pulled cable. <code class="whole">SO_KEEPALIVE</code> asks after two hours by default. It is better if the protocol itself contains a sign of life (&quot;ping&quot;).</li>
+<li><strong><code>accept4(door, NULL, NULL, SOCK_CLOEXEC)</code></strong> creates the new descriptor so that it is not inherited by <code class="whole">exec</code>.</li>
+<li><strong>If <code class="whole">accept</code> fails with <code class="whole">EMFILE</code></strong> (too many open files), the visitor stays in the queue, and <code class="whole">accept</code> fails again at once. A loop such as ours then keeps the processor completely busy. Real servers pause for a moment in this case.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+<p>For the tests, client and server run in the same program here: a child is the server, and the parent is the client. Port 0 lets the kernel choose a free port, and <code class="whole">tcp_port</code> tells you which one. All exercises use <code class="whole">net.h</code> and <code class="whole">net.c</code> from this chapter.</p>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">Bytes on the way</span></h3><p>What does this program print? The first two lines show two bytes each.</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;arpa/inet.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">unsigned</span> <span class="t-key">char</span> bytes[<span class="t-num">4</span>];
+</span><span class="ln" data-n="9">    uint16_t small = <span class="t-fn">htons</span>(<span class="t-num">258</span>);
+</span><span class="ln" data-n="10">    uint32_t large = <span class="t-fn">htonl</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12">    <span class="t-fn">memcpy</span>(bytes, &amp;small, <span class="t-key">sizeof</span> small);
+</span><span class="ln" data-n="13">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, bytes[<span class="t-num">0</span>], bytes[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="14">    small = <span class="t-fn">htons</span>(<span class="t-num">80</span>);
+</span><span class="ln" data-n="15">    <span class="t-fn">memcpy</span>(bytes, &amp;small, <span class="t-key">sizeof</span> small);
+</span><span class="ln" data-n="16">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d\n&quot;</span>, bytes[<span class="t-num">0</span>], bytes[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="17">    <span class="t-fn">memcpy</span>(bytes, &amp;large, <span class="t-key">sizeof</span> large);
+</span><span class="ln" data-n="18">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d %d %d %d\n&quot;</span>, bytes[<span class="t-num">0</span>], bytes[<span class="t-num">1</span>], bytes[<span class="t-num">2</span>], bytes[<span class="t-num">3</span>]);
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%u\n&quot;</span>, (<span class="t-key">unsigned</span>)<span class="t-fn">ntohl</span>(large));
+</span><span class="ln" data-n="20">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>258 is 1 · 256 + 2. In the network, the large end comes first.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>1 2
+0 80
+0 0 0 1
+1</samp></pre></figure>
+<p>The result is the same on every computer, and that is just the purpose. Without <code class="whole">htons</code>, the first line would be <code class="whole">2 1</code> on a usual computer.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Ask the server</span></h3><p>The server is finished: it returns each line in capital letters. Complete <code class="whole">ask</code>: connect, send the text and a line end, read the answer, close. If anything fails, it returns <code class="whole">false</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/socket.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="8"><span class="t-pre">#include</span> <span class="t-str">&quot;net.h&quot;</span>
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">serve_one</span>(<span class="t-key">int</span> door)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> visitor = <span class="t-fn">accept</span>(door, NULL, NULL);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">while</span> (visitor != -<span class="t-num">1</span> &amp;&amp; <span class="t-fn">read_line</span>(visitor, line, <span class="t-key">sizeof</span> line)) {
+</span><span class="ln" data-n="16">        <span class="t-key">for</span> (<span class="t-key">char</span> *p = line; *p != <span class="t-str">&#x27;\0&#x27;</span>; p++) {
+</span><span class="ln" data-n="17">            *p = (<span class="t-key">char</span>)<span class="t-fn">toupper</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*p);
+</span><span class="ln" data-n="18">        }
+</span><span class="ln" data-n="19">        <span class="t-fn">send_all</span>(visitor, line, <span class="t-fn">strlen</span>(line));
+</span><span class="ln" data-n="20">        <span class="t-fn">send_all</span>(visitor, <span class="t-str">&quot;\n&quot;</span>, <span class="t-num">1</span>);
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-fn">close</span>(visitor);
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">ask</span>(uint16_t port, <span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">char</span> *answer, size_t size)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="28">    (<span class="t-key">void</span>)port;
+</span><span class="ln" data-n="29">    (<span class="t-key">void</span>)text;
+</span><span class="ln" data-n="30">    (<span class="t-key">void</span>)answer;
+</span><span class="ln" data-n="31">    (<span class="t-key">void</span>)size;
+</span><span class="ln" data-n="32">    <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="33">}
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="36">{
+</span><span class="ln" data-n="37">    <span class="t-key">char</span> answer[<span class="t-num">100</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="38">    <span class="t-key">int</span> door = <span class="t-fn">tcp_listen</span>(<span class="t-num">0</span>, <span class="t-key">false</span>);
+</span><span class="ln" data-n="39">    uint16_t port = <span class="t-fn">tcp_port</span>(door);
+</span><span class="ln" data-n="40">    pid_t server = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="41"> 
+</span><span class="ln" data-n="42">    <span class="t-key">if</span> (server == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="43">        <span class="t-fn">serve_one</span>(door);
+</span><span class="ln" data-n="44">        <span class="t-fn">_exit</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-fn">close</span>(door);
+</span><span class="ln" data-n="47">    <span class="t-key">if</span> (<span class="t-fn">ask</span>(port, <span class="t-str">&quot;hello server&quot;</span>, answer, <span class="t-key">sizeof</span> answer)) {
+</span><span class="ln" data-n="48">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, answer);
+</span><span class="ln" data-n="49">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="50">        <span class="t-fn">printf</span>(<span class="t-str">&quot;no answer\n&quot;</span>);
+</span><span class="ln" data-n="51">        <span class="t-fn">kill</span>(server, SIGKILL);
+</span><span class="ln" data-n="52">    }
+</span><span class="ln" data-n="53">    <span class="t-fn">waitpid</span>(server, NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="54">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="55">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c net.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c net.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>The three functions are in <code class="whole">net.h</code>. Do not forget <code class="whole">close</code> in the case of an error.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;ctype.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;signal.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/socket.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="8"><span class="t-pre">#include</span> <span class="t-str">&quot;net.h&quot;</span>
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">serve_one</span>(<span class="t-key">int</span> door)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">char</span> line[<span class="t-num">100</span>];
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> visitor = <span class="t-fn">accept</span>(door, NULL, NULL);
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">while</span> (visitor != -<span class="t-num">1</span> &amp;&amp; <span class="t-fn">read_line</span>(visitor, line, <span class="t-key">sizeof</span> line)) {
+</span><span class="ln" data-n="16">        <span class="t-key">for</span> (<span class="t-key">char</span> *p = line; *p != <span class="t-str">&#x27;\0&#x27;</span>; p++) {
+</span><span class="ln" data-n="17">            *p = (<span class="t-key">char</span>)<span class="t-fn">toupper</span>((<span class="t-key">unsigned</span> <span class="t-key">char</span>)*p);
+</span><span class="ln" data-n="18">        }
+</span><span class="ln" data-n="19">        <span class="t-fn">send_all</span>(visitor, line, <span class="t-fn">strlen</span>(line));
+</span><span class="ln" data-n="20">        <span class="t-fn">send_all</span>(visitor, <span class="t-str">&quot;\n&quot;</span>, <span class="t-num">1</span>);
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-fn">close</span>(visitor);
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">ask</span>(uint16_t port, <span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">char</span> *answer, size_t size)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">int</span> fd = <span class="t-fn">tcp_connect</span>(<span class="t-str">&quot;127.0.0.1&quot;</span>, port);
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">if</span> (fd == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="30">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32"> 
+</span><span class="ln" data-n="33">    <span class="t-key">bool</span> ok = <span class="t-fn">send_all</span>(fd, text, <span class="t-fn">strlen</span>(text)) &amp;&amp; <span class="t-fn">send_all</span>(fd, <span class="t-str">&quot;\n&quot;</span>, <span class="t-num">1</span>)
+</span><span class="ln" data-n="34">              &amp;&amp; <span class="t-fn">read_line</span>(fd, answer, size);
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-fn">close</span>(fd);
+</span><span class="ln" data-n="37">    <span class="t-key">return</span> ok;
+</span><span class="ln" data-n="38">}
+</span><span class="ln" data-n="39"> 
+</span><span class="ln" data-n="40"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="41">{
+</span><span class="ln" data-n="42">    <span class="t-key">char</span> answer[<span class="t-num">100</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="43">    <span class="t-key">int</span> door = <span class="t-fn">tcp_listen</span>(<span class="t-num">0</span>, <span class="t-key">false</span>);
+</span><span class="ln" data-n="44">    uint16_t port = <span class="t-fn">tcp_port</span>(door);
+</span><span class="ln" data-n="45">    pid_t server = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="46"> 
+</span><span class="ln" data-n="47">    <span class="t-key">if</span> (server == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="48">        <span class="t-fn">serve_one</span>(door);
+</span><span class="ln" data-n="49">        <span class="t-fn">_exit</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="50">    }
+</span><span class="ln" data-n="51">    <span class="t-fn">close</span>(door);
+</span><span class="ln" data-n="52">    <span class="t-key">if</span> (<span class="t-fn">ask</span>(port, <span class="t-str">&quot;hello server&quot;</span>, answer, <span class="t-key">sizeof</span> answer)) {
+</span><span class="ln" data-n="53">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, answer);
+</span><span class="ln" data-n="54">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="55">        <span class="t-fn">printf</span>(<span class="t-str">&quot;no answer\n&quot;</span>);
+</span><span class="ln" data-n="56">        <span class="t-fn">kill</span>(server, SIGKILL);
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">    <span class="t-fn">waitpid</span>(server, NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="59">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="60">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c net.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c net.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>HELLO SERVER</samp></pre></figure></div></div></div>
+<p>The client may already call <code class="whole">connect</code> before the server has reached <code class="whole">accept</code>. The visitor then waits in the queue that <code class="whole">listen</code> has opened.</p>
+</details><p>Save your program as <code>my-work/15-09/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-09 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-09 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-09#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">Half an answer</span></h3><p>The client should print <code class="whole">the pot is full</code>. Often, only <code class="whole">the pot</code> appears. The server is all right: it sends its answer in two pieces, because it has to think for a moment. Repair the client. You may use everything in <code class="whole">net.h</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/socket.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span> <span class="t-str">&quot;net.h&quot;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">serve_one</span>(<span class="t-key">int</span> door)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> visitor = <span class="t-fn">accept</span>(door, NULL, NULL);
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-fn">send_all</span>(visitor, <span class="t-str">&quot;the pot&quot;</span>, <span class="t-num">7</span>);
+</span><span class="ln" data-n="12">    <span class="t-fn">usleep</span>(<span class="t-num">200000</span>);
+</span><span class="ln" data-n="13">    <span class="t-fn">send_all</span>(visitor, <span class="t-str">&quot; is full\n&quot;</span>, <span class="t-num">9</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">close</span>(visitor);
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">char</span> answer[<span class="t-num">100</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> door = <span class="t-fn">tcp_listen</span>(<span class="t-num">0</span>, <span class="t-key">false</span>);
+</span><span class="ln" data-n="21">    uint16_t port = <span class="t-fn">tcp_port</span>(door);
+</span><span class="ln" data-n="22">    pid_t server = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (server == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="25">        <span class="t-fn">serve_one</span>(door);
+</span><span class="ln" data-n="26">        <span class="t-fn">_exit</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-fn">close</span>(door);
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">int</span> fd = <span class="t-fn">tcp_connect</span>(<span class="t-str">&quot;127.0.0.1&quot;</span>, port);
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">if</span> (fd == -<span class="t-num">1</span> || <span class="t-fn">read</span>(fd, answer, <span class="t-key">sizeof</span> answer - <span class="t-num">1</span>) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="33">        <span class="t-fn">perror</span>(<span class="t-str">&quot;client&quot;</span>);
+</span><span class="ln" data-n="34">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, answer);
+</span><span class="ln" data-n="37">    <span class="t-fn">close</span>(fd);
+</span><span class="ln" data-n="38">    <span class="t-fn">waitpid</span>(server, NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="40">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c net.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c net.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>How does the client know that the message is complete? Look at the end of the second piece.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/socket.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span> <span class="t-str">&quot;net.h&quot;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">serve_one</span>(<span class="t-key">int</span> door)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> visitor = <span class="t-fn">accept</span>(door, NULL, NULL);
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-fn">send_all</span>(visitor, <span class="t-str">&quot;the pot&quot;</span>, <span class="t-num">7</span>);
+</span><span class="ln" data-n="12">    <span class="t-fn">usleep</span>(<span class="t-num">200000</span>);
+</span><span class="ln" data-n="13">    <span class="t-fn">send_all</span>(visitor, <span class="t-str">&quot; is full\n&quot;</span>, <span class="t-num">9</span>);
+</span><span class="ln" data-n="14">    <span class="t-fn">close</span>(visitor);
+</span><span class="ln" data-n="15">}
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">char</span> answer[<span class="t-num">100</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="20">    <span class="t-key">int</span> door = <span class="t-fn">tcp_listen</span>(<span class="t-num">0</span>, <span class="t-key">false</span>);
+</span><span class="ln" data-n="21">    uint16_t port = <span class="t-fn">tcp_port</span>(door);
+</span><span class="ln" data-n="22">    pid_t server = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (server == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="25">        <span class="t-fn">serve_one</span>(door);
+</span><span class="ln" data-n="26">        <span class="t-fn">_exit</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="27">    }
+</span><span class="ln" data-n="28">    <span class="t-fn">close</span>(door);
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">int</span> fd = <span class="t-fn">tcp_connect</span>(<span class="t-str">&quot;127.0.0.1&quot;</span>, port);
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">if</span> (fd == -<span class="t-num">1</span> || !<span class="t-fn">read_line</span>(fd, answer, <span class="t-key">sizeof</span> answer)) {
+</span><span class="ln" data-n="33">        <span class="t-fn">printf</span>(<span class="t-str">&quot;no whole answer\n&quot;</span>);
+</span><span class="ln" data-n="34">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, answer);
+</span><span class="ln" data-n="37">    <span class="t-fn">close</span>(fd);
+</span><span class="ln" data-n="38">    <span class="t-fn">waitpid</span>(server, NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="39">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="40">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c net.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c net.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>the pot is full</samp></pre></figure></div></div></div>
+<p>On your own computer, this mistake would perhaps never have shown itself without the pause. Over a real network, the pieces arrive as they like.</p>
+</details><p>Save your program as <code>my-work/15-09/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-09 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-09 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-09#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">How long is it?</span></h3><p>Write <code class="whole">ex4.c</code>. The server (a child) receives lines and answers each one with the number of its characters, as text and a line end. The client (the parent) sends all arguments of the program one after the other over <em>one</em> connection, and prints <code class="whole">TEXT: NUMBER</code> for each. <code class="whole">./ex4 tea coffee</code> prints <code class="whole">tea: 3</code> and <code class="whole">coffee: 6</code>. Without arguments, <code class="whole">Usage: ex4 TEXT...</code> on stderr and 2. At the end, no zombie may remain. A text with more than 200 characters counts as wrong use.</p>
+
+<details class="hint"><summary>Hint</summary><p>How does the server notice that it can end? <code class="whole">read_line</code> returns <code class="whole">false</code> when the client closes the connection.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/socket.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span> <span class="t-str">&quot;net.h&quot;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">enum</span> { LINE = <span class="t-num">202</span> };
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">serve_one</span>(<span class="t-key">int</span> door)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">char</span> line[LINE];
+</span><span class="ln" data-n="13">    <span class="t-key">char</span> answer[<span class="t-num">30</span>];
+</span><span class="ln" data-n="14">    <span class="t-key">int</span> visitor = <span class="t-fn">accept</span>(door, NULL, NULL);
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">while</span> (visitor != -<span class="t-num">1</span> &amp;&amp; <span class="t-fn">read_line</span>(visitor, line, <span class="t-key">sizeof</span> line)) {
+</span><span class="ln" data-n="17">        <span class="t-fn">snprintf</span>(answer, <span class="t-key">sizeof</span> answer, <span class="t-str">&quot;%zu\n&quot;</span>, <span class="t-fn">strlen</span>(line));
+</span><span class="ln" data-n="18">        <span class="t-key">if</span> (!<span class="t-fn">send_all</span>(visitor, answer, <span class="t-fn">strlen</span>(answer))) {
+</span><span class="ln" data-n="19">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="20">        }
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-fn">close</span>(visitor);
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">ask_all</span>(<span class="t-key">int</span> fd, <span class="t-key">char</span> *texts[])
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">char</span> answer[<span class="t-num">30</span>];
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; texts[i] != NULL; i++) {
+</span><span class="ln" data-n="30">        <span class="t-key">if</span> (!<span class="t-fn">send_all</span>(fd, texts[i], <span class="t-fn">strlen</span>(texts[i])) || !<span class="t-fn">send_all</span>(fd, <span class="t-str">&quot;\n&quot;</span>, <span class="t-num">1</span>)
+</span><span class="ln" data-n="31">            || !<span class="t-fn">read_line</span>(fd, answer, <span class="t-key">sizeof</span> answer)) {
+</span><span class="ln" data-n="32">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="33">        }
+</span><span class="ln" data-n="34">        <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %s\n&quot;</span>, texts[i], answer);
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="37">}
+</span><span class="ln" data-n="38"> 
+</span><span class="ln" data-n="39"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="40">{
+</span><span class="ln" data-n="41">    <span class="t-key">bool</span> right = argc &gt;= <span class="t-num">2</span>;
+</span><span class="ln" data-n="42"> 
+</span><span class="ln" data-n="43">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; argc; i++) {
+</span><span class="ln" data-n="44">        right = right &amp;&amp; <span class="t-fn">strlen</span>(argv[i]) &lt;= LINE - <span class="t-num">2</span>;
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-key">if</span> (!right) {
+</span><span class="ln" data-n="47">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 TEXT...\n&quot;</span>);
+</span><span class="ln" data-n="48">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="49">    }
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51">    <span class="t-key">int</span> door = <span class="t-fn">tcp_listen</span>(<span class="t-num">0</span>, <span class="t-key">false</span>);
+</span><span class="ln" data-n="52"> 
+</span><span class="ln" data-n="53">    <span class="t-key">if</span> (door == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="54">        <span class="t-fn">perror</span>(<span class="t-str">&quot;ex4&quot;</span>);
+</span><span class="ln" data-n="55">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58">    uint16_t port = <span class="t-fn">tcp_port</span>(door);
+</span><span class="ln" data-n="59">    pid_t server = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="60"> 
+</span><span class="ln" data-n="61">    <span class="t-key">if</span> (server == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="62">        <span class="t-fn">perror</span>(<span class="t-str">&quot;ex4&quot;</span>);
+</span><span class="ln" data-n="63">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="64">    }
+</span><span class="ln" data-n="65">    <span class="t-key">if</span> (server == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="66">        <span class="t-fn">serve_one</span>(door);
+</span><span class="ln" data-n="67">        <span class="t-fn">_exit</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="68">    }
+</span><span class="ln" data-n="69">    <span class="t-fn">close</span>(door);
+</span><span class="ln" data-n="70"> 
+</span><span class="ln" data-n="71">    <span class="t-key">int</span> fd = <span class="t-fn">tcp_connect</span>(<span class="t-str">&quot;127.0.0.1&quot;</span>, port);
+</span><span class="ln" data-n="72">    <span class="t-key">bool</span> ok = fd != -<span class="t-num">1</span> &amp;&amp; <span class="t-fn">ask_all</span>(fd, argv + <span class="t-num">1</span>);
+</span><span class="ln" data-n="73"> 
+</span><span class="ln" data-n="74">    <span class="t-key">if</span> (!ok) {
+</span><span class="ln" data-n="75">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;ex4: no connection\n&quot;</span>);
+</span><span class="ln" data-n="76">    }
+</span><span class="ln" data-n="77">    <span class="t-key">if</span> (fd != -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="78">        <span class="t-fn">close</span>(fd);
+</span><span class="ln" data-n="79">    }
+</span><span class="ln" data-n="80">    <span class="t-fn">waitpid</span>(server, NULL, <span class="t-num">0</span>);
+</span><span class="ln" data-n="81">    <span class="t-key">return</span> ok ? <span class="t-num">0</span> : <span class="t-num">1</span>;
+</span><span class="ln" data-n="82">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c net.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c net.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 tea coffee &#x27;hot chocolate&#x27;</code><button type="button" class="copy" data-copy="./ex4 tea coffee &#x27;hot chocolate&#x27;">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 tea coffee &#x27;hot chocolate&#x27;)</span></figcaption><pre tabindex="0"><samp>tea: 3
+coffee: 6
+hot chocolate: 13</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 TEXT...</samp></pre></figure></div></div></div></details><p>Save your program as <code>my-work/15-09/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-09 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-09 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-09#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">The coffee server for everybody</span></h3><p>Write <code class="whole">ex5.c</code>, a coffee server for several visitors at the same time. <code class="whole">./ex5 PORT CUPS</code> waits on this port, with so many cups at the beginning (0 to 1000). The protocol is that of <code class="whole">coffee.c</code>, and in addition <code class="whole">fill N</code> (1 to 100), which adds cups, and answers <code class="whole">N cups</code> with the new number. More than 1000 cups are not possible: then the answer is <code class="whole">full</code>, and nothing changes. A wrong number is answered with <code class="whole">what?</code>. Each visitor gets a thread. A visitor who says nothing must not hold up any other. A silent visitor is thrown out after 10 seconds.</p>
+<p>Wrong use: <code class="whole">Usage: ex5 PORT CUPS</code> on stderr and 2. Port 1 to 65535.</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">pthread_detach</code> fits here: nobody waits for the individual threads. Hand over the descriptor with <code class="whole">malloc</code>, or hidden in the pointer, as in exercise 1 of <a href="15-07-pthreads.html">pthreads</a>.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>For the 10 seconds: <code>struct timeval limit = {.tv_sec = 10};</code> and <code>setsockopt(visitor, SOL_SOCKET, SO_RCVTIMEO, &amp;limit, sizeof limit)</code>. Then <code class="whole">read</code> returns -1, and <code class="whole">read_line</code> returns <code class="whole">false</code>.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;pthread.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdint.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/socket.h&gt;</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/time.h&gt;</span>
+</span><span class="ln" data-n="8"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="9"><span class="t-pre">#include</span> <span class="t-str">&quot;net.h&quot;</span>
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">enum</span> { LINE = <span class="t-num">100</span>, MOST_CUPS = <span class="t-num">1000</span>, MOST_FILL = <span class="t-num">100</span>, PATIENCE = <span class="t-num">10</span> };
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">static</span> pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+</span><span class="ln" data-n="14"><span class="t-key">static</span> <span class="t-key">int</span> cups = <span class="t-num">0</span>;                            <span class="t-com">/* protected by lock */</span>
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16"><span class="t-com">/* A whole number from 0 to largest, or -1. */</span>
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">parse</span>(<span class="t-key">const</span> <span class="t-key">char</span> *text, <span class="t-key">int</span> largest)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-key">char</span> *end = NULL;
+</span><span class="ln" data-n="20">    <span class="t-key">long</span> n = <span class="t-fn">strtol</span>(text, &amp;end, <span class="t-num">10</span>);
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> end != text &amp;&amp; *end == <span class="t-str">&#x27;\0&#x27;</span> &amp;&amp; n &gt;= <span class="t-num">0</span> &amp;&amp; n &lt;= largest ? (<span class="t-key">int</span>)n : -<span class="t-num">1</span>;
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-com">/* Must be called with the lock. */</span>
+</span><span class="ln" data-n="26"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">answer_to</span>(<span class="t-key">const</span> <span class="t-key">char</span> *line, <span class="t-key">char</span> *answer, size_t size)
+</span><span class="ln" data-n="27">{
+</span><span class="ln" data-n="28">    <span class="t-key">int</span> more = <span class="t-fn">strncmp</span>(line, <span class="t-str">&quot;fill &quot;</span>, <span class="t-num">5</span>) == <span class="t-num">0</span> ? <span class="t-fn">parse</span>(line + <span class="t-num">5</span>, MOST_FILL) : -<span class="t-num">1</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(line, <span class="t-str">&quot;level?&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="31">        <span class="t-fn">snprintf</span>(answer, size, <span class="t-str">&quot;%d cups\n&quot;</span>, cups);
+</span><span class="ln" data-n="32">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(line, <span class="t-str">&quot;take&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="33">        <span class="t-fn">snprintf</span>(answer, size, <span class="t-str">&quot;%s\n&quot;</span>, cups &gt; <span class="t-num">0</span> ? <span class="t-str">&quot;enjoy&quot;</span> : <span class="t-str">&quot;empty&quot;</span>);
+</span><span class="ln" data-n="34">        cups -= cups &gt; <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">    } <span class="t-key">else</span> <span class="t-key">if</span> (more &gt;= <span class="t-num">1</span> &amp;&amp; cups + more &gt; MOST_CUPS) {
+</span><span class="ln" data-n="36">        <span class="t-fn">snprintf</span>(answer, size, <span class="t-str">&quot;full\n&quot;</span>);
+</span><span class="ln" data-n="37">    } <span class="t-key">else</span> <span class="t-key">if</span> (more &gt;= <span class="t-num">1</span>) {
+</span><span class="ln" data-n="38">        cups += more;
+</span><span class="ln" data-n="39">        <span class="t-fn">snprintf</span>(answer, size, <span class="t-str">&quot;%d cups\n&quot;</span>, cups);
+</span><span class="ln" data-n="40">    } <span class="t-key">else</span> {
+</span><span class="ln" data-n="41">        <span class="t-fn">snprintf</span>(answer, size, <span class="t-str">&quot;what?\n&quot;</span>);
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">}
+</span><span class="ln" data-n="44"> 
+</span><span class="ln" data-n="45"><span class="t-key">static</span> <span class="t-key">void</span> *<span class="t-fn">serve</span>(<span class="t-key">void</span> *argument)
+</span><span class="ln" data-n="46">{
+</span><span class="ln" data-n="47">    <span class="t-key">int</span> visitor = (<span class="t-key">int</span>)(intptr_t)argument;
+</span><span class="ln" data-n="48">    <span class="t-key">char</span> line[LINE];
+</span><span class="ln" data-n="49">    <span class="t-key">char</span> answer[LINE];
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51">    <span class="t-key">while</span> (<span class="t-fn">read_line</span>(visitor, line, <span class="t-key">sizeof</span> line)) {
+</span><span class="ln" data-n="52">        <span class="t-fn">pthread_mutex_lock</span>(&amp;lock);
+</span><span class="ln" data-n="53">        <span class="t-fn">answer_to</span>(line, answer, <span class="t-key">sizeof</span> answer);
+</span><span class="ln" data-n="54">        <span class="t-fn">pthread_mutex_unlock</span>(&amp;lock);
+</span><span class="ln" data-n="55">        <span class="t-key">if</span> (!<span class="t-fn">send_all</span>(visitor, answer, <span class="t-fn">strlen</span>(answer))) {       <span class="t-com">/* without the lock */</span>
+</span><span class="ln" data-n="56">            <span class="t-key">break</span>;
+</span><span class="ln" data-n="57">        }
+</span><span class="ln" data-n="58">    }
+</span><span class="ln" data-n="59">    <span class="t-fn">close</span>(visitor);
+</span><span class="ln" data-n="60">    <span class="t-key">return</span> NULL;
+</span><span class="ln" data-n="61">}
+</span><span class="ln" data-n="62"> 
+</span><span class="ln" data-n="63"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="64">{
+</span><span class="ln" data-n="65">    <span class="t-key">int</span> port = argc == <span class="t-num">3</span> ? <span class="t-fn">parse</span>(argv[<span class="t-num">1</span>], <span class="t-num">65535</span>) : -<span class="t-num">1</span>;
+</span><span class="ln" data-n="66"> 
+</span><span class="ln" data-n="67">    cups = argc == <span class="t-num">3</span> ? <span class="t-fn">parse</span>(argv[<span class="t-num">2</span>], MOST_CUPS) : -<span class="t-num">1</span>;
+</span><span class="ln" data-n="68">    <span class="t-key">if</span> (port &lt; <span class="t-num">1</span> || cups &lt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="69">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 PORT CUPS\n&quot;</span>);
+</span><span class="ln" data-n="70">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="71">    }
+</span><span class="ln" data-n="72"> 
+</span><span class="ln" data-n="73">    <span class="t-key">int</span> door = <span class="t-fn">tcp_listen</span>((uint16_t)port, <span class="t-key">false</span>);
+</span><span class="ln" data-n="74"> 
+</span><span class="ln" data-n="75">    <span class="t-key">if</span> (door == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="76">        <span class="t-fn">perror</span>(<span class="t-str">&quot;ex5&quot;</span>);
+</span><span class="ln" data-n="77">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="78">    }
+</span><span class="ln" data-n="79">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="80">        <span class="t-key">struct</span> timeval limit = {.tv_sec = PATIENCE};
+</span><span class="ln" data-n="81">        <span class="t-key">int</span> visitor = <span class="t-fn">accept</span>(door, NULL, NULL);
+</span><span class="ln" data-n="82">        pthread_t helper;
+</span><span class="ln" data-n="83"> 
+</span><span class="ln" data-n="84">        <span class="t-key">if</span> (visitor == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="85">            <span class="t-fn">usleep</span>(<span class="t-num">10000</span>);              <span class="t-com">/* for example too many open files */</span>
+</span><span class="ln" data-n="86">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="87">        }
+</span><span class="ln" data-n="88">        <span class="t-fn">setsockopt</span>(visitor, SOL_SOCKET, SO_RCVTIMEO, &amp;limit, <span class="t-key">sizeof</span> limit);
+</span><span class="ln" data-n="89">        <span class="t-key">if</span> (<span class="t-fn">pthread_create</span>(&amp;helper, NULL, serve, (<span class="t-key">void</span> *)(intptr_t)visitor) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="90">            <span class="t-fn">close</span>(visitor);
+</span><span class="ln" data-n="91">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="92">        }
+</span><span class="ln" data-n="93">        <span class="t-fn">pthread_detach</span>(helper);
+</span><span class="ln" data-n="94">    }
+</span><span class="ln" data-n="95">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c net.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c net.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5 0 5</code><button type="button" class="copy" data-copy="./ex5 0 5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 0 5; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 PORT CUPS</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex5 47102 many; exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 PORT CUPS</samp></pre></figure></div></div></div>
+<p>In the terminal, with the client <code class="whole">ask</code> from this chapter. The first visitor connects and is silent, and the others are served nevertheless:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ./ex5 47103 1 &amp; sleep 0.3</kbd>
+<kbd>$ sleep 5 | nc 127.0.0.1 47103 &amp; sleep 0.2</kbd>
+<kbd>$ ./ask 127.0.0.1 47103 take take &quot;fill 3&quot; &quot;fill 101&quot; &quot;level?&quot;</kbd>
+enjoy
+empty
+3 cups
+what?
+3 cups
+<kbd>$ ./ask 127.0.0.1 47103 take &quot;level?&quot;</kbd>
+enjoy
+2 cups
+<kbd>$ kill %1 %2</kbd></samp></pre></figure>
+<p>The mutex is only held while <code class="whole">answer_to</code> is working, and never while sending. Otherwise, a visitor with a slow connection could stop everybody.</p>
+</details><p>Save your program as <code>my-work/15-09/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-09 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-09 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-09#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">accept</code> return?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>0 for success</span><span class="fb" hidden>It returns a descriptor.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>a new descriptor for the conversation with this visitor</span><span class="fb" hidden>Yes. The door remains open for the next one.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>the descriptor of the door</span><span class="fb" hidden>You already have it.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>One socket for the door, one for each conversation.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A client reports <code class="whole">Connection refused</code>. What does this mean?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The cable is broken</span><span class="fb" hidden>Then there would be no answer at all, and after a while <code class="whole">timed out</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>The password is wrong</span><span class="fb" hidden>TCP does not know any passwords.</span></label><label class="opt" data-ok="1"><input type="radio" name="q3"> <span>The computer answers, but nobody waits on this port</span><span class="fb" hidden>Yes. Is the server running? Is the port right? Is <code class="whole">htons</code> missing?</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>A refusal is an answer, too.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does <code class="whole">send_all</code> use <code class="whole">MSG_NOSIGNAL</code>?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q4"> <span>so that a visitor who hangs up early does not end the whole server</span><span class="fb" hidden>Yes. Without it, <code class="whole">SIGPIPE</code> would come.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>so that it is faster</span><span class="fb" hidden>The speed is the same.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>so that no other process can listen</span><span class="fb" hidden>This has nothing to do with it.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>With the option, there is only the error <code class="whole">EPIPE</code>.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">send</code> returns 100. What do you know?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>The other program has received 100 bytes</span><span class="fb" hidden>Perhaps it has not even called <code class="whole">read</code> yet.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>100 bytes have arrived at the other computer</span><span class="fb" hidden>They may still be in your own kernel.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>The kernel has taken over 100 bytes in order to send them</span><span class="fb" hidden>Yes, no more than that.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Only an answer of the other program gives you certainty.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Your server listens with <code class="whole">INADDR_LOOPBACK</code>. Who can connect?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>everybody in the same house</span><span class="fb" hidden>They would need <code class="whole">INADDR_ANY</code>.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>only programs on the same computer</span><span class="fb" hidden>Yes. A good beginning for testing.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>nobody</span><span class="fb" hidden>Your own programs can do so.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Only open what has to be open.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li>An address leads to the computer, a port to the program. TCP delivers a complete stream in the right order, without borders.</li>
+<li>Client: <code class="whole">socket</code>, <code class="whole">connect</code>. Server: <code class="whole">socket</code>, <code class="whole">bind</code>, <code class="whole">listen</code>, and <code class="whole">accept</code> for each visitor. After that: <code class="whole">read</code>, <code class="whole">send</code>, <code class="whole">close</code>.</li>
+<li>Numbers in the network have the large end first: <code class="whole">htons</code>, <code class="whole">htonl</code>, and back with <code class="whole">ntohs</code>, <code class="whole">ntohl</code>.</li>
+<li>The two sides need a protocol which says where a message ends.</li>
+<li>Never trust what comes in. Check lengths and numbers, and set time limits.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Task</th>
+  <th>Code</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>create a TCP socket</td>
+  <td><code>socket(AF_INET, SOCK_STREAM, 0)</code></td>
+</tr>
+<tr>
+  <td>enter the port</td>
+  <td><code>address.sin_port = htons(port)</code></td>
+</tr>
+<tr>
+  <td>address from text</td>
+  <td><code>inet_pton(AF_INET, &quot;127.0.0.1&quot;, &amp;address.sin_addr)</code></td>
+</tr>
+<tr>
+  <td>start again at once</td>
+  <td><code class="whole">SO_REUSEADDR</code> before <code class="whole">bind</code></td>
+</tr>
+<tr>
+  <td>no <code class="whole">SIGPIPE</code></td>
+  <td><code>send(fd, data, size, MSG_NOSIGNAL)</code></td>
+</tr>
+<tr>
+  <td>time limit for reading</td>
+  <td><code>setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, ...)</code></td>
+</tr>
+<tr>
+  <td>test by hand</td>
+  <td><code class="whole">nc 127.0.0.1 PORT</code>, <code class="whole">ss -ltnp</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>TCP takes a lot of work off your hands: as long as the connection exists, nothing is missing, and everything is in order. But this has a price. Sometimes, an old value is worthless, and one would rather have the newest one at once: in a game, in a phone call, with a sensor that reports every second. For this, there is a second, much simpler way: <span class="soon" title="This chapter is not written yet">UDP sockets</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="15-09-tcp-sockets"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="15-08-mapping-and-sharing-memory.html"><small>Previous</small>Mapping and sharing memory</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
