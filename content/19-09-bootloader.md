@@ -26,7 +26,7 @@ In this chapter, you build this pair. The next one adds the update itself.
 
 ## Who lies where? [Core]
 
-After a reset, the core always reads the first two words of the flash, as you know from [Startup code](16-08-startup-code.md). So the bootloader must lie at the beginning. The application comes behind it. Between them, we put a small header that describes the application:
+After a reset, the core always reads the first two words of the flash, as you know from [Startup code](16-08-startup-code.md). So the bootloader must lie at the beginning. The application comes behind it. Between them, we put a small header that describes the application. We plan for a chip with 64 KB of flash, in sectors of 4 KB. The bootloader gets 16 KB, and 48 KB remain for the header and the application:
 
 ```layers alt="The flash from low to high addresses: the bootloader from 0 on with 16 KB, the header from 0x4000 on with 256 bytes, the application from 0x4100 on. Behind it, the rest of the 48 KB is free."
 0x0000 | bootloader | 16 KB, never erased
@@ -37,9 +37,9 @@ behind it | free | up to 0x10000
 
 (Here, low addresses are at the top.) Why these numbers?
 
-- **16 KB for the bootloader.** Ours has only about 1 KB. But flash can only be erased in whole sectors, and a bootloader with encryption and a serial port quickly grows. Its size can never be changed later, because the application is linked for a fixed address. So one is generous.
+- **16 KB for the bootloader.** Ours has only about 1 KB. But flash can only be erased in whole sectors, and a bootloader with encryption and a serial port quickly grows. Its size can never be changed later, because the application is linked for a fixed address. So it is better to reserve too much than too little.
 - **0x4000 is the beginning of a sector.** Otherwise, erasing the application would also erase a part of the bootloader.
-- **256 bytes for the header**, although it needs only 16. The vector table of the application must lie at an address that is divisible by a power of two at least as large as the table. Ours has 48 entries of 4 bytes, so 192 bytes. The next power of two is 256, and 0x4100 is divisible by 256.
+- **256 bytes for the header**, although it needs only 16. The core demands that a vector table lies at an address that is divisible by a power of two at least as large as the table (and at least by 128). Ours has 48 entries of 4 bytes, so 192 bytes. The next power of two is 256, and 0x4100 is divisible by 256.
 
 Each of the two programs has its own linker script. They differ in two numbers only:
 
@@ -308,7 +308,7 @@ app.ld:    ram   (rwx) : ORIGIN = 0x20000000, LENGTH = 20K - 16
 Both use the same RAM. This is no problem, because they never run at the same time. The last 16 bytes belong to neither of them. They are for the note, which comes later.
 
 ::: mental-model The night porter
-In a hotel, the night porter is always the first one in the house. Every morning, the porter looks at whether the day team is complete and has valid papers. If so, the porter hands over the keys and leaves the house completely: the desk is empty, the phone is switched over to the day team. If somebody is missing, the porter stays, and the hotel remains closed. But the porter can still call for help.
+In a hotel, the night porter is always the first one in the house. Every morning, the porter looks at whether the day team is complete and has valid papers. If so, the porter hands over the keys and leaves the house completely: the desk is empty, the phone is switched over to the day team. If somebody is missing, the porter stays, and the hotel remains closed. But the porter can still make a phone call and ask for a new team. (Our bootloader only prints a message at this point. In the next chapter, you will see what a real one does.)
 
 **Where this breaks down:** a porter can come back at any time. A bootloader has given away everything, even the stack. It comes back only with a restart.
 :::
@@ -397,7 +397,7 @@ enum image_state image_check(const void *image)
 }
 ```
 
-You know the CRC-32 from [CRC](18-11-crc.md). Pay attention to the order. The size comes *before* the CRC. If the header is damaged, `size` may contain 4 billion. Then the calculation of the CRC would read far beyond the end of the flash, and the bootloader itself would crash. So: never use a number from outside before it has been checked.
+You know the CRC-32 from [CRC](18-11-crc.md). Pay attention to the order. A program must have at least 8 bytes, for the two words with the stack address and the start address. And the size comes *before* the CRC. If the header is damaged, `size` may contain 4 billion. Then the calculation of the CRC would read far beyond the end of the flash, and the bootloader itself would crash. So: never use a number from outside before it has been checked.
 
 ### A tool for the PC
 
@@ -508,13 +508,15 @@ int main(void)
 }
 ```
 
-(`SET_VTOR` is a macro from the command line. We will switch it off once, to see what happens. In a real bootloader, there is no `if`.)
+(`restart.h` with `NOTE` is explained further below, in "A note over the restart". For now, you can skip these lines. `SET_VTOR` is a macro from the command line. We will switch it off once, to see what happens. In a real bootloader, there is no `if`.)
 
 The function `start` does by hand what the core does after a reset. There are only three steps:
 
 1. **`VTOR`** gets the address of the new vector table. From now on, all interrupts go to the handlers of the application.
 2. **The stack pointer** `msp` gets the first word of this table.
 3. **The jump** goes to the second word, the address of `reset` in the application.
+
+In the assembly block, `msr msp, %0` copies the first value into the stack pointer, and `bx %1` jumps to the address in the second one.
 
 From there on, the startup code of the application does its normal work: copy `.data`, clear `.bss`, call `main`. It does not know that somebody was there before.
 
@@ -584,7 +586,7 @@ boot: starting version 3
 boot: the application has asked me to stay
 ```
 
-And this is what happens if there is no application, or if a single byte in it is wrong:
+And this is what happens if there is no application, or if a single byte in it is wrong. (`dd` replaces exactly one byte in the copy here, the one at position 400, by `0x55`.)
 
 ```console continue
 $ board -kernel boot.elf
@@ -621,25 +623,25 @@ A program that starts after a reset may rely on something: everything is as in t
 
 | What | How |
 |---|---|
-| lock all interrupts | `cpsid i`, and unlock them after everything else is done, because the application expects them to be unlocked |
+| lock all interrupts for the time of tidying up | `cpsid i` at the beginning, and `cpsie i` just before the jump, when no interrupt is permitted any more. After a reset, they are not locked, and the application relies on this |
 | stop SysTick | `SYSTICK_CONTROL = 0` |
 | forbid and forget all interrupts in the NVIC | write `0xFFFFFFFF` to all `ICER` and `ICPR` |
 | switch off the used peripherals | reset them, see the manual of the chip |
 | clock | back to the state after the reset, or the application must be prepared for it |
 
-There is a simpler way, which many bootloaders use: *do not tidy up at all, but restart*. The bootloader writes a note "start the application", and triggers a reset. After it, everything is really as in the manual. The very first lines of the bootloader find the note, and jump at once, before anything has been set up.
+There is a simpler way, which many bootloaders use: *do not tidy up at all, but restart*. It works like this. The bootloader has finished its work, for example an update. Then it writes a note "start the application" into the RAM, and triggers a reset. After it, all peripherals are really as in the manual. Now the bootloader runs for a second time. The first thing in its `main` is to look for the note. It finds it, deletes it, and jumps into the application at once, with the three steps from above, before it has touched any peripheral. Ours does not need this, because it uses hardly anything.
 
 ::: mistake A character at the wrong moment
 **What you see:** on the desk, bootloader and application work. At the customer's, the application sometimes stands still a few seconds after the start.
 
 **Why:** the bootloader has received something over the serial port, with an interrupt, and has not switched off this interrupt before the jump. In the application, a character comes in. If its vector table has no handler for the serial port, the default handler is called, and it never returns. On the desk, nobody has ever sent a character at the wrong moment.
 
-**How to avoid it:** the state that you leave behind belongs to your interface, like a return value. Tidy up everything in the table above, or start the application after a restart.
+**How to avoid it:** the state that you leave behind belongs to your interface, like a return value. Whoever comes after you has to live with it. Tidy up everything in the table above, or start the application after a restart.
 :::
 
 ## A note over the restart [Core]
 
-How does the application say "an update, please"? It could jump into the bootloader. But then the same problem would exist in the other direction. The clean way is again a restart. Only a small note has to survive it:
+How does the application say "an update, please"? It could jump into the bootloader. But then the *application* would have to tidy up everything before the jump, and it has used far more. The clean way is again a restart. Only a small note has to survive it:
 
 ```c file=restart.h
 #ifndef RESTART_H
@@ -692,7 +694,7 @@ Today, the first program is fixed in the chip. But it is still the same chain: a
 The first one, `VTOR`, was above. More, in one line each:
 
 - The application is linked for address 0, but lies at 0x4100. It crashes at the first jump. Each application must be linked for its place.
-- The header is in the first 16 bytes, and the vector table directly behind it, at an address that is not divisible by 256. The core then reads wrong handlers.
+- The header at 0x4000 has only 16 bytes, and the vector table lies directly behind it, at 0x4010. `VTOR` ignores the lowest bits of the address, so the core looks for the handlers at 0x4000 and finds the header.
 - The bootloader is changed later, and becomes larger than 16 KB. It overwrites the header. Let the linker check this: the `LENGTH` in `boot.ld` is there for exactly this.
 - Bootloader and application use the watchdog. The bootloader starts it, and the application does not know about it, and is restarted again and again. A watchdog cannot be switched off on many chips.
 - The bootloader can be erased by the application, because of a wrong address. Many chips can lock single sectors against writing. Use this for the bootloader.
@@ -704,7 +706,7 @@ A mistake in the application can be corrected with an update. A mistake in the b
 ::: in-firmware You need not always write one
 For many chips, there are finished bootloaders. **MCUboot** is free software and is used by Zephyr and others. It has the same idea of a header in front of an image, and does all that the next two chapters are about. In addition, most chips contain a fixed one from the maker, for a serial port or USB. It is good for the factory. But it does not check your program, and somebody has to pull a pin to a certain level.
 
-Write your own if the finished ones are too large or do not fit your way of transfer. But read the source of one of them before.
+Write your own if the finished ones are too large or do not fit your way of transfer. But first, read the source of one of them.
 :::
 
 ::: wondering
@@ -768,7 +770,7 @@ A chip with 60 interrupts needs a header of 512 bytes, or a different place for 
 :::
 
 ::: exercise 2 Check the image
-Complete `image_check`. Check in this order: the magic number, the size (from 8 to `MOST`), and the checksum. To keep it simple, the checksum is the sum of all bytes here. The program lies directly behind the header.
+Complete `image_check`. Check in this order: the magic number, the size (from 8 to `MOST`), and the checksum. To keep it simple, the checksum here is the sum of the first `size` bytes of the program. The program lies directly behind the header.
 
 ```c file=ex2-start.c std=gnu17 starter
 #include <stdint.h>
@@ -875,7 +877,7 @@ Why at least 8? A program without a stack address and a start address cannot be 
 :::
 
 ::: exercise 3 The note that never goes away
-This program plays several restarts. After the application has asked once for an update, the bootloader stays forever, even after the user has switched the device off and on. (On a chip, this happens if the RAM keeps its contents during a short power failure.) The output should be `application`, `update`, `application`, `application`. Correct `boot`.
+This program plays several restarts. After the application has asked once for an update, the bootloader stays forever, at every further restart. The output should be `application`, `update`, `application`, `application`. Correct `boot`.
 
 ```c file=ex3-start.c std=gnu17 starter
 #include <stdint.h>
@@ -968,7 +970,7 @@ it prints
 free: 13 sectors
 ```
 
-If a part does not fit any more, print `NAME does not fit` in place of its line, and end with exit status 1, without the last line. FLASH is from 1 to 1024, SECTOR from 1 to FLASH, and FLASH must be divisible by SECTOR. NAME has at most 15 characters, BYTES is from 1 to 10,000,000. A wrong line: `line N: wrong` on stderr and exit status 2. Wrong use: `Usage: ex4 FLASH SECTOR` on stderr and 2.
+If a part does not fit any more, print `NAME does not fit` in place of its line, and end with exit status 1, without the last line. FLASH is from 1 to 1024, SECTOR from 1 to FLASH, and FLASH must be divisible by SECTOR. NAME has at most 15 characters, BYTES is from 1 to 10,000,000. A wrong line: `line N: wrong` on stderr and exit status 2. Wrong use: `Usage: ex4 FLASH SECTOR` on stderr and 2. (1 KB is 1024 bytes. An empty line or one with something extra is wrong, too.)
 
 ::: hint
 The number of sectors is a division that is rounded up. Print the address with `0x%05lx`.
@@ -1091,7 +1093,7 @@ Read all bytes into an array first: `scanf("%2s", text)` and `strtoul(text, &end
 :::
 
 ::: hint
-The function `read_u32(const unsigned char *p)` puts four bytes together. The CRC-32 is in this chapter.
+Write a function `read_u32(const unsigned char *p)` that puts four bytes together to a number, the smallest one first. The CRC-32 is in this chapter.
 :::
 
 ::: solution
@@ -1278,4 +1280,4 @@ why: It is the only part that is never replaced.
 | never leaves the bootloader | the note was not deleted |
 :::
 
-The bootloader now recognises a damaged program. But then it stands there, and the device no longer works. It would be better if the old program were still there. In August 2017, 500 front doors no longer opened because of a wrong update. How to prevent this is in the next chapter.
+The bootloader now recognises a damaged program. But then it stands there, and the device no longer works. It would be better if the old program were still there. In August 2017, a company sent a wrong firmware to about 500 electronic door locks. They had no way back, and could no longer be opened with their code. How to build a device that has a way back is in the next chapter.
