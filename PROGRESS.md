@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 15-10 (UDP sockets)**.
+**Write 15-11 (Waiting for many things)**.
 (CLEARUP.md) is finished. Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v8 is in 12-99 (library support with the log, tests with check.h). The next thermostat starts from the solution of 12-99.
@@ -122,6 +122,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 15-10, the flood of Netgear routers, 14 May 2003, Dave Plonka (read): pages.cs.wisc.edu/~plonka/netgear-sntp/
 - 15-09, the Trojan Room coffee pot, 1991, told by its author Quentin Stafford-Fraser (read): cl.cam.ac.uk/coffee/qsf/coffee.html; the year on the Web (1993): Wikipedia.
 - 15-08, all programs tried out; the rest from the man pages (mmap, shm_open, sem_init).
 - 15-07, POSIX threads 1995, Alpine (musl) stack of 128 KiB, macOS without threads.h: general knowledge. "Success" after an error: tried out.
@@ -547,6 +548,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | threads.h and pthreads | two keyboards for the same instrument | on some systems, only one is there | 15-07 |
 | mmap | a window in the wall | if the page behind it is missing, the program crashes | 15-08 |
 | socket, bind, listen, accept | the telephone at the reception | TCP does not notice that the other one is gone | 15-09 |
+| UDP | postcards in place of a phone call | datagrams need milliseconds, and hardly any is lost during testing | 15-10 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -732,6 +734,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 15-07 | `pthread_create`, `pthread_join`, `strerror(error)`, `PTHREAD_MUTEX_INITIALIZER`, `pthread_rwlock_t`, attributes, `PTHREAD_MUTEX_ERRORCHECK`, stack size, thread pool, [Deeper] `pthread_sigmask`, `CLOCK_MONOTONIC` for conditions, [Expert] cancel, detach, robust mutex, futex |
 | 15-08 | `mmap`, `munmap`, `MAP_SHARED`, `MAP_PRIVATE`, `MAP_ANONYMOUS`, `MAP_FAILED`, `ftruncate`, `SIGBUS`, `msync`, semaphore, `sem_post`, `sem_wait`, `shm_open`, `/proc/PID/maps`, driver (first mention), [Expert] `mprotect`, guard page, page fault, `memfd_create` |
 | 15-09 | IP address, port, localhost, TCP, client, server, protocol, `socket`, `connect`, `bind`, `listen`, `accept`, `htons`, `inet_pton`, `setsockopt`, `SO_REUSEADDR`, `SO_RCVTIMEO`, `MSG_NOSIGNAL`, net.h and net.c, `nc`, `ss`, [Deeper] `getaddrinfo`, HTTP by hand, [Expert] `shutdown`, `TCP_NODELAY` |
+| 15-10 | UDP, datagram, `sendto`, `recvfrom`, `recv`, packing a message byte by byte, running number, repeating with growing pauses, `tc netem`, [Deeper] broadcast, multicast, `connect` with UDP, [Expert] `SO_RCVBUF`, `MSG_TRUNC`, DTLS, stop and wait (challenge) |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -914,6 +917,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 15-07 | the return value is the error; one structure per thread | `perror` works after every function | demo: failed because of success |
 | 15-08 | the size first, then the mapping; no pointers in shared memory | writing behind the end makes the file grow | demo: a file is sorted without read and write |
 | 15-09 | two kinds of sockets in a server; htons; a protocol says where a message ends | one send is one read | true story: the coffee pot of Cambridge |
+| 15-10 | one sendto is one recvfrom; time limit, end, longer pauses | success of sendto means it has arrived | demo: three messages to nobody |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1169,7 +1173,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 15-07-pthreads | pthreads | reviewed
 - 15-08-mapping-and-sharing-memory | Mapping and sharing memory | reviewed
 - 15-09-tcp-sockets | TCP sockets | reviewed
-- 15-10-udp-sockets | UDP sockets | todo
+- 15-10-udp-sockets | UDP sockets | reviewed
 - 15-11-waiting-for-many-things | Waiting for many things | todo
 - 15-12-clocks-and-serial-ports | Clocks and serial ports | todo
 - 15-13-ioctl-and-plugins | ioctl and plugins | todo

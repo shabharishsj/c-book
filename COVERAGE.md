@@ -691,8 +691,8 @@ Before finishing a chapter, check its text against its lines here and update the
 15-09 | reviewed | TCP sockets
 15-09 | reviewed | network byte order
 15-09 | reviewed | client and server
-15-10 | todo | UDP sockets
-15-10 | todo | TCP vs UDP
+15-10 | reviewed | UDP sockets
+15-10 | reviewed | TCP vs UDP
 15-11 | todo | select/poll/epoll
 15-12 | todo | clock_gettime
 15-12 | todo | termios serial ports
