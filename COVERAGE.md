@@ -844,8 +844,8 @@ Before finishing a chapter, check its text against its lines here and update the
 19-04 | reviewed | scheduling
 19-04 | reviewed | rate-monotonic overview
 19-04 | reviewed | worst-case execution time
-19-05 | todo | RTOS queues
-19-05 | todo | passing copies vs pointers
+19-05 | reviewed | RTOS queues
+19-05 | reviewed | passing copies vs pointers
 19-06 | todo | mutex
 19-06 | todo | semaphore
 19-06 | todo | RTOS deadlock

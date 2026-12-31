@@ -1,7 +1,7 @@
 # Progress
 
 ## Next step
-**Write 19-05 (Queues)**. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
+**Write 19-06 (Locks and priority inversion)**. The FreeRTOS source is in FreeRTOS-LTS/ (kernel 11.3.1, ignored by git, 111 MB); consoles find it as $FREERTOS. FreeRTOSConfig.h, build.sh and rtos.c are in 19-03. 19-01 has deadline.h; 19-02 has mini.h/mini.c (own scheduler) and the calibrated work() (4600 rounds per ms). nvic.h is in 18-01, barrier.h in 18-04, crc16.h in 18-11, watchdog.h in 18-12, crash.h in 18-13, mpu.h in 18-14, critical.h in 16-04; startup.c, say.c, placement.ld in 17-03. QEMU has 8 bits of priority, 8 MPU regions, SVC, PendSV, PSP and the watchdog at 0x40008000 (NMI first, then reset), no DWT.
 Write new chapters in the same clear way from the start.
 From 04-08 on, chapters also show -Wconversion and -Wshadow. No warm-up; include true stories.
 Thermostat v13 is in 18-99 (code/18-99-wrap-up: board.h, heater.c, chip.c, sim.c, app.c, keeper.c, startup.c, chip.ld). startup.c, say.c and placement.ld for small examples: 17-03; systick.h: 16-13; pattern "driver and fake": 17-01.
@@ -128,6 +128,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | Claude Code | 2.1.358 | supports omitClaudeMd; newbie agent is loaded |
 
 ## Sources of true stories
+- 19-05, Agner Krarup Erlang, telephone company of Copenhagen, 1909, and the average of 9 and 99 customers (M/M/1): general knowledge.
 - 19-04, C. L. Liu (MIT) and James Layland (JPL), Journal of the ACM, January 1973, 16 pages, the limit of 69 percent (seen in a search): cis.upenn.edu/~lee/07cis505/Lec/liu73scheduling.pdf, en.wikipedia.org/wiki/Rate-monotonic_scheduling. Audsley, about 1991: general knowledge.
 - 19-03, FreeRTOS, Richard Barry, about 2003, to Amazon in 2017 (one source says 2016), MIT licence (seen in a search): aws.amazon.com/blogs/opensource/announcing-freertos-kernel-v10, electronicdesign.com (FreeRTOS now under the aegis of Amazon Web Services), archive.fosdem.org/2019/schedule/speaker/richard_barry. Zephyr: general knowledge.
 - 19-02, Linus Torvalds, two tasks printing A and B, 1991 (seen in a search): gunkies.org/wiki/Linux_0.00, lkml.iu.edu/hypermail/linux/kernel/9606/0533.html. Modem and keyboard as the next two tasks: general knowledge (Just for Fun).
@@ -389,6 +390,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
   theregister.com/2015/01/17/scary_code_of_the_week_steam_cleans_linux_pcs, gamingonlinux.com
 
 ## Untested items
+- 19-05: the cost of a queue call in cycles is an estimate. Stream buffers and queue sets are only described.
 - 19-04: the 0.02 ms for a tick are an assumption. EDF in Zephyr and Linux is only described.
 - 19-03: Zephyr and `xTaskCreateStatic` are only shown, not run. The makers' tools (STM32CubeIDE, ESP-IDF) are only described.
 - 19-02: the cost of a context switch in cycles is an estimate (QEMU counts none).
@@ -703,6 +705,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | scheduler | an assistant with a list and a clock beside the chess master | the same processor does the work of the assistant | 19-02 |
 | states of a task | players: on the field, on the bench, at the doctor, sent off by the coach | a coach also thinks about who is tired | 19-03 |
 | rate monotonic | three appointments and one car | changing passengers takes time with a real car | 19-04 |
+| queue | the hatch between kitchen and dining room, with a bell | a plate exists only once, a queue copies | 19-05 |
 
 ## Terms taught
 | Chapter | Terms |
@@ -943,6 +946,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 19-02 | context, context switch, frame, `stmdb`, `ldmia`, `mvn`, switch.h (`prepare`, `start`, `change`), tick, time slice, round robin, mini.h (`task_create`, `tasks_start`, `task_sleep`, `task_sleep_until`), idle task, starve, [Deeper] `s16` to `s31` in the context, [Expert] tickless; exercise: `ucontext_t`, `swapcontext` |
 | 19-03 | FreeRTOS, LTS, kernel, port, `FreeRTOSConfig.h`, `configASSERT`, rtos.c (`rtos_failed`), build.sh, hook, `xTaskCreate`, `pdPASS`, stack in words, handle, `vTaskStartScheduler`, `vTaskDelay`, `xTaskDelayUntil`, `pdMS_TO_TICKS`, `xTaskGetTickCount`, prefixes, `BaseType_t`, `TickType_t`, running, ready, blocked, suspended, `vTaskSuspend`, `vTaskResume`, `vTaskDelete`, `eTaskGetState`, TCB, heap_1 to heap_5, Zephyr, [Deeper] `xTaskCreateStatic` |
 | 19-04 | load (utilisation), rate monotonic, deadline monotonic, limit of Liu and Layland (69 percent), response time calculated in rounds (`response_of`), rounding up a division, WCET, blocking, handler as the most important task, [Deeper] earliest deadline first; exercise: Audsley's method |
+| 19-05 | `xQueueCreate`, `xQueueSend`, `xQueueReceive`, `portMAX_DELAY`, `uxQueueMessagesWaiting`, length of a queue, copies or pointers, pool of buffers with the queues `empty` and `full`, gatekeeper, one queue with `kind` and union, `xQueueOverwrite`, `xQueuePeek`, mailbox, [Deeper] stream buffer, message buffer, queue set, task notification (name) |
 
 ## Recall bank
 | Chapter | Key idea | Most common wrong belief | Hook type |
@@ -1180,6 +1184,7 @@ Windows 11 with WSL 2, Ubuntu 26.04.1 LTS (default distribution). Nothing is mis
 | 19-02 | a waiting task is one number, its stack pointer; PendSV exchanges PSP; every task must sleep through the scheduler | an important task may wait in a loop | finished demo: two endless loops, both have counted |
 | 19-03 | you know everything behind the names; a parameter must live as long as the task; larger number wins | a stack size is in bytes | table: your scheduler and FreeRTOS side by side |
 | 19-04 | a priority is a tool, not a medal; begin with a guess and repeat until R stays the same; a measurement is a lower limit | the most important task gets the highest priority | riddle: the same device fails or works, depending on two numbers |
+| 19-05 | a queue copies, and waiting at it costs nothing; a buffer has one owner; no length helps if the receiver is slower on average | a longer queue makes a slow receiver faster | broken program: time and value do not belong together |
 
 ## Saved quiz questions
 From the pilot's old warm-up. Put each in the end quiz of its chapter, then delete it here.
@@ -1504,7 +1509,7 @@ Status: todo, writing (last finished section), written, tested, reviewed.
 - 19-02-build-a-tiny-scheduler | Build a tiny scheduler | reviewed
 - 19-03-first-freertos-program | First FreeRTOS program | reviewed
 - 19-04-will-it-meet-its-deadline | Will it meet its deadline? | reviewed
-- 19-05-queues | Queues | todo
+- 19-05-queues | Queues | reviewed
 - 19-06-locks-and-priority-inversion | Locks and priority inversion | todo
 - 19-07-events-timers-and-isr-safe-calls | Events, timers and ISR-safe calls | todo
 - 19-08-watching-task-stacks | Watching task stacks | todo

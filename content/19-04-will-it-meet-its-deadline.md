@@ -472,7 +472,7 @@ Why only once with exactly 10? If our task is finished at 10, the next interrupt
 :::
 
 ::: exercise 3 The wrong order
-This program should give the highest priority to the task with the shortest *deadline*. For equal deadlines, the order of the names decides. But the most relaxed task gets the highest priority. Correct the comparison function.
+This program should give the highest priority to the task with the shortest *deadline*. For equal deadlines, the order of the names decides. But at present, the program does the opposite: the task that has the most time gets the highest priority. Correct the comparison function.
 
 ```c file=ex3-start.c std=gnu17 starter
 #include <stdio.h>
@@ -585,7 +585,7 @@ Calculate each response time as in this chapter, with the lock added to the own 
 NAME has at most 15 characters. PERIOD is from 1 to 1,000,000, WORK and DEADLINE from 1 to PERIOD, and the lock from 0 to 1,000,000. There are at most 30 tasks. A wrong line, or too many: `line N: wrong` on stderr and exit status 2. Wrong use: `Usage: ex4 [LOCK]` on stderr and 2. Without any task, print only `load 0%`.
 
 ::: hint
-Take `response_of` from this chapter. Begin with `r = work + lock`.
+Take `response_of` from this chapter. Both `r` at the beginning and `next` in each round begin with `work + lock`.
 :::
 
 ::: hint
