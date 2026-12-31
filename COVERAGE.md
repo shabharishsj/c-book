@@ -693,7 +693,7 @@ Before finishing a chapter, check its text against its lines here and update the
 15-09 | reviewed | client and server
 15-10 | reviewed | UDP sockets
 15-10 | reviewed | TCP vs UDP
-15-11 | todo | select/poll/epoll
+15-11 | reviewed | select/poll/epoll
 15-12 | todo | clock_gettime
 15-12 | todo | termios serial ports
 15-13 | todo | ioctl

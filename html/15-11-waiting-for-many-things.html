@@ -1,0 +1,1234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waiting for many things - The C Book</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js"></script>
+<script src="script.js"></script>
+</head>
+<body data-id="15-11" data-slug="15-11-waiting-for-many-things">
+<a class="skip" href="#main">Skip to the chapter</a>
+<nav id="side" aria-label="Contents"><a class="brand" href="index.html">The C Book</a></nav>
+<div class="panel">
+<header class="top">
+  <button type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Contents">☰ <span>Contents</span></button>
+  <p class="crumbs"><a href="index.html">Home</a> <i>/</i> Part 15: System programming basics (Linux) <i>/</i> <b>Waiting for many things</b></p>
+  <span id="progress" class="progress"></span>
+  <button type="button" id="core" aria-pressed="false">Core only</button>
+  <button type="button" id="theme" aria-label="Dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 0 0-14z" fill-rule="evenodd"/></svg></button>
+</header>
+<div class="cols">
+<main id="main">
+<p class="chapter-id">Chapter 15-11</p>
+<h1>Waiting for many things</h1>
+<p>A small quiz program asks a question, and gives you three seconds for the answer. How would you write this?</p>
+<p><code class="whole">fgets</code> or <code class="whole">read</code> waits until somebody types something, if necessary the whole night. <code class="whole">sleep(3)</code> waits three seconds, and does not look at the keyboard in the meantime. You need both at once: &quot;wake me when something is typed, <em>or</em> when the time is over, whichever comes first&quot;.</p>
+<p>With threads or with signals, one could build this somehow. But there is a system call that does exactly this:</p>
+
+<figure class="code"><figcaption><span class="file">quiz.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;poll.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">struct</span> pollfd keyboard = {.fd = STDIN_FILENO, .events = POLLIN};
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> answer[<span class="t-num">50</span>] = <span class="t-str">&quot;&quot;</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-fn">printf</span>(<span class="t-str">&quot;What is 7 * 8? You have 3 seconds: &quot;</span>);
+</span><span class="ln" data-n="12">    <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (<span class="t-fn">poll</span>(&amp;keyboard, <span class="t-num">1</span>, <span class="t-num">3000</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="14">        <span class="t-fn">printf</span>(<span class="t-str">&quot;too late!\n&quot;</span>);
+</span><span class="ln" data-n="15">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18">    ssize_t got = <span class="t-fn">read</span>(STDIN_FILENO, answer, <span class="t-key">sizeof</span> answer - <span class="t-num">1</span>);
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, got &gt; <span class="t-num">0</span> &amp;&amp; <span class="t-fn">strcmp</span>(answer, <span class="t-str">&quot;56\n&quot;</span>) == <span class="t-num">0</span> ? <span class="t-str">&quot;right&quot;</span> : <span class="t-str">&quot;wrong&quot;</span>);
+</span><span class="ln" data-n="21">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="22">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic quiz.c -o quiz</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic quiz.c -o quiz">Copy</button></div></details></figure>
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ (sleep 1; echo 56) | ./quiz</kbd>
+What is 7 * 8? You have 3 seconds: right
+<kbd>$ (sleep 4; echo 56) | ./quiz</kbd>
+What is 7 * 8? You have 3 seconds: too late!</samp></pre></figure>
+<p>In the second run, the answer was right, too, but it came after four seconds.</p>
+<p>What works for the keyboard and a clock also works for a hundred visitors on the network. In this chapter, you will build a chat server in which any number of people can write to each other. It consists of a single thread, without any lock.</p>
+
+<section class="box box-goals"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg> In this chapter</p><ul>
+<li>Wait for several descriptors at once with <code class="whole">poll</code>, also with a time limit</li>
+<li>Build an event loop</li>
+<li>Collect incomplete messages for each visitor separately</li>
+<li>Avoid the three classic mistakes: blocking, spinning and slow visitors</li>
+<li>Say what <code class="whole">select</code> and <code class="whole">epoll</code> are, and when one needs them</li>
+</ul>
+</section>
+
+<h2 id="poll-which-one-is-ready">poll: which one is ready?</h2>
+<p><code class="whole">poll</code> gets an array. Each element names a descriptor, and what you are waiting for:</p>
+
+<figure class="code"><figcaption><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-key">struct</span> pollfd {
+</span><span class="ln" data-n="2">    <span class="t-key">int</span> fd;                 <span class="t-com">/* you fill this in: which descriptor */</span>
+</span><span class="ln" data-n="3">    <span class="t-key">short</span> events;           <span class="t-com">/* and this: what you are waiting for */</span>
+</span><span class="ln" data-n="4">    <span class="t-key">short</span> revents;          <span class="t-com">/* poll fills this in: what has happened */</span>
+</span><span class="ln" data-n="5">};
+</span></code></pre></figure>
+<p><code>poll(array, count, milliseconds)</code> sleeps until something happens with at least one of them. It returns how many are ready, 0 if the time is over, or -1 for an error (also <code class="whole">EINTR</code>). -1 for the time means: wait without a limit.</p>
+<table>
+<thead>
+<tr>
+  <th>Flag</th>
+  <th>In <code class="whole">events</code></th>
+  <th>In <code class="whole">revents</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code class="whole">POLLIN</code></td>
+  <td>&quot;I want to read&quot;</td>
+  <td><code class="whole">read</code> will not wait now</td>
+</tr>
+<tr>
+  <td><code class="whole">POLLOUT</code></td>
+  <td>&quot;I want to write&quot;</td>
+  <td>there is room for writing</td>
+</tr>
+<tr>
+  <td><code class="whole">POLLHUP</code></td>
+  <td>(need not be asked for)</td>
+  <td>the other side has closed</td>
+</tr>
+<tr>
+  <td><code class="whole">POLLERR</code></td>
+  <td>(need not be asked for)</td>
+  <td>there is an error, for example nobody reads any more</td>
+</tr>
+</tbody>
+</table>
+<p>Here, two children send something, with different pauses. The parent does not know who will be first:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">two.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;poll.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">enum</span> { SOURCES = <span class="t-num">2</span> };
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-com">/* A child that writes two words, each after a pause. Returns the reading end. */</span>
+</span><span class="ln" data-n="10"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">start</span>(<span class="t-key">const</span> <span class="t-key">char</span> *word, <span class="t-key">unsigned</span> <span class="t-key">int</span> pause_ms)
+</span><span class="ln" data-n="11">{
+</span><span class="ln" data-n="12">    <span class="t-key">int</span> ends[<span class="t-num">2</span>];
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (<span class="t-fn">pipe</span>(ends) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="15">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (<span class="t-fn">fork</span>() == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="18">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="19">            <span class="t-fn">usleep</span>(pause_ms * <span class="t-num">1000</span>);
+</span><span class="ln" data-n="20">            <span class="t-key">if</span> (<span class="t-fn">write</span>(ends[<span class="t-num">1</span>], word, <span class="t-fn">strlen</span>(word)) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="21">                <span class="t-fn">_exit</span>(<span class="t-num">1</span>);
+</span><span class="ln" data-n="22">            }
+</span><span class="ln" data-n="23">        }
+</span><span class="ln" data-n="24">        <span class="t-fn">_exit</span>(<span class="t-num">0</span>);
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-fn">close</span>(ends[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="27">    <span class="t-key">return</span> ends[<span class="t-num">0</span>];
+</span><span class="ln" data-n="28">}
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="31">{
+</span><span class="ln" data-n="32">    <span class="t-key">struct</span> pollfd sources[SOURCES] = {
+</span><span class="ln" data-n="33">        {.fd = <span class="t-fn">start</span>(<span class="t-str">&quot;fast&quot;</span>, <span class="t-num">100</span>), .events = POLLIN},
+</span><span class="ln" data-n="34">        {.fd = <span class="t-fn">start</span>(<span class="t-str">&quot;slow&quot;</span>, <span class="t-num">250</span>), .events = POLLIN}
+</span><span class="ln" data-n="35">    };
+</span><span class="ln" data-n="36">    <span class="t-key">int</span> open_sources = SOURCES;
+</span><span class="ln" data-n="37"> 
+</span><span class="ln" data-n="38">    <span class="t-key">while</span> (open_sources &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="39">        <span class="t-key">if</span> (<span class="t-fn">poll</span>(sources, SOURCES, -<span class="t-num">1</span>) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="40">            <span class="t-fn">perror</span>(<span class="t-str">&quot;poll&quot;</span>);
+</span><span class="ln" data-n="41">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="42">        }
+</span><span class="ln" data-n="43">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; SOURCES; i++) {
+</span><span class="ln" data-n="44">            <span class="t-key">char</span> text[<span class="t-num">50</span>];
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46">            <span class="t-key">if</span> (sources[i].revents == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="47">                <span class="t-key">continue</span>;                       <span class="t-com">/* nothing new here */</span>
+</span><span class="ln" data-n="48">            }
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50">            ssize_t got = <span class="t-fn">read</span>(sources[i].fd, text, <span class="t-key">sizeof</span> text);
+</span><span class="ln" data-n="51"> 
+</span><span class="ln" data-n="52">            <span class="t-key">if</span> (got &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="53">                <span class="t-fn">printf</span>(<span class="t-str">&quot;%d: %.*s\n&quot;</span>, i, (<span class="t-key">int</span>)got, text);
+</span><span class="ln" data-n="54">            } <span class="t-key">else</span> {
+</span><span class="ln" data-n="55">                <span class="t-fn">printf</span>(<span class="t-str">&quot;%d: end\n&quot;</span>, i);
+</span><span class="ln" data-n="56">                <span class="t-fn">close</span>(sources[i].fd);
+</span><span class="ln" data-n="57">                sources[i].fd = -<span class="t-num">1</span>;             <span class="t-com">/* poll skips it from now on */</span>
+</span><span class="ln" data-n="58">                open_sources--;
+</span><span class="ln" data-n="59">            }
+</span><span class="ln" data-n="60">        }
+</span><span class="ln" data-n="61">    }
+</span><span class="ln" data-n="62">    <span class="t-key">while</span> (<span class="t-fn">wait</span>(NULL) &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="63">        <span class="t-com">/* until all children have ended */</span>
+</span><span class="ln" data-n="64">    }
+</span><span class="ln" data-n="65">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="66">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic two.c -o two</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic two.c -o two">Copy</button></div><div class="cmd"><code>./two</code><button type="button" class="copy" data-copy="./two">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0: fast
+0: fast
+0: end
+1: slow
+1: slow
+1: end</samp></pre></figure></div></div></div>
+<figure class="diagram timeline" role="img" aria-label="The fast child writes at 100 and 200 ms and then ends. The slow one writes at 250 and 500 ms and then ends. The parent sleeps in poll between these moments."><div aria-hidden="true"><div class="lane"><b>fast</b><div class="track"><span class="bar" style="left:0.00%;width:20.00%">pause</span><span class="bar" style="left:20.00%;width:20.00%">pause</span></div></div><div class="lane"><b>slow</b><div class="track"><span class="bar" style="left:0.00%;width:50.00%">pause</span><span class="bar" style="left:50.00%;width:50.00%">pause</span></div></div><div class="lane"><b>parent</b><div class="track"><span class="bar" style="left:0.00%;width:20.00%">poll</span><span class="bar" style="left:20.00%;width:20.00%">poll</span><span class="bar" style="left:40.00%;width:10.00%">poll</span><span class="bar" style="left:50.00%;width:50.00%">poll</span></div></div><div class="lane ticks"><b>Time (ms)</b><div class="track"><span style="left:0.00%">0</span><span style="left:20.00%">100</span><span style="left:40.00%">200</span><span style="left:50.00%">250</span><span style="left:100.00%">500</span></div></div></div></figure>
+<p>Between the events, the program sleeps, and needs no processor time. Two details:</p>
+<ul>
+<li><strong>Ready means: one <code class="whole">read</code> does not wait.</strong> It does not say how much will come. A second <code class="whole">read</code> directly afterwards could wait again. So call <code class="whole">read</code> once, and then go back to <code class="whole">poll</code>.</li>
+<li><strong>The end is also an event.</strong> If the other side closes, <code class="whole">poll</code> reports it, with <code class="whole">POLLHUP</code> for a pipe, or with <code class="whole">POLLIN</code> for a network connection. That is why the program only asks whether <code class="whole">revents</code> is different from 0. Then <code class="whole">read</code> returns 0, and the descriptor must be removed. <code class="whole">poll</code> ignores a negative number for <code class="whole">fd</code>, and sets its <code class="whole">revents</code> to 0.</li>
+</ul>
+
+<section class="box box-mental-model"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg> Mental model <span class="box-title">The night porter</span></p><p>A night porter sits at the reception, with a board with many small lamps, one for each room. The porter does not walk from door to door and knock (&quot;do you need something?&quot;). And there is not a porter for every room either. The one porter sleeps. When a lamp goes on, the porter wakes up, looks at the board, deals with <em>all</em> rooms whose lamps are on, and goes to sleep again.</p>
+<p><strong>Where this breaks down:</strong> if the porter starts a long conversation in room 7, nobody looks at the board any more. This is the most important rule of this chapter: never wait anywhere except in <code class="whole">poll</code>.</p>
+</section>
+
+<h2 id="the-event-loop">The event loop</h2>
+<p>Programs of this kind all have the same form. It is called an <strong>event loop</strong>:</p>
+
+<figure class="diagram flow" role="img" aria-label="poll waits for something. Then each ready descriptor is dealt with quickly: a new visitor, a message, the end. Then back to poll."><div aria-hidden="true"><div class="chart wide"><div class="at" style="grid-area:1/1/2/2"><span class="node still"><span><code class="whole">poll</code>: wait until something happens</span></span></div><div class="down" style="grid-area:2/1/3/2"></div><div class="at" style="grid-area:3/1/4/2"><span class="node ask"><span>Is it the door?</span></span></div><div class="at" style="grid-area:3/3/4/4"><span class="node "><span><code class="whole">accept</code>, and add the visitor to the array</span></span></div><div class="right" style="grid-area:3/2/4/3"><b>yes</b></div><div class="down" style="grid-area:4/1/5/2"><b>no</b></div><div class="at" style="grid-area:5/1/6/2"><span class="node ask"><span>Did <code class="whole">read</code> bring something?</span></span></div><div class="at" style="grid-area:5/3/6/4"><span class="node "><span>deal with it quickly</span></span></div><div class="right" style="grid-area:5/2/6/3"><b>yes</b></div><div class="down" style="grid-area:6/1/7/2"><b>no</b></div><div class="at" style="grid-area:7/1/8/2"><span class="node "><span><code class="whole">close</code>, and remove the visitor</span></span></div><div class="down" style="grid-area:8/1/9/2"></div><div class="at" style="grid-area:9/1/10/2"><span class="node jump"><span><i>↑ back to:</i> <code class="whole">poll</code>: wait until something happens</span></span></div></div></div></figure>
+<p>Web servers such as nginx, the database Redis, and nearly every graphical program are built like this. The mouse, the keyboard and the clock are then simply further sources of events.</p>
+
+<h2 id="a-chat-server">A chat server</h2>
+<p>Everybody who connects can write lines, and all others get them. The door is a descriptor, too: <code class="whole">poll</code> reports <code class="whole">POLLIN</code> for it when a visitor is waiting. Then <code class="whole">accept</code> returns at once. (<code class="whole">net.h</code> and <code class="whole">net.c</code> are the files from <a href="15-09-tcp-sockets.html">TCP sockets</a>.)</p>
+
+
+
+
+<p>But we cannot use <code class="whole">read_line</code> here. It waits until a line is complete. If a visitor sends <code class="whole">hel</code> and then goes for a coffee, the whole server would stand still. So each visitor needs a buffer of its own, in which the beginning of the line is kept until the rest comes:</p>
+
+<figure class="code"><figcaption><span class="file">chat.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;poll.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/socket.h&gt;</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="8"><span class="t-pre">#include</span> <span class="t-str">&quot;net.h&quot;</span>
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10"><span class="t-key">enum</span> { MOST = <span class="t-num">50</span>, LINE = <span class="t-num">200</span> };
+</span><span class="ln" data-n="11"> 
+</span><span class="ln" data-n="12"><span class="t-key">struct</span> visitor {
+</span><span class="ln" data-n="13">    <span class="t-key">int</span> number;                 <span class="t-com">/* for the others */</span>
+</span><span class="ln" data-n="14">    size_t length;              <span class="t-com">/* so much of the line is already there */</span>
+</span><span class="ln" data-n="15">    <span class="t-key">char</span> line[LINE];
+</span><span class="ln" data-n="16">};
+</span><span class="ln" data-n="17"> 
+</span><span class="ln" data-n="18"><span class="t-com">/* Place 0 is the door. Place i of both arrays belongs together. */</span>
+</span><span class="ln" data-n="19"><span class="t-key">static</span> <span class="t-key">struct</span> pollfd fds[MOST + <span class="t-num">1</span>];
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">struct</span> visitor visitors[MOST + <span class="t-num">1</span>];
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">int</span> count = <span class="t-num">1</span>;
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">remove_visitor</span>(<span class="t-key">int</span> i)
+</span><span class="ln" data-n="24">{
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d has left\n&quot;</span>, visitors[i].number);
+</span><span class="ln" data-n="26">    <span class="t-fn">close</span>(fds[i].fd);
+</span><span class="ln" data-n="27">    count--;
+</span><span class="ln" data-n="28">    fds[i] = fds[count];                <span class="t-com">/* the last one fills the gap */</span>
+</span><span class="ln" data-n="29">    visitors[i] = visitors[count];
+</span><span class="ln" data-n="30">}
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">add_visitor</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="33">{
+</span><span class="ln" data-n="34">    <span class="t-key">static</span> <span class="t-key">int</span> numbers = <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">    <span class="t-key">int</span> fd = <span class="t-fn">accept</span>(fds[<span class="t-num">0</span>].fd, NULL, NULL);
+</span><span class="ln" data-n="36"> 
+</span><span class="ln" data-n="37">    <span class="t-key">if</span> (fd == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="38">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="39">    }
+</span><span class="ln" data-n="40">    <span class="t-key">if</span> (count &gt; MOST) {
+</span><span class="ln" data-n="41">        <span class="t-fn">close</span>(fd);                      <span class="t-com">/* the room is full */</span>
+</span><span class="ln" data-n="42">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">    numbers++;
+</span><span class="ln" data-n="45">    fds[count] = (<span class="t-key">struct</span> pollfd){.fd = fd, .events = POLLIN};
+</span><span class="ln" data-n="46">    visitors[count] = (<span class="t-key">struct</span> visitor){.number = numbers};
+</span><span class="ln" data-n="47">    count++;
+</span><span class="ln" data-n="48">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d has come\n&quot;</span>, numbers);
+</span><span class="ln" data-n="49">}
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51"><span class="t-com">/* Sends the line of visitor i to all others. */</span>
+</span><span class="ln" data-n="52"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">tell_others</span>(<span class="t-key">int</span> i)
+</span><span class="ln" data-n="53">{
+</span><span class="ln" data-n="54">    <span class="t-key">char</span> text[LINE + <span class="t-num">20</span>];
+</span><span class="ln" data-n="55">    <span class="t-key">int</span> size = <span class="t-fn">snprintf</span>(text, <span class="t-key">sizeof</span> text, <span class="t-str">&quot;%d: %.*s\n&quot;</span>, visitors[i].number,
+</span><span class="ln" data-n="56">                        (<span class="t-key">int</span>)visitors[i].length, visitors[i].line);
+</span><span class="ln" data-n="57"> 
+</span><span class="ln" data-n="58">    <span class="t-key">for</span> (<span class="t-key">int</span> k = <span class="t-num">1</span>; k &lt; count; k++) {
+</span><span class="ln" data-n="59">        <span class="t-key">if</span> (k != i) {
+</span><span class="ln" data-n="60">            <span class="t-com">/* never wait: whoever does not read fast enough misses something */</span>
+</span><span class="ln" data-n="61">            <span class="t-fn">send</span>(fds[k].fd, text, (size_t)size, MSG_NOSIGNAL | MSG_DONTWAIT);
+</span><span class="ln" data-n="62">        }
+</span><span class="ln" data-n="63">    }
+</span><span class="ln" data-n="64">}
+</span><span class="ln" data-n="65"> 
+</span><span class="ln" data-n="66"><span class="t-com">/* true: the visitor stays. false: has gone, or has sent too long a line. */</span>
+</span><span class="ln" data-n="67"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">read_from</span>(<span class="t-key">int</span> i)
+</span><span class="ln" data-n="68">{
+</span><span class="ln" data-n="69">    <span class="t-key">struct</span> visitor *v = &amp;visitors[i];
+</span><span class="ln" data-n="70">    <span class="t-key">char</span> data[LINE];
+</span><span class="ln" data-n="71">    ssize_t got = <span class="t-fn">read</span>(fds[i].fd, data, <span class="t-key">sizeof</span> data);
+</span><span class="ln" data-n="72"> 
+</span><span class="ln" data-n="73">    <span class="t-key">if</span> (got &lt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="74">        <span class="t-key">return</span> got == -<span class="t-num">1</span> &amp;&amp; errno == EINTR;     <span class="t-com">/* only interrupted: stays */</span>
+</span><span class="ln" data-n="75">    }
+</span><span class="ln" data-n="76">    <span class="t-key">for</span> (ssize_t k = <span class="t-num">0</span>; k &lt; got; k++) {
+</span><span class="ln" data-n="77">        <span class="t-key">if</span> (data[k] == <span class="t-str">&#x27;\n&#x27;</span>) {
+</span><span class="ln" data-n="78">            <span class="t-fn">tell_others</span>(i);
+</span><span class="ln" data-n="79">            v-&gt;length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="80">        } <span class="t-key">else</span> <span class="t-key">if</span> (v-&gt;length == LINE) {
+</span><span class="ln" data-n="81">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="82">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="83">            v-&gt;line[v-&gt;length] = data[k];
+</span><span class="ln" data-n="84">            v-&gt;length++;
+</span><span class="ln" data-n="85">        }
+</span><span class="ln" data-n="86">    }
+</span><span class="ln" data-n="87">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="88">}
+</span><span class="ln" data-n="89"> 
+</span><span class="ln" data-n="90"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="91">{
+</span><span class="ln" data-n="92">    <span class="t-key">int</span> port = argc == <span class="t-num">2</span> ? <span class="t-fn">atoi</span>(argv[<span class="t-num">1</span>]) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="93"> 
+</span><span class="ln" data-n="94">    <span class="t-key">if</span> (port &lt; <span class="t-num">1</span> || port &gt; <span class="t-num">65535</span>) {
+</span><span class="ln" data-n="95">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: chat PORT\n&quot;</span>);
+</span><span class="ln" data-n="96">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="97">    }
+</span><span class="ln" data-n="98">    fds[<span class="t-num">0</span>].events = POLLIN;
+</span><span class="ln" data-n="99">    fds[<span class="t-num">0</span>].fd = <span class="t-fn">tcp_listen</span>((uint16_t)port, <span class="t-key">false</span>);
+</span><span class="ln" data-n="100">    <span class="t-key">if</span> (fds[<span class="t-num">0</span>].fd == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="101">        <span class="t-fn">perror</span>(<span class="t-str">&quot;chat&quot;</span>);
+</span><span class="ln" data-n="102">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="103">    }
+</span><span class="ln" data-n="104">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="105">        <span class="t-key">if</span> (<span class="t-fn">poll</span>(fds, (nfds_t)count, -<span class="t-num">1</span>) == -<span class="t-num">1</span> &amp;&amp; errno != EINTR) {
+</span><span class="ln" data-n="106">            <span class="t-fn">perror</span>(<span class="t-str">&quot;poll&quot;</span>);
+</span><span class="ln" data-n="107">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="108">        }
+</span><span class="ln" data-n="109">        <span class="t-key">for</span> (<span class="t-key">int</span> i = count - <span class="t-num">1</span>; i &gt;= <span class="t-num">1</span>; i--) {  <span class="t-com">/* backwards, because of removing */</span>
+</span><span class="ln" data-n="110">            <span class="t-key">if</span> (fds[i].revents != <span class="t-num">0</span> &amp;&amp; !<span class="t-fn">read_from</span>(i)) {
+</span><span class="ln" data-n="111">                <span class="t-fn">remove_visitor</span>(i);
+</span><span class="ln" data-n="112">            }
+</span><span class="ln" data-n="113">        }
+</span><span class="ln" data-n="114">        <span class="t-key">if</span> (fds[<span class="t-num">0</span>].revents != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="115">            <span class="t-fn">add_visitor</span>();
+</span><span class="ln" data-n="116">        }
+</span><span class="ln" data-n="117">        <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="118">    }
+</span><span class="ln" data-n="119">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic chat.c net.c -o chat</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic chat.c net.c -o chat">Copy</button></div></details></figure>
+<p>Three details:</p>
+<ul>
+<li><strong>Why backwards?</strong> When visitor <code class="whole">i</code> is removed, the last one moves into the gap. If the loop runs backwards, this last one has already been dealt with. Forwards, it would be skipped in this round.</li>
+<li><strong>A line with more than 200 characters</strong> is not accepted. The visitor is thrown out, as with <code class="whole">read_line</code>.</li>
+<li><strong><code class="whole">MSG_DONTWAIT</code></strong> means: if there is no room, do not wait, but return at once. Then this visitor misses the message, or a part of it. For a chat, we accept this.</li>
+</ul>
+<p>The client has the same problem in small: it must listen to the keyboard <em>and</em> to the server. So it uses <code class="whole">poll</code>, too:</p>
+
+<figure class="code"><figcaption><span class="file">talk.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;poll.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/socket.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span> <span class="t-str">&quot;net.h&quot;</span>
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">int</span> fd = argc == <span class="t-num">3</span> ? <span class="t-fn">tcp_connect</span>(argv[<span class="t-num">1</span>], (uint16_t)<span class="t-fn">atoi</span>(argv[<span class="t-num">2</span>])) : -<span class="t-num">1</span>;
+</span><span class="ln" data-n="11">    <span class="t-key">struct</span> pollfd fds[<span class="t-num">2</span>] = {
+</span><span class="ln" data-n="12">        {.fd = STDIN_FILENO, .events = POLLIN}, {.fd = fd, .events = POLLIN}
+</span><span class="ln" data-n="13">    };
+</span><span class="ln" data-n="14">    <span class="t-key">char</span> data[<span class="t-num">1000</span>];
+</span><span class="ln" data-n="15"> 
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (fd == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="17">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: talk ADDRESS PORT (and the server must be running)\n&quot;</span>);
+</span><span class="ln" data-n="18">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="19">    }
+</span><span class="ln" data-n="20">    <span class="t-key">while</span> (<span class="t-fn">poll</span>(fds, <span class="t-num">2</span>, -<span class="t-num">1</span>) != -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="21">        <span class="t-key">if</span> (fds[<span class="t-num">1</span>].revents != <span class="t-num">0</span>) {              <span class="t-com">/* from the server to the screen */</span>
+</span><span class="ln" data-n="22">            ssize_t got = <span class="t-fn">read</span>(fd, data, <span class="t-key">sizeof</span> data);
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24">            <span class="t-key">if</span> (got &lt;= <span class="t-num">0</span> || <span class="t-fn">write</span>(STDOUT_FILENO, data, (size_t)got) != got) {
+</span><span class="ln" data-n="25">                <span class="t-key">break</span>;
+</span><span class="ln" data-n="26">            }
+</span><span class="ln" data-n="27">        }
+</span><span class="ln" data-n="28">        <span class="t-key">if</span> (fds[<span class="t-num">0</span>].revents != <span class="t-num">0</span>) {              <span class="t-com">/* from the keyboard to the server */</span>
+</span><span class="ln" data-n="29">            ssize_t got = <span class="t-fn">read</span>(STDIN_FILENO, data, <span class="t-key">sizeof</span> data);
+</span><span class="ln" data-n="30"> 
+</span><span class="ln" data-n="31">            <span class="t-key">if</span> (got &lt;= <span class="t-num">0</span> || !<span class="t-fn">send_all</span>(fd, data, (size_t)got)) {
+</span><span class="ln" data-n="32">                <span class="t-key">break</span>;
+</span><span class="ln" data-n="33">            }
+</span><span class="ln" data-n="34">        }
+</span><span class="ln" data-n="35">    }
+</span><span class="ln" data-n="36">    <span class="t-fn">close</span>(fd);
+</span><span class="ln" data-n="37">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="38">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic talk.c net.c -o talk</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic talk.c net.c -o talk">Copy</button></div></details></figure>
+<p>Three people meet. Two of them write, and run in the background. Their screens are switched off with <code class="whole">&gt; /dev/null</code>. The third one only listens, and here you see what appears there:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ./chat 47111 &gt; /dev/null &amp; sleep 0.3</kbd>
+<kbd>$ (sleep 0.6; printf &quot;hel&quot;; sleep 0.6; echo &quot;lo&quot;) | ./talk 127.0.0.1 47111 &gt; /dev/null &amp;</kbd>
+<kbd>$ (sleep 0.9; echo &quot;good morning&quot;; sleep 0.6) | ./talk 127.0.0.1 47111 &gt; /dev/null &amp;</kbd>
+<kbd>$ sleep 0.2; sleep 1.8 | ./talk 127.0.0.1 47111; kill %1</kbd>
+2: good morning
+1: hello</samp></pre></figure>
+<p>The one who writes <code class="whole">hello</code> begins at 0.6 seconds, pauses in the middle of the word, and finishes only at 1.2 seconds. In between, somebody else has said <code class="whole">good morning</code>, and this line came first. The half word waited in its own buffer in the meantime, and nobody was held up.</p>
+<p>There is no mutex anywhere, although many visitors use the same arrays. It is not necessary, because everything happens in one single thread, one after the other.</p>
+
+<h2 id="three-mistakes-everyone-makes">Three mistakes everyone makes</h2>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">100 percent load, although nothing is happening</span></p><p><strong>What you see:</strong> the server works. But after the first visitor has left, the fan of the computer gets loud, and one processor core is completely busy.</p>
+<p><strong>Why:</strong> the descriptor of this visitor is still in the array. It has reached its end, and this is an event that does not go away: <code class="whole">poll</code> returns at once, <code class="whole">read</code> returns 0, and so on, a million times per second.</p>
+<p><strong>How to avoid it:</strong> if <code class="whole">read</code> returns 0, close the descriptor, and remove it from the array.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">One slow visitor stops everybody</span></p><p><strong>What you see:</strong> the server stands still for all as soon as somebody closes the lid of their laptop.</p>
+<p><strong>Why:</strong> the server sends something to this visitor. Nobody fetches it there, the buffer in the kernel gets full, and the next <code class="whole">send</code> <em>waits</em>. So the whole loop is waiting.</p>
+<p><strong>How to avoid it:</strong> never wait except in <code class="whole">poll</code>. With <code class="whole">MSG_DONTWAIT</code>, or with <code class="whole">O_NONBLOCK</code> for the descriptor, <code class="whole">send</code> returns -1 with <code class="whole">EAGAIN</code> when the buffer is full. Then you have to decide: throw the message away, as our chat does, or throw the visitor out, or keep the rest in a buffer of your own, and ask <code class="whole">poll</code> for <code class="whole">POLLOUT</code> until there is room again. This last way is the most complete one, and also the most work.</p>
+</section>
+
+<section class="box box-mistake"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.01"/></svg> Common mistake <span class="box-title">A long calculation in the loop</span></p><p><strong>What you see:</strong> usually, the server answers at once. Sometimes, all visitors have to wait for a second.</p>
+<p><strong>Why:</strong> one message has started something long: a large calculation, or a file on a slow disk.</p>
+<p><strong>How to avoid it:</strong> give long work to a thread or a process, and have the result sent back through a pipe. Its reading end is one more descriptor for <code class="whole">poll</code>.</p>
+</section>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p><code class="whole">poll</code> reports <code class="whole">POLLIN</code> for a connection. You call <code class="whole">read</code> in a loop until 200 bytes are there. What is wrong with that?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q1"> <span>nothing, <code class="whole">poll</code> has said that data is there</span><span class="fb" hidden>It has not said how much.</span></label><label class="opt" data-ok="1"><input type="radio" name="q1"> <span>The second <code class="whole">read</code> can wait, and the whole server with it</span><span class="fb" hidden>Yes. Read once, keep the piece in a buffer, and back to <code class="whole">poll</code>.</span></label><label class="opt" data-ok="0"><input type="radio" name="q1"> <span><code class="whole">read</code> does not work together with <code class="whole">poll</code></span><span class="fb" hidden>They belong together.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>Ready means: one <code class="whole">read</code> will not wait.</p></details></fieldset>
+
+<h2 id="a-time-limit-for-everything">A time limit for everything</h2>
+<p>An event loop often also has to do something at certain times: blink a lamp, throw out silent visitors, send a sign of life. For this, there is the third argument of <code class="whole">poll</code>. One calculates how long it is until the next appointment, and sleeps at most for this time. (<code class="whole">clock_gettime</code> with <code class="whole">CLOCK_MONOTONIC</code> delivers seconds and nanoseconds of a clock that only goes forward, as in <a href="10-07-time.html">Time</a>. The output is rounded down to 100 ms.)</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">ticks.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;poll.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;time.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-com">/* Milliseconds from a clock that never jumps. */</span>
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">long</span> <span class="t-key">long</span> <span class="t-fn">now_ms</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">struct</span> timespec t;
+</span><span class="ln" data-n="9"> 
+</span><span class="ln" data-n="10">    <span class="t-fn">clock_gettime</span>(CLOCK_MONOTONIC, &amp;t);
+</span><span class="ln" data-n="11">    <span class="t-key">return</span> (<span class="t-key">long</span> <span class="t-key">long</span>)t.tv_sec * <span class="t-num">1000</span> + t.tv_nsec / <span class="t-num">1000000</span>;
+</span><span class="ln" data-n="12">}
+</span><span class="ln" data-n="13"> 
+</span><span class="ln" data-n="14"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="15">{
+</span><span class="ln" data-n="16">    <span class="t-key">long</span> <span class="t-key">long</span> start = <span class="t-fn">now_ms</span>();
+</span><span class="ln" data-n="17">    <span class="t-key">long</span> <span class="t-key">long</span> next = start + <span class="t-num">100</span>;               <span class="t-com">/* the next appointment */</span>
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-key">for</span> (<span class="t-key">int</span> ticks = <span class="t-num">0</span>; ticks &lt; <span class="t-num">3</span>; ) {
+</span><span class="ln" data-n="20">        <span class="t-key">long</span> <span class="t-key">long</span> left = next - <span class="t-fn">now_ms</span>();
+</span><span class="ln" data-n="21"> 
+</span><span class="ln" data-n="22">        <span class="t-com">/* a real program has its descriptors here in place of NULL, 0 */</span>
+</span><span class="ln" data-n="23">        <span class="t-key">if</span> (left &gt; <span class="t-num">0</span> &amp;&amp; <span class="t-fn">poll</span>(NULL, <span class="t-num">0</span>, (<span class="t-key">int</span>)left) != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="24">            <span class="t-key">continue</span>;       <span class="t-com">/* a descriptor was the reason, or a signal */</span>
+</span><span class="ln" data-n="25">        }
+</span><span class="ln" data-n="26">        ticks++;
+</span><span class="ln" data-n="27">        <span class="t-fn">printf</span>(<span class="t-str">&quot;tick %d after about %lld ms\n&quot;</span>, ticks, (<span class="t-fn">now_ms</span>() - start) / <span class="t-num">100</span> * <span class="t-num">100</span>);
+</span><span class="ln" data-n="28">        next += <span class="t-num">100</span>;                            <span class="t-com">/* not: now + 100 */</span>
+</span><span class="ln" data-n="29">    }
+</span><span class="ln" data-n="30">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="31">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ticks.c -o ticks</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ticks.c -o ticks">Copy</button></div><div class="cmd"><code>./ticks</code><button type="button" class="copy" data-copy="./ticks">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>tick 1 after about 100 ms
+tick 2 after about 200 ms
+tick 3 after about 300 ms</samp></pre></figure></div></div></div>
+<p>Look at the line <code class="whole">next += 100</code>. If one wrote <code class="whole">next = now_ms() + 100</code>, each small delay would be added, and after an hour, the clock would be wrong by seconds. In this way, a delay only concerns a single tick. With several appointments, one takes the earliest one, and a heap from <a href="14-09-balanced-trees-and-heaps.html">Part 14</a> delivers it immediately. <code class="whole">clock_gettime</code> comes in detail in <span class="soon" title="This chapter is not written yet">the next chapter</span>.</p>
+
+<h2 id="select-poll-epoll">select, poll, epoll</h2>
+<p>There are three generations of this system call on Linux:</p>
+<table>
+<thead>
+<tr>
+  <th></th>
+  <th><code class="whole">select</code> (1983)</th>
+  <th><code class="whole">poll</code></th>
+  <th><code class="whole">epoll</code> (Linux, 2002)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>how one says what one is waiting for</td>
+  <td>sets of bits</td>
+  <td>an array</td>
+  <td>a list in the kernel</td>
+</tr>
+<tr>
+  <td>how many descriptors</td>
+  <td>only numbers below 1024</td>
+  <td>any number</td>
+  <td>any number</td>
+</tr>
+<tr>
+  <td>effort for each call</td>
+  <td>all are examined</td>
+  <td>all are examined</td>
+  <td>only the ready ones</td>
+</tr>
+<tr>
+  <td>where</td>
+  <td>everywhere, also on Windows</td>
+  <td>Linux, macOS and others</td>
+  <td>only Linux</td>
+</tr>
+</tbody>
+</table>
+<p>You will see <strong><code class="whole">select</code></strong> in older programs. It gets sets of descriptors, in which each descriptor is one bit, and changes them: afterwards, only the ready ones are still in there. So one has to build them anew before each call:</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">old.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/select.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> ends[<span class="t-num">2</span>];
+</span><span class="ln" data-n="8">    fd_set readable;
+</span><span class="ln" data-n="9">    <span class="t-key">struct</span> timeval limit = {.tv_usec = <span class="t-num">50000</span>};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (<span class="t-fn">pipe</span>(ends) == -<span class="t-num">1</span> || <span class="t-fn">write</span>(ends[<span class="t-num">1</span>], <span class="t-str">&quot;x&quot;</span>, <span class="t-num">1</span>) != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-fn">FD_ZERO</span>(&amp;readable);
+</span><span class="ln" data-n="15">    <span class="t-fn">FD_SET</span>(ends[<span class="t-num">0</span>], &amp;readable);
+</span><span class="ln" data-n="16">    <span class="t-com">/* the first argument is the largest number + 1 */</span>
+</span><span class="ln" data-n="17">    <span class="t-key">if</span> (<span class="t-fn">select</span>(ends[<span class="t-num">0</span>] + <span class="t-num">1</span>, &amp;readable, NULL, NULL, &amp;limit) &gt; <span class="t-num">0</span>
+</span><span class="ln" data-n="18">        &amp;&amp; <span class="t-fn">FD_ISSET</span>(ends[<span class="t-num">0</span>], &amp;readable)) {
+</span><span class="ln" data-n="19">        <span class="t-fn">printf</span>(<span class="t-str">&quot;the pipe is ready\n&quot;</span>);
+</span><span class="ln" data-n="20">    }
+</span><span class="ln" data-n="21">    <span class="t-fn">close</span>(ends[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="22">    <span class="t-fn">close</span>(ends[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="23">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="24">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic old.c -o old</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic old.c -o old">Copy</button></div><div class="cmd"><code>./old</code><button type="button" class="copy" data-copy="./old">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>the pipe is ready</samp></pre></figure></div></div></div>
+<p>It has a dangerous limit: with a descriptor from 1024 on, <code class="whole">FD_SET</code> writes behind the end of the set, and this is undefined behaviour. So do not use it in new programs.</p>
+<p><strong><code class="whole">epoll</code></strong> is for large numbers. With <code class="whole">poll</code>, the kernel examines the whole array each time, and so do you afterwards. With 10,000 connections of which three have something to say, this is a lot of work for nothing. <code class="whole">epoll</code> turns it round: one registers each descriptor once, and then only gets the ready ones.</p>
+
+<div class="pair"><div><figure class="code"><figcaption><span class="file">modern.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/epoll.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">enum</span> { PIPES = <span class="t-num">100</span>, EVENTS = <span class="t-num">10</span> };
+</span><span class="ln" data-n="6"> 
+</span><span class="ln" data-n="7"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="8">{
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> ends[PIPES][<span class="t-num">2</span>];
+</span><span class="ln" data-n="10">    <span class="t-key">struct</span> epoll_event events[EVENTS];
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> watcher = <span class="t-fn">epoll_create1</span>(EPOLL_CLOEXEC);
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">if</span> (watcher == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="14">        <span class="t-fn">perror</span>(<span class="t-str">&quot;epoll&quot;</span>);
+</span><span class="ln" data-n="15">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; PIPES; i++) {
+</span><span class="ln" data-n="18">        <span class="t-key">struct</span> epoll_event wish = {.events = EPOLLIN, .data.u32 = (<span class="t-key">unsigned</span>)i};
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">        <span class="t-key">if</span> (<span class="t-fn">pipe</span>(ends[i]) == -<span class="t-num">1</span>
+</span><span class="ln" data-n="21">            || <span class="t-fn">epoll_ctl</span>(watcher, EPOLL_CTL_ADD, ends[i][<span class="t-num">0</span>], &amp;wish) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="22">            <span class="t-fn">perror</span>(<span class="t-str">&quot;epoll&quot;</span>);
+</span><span class="ln" data-n="23">            <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="24">        }
+</span><span class="ln" data-n="25">    }
+</span><span class="ln" data-n="26">    <span class="t-key">if</span> (<span class="t-fn">write</span>(ends[<span class="t-num">7</span>][<span class="t-num">1</span>], <span class="t-str">&quot;x&quot;</span>, <span class="t-num">1</span>) != <span class="t-num">1</span> || <span class="t-fn">write</span>(ends[<span class="t-num">42</span>][<span class="t-num">1</span>], <span class="t-str">&quot;x&quot;</span>, <span class="t-num">1</span>) != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="27">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="28">    }
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">int</span> ready = <span class="t-fn">epoll_wait</span>(watcher, events, EVENTS, <span class="t-num">1000</span>);
+</span><span class="ln" data-n="31"> 
+</span><span class="ln" data-n="32">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; ready; i++) {
+</span><span class="ln" data-n="33">        <span class="t-fn">printf</span>(<span class="t-str">&quot;pipe %u is ready\n&quot;</span>, events[i].data.u32);
+</span><span class="ln" data-n="34">    }
+</span><span class="ln" data-n="35">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; PIPES; i++) {
+</span><span class="ln" data-n="36">        <span class="t-fn">close</span>(ends[i][<span class="t-num">0</span>]);
+</span><span class="ln" data-n="37">        <span class="t-fn">close</span>(ends[i][<span class="t-num">1</span>]);
+</span><span class="ln" data-n="38">    }
+</span><span class="ln" data-n="39">    <span class="t-fn">close</span>(watcher);
+</span><span class="ln" data-n="40">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="41">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic modern.c -o modern</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic modern.c -o modern">Copy</button></div><div class="cmd"><code>./modern</code><button type="button" class="copy" data-copy="./modern">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>pipe 7 is ready
+pipe 42 is ready</samp></pre></figure></div></div></div>
+<p><code class="whole">epoll_create1</code> creates the list in the kernel, and returns a descriptor for it. <code class="whole">epoll_ctl</code> with <code class="whole">EPOLL_CTL_ADD</code> puts a descriptor onto the list, together with your wishes. <code class="whole">epoll_wait</code> fills an array with the events, at most as many as fit.</p>
+<p>Of 100 pipes, only two are reported. In <code class="whole">data</code>, you store what you want, for example a pointer to the structure of the visitor. You get it back unchanged with the event. So searching is not necessary either.</p>
+<p>As a rule: up to some hundred descriptors, take <code class="whole">poll</code>. It is simple, and runs on many systems. For thousands, take <code class="whole">epoll</code>, or a library such as <em>libuv</em> or <em>libevent</em>, which chooses the best way for each system.</p>
+
+<section class="box box-fun-fact"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg> Fun fact <span class="box-title">Ten thousand visitors</span></p><p>Around 2000, a web server used one process or one thread for each visitor. With some thousand visitors, the computers of that time broke down under it. The programmer Dan Kegel collected all known ways out on a web page, under the title &quot;The C10K problem&quot;: ten thousand clients at once. In 1999, he wrote, one of the largest servers for downloads had really reached this number. The page became famous, and systems such as <code class="whole">epoll</code> were created in these years. Today, a single computer manages millions.</p>
+</section>
+
+<section class="box box-tip"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg> Tip <span class="box-title">Everything becomes a descriptor</span></p><p>On Linux, nearly every source of events can be turned into a descriptor: signals with <code class="whole">signalfd</code>, clocks with <code class="whole">timerfd_create</code>, changes in a folder with <code class="whole">inotify_init</code>, the end of a process with <code class="whole">pidfd_open</code>, and messages from another thread with <code class="whole">eventfd</code> or a pipe. Then a single <code class="whole">poll</code> is enough for the whole program.</p>
+</section>
+
+<section class="box box-in-firmware"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg> In firmware <span class="box-title">The loop in the device</span></p><p>Nearly every firmware without an operating system is an event loop. The interrupts set bits (&quot;a byte has arrived&quot;, &quot;10 milliseconds are over&quot;, &quot;a button was pressed&quot;). The main loop looks at the bits, deals with each one quickly, and then sends the processor to sleep with <code class="whole">wfi</code>. This is <code class="whole">poll</code>, in very small. And the same rule holds: whoever waits in the middle of the loop with <code class="whole">delay(500)</code> stops everything else.</p>
+</section>
+
+<section class="box box-wondering"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/></svg> You may be wondering <span class="box-title">Threads or an event loop?</span></p><p>Both are good. With threads, each conversation is written simply from top to bottom, but everything common needs locks. In an event loop, there are no locks, but each conversation is cut into pieces, and one must remember for each visitor how far one has come. If the visitors have a lot to do with each other (chat, game), the loop is usually simpler. If each one needs long calculations, take threads. Large servers combine both: one loop per processor core.</p>
+</section>
+
+<details class="tier tier-deeper"><summary><h2 id="edge-and-level">Edge and level</h2><span class="tag">Deeper</span></summary><p><code class="whole">poll</code> and <code class="whole">epoll</code> normally report a <em>state</em>: &quot;there is something to read&quot;. If you do not read everything, they report it again the next time. This is called <strong>level-triggered</strong>.</p>
+<p>With the option <code class="whole">EPOLLET</code>, <code class="whole">epoll</code> only reports the <em>change</em>: &quot;something new has come&quot;. This is called <strong>edge-triggered</strong>. It saves calls, but it has a trap. If you read only a part, nothing more is reported for the rest, until something new comes. So one has to read until <code class="whole">EAGAIN</code> each time, and for this, the descriptor must have <code class="whole">O_NONBLOCK</code>.</p>
+<p>The two words come from electronics. For an interrupt of a button, you have the same choice: &quot;as long as the line is low&quot; or &quot;at the moment in which it falls&quot;. And the same mistake: whoever misses an edge waits in vain.</p>
+<p>Take the normal way, without <code class="whole">EPOLLET</code>, until a measurement shows that you need the other one.</p>
+</details>
+<details class="tier tier-expert"><summary><h2 id="special-cases">Special cases</h2><span class="tag">Expert</span></summary><ul>
+<li><strong>Normal files are always ready</strong>, even if the disk needs 10 milliseconds. So <code class="whole">poll</code> does not help with them, and <code class="whole">epoll_ctl</code> even refuses them with <code class="whole">EPERM</code>. For this, one takes threads or <em>io_uring</em>.</li>
+<li><strong><code class="whole">accept</code> can wait in spite of <code class="whole">poll</code>:</strong> between the report and <code class="whole">accept</code>, the visitor may already have hung up. Then <code class="whole">accept</code> waits for the next one. So the door, too, should have <code class="whole">O_NONBLOCK</code>.</li>
+<li><strong><code class="whole">ppoll</code></strong> also gets a signal mask, and changes it in the same step, like <code class="whole">sigsuspend</code>. So it closes the gap between checking a <code class="whole">stop</code> variable and sleeping, and its time limit is in nanoseconds.</li>
+<li><strong>Several processes at one door:</strong> if all of them wait in <code class="whole">poll</code> for the same socket, all of them wake up for a single visitor. With <code class="whole">EPOLLEXCLUSIVE</code>, or with a door of its own for each process (<code class="whole">SO_REUSEPORT</code>), this is avoided.</li>
+<li><strong>A closed descriptor in <code class="whole">epoll</code></strong> disappears from the list by itself, but only if no other descriptor points to the same opening (after <code class="whole">dup</code> or <code class="whole">fork</code>). Otherwise, there are events for a number that no longer exists. So remove it with <code class="whole">EPOLL_CTL_DEL</code> before <code class="whole">close</code>.</li>
+<li><strong><code class="whole">POLLHUP</code> and remaining data:</strong> with a pipe, there can still be data when the other side closes. So first read until 0, and only then close.</li>
+</ul>
+</details>
+<h2 id="exercises">Exercises</h2>
+
+<section class="box box-exercise" id="ex1"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 1 <span class="box-title">What does poll return?</span></h3><p>Which four numbers does this program print?</p>
+
+<figure class="code"><figcaption><span class="file">ex1.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;poll.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="4"> 
+</span><span class="ln" data-n="5"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="6">{
+</span><span class="ln" data-n="7">    <span class="t-key">int</span> a[<span class="t-num">2</span>];
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> b[<span class="t-num">2</span>];
+</span><span class="ln" data-n="9">    <span class="t-key">char</span> c = <span class="t-num">0</span>;
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (<span class="t-fn">pipe</span>(a) == -<span class="t-num">1</span> || <span class="t-fn">pipe</span>(b) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15">    <span class="t-key">struct</span> pollfd fds[<span class="t-num">2</span>] = {
+</span><span class="ln" data-n="16">        {.fd = a[<span class="t-num">0</span>], .events = POLLIN}, {.fd = b[<span class="t-num">0</span>], .events = POLLIN}
+</span><span class="ln" data-n="17">    };
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">poll</span>(fds, <span class="t-num">2</span>, <span class="t-num">50</span>));
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (<span class="t-fn">write</span>(b[<span class="t-num">1</span>], <span class="t-str">&quot;xy&quot;</span>, <span class="t-num">2</span>) != <span class="t-num">2</span>) {
+</span><span class="ln" data-n="21">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">poll</span>(fds, <span class="t-num">2</span>, <span class="t-num">50</span>));
+</span><span class="ln" data-n="24">    <span class="t-key">if</span> (<span class="t-fn">read</span>(b[<span class="t-num">0</span>], &amp;c, <span class="t-num">1</span>) != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="25">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="26">    }
+</span><span class="ln" data-n="27">    <span class="t-fn">close</span>(a[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="28">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">poll</span>(fds, <span class="t-num">2</span>, <span class="t-num">50</span>));
+</span><span class="ln" data-n="29">    fds[<span class="t-num">0</span>].fd = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (<span class="t-fn">read</span>(b[<span class="t-num">0</span>], &amp;c, <span class="t-num">1</span>) != <span class="t-num">1</span>) {
+</span><span class="ln" data-n="31">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%d\n&quot;</span>, <span class="t-fn">poll</span>(fds, <span class="t-num">2</span>, <span class="t-num">50</span>));
+</span><span class="ln" data-n="34">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="35">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex1.c -o ex1">Copy</button></div><div class="cmd"><code>./ex1</code><button type="button" class="copy" data-copy="./ex1">Copy</button></div></details></figure>
+<p>How long does the program run, approximately?</p>
+
+<details class="hint"><summary>Hint</summary><p><code class="whole">poll</code> returns the number of descriptors with an event, and not the number of bytes. A closed writing end is an event, too.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>0
+1
+2
+0</samp></pre></figure>
+<ul>
+<li>0: nothing is there, and after 50 ms, the time is over.</li>
+<li>1: only <code class="whole">b</code> has something. That it is two bytes does not matter.</li>
+<li>2: in <code class="whole">b</code>, one byte is still left, and <code class="whole">a</code> reports the end.</li>
+<li>0: <code class="whole">a</code> is skipped because of the -1, and <code class="whole">b</code> is empty now.</li>
+</ul>
+<p>It runs for about 100 ms, because only the first and the last <code class="whole">poll</code> really wait.</p>
+</details></section>
+
+<section class="box box-exercise" id="ex2"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 2 <span class="box-title">Reading with patience</span></h3><p>Complete <code class="whole">read_with_limit</code>. It reads at most <code class="whole">size</code> bytes, but waits at most <code class="whole">ms</code> milliseconds for something to come. It returns what <code class="whole">read</code> returns, or <code class="whole">TIMED_OUT</code> if the time is over. After <code class="whole">EINTR</code>, it may simply wait again for the whole time.</p>
+
+<figure class="code"><figcaption><span class="file">ex2-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;poll.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { TIMED_OUT = -<span class="t-num">2</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> ssize_t <span class="t-fn">read_with_limit</span>(<span class="t-key">int</span> fd, <span class="t-key">void</span> *buffer, size_t size, <span class="t-key">int</span> ms)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-com">/* TODO */</span>
+</span><span class="ln" data-n="11">    (<span class="t-key">void</span>)ms;
+</span><span class="ln" data-n="12">    <span class="t-key">return</span> size == <span class="t-num">0</span> ? TIMED_OUT : <span class="t-fn">read</span>(fd, buffer, size);
+</span><span class="ln" data-n="13">}
+</span><span class="ln" data-n="14"> 
+</span><span class="ln" data-n="15"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="16">{
+</span><span class="ln" data-n="17">    <span class="t-key">int</span> ends[<span class="t-num">2</span>];
+</span><span class="ln" data-n="18">    <span class="t-key">char</span> text[<span class="t-num">20</span>];
+</span><span class="ln" data-n="19"> 
+</span><span class="ln" data-n="20">    <span class="t-key">if</span> (<span class="t-fn">pipe</span>(ends) == -<span class="t-num">1</span> || <span class="t-fn">write</span>(ends[<span class="t-num">1</span>], <span class="t-str">&quot;tea&quot;</span>, <span class="t-num">3</span>) != <span class="t-num">3</span>) {
+</span><span class="ln" data-n="21">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="22">    }
+</span><span class="ln" data-n="23">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zd\n&quot;</span>, <span class="t-fn">read_with_limit</span>(ends[<span class="t-num">0</span>], text, <span class="t-key">sizeof</span> text, <span class="t-num">100</span>));
+</span><span class="ln" data-n="24">    <span class="t-fn">alarm</span>(<span class="t-num">2</span>);                           <span class="t-com">/* ends the program if it hangs */</span>
+</span><span class="ln" data-n="25">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zd\n&quot;</span>, <span class="t-fn">read_with_limit</span>(ends[<span class="t-num">0</span>], text, <span class="t-key">sizeof</span> text, <span class="t-num">100</span>));
+</span><span class="ln" data-n="26">    <span class="t-fn">close</span>(ends[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="27">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zd\n&quot;</span>, <span class="t-fn">read_with_limit</span>(ends[<span class="t-num">0</span>], text, <span class="t-key">sizeof</span> text, <span class="t-num">100</span>));
+</span><span class="ln" data-n="28">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="29">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2-start.c -o ex2-start">Copy</button></div><div class="cmd"><code>./ex2-start</code><button type="button" class="copy" data-copy="./ex2-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>Three results of <code class="whole">poll</code>: 0, -1 and more than 0.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex2.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;poll.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">enum</span> { TIMED_OUT = -<span class="t-num">2</span> };
+</span><span class="ln" data-n="7"> 
+</span><span class="ln" data-n="8"><span class="t-key">static</span> ssize_t <span class="t-fn">read_with_limit</span>(<span class="t-key">int</span> fd, <span class="t-key">void</span> *buffer, size_t size, <span class="t-key">int</span> ms)
+</span><span class="ln" data-n="9">{
+</span><span class="ln" data-n="10">    <span class="t-key">struct</span> pollfd one = {.fd = fd, .events = POLLIN};
+</span><span class="ln" data-n="11">    <span class="t-key">int</span> ready = <span class="t-num">0</span>;
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13">    <span class="t-key">do</span> {
+</span><span class="ln" data-n="14">        ready = <span class="t-fn">poll</span>(&amp;one, <span class="t-num">1</span>, ms);
+</span><span class="ln" data-n="15">    } <span class="t-key">while</span> (ready == -<span class="t-num">1</span> &amp;&amp; errno == EINTR);
+</span><span class="ln" data-n="16">    <span class="t-key">if</span> (ready == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="17">        <span class="t-key">return</span> TIMED_OUT;
+</span><span class="ln" data-n="18">    }
+</span><span class="ln" data-n="19">    <span class="t-key">if</span> (ready == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="20">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="21">    }
+</span><span class="ln" data-n="22">    <span class="t-key">return</span> <span class="t-fn">read</span>(fd, buffer, size);
+</span><span class="ln" data-n="23">}
+</span><span class="ln" data-n="24"> 
+</span><span class="ln" data-n="25"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="26">{
+</span><span class="ln" data-n="27">    <span class="t-key">int</span> ends[<span class="t-num">2</span>];
+</span><span class="ln" data-n="28">    <span class="t-key">char</span> text[<span class="t-num">20</span>];
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">if</span> (<span class="t-fn">pipe</span>(ends) == -<span class="t-num">1</span> || <span class="t-fn">write</span>(ends[<span class="t-num">1</span>], <span class="t-str">&quot;tea&quot;</span>, <span class="t-num">3</span>) != <span class="t-num">3</span>) {
+</span><span class="ln" data-n="31">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="32">    }
+</span><span class="ln" data-n="33">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zd\n&quot;</span>, <span class="t-fn">read_with_limit</span>(ends[<span class="t-num">0</span>], text, <span class="t-key">sizeof</span> text, <span class="t-num">100</span>));
+</span><span class="ln" data-n="34">    <span class="t-fn">alarm</span>(<span class="t-num">2</span>);                           <span class="t-com">/* ends the program if it hangs */</span>
+</span><span class="ln" data-n="35">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zd\n&quot;</span>, <span class="t-fn">read_with_limit</span>(ends[<span class="t-num">0</span>], text, <span class="t-key">sizeof</span> text, <span class="t-num">100</span>));
+</span><span class="ln" data-n="36">    <span class="t-fn">close</span>(ends[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="37">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%zd\n&quot;</span>, <span class="t-fn">read_with_limit</span>(ends[<span class="t-num">0</span>], text, <span class="t-key">sizeof</span> text, <span class="t-num">100</span>));
+</span><span class="ln" data-n="38">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="39">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex2.c -o ex2">Copy</button></div><div class="cmd"><code>./ex2</code><button type="button" class="copy" data-copy="./ex2">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>3
+-2
+0</samp></pre></figure></div></div></div>
+<p>With the socket option <code class="whole">SO_RCVTIMEO</code>, you had something similar. But this function works with everything: pipes, terminals and serial interfaces, too.</p>
+</details><p>Save your program as <code>my-work/15-11/ex2.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-11 2</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-11 2">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-11#2" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex3"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 3 <span class="box-title">It never rests</span></h3><p>This program adds up numbers from two pipes until both have ended. It prints the right sum, but it never ends, and keeps a processor core completely busy. (For the test, it gives up after 1000 rounds and prints <code class="whole">spinning</code>.) Repair the loop. It should print <code class="whole">sum 60</code> and <code class="whole">finished</code>.</p>
+
+<figure class="code"><figcaption><span class="file">ex3-start.c</span><span class="flag">Starter file</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;poll.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">start</span>(<span class="t-key">int</span> first, <span class="t-key">int</span> second)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> ends[<span class="t-num">2</span>];
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> numbers[<span class="t-num">2</span>] = {first, second};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (<span class="t-fn">pipe</span>(ends) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (<span class="t-fn">fork</span>() == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="15">        <span class="t-fn">_exit</span>(<span class="t-fn">write</span>(ends[<span class="t-num">1</span>], numbers, <span class="t-key">sizeof</span> numbers) == <span class="t-key">sizeof</span> numbers ? <span class="t-num">0</span> : <span class="t-num">1</span>);
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-fn">close</span>(ends[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> ends[<span class="t-num">0</span>];
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">struct</span> pollfd fds[<span class="t-num">2</span>] = {
+</span><span class="ln" data-n="24">        {.fd = <span class="t-fn">start</span>(<span class="t-num">10</span>, <span class="t-num">20</span>), .events = POLLIN}, {.fd = <span class="t-fn">start</span>(<span class="t-num">25</span>, <span class="t-num">5</span>), .events = POLLIN}
+</span><span class="ln" data-n="25">    };
+</span><span class="ln" data-n="26">    <span class="t-key">int</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">    <span class="t-key">int</span> rounds = <span class="t-num">0</span>;
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">while</span> (rounds &lt; <span class="t-num">1000</span>) {
+</span><span class="ln" data-n="30">        rounds++;
+</span><span class="ln" data-n="31">        <span class="t-fn">poll</span>(fds, <span class="t-num">2</span>, -<span class="t-num">1</span>);
+</span><span class="ln" data-n="32">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="33">            <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="34"> 
+</span><span class="ln" data-n="35">            <span class="t-key">if</span> (fds[i].revents &amp; (POLLIN | POLLHUP)) {
+</span><span class="ln" data-n="36">                <span class="t-key">if</span> (<span class="t-fn">read</span>(fds[i].fd, &amp;number, <span class="t-key">sizeof</span> number) == <span class="t-key">sizeof</span> number) {
+</span><span class="ln" data-n="37">                    sum += number;
+</span><span class="ln" data-n="38">                }
+</span><span class="ln" data-n="39">            }
+</span><span class="ln" data-n="40">        }
+</span><span class="ln" data-n="41">    }
+</span><span class="ln" data-n="42">    <span class="t-fn">printf</span>(<span class="t-str">&quot;sum %d\n&quot;</span>, sum);
+</span><span class="ln" data-n="43">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, rounds &lt; <span class="t-num">1000</span> ? <span class="t-str">&quot;finished&quot;</span> : <span class="t-str">&quot;spinning&quot;</span>);
+</span><span class="ln" data-n="44">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="45">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3-start.c -o ex3-start">Copy</button></div><div class="cmd"><code>./ex3-start</code><button type="button" class="copy" data-copy="./ex3-start">Copy</button></div></details></figure>
+<details class="hint"><summary>Hint</summary><p>What does <code class="whole">read</code> return at the end, and what has to happen then? And when may the loop end?</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex3.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;poll.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="5"> 
+</span><span class="ln" data-n="6"><span class="t-key">static</span> <span class="t-key">int</span> <span class="t-fn">start</span>(<span class="t-key">int</span> first, <span class="t-key">int</span> second)
+</span><span class="ln" data-n="7">{
+</span><span class="ln" data-n="8">    <span class="t-key">int</span> ends[<span class="t-num">2</span>];
+</span><span class="ln" data-n="9">    <span class="t-key">int</span> numbers[<span class="t-num">2</span>] = {first, second};
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11">    <span class="t-key">if</span> (<span class="t-fn">pipe</span>(ends) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="12">        <span class="t-key">return</span> -<span class="t-num">1</span>;
+</span><span class="ln" data-n="13">    }
+</span><span class="ln" data-n="14">    <span class="t-key">if</span> (<span class="t-fn">fork</span>() == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="15">        <span class="t-fn">_exit</span>(<span class="t-fn">write</span>(ends[<span class="t-num">1</span>], numbers, <span class="t-key">sizeof</span> numbers) == <span class="t-key">sizeof</span> numbers ? <span class="t-num">0</span> : <span class="t-num">1</span>);
+</span><span class="ln" data-n="16">    }
+</span><span class="ln" data-n="17">    <span class="t-fn">close</span>(ends[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="18">    <span class="t-key">return</span> ends[<span class="t-num">0</span>];
+</span><span class="ln" data-n="19">}
+</span><span class="ln" data-n="20"> 
+</span><span class="ln" data-n="21"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="22">{
+</span><span class="ln" data-n="23">    <span class="t-key">struct</span> pollfd fds[<span class="t-num">2</span>] = {
+</span><span class="ln" data-n="24">        {.fd = <span class="t-fn">start</span>(<span class="t-num">10</span>, <span class="t-num">20</span>), .events = POLLIN}, {.fd = <span class="t-fn">start</span>(<span class="t-num">25</span>, <span class="t-num">5</span>), .events = POLLIN}
+</span><span class="ln" data-n="25">    };
+</span><span class="ln" data-n="26">    <span class="t-key">int</span> sum = <span class="t-num">0</span>;
+</span><span class="ln" data-n="27">    <span class="t-key">int</span> rounds = <span class="t-num">0</span>;
+</span><span class="ln" data-n="28">    <span class="t-key">int</span> open_pipes = <span class="t-num">2</span>;
+</span><span class="ln" data-n="29"> 
+</span><span class="ln" data-n="30">    <span class="t-key">while</span> (rounds &lt; <span class="t-num">1000</span> &amp;&amp; open_pipes &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="31">        rounds++;
+</span><span class="ln" data-n="32">        <span class="t-fn">poll</span>(fds, <span class="t-num">2</span>, -<span class="t-num">1</span>);
+</span><span class="ln" data-n="33">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="34">            <span class="t-key">int</span> number = <span class="t-num">0</span>;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">            <span class="t-key">if</span> (fds[i].revents &amp; (POLLIN | POLLHUP)) {
+</span><span class="ln" data-n="37">                <span class="t-key">if</span> (<span class="t-fn">read</span>(fds[i].fd, &amp;number, <span class="t-key">sizeof</span> number) == <span class="t-key">sizeof</span> number) {
+</span><span class="ln" data-n="38">                    sum += number;
+</span><span class="ln" data-n="39">                } <span class="t-key">else</span> {
+</span><span class="ln" data-n="40">                    <span class="t-fn">close</span>(fds[i].fd);
+</span><span class="ln" data-n="41">                    fds[i].fd = -<span class="t-num">1</span>;             <span class="t-com">/* poll ignores it now */</span>
+</span><span class="ln" data-n="42">                    open_pipes--;
+</span><span class="ln" data-n="43">                }
+</span><span class="ln" data-n="44">            }
+</span><span class="ln" data-n="45">        }
+</span><span class="ln" data-n="46">    }
+</span><span class="ln" data-n="47">    <span class="t-key">while</span> (<span class="t-fn">wait</span>(NULL) &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="48">        <span class="t-com">/* no zombies */</span>
+</span><span class="ln" data-n="49">    }
+</span><span class="ln" data-n="50">    <span class="t-fn">printf</span>(<span class="t-str">&quot;sum %d\n&quot;</span>, sum);
+</span><span class="ln" data-n="51">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s\n&quot;</span>, rounds &lt; <span class="t-num">1000</span> ? <span class="t-str">&quot;finished&quot;</span> : <span class="t-str">&quot;spinning&quot;</span>);
+</span><span class="ln" data-n="52">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="53">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex3.c -o ex3">Copy</button></div><div class="cmd"><code>./ex3</code><button type="button" class="copy" data-copy="./ex3">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output</figcaption><pre tabindex="0"><samp>sum 60
+finished</samp></pre></figure></div></div></div>
+<p>If <code class="whole">fd</code> is negative, <code class="whole">poll</code> sets <code class="whole">revents</code> to 0. So the condition in the loop is false from then on, and the descriptor is not read again.</p>
+</details><p>Save your program as <code>my-work/15-11/ex3.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-11 3</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-11 3">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-11#3" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-exercise" id="ex4"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg> Exercise 4 <span class="box-title">Who said that?</span></h3><p>Write <code class="whole">ex4.c</code>. <code>./ex4 PROGRAM ARGUMENTS...</code> starts a program, and catches its standard output and its error output with two pipes. Whatever comes is printed at once to standard output, each line with <code class="whole">out: </code> or <code class="whole">err: </code> in front. At the end, it prints <code class="whole">exit status S</code>, with 128 + signal if a signal has killed the program, and returns 0. You need <code class="whole">dup2</code> and <code class="whole">execvp</code> from <a href="15-05-pipes.html">Pipes</a>. Lines have at most 500 characters. Longer ones are divided. If a stream ends without <code class="whole">\n</code>, the last piece is printed as a line all the same. Wrong use: <code class="whole">Usage: ex4 PROGRAM...</code> on stderr and 2.</p>
+<p>Test: <code>./ex4 sh -c 'echo one; sleep 0.2; echo two &gt;&amp;2; sleep 0.2; printf three'</code></p>
+
+<details class="hint"><summary>Hint</summary><p>Each of the two streams needs its own buffer, just as each visitor of the chat.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex4.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;poll.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdbool.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/wait.h&gt;</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="8"> 
+</span><span class="ln" data-n="9"><span class="t-key">enum</span> { LINE = <span class="t-num">500</span> };
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">struct</span> stream {
+</span><span class="ln" data-n="12">    <span class="t-key">const</span> <span class="t-key">char</span> *label;
+</span><span class="ln" data-n="13">    size_t length;
+</span><span class="ln" data-n="14">    <span class="t-key">char</span> line[LINE];
+</span><span class="ln" data-n="15">};
+</span><span class="ln" data-n="16"> 
+</span><span class="ln" data-n="17"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">print_line</span>(<span class="t-key">struct</span> stream *s)
+</span><span class="ln" data-n="18">{
+</span><span class="ln" data-n="19">    <span class="t-fn">printf</span>(<span class="t-str">&quot;%s: %.*s\n&quot;</span>, s-&gt;label, (<span class="t-key">int</span>)s-&gt;length, s-&gt;line);
+</span><span class="ln" data-n="20">    s-&gt;length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="21">}
+</span><span class="ln" data-n="22"> 
+</span><span class="ln" data-n="23"><span class="t-com">/* One read. false: this stream has ended. */</span>
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">read_some</span>(<span class="t-key">struct</span> stream *s, <span class="t-key">int</span> fd)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-key">char</span> data[<span class="t-num">1000</span>];
+</span><span class="ln" data-n="27">    ssize_t got = <span class="t-fn">read</span>(fd, data, <span class="t-key">sizeof</span> data);
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29">    <span class="t-key">if</span> (got == -<span class="t-num">1</span> &amp;&amp; errno == EINTR) {
+</span><span class="ln" data-n="30">        <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="31">    }
+</span><span class="ln" data-n="32">    <span class="t-key">for</span> (ssize_t i = <span class="t-num">0</span>; i &lt; got; i++) {
+</span><span class="ln" data-n="33">        <span class="t-key">if</span> (data[i] == <span class="t-str">&#x27;\n&#x27;</span>) {
+</span><span class="ln" data-n="34">            <span class="t-fn">print_line</span>(s);
+</span><span class="ln" data-n="35">            <span class="t-key">continue</span>;
+</span><span class="ln" data-n="36">        }
+</span><span class="ln" data-n="37">        <span class="t-key">if</span> (s-&gt;length == LINE) {
+</span><span class="ln" data-n="38">            <span class="t-fn">print_line</span>(s);
+</span><span class="ln" data-n="39">        }
+</span><span class="ln" data-n="40">        s-&gt;line[s-&gt;length] = data[i];
+</span><span class="ln" data-n="41">        s-&gt;length++;
+</span><span class="ln" data-n="42">    }
+</span><span class="ln" data-n="43">    <span class="t-key">if</span> (got &lt;= <span class="t-num">0</span> &amp;&amp; s-&gt;length &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="44">        <span class="t-fn">print_line</span>(s);
+</span><span class="ln" data-n="45">    }
+</span><span class="ln" data-n="46">    <span class="t-fn">fflush</span>(stdout);
+</span><span class="ln" data-n="47">    <span class="t-key">return</span> got &gt; <span class="t-num">0</span>;
+</span><span class="ln" data-n="48">}
+</span><span class="ln" data-n="49"> 
+</span><span class="ln" data-n="50"><span class="t-key">static</span> pid_t <span class="t-fn">start</span>(<span class="t-key">char</span> *argv[], <span class="t-key">int</span> out[<span class="t-num">2</span>], <span class="t-key">int</span> err[<span class="t-num">2</span>])
+</span><span class="ln" data-n="51">{
+</span><span class="ln" data-n="52">    pid_t child = <span class="t-fn">fork</span>();
+</span><span class="ln" data-n="53"> 
+</span><span class="ln" data-n="54">    <span class="t-key">if</span> (child != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="55">        <span class="t-key">return</span> child;
+</span><span class="ln" data-n="56">    }
+</span><span class="ln" data-n="57">    <span class="t-fn">dup2</span>(out[<span class="t-num">1</span>], STDOUT_FILENO);
+</span><span class="ln" data-n="58">    <span class="t-fn">dup2</span>(err[<span class="t-num">1</span>], STDERR_FILENO);
+</span><span class="ln" data-n="59">    <span class="t-fn">close</span>(out[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="60">    <span class="t-fn">close</span>(out[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="61">    <span class="t-fn">close</span>(err[<span class="t-num">0</span>]);
+</span><span class="ln" data-n="62">    <span class="t-fn">close</span>(err[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="63">    <span class="t-fn">execvp</span>(argv[<span class="t-num">0</span>], argv);
+</span><span class="ln" data-n="64">    <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;%s: %s\n&quot;</span>, argv[<span class="t-num">0</span>], <span class="t-fn">strerror</span>(errno));
+</span><span class="ln" data-n="65">    <span class="t-fn">_exit</span>(<span class="t-num">127</span>);
+</span><span class="ln" data-n="66">}
+</span><span class="ln" data-n="67"> 
+</span><span class="ln" data-n="68"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="69">{
+</span><span class="ln" data-n="70">    <span class="t-key">int</span> out[<span class="t-num">2</span>];
+</span><span class="ln" data-n="71">    <span class="t-key">int</span> err[<span class="t-num">2</span>];
+</span><span class="ln" data-n="72">    <span class="t-key">int</span> status = <span class="t-num">0</span>;
+</span><span class="ln" data-n="73"> 
+</span><span class="ln" data-n="74">    <span class="t-key">if</span> (argc &lt; <span class="t-num">2</span>) {
+</span><span class="ln" data-n="75">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex4 PROGRAM...\n&quot;</span>);
+</span><span class="ln" data-n="76">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="77">    }
+</span><span class="ln" data-n="78">    <span class="t-key">if</span> (<span class="t-fn">pipe</span>(out) == -<span class="t-num">1</span> || <span class="t-fn">pipe</span>(err) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="79">        <span class="t-fn">perror</span>(<span class="t-str">&quot;ex4&quot;</span>);
+</span><span class="ln" data-n="80">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="81">    }
+</span><span class="ln" data-n="82"> 
+</span><span class="ln" data-n="83">    pid_t child = <span class="t-fn">start</span>(argv + <span class="t-num">1</span>, out, err);
+</span><span class="ln" data-n="84"> 
+</span><span class="ln" data-n="85">    <span class="t-fn">close</span>(out[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="86">    <span class="t-fn">close</span>(err[<span class="t-num">1</span>]);
+</span><span class="ln" data-n="87">    <span class="t-key">if</span> (child == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="88">        <span class="t-fn">perror</span>(<span class="t-str">&quot;ex4&quot;</span>);
+</span><span class="ln" data-n="89">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="90">    }
+</span><span class="ln" data-n="91"> 
+</span><span class="ln" data-n="92">    <span class="t-key">struct</span> pollfd fds[<span class="t-num">2</span>] = {
+</span><span class="ln" data-n="93">        {.fd = out[<span class="t-num">0</span>], .events = POLLIN}, {.fd = err[<span class="t-num">0</span>], .events = POLLIN}
+</span><span class="ln" data-n="94">    };
+</span><span class="ln" data-n="95">    <span class="t-key">struct</span> stream streams[<span class="t-num">2</span>] = {{.label = <span class="t-str">&quot;out&quot;</span>}, {.label = <span class="t-str">&quot;err&quot;</span>}};
+</span><span class="ln" data-n="96">    <span class="t-key">int</span> open_streams = <span class="t-num">2</span>;
+</span><span class="ln" data-n="97"> 
+</span><span class="ln" data-n="98">    <span class="t-key">while</span> (open_streams &gt; <span class="t-num">0</span>) {
+</span><span class="ln" data-n="99">        <span class="t-key">if</span> (<span class="t-fn">poll</span>(fds, <span class="t-num">2</span>, -<span class="t-num">1</span>) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="100">            <span class="t-key">continue</span>;                           <span class="t-com">/* EINTR */</span>
+</span><span class="ln" data-n="101">        }
+</span><span class="ln" data-n="102">        <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">0</span>; i &lt; <span class="t-num">2</span>; i++) {
+</span><span class="ln" data-n="103">            <span class="t-key">if</span> (fds[i].revents != <span class="t-num">0</span> &amp;&amp; !<span class="t-fn">read_some</span>(&amp;streams[i], fds[i].fd)) {
+</span><span class="ln" data-n="104">                <span class="t-fn">close</span>(fds[i].fd);
+</span><span class="ln" data-n="105">                fds[i].fd = -<span class="t-num">1</span>;
+</span><span class="ln" data-n="106">                open_streams--;
+</span><span class="ln" data-n="107">            }
+</span><span class="ln" data-n="108">        }
+</span><span class="ln" data-n="109">    }
+</span><span class="ln" data-n="110">    <span class="t-fn">waitpid</span>(child, &amp;status, <span class="t-num">0</span>);
+</span><span class="ln" data-n="111">    <span class="t-fn">printf</span>(<span class="t-str">&quot;exit status %d\n&quot;</span>,
+</span><span class="ln" data-n="112">           <span class="t-fn">WIFEXITED</span>(status) ? <span class="t-fn">WEXITSTATUS</span>(status) : <span class="t-num">128</span> + <span class="t-fn">WTERMSIG</span>(status));
+</span><span class="ln" data-n="113">    <span class="t-key">return</span> <span class="t-num">0</span>;
+</span><span class="ln" data-n="114">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex4.c -o ex4">Copy</button></div><div class="cmd"><code>./ex4 sh -c &#x27;echo one; sleep 0.2; echo two &gt;&amp;2; sleep 0.2; printf three&#x27;</code><button type="button" class="copy" data-copy="./ex4 sh -c &#x27;echo one; sleep 0.2; echo two &gt;&amp;2; sleep 0.2; printf three&#x27;">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 sh -c &#x27;echo one; sleep 0.2; echo two &gt;&amp;2; sleep 0.2; printf three&#x27;)</span></figcaption><pre tabindex="0"><samp>out: one
+err: two
+out: three
+exit status 0</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(run as ./ex4 no-such-program)</span></figcaption><pre tabindex="0"><samp>err: no-such-program: No such file or directory
+exit status 127</samp></pre></figure><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex4 PROGRAM...</samp></pre></figure></div></div></div>
+<p>Without <code class="whole">poll</code>, one would have to read first one pipe until the end, and then the other one. If the program writes a lot into the second one in the meantime, this one gets full, the program waits, and <code class="whole">ex4</code> waits for the first one: a deadlock. This mistake is in many real programs.</p>
+</details><p>Save your program as <code>my-work/15-11/ex4.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-11 4</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-11 4">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-11#4" data-points="10" data-kind="exercise"> My program passed <span class="points">+10 points</span></label></section>
+
+<section class="box box-challenge" id="ex5"><h3 class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h13l-3 4 3 4H5"/></svg> Challenge 5 <span class="box-title">A chat with names</span></h3><p>Extend the chat server to <code class="whole">ex5.c</code>, called with <code class="whole">./ex5 PORT</code>:</p>
+<ul>
+<li>At first, each visitor is called <code class="whole">guest1</code>, <code class="whole">guest2</code> and so on, numbered in the order of their coming.</li>
+<li><code class="whole">/name Ann</code> changes the name: 1 to 20 characters, no spaces. The others get <code class="whole">* guest1 is now Ann</code>. If the name is wrong or already taken, only the visitor gets <code class="whole">* not possible</code>.</li>
+<li><code class="whole">/who</code> lists all present, including oneself, in one line, in the order of the array: <code class="whole">* here: Ann guest2</code>.</li>
+<li>All other lines, also unknown commands, go to all others, as <code class="whole">Ann: text</code>. An empty line is ignored.</li>
+<li>When somebody comes or goes, the others get <code class="whole">* guest3 has come</code> or <code class="whole">* Ann has left</code>.</li>
+<li>Wrong use: <code class="whole">Usage: ex5 PORT</code> on stderr and 2.</li>
+</ul>
+
+<details class="hint"><summary>Hint</summary><p>Write a function <code>send_to_others(int except, const char *format, ...)</code>, similar to <code class="whole">printf</code>, with <code class="whole">vsnprintf</code> inside. Then each rule is one or two lines.</p>
+</details>
+
+<details class="hint"><summary>Hint</summary><p>If somebody leaves, first take over the name, then remove, and only then tell the others.</p>
+</details>
+
+<details class="solution"><summary>Solution</summary><div class="pair"><div><figure class="code"><figcaption><span class="file">ex5.c</span><button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code><span class="ln" data-n="1"><span class="t-pre">#include</span><span class="t-str"> &lt;errno.h&gt;</span>
+</span><span class="ln" data-n="2"><span class="t-pre">#include</span><span class="t-str"> &lt;poll.h&gt;</span>
+</span><span class="ln" data-n="3"><span class="t-pre">#include</span><span class="t-str"> &lt;stdarg.h&gt;</span>
+</span><span class="ln" data-n="4"><span class="t-pre">#include</span><span class="t-str"> &lt;stdio.h&gt;</span>
+</span><span class="ln" data-n="5"><span class="t-pre">#include</span><span class="t-str"> &lt;stdlib.h&gt;</span>
+</span><span class="ln" data-n="6"><span class="t-pre">#include</span><span class="t-str"> &lt;string.h&gt;</span>
+</span><span class="ln" data-n="7"><span class="t-pre">#include</span><span class="t-str"> &lt;sys/socket.h&gt;</span>
+</span><span class="ln" data-n="8"><span class="t-pre">#include</span><span class="t-str"> &lt;unistd.h&gt;</span>
+</span><span class="ln" data-n="9"><span class="t-pre">#include</span> <span class="t-str">&quot;net.h&quot;</span>
+</span><span class="ln" data-n="10"> 
+</span><span class="ln" data-n="11"><span class="t-key">enum</span> { MOST = <span class="t-num">50</span>, LINE = <span class="t-num">200</span>, NAME = <span class="t-num">21</span>, NOBODY = <span class="t-num">0</span> };
+</span><span class="ln" data-n="12"> 
+</span><span class="ln" data-n="13"><span class="t-key">struct</span> visitor {
+</span><span class="ln" data-n="14">    <span class="t-key">char</span> name[NAME];
+</span><span class="ln" data-n="15">    size_t length;
+</span><span class="ln" data-n="16">    <span class="t-key">char</span> line[LINE + <span class="t-num">1</span>];                <span class="t-com">/* + 1 for the 0 at the end */</span>
+</span><span class="ln" data-n="17">};
+</span><span class="ln" data-n="18"> 
+</span><span class="ln" data-n="19"><span class="t-com">/* Place 0 is the door. Place i of both arrays belongs together. */</span>
+</span><span class="ln" data-n="20"><span class="t-key">static</span> <span class="t-key">struct</span> pollfd fds[MOST + <span class="t-num">1</span>];
+</span><span class="ln" data-n="21"><span class="t-key">static</span> <span class="t-key">struct</span> visitor visitors[MOST + <span class="t-num">1</span>];
+</span><span class="ln" data-n="22"><span class="t-key">static</span> <span class="t-key">int</span> count = <span class="t-num">1</span>;
+</span><span class="ln" data-n="23"> 
+</span><span class="ln" data-n="24"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">send_text</span>(<span class="t-key">int</span> i, <span class="t-key">const</span> <span class="t-key">char</span> *text)
+</span><span class="ln" data-n="25">{
+</span><span class="ln" data-n="26">    <span class="t-fn">send</span>(fds[i].fd, text, <span class="t-fn">strlen</span>(text), MSG_NOSIGNAL | MSG_DONTWAIT);
+</span><span class="ln" data-n="27">}
+</span><span class="ln" data-n="28"> 
+</span><span class="ln" data-n="29"><span class="t-com">/* To all except one. NOBODY: really to all. */</span>
+</span><span class="ln" data-n="30"><span class="t-fn">__attribute__</span>((<span class="t-fn">format</span>(printf, <span class="t-num">2</span>, <span class="t-num">3</span>)))
+</span><span class="ln" data-n="31"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">send_to_others</span>(<span class="t-key">int</span> except, <span class="t-key">const</span> <span class="t-key">char</span> *format, ...)
+</span><span class="ln" data-n="32">{
+</span><span class="ln" data-n="33">    <span class="t-key">char</span> text[LINE + <span class="t-num">100</span>];
+</span><span class="ln" data-n="34">    va_list args;
+</span><span class="ln" data-n="35"> 
+</span><span class="ln" data-n="36">    <span class="t-fn">va_start</span>(args, format);
+</span><span class="ln" data-n="37">    <span class="t-fn">vsnprintf</span>(text, <span class="t-key">sizeof</span> text, format, args);
+</span><span class="ln" data-n="38">    <span class="t-fn">va_end</span>(args);
+</span><span class="ln" data-n="39">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="40">        <span class="t-key">if</span> (i != except) {
+</span><span class="ln" data-n="41">            <span class="t-fn">send_text</span>(i, text);
+</span><span class="ln" data-n="42">        }
+</span><span class="ln" data-n="43">    }
+</span><span class="ln" data-n="44">}
+</span><span class="ln" data-n="45"> 
+</span><span class="ln" data-n="46"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">add_visitor</span>(<span class="t-key">void</span>)
+</span><span class="ln" data-n="47">{
+</span><span class="ln" data-n="48">    <span class="t-key">static</span> <span class="t-key">int</span> numbers = <span class="t-num">0</span>;
+</span><span class="ln" data-n="49">    <span class="t-key">int</span> fd = <span class="t-fn">accept</span>(fds[<span class="t-num">0</span>].fd, NULL, NULL);
+</span><span class="ln" data-n="50"> 
+</span><span class="ln" data-n="51">    <span class="t-key">if</span> (fd == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="52">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="53">    }
+</span><span class="ln" data-n="54">    <span class="t-key">if</span> (count &gt; MOST) {
+</span><span class="ln" data-n="55">        <span class="t-fn">close</span>(fd);
+</span><span class="ln" data-n="56">        <span class="t-key">return</span>;
+</span><span class="ln" data-n="57">    }
+</span><span class="ln" data-n="58">    numbers++;
+</span><span class="ln" data-n="59">    fds[count] = (<span class="t-key">struct</span> pollfd){.fd = fd, .events = POLLIN};
+</span><span class="ln" data-n="60">    visitors[count] = (<span class="t-key">struct</span> visitor){.length = <span class="t-num">0</span>};
+</span><span class="ln" data-n="61">    <span class="t-fn">snprintf</span>(visitors[count].name, NAME, <span class="t-str">&quot;guest%d&quot;</span>, numbers);
+</span><span class="ln" data-n="62">    count++;
+</span><span class="ln" data-n="63">    <span class="t-fn">send_to_others</span>(count - <span class="t-num">1</span>, <span class="t-str">&quot;* guest%d has come\n&quot;</span>, numbers);
+</span><span class="ln" data-n="64">}
+</span><span class="ln" data-n="65"> 
+</span><span class="ln" data-n="66"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">remove_visitor</span>(<span class="t-key">int</span> i)
+</span><span class="ln" data-n="67">{
+</span><span class="ln" data-n="68">    <span class="t-key">char</span> name[NAME];
+</span><span class="ln" data-n="69"> 
+</span><span class="ln" data-n="70">    <span class="t-fn">memcpy</span>(name, visitors[i].name, NAME);
+</span><span class="ln" data-n="71">    <span class="t-fn">close</span>(fds[i].fd);
+</span><span class="ln" data-n="72">    count--;
+</span><span class="ln" data-n="73">    fds[i] = fds[count];
+</span><span class="ln" data-n="74">    visitors[i] = visitors[count];
+</span><span class="ln" data-n="75">    <span class="t-fn">send_to_others</span>(NOBODY, <span class="t-str">&quot;* %s has left\n&quot;</span>, name);
+</span><span class="ln" data-n="76">}
+</span><span class="ln" data-n="77"> 
+</span><span class="ln" data-n="78"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">name_is_possible</span>(<span class="t-key">const</span> <span class="t-key">char</span> *name)
+</span><span class="ln" data-n="79">{
+</span><span class="ln" data-n="80">    size_t length = <span class="t-fn">strlen</span>(name);
+</span><span class="ln" data-n="81"> 
+</span><span class="ln" data-n="82">    <span class="t-key">if</span> (length &lt; <span class="t-num">1</span> || length &gt;= NAME || <span class="t-fn">strchr</span>(name, <span class="t-str">&#x27; &#x27;</span>) != NULL) {
+</span><span class="ln" data-n="83">        <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="84">    }
+</span><span class="ln" data-n="85">    <span class="t-key">for</span> (<span class="t-key">int</span> i = <span class="t-num">1</span>; i &lt; count; i++) {
+</span><span class="ln" data-n="86">        <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(visitors[i].name, name) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="87">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="88">        }
+</span><span class="ln" data-n="89">    }
+</span><span class="ln" data-n="90">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="91">}
+</span><span class="ln" data-n="92"> 
+</span><span class="ln" data-n="93"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">show_all</span>(<span class="t-key">int</span> i)
+</span><span class="ln" data-n="94">{
+</span><span class="ln" data-n="95">    <span class="t-key">char</span> text[MOST * NAME + <span class="t-num">20</span>] = <span class="t-str">&quot;* here:&quot;</span>;
+</span><span class="ln" data-n="96">    size_t length = <span class="t-fn">strlen</span>(text);
+</span><span class="ln" data-n="97"> 
+</span><span class="ln" data-n="98">    <span class="t-key">for</span> (<span class="t-key">int</span> k = <span class="t-num">1</span>; k &lt; count; k++) {
+</span><span class="ln" data-n="99">        length += (size_t)<span class="t-fn">snprintf</span>(text + length, <span class="t-key">sizeof</span> text - length, <span class="t-str">&quot; %s&quot;</span>,
+</span><span class="ln" data-n="100">                                   visitors[k].name);
+</span><span class="ln" data-n="101">    }
+</span><span class="ln" data-n="102">    <span class="t-fn">snprintf</span>(text + length, <span class="t-key">sizeof</span> text - length, <span class="t-str">&quot;\n&quot;</span>);
+</span><span class="ln" data-n="103">    <span class="t-fn">send_text</span>(i, text);
+</span><span class="ln" data-n="104">}
+</span><span class="ln" data-n="105"> 
+</span><span class="ln" data-n="106"><span class="t-key">static</span> <span class="t-key">void</span> <span class="t-fn">execute</span>(<span class="t-key">int</span> i)
+</span><span class="ln" data-n="107">{
+</span><span class="ln" data-n="108">    <span class="t-key">struct</span> visitor *v = &amp;visitors[i];
+</span><span class="ln" data-n="109"> 
+</span><span class="ln" data-n="110">    <span class="t-key">if</span> (<span class="t-fn">strcmp</span>(v-&gt;line, <span class="t-str">&quot;/who&quot;</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="111">        <span class="t-fn">show_all</span>(i);
+</span><span class="ln" data-n="112">    } <span class="t-key">else</span> <span class="t-key">if</span> (<span class="t-fn">strncmp</span>(v-&gt;line, <span class="t-str">&quot;/name &quot;</span>, <span class="t-num">6</span>) == <span class="t-num">0</span>) {
+</span><span class="ln" data-n="113">        <span class="t-key">if</span> (!<span class="t-fn">name_is_possible</span>(v-&gt;line + <span class="t-num">6</span>)) {
+</span><span class="ln" data-n="114">            <span class="t-fn">send_text</span>(i, <span class="t-str">&quot;* not possible\n&quot;</span>);
+</span><span class="ln" data-n="115">            <span class="t-key">return</span>;
+</span><span class="ln" data-n="116">        }
+</span><span class="ln" data-n="117">        <span class="t-fn">send_to_others</span>(i, <span class="t-str">&quot;* %s is now %s\n&quot;</span>, v-&gt;name, v-&gt;line + <span class="t-num">6</span>);
+</span><span class="ln" data-n="118">        <span class="t-fn">memcpy</span>(v-&gt;name, v-&gt;line + <span class="t-num">6</span>, <span class="t-fn">strlen</span>(v-&gt;line + <span class="t-num">6</span>) + <span class="t-num">1</span>);  <span class="t-com">/* it fits: checked */</span>
+</span><span class="ln" data-n="119">    } <span class="t-key">else</span> <span class="t-key">if</span> (v-&gt;line[<span class="t-num">0</span>] != <span class="t-str">&#x27;\0&#x27;</span>) {
+</span><span class="ln" data-n="120">        <span class="t-fn">send_to_others</span>(i, <span class="t-str">&quot;%s: %s\n&quot;</span>, v-&gt;name, v-&gt;line);
+</span><span class="ln" data-n="121">    }
+</span><span class="ln" data-n="122">}
+</span><span class="ln" data-n="123"> 
+</span><span class="ln" data-n="124"><span class="t-com">/* false: the visitor has gone, or has sent too long a line. */</span>
+</span><span class="ln" data-n="125"><span class="t-key">static</span> <span class="t-key">bool</span> <span class="t-fn">read_from</span>(<span class="t-key">int</span> i)
+</span><span class="ln" data-n="126">{
+</span><span class="ln" data-n="127">    <span class="t-key">struct</span> visitor *v = &amp;visitors[i];
+</span><span class="ln" data-n="128">    <span class="t-key">char</span> data[LINE];
+</span><span class="ln" data-n="129">    ssize_t got = <span class="t-fn">read</span>(fds[i].fd, data, <span class="t-key">sizeof</span> data);
+</span><span class="ln" data-n="130"> 
+</span><span class="ln" data-n="131">    <span class="t-key">if</span> (got &lt;= <span class="t-num">0</span>) {
+</span><span class="ln" data-n="132">        <span class="t-key">return</span> got == -<span class="t-num">1</span> &amp;&amp; errno == EINTR;
+</span><span class="ln" data-n="133">    }
+</span><span class="ln" data-n="134">    <span class="t-key">for</span> (ssize_t k = <span class="t-num">0</span>; k &lt; got; k++) {
+</span><span class="ln" data-n="135">        <span class="t-key">if</span> (data[k] == <span class="t-str">&#x27;\n&#x27;</span>) {
+</span><span class="ln" data-n="136">            v-&gt;line[v-&gt;length] = <span class="t-str">&#x27;\0&#x27;</span>;
+</span><span class="ln" data-n="137">            v-&gt;length = <span class="t-num">0</span>;
+</span><span class="ln" data-n="138">            <span class="t-fn">execute</span>(i);
+</span><span class="ln" data-n="139">        } <span class="t-key">else</span> <span class="t-key">if</span> (v-&gt;length == LINE) {
+</span><span class="ln" data-n="140">            <span class="t-key">return</span> <span class="t-key">false</span>;
+</span><span class="ln" data-n="141">        } <span class="t-key">else</span> {
+</span><span class="ln" data-n="142">            v-&gt;line[v-&gt;length] = data[k];
+</span><span class="ln" data-n="143">            v-&gt;length++;
+</span><span class="ln" data-n="144">        }
+</span><span class="ln" data-n="145">    }
+</span><span class="ln" data-n="146">    <span class="t-key">return</span> <span class="t-key">true</span>;
+</span><span class="ln" data-n="147">}
+</span><span class="ln" data-n="148"> 
+</span><span class="ln" data-n="149"><span class="t-key">int</span> <span class="t-fn">main</span>(<span class="t-key">int</span> argc, <span class="t-key">char</span> *argv[])
+</span><span class="ln" data-n="150">{
+</span><span class="ln" data-n="151">    <span class="t-key">int</span> port = argc == <span class="t-num">2</span> ? <span class="t-fn">atoi</span>(argv[<span class="t-num">1</span>]) : <span class="t-num">0</span>;
+</span><span class="ln" data-n="152"> 
+</span><span class="ln" data-n="153">    <span class="t-key">if</span> (port &lt; <span class="t-num">1</span> || port &gt; <span class="t-num">65535</span>) {
+</span><span class="ln" data-n="154">        <span class="t-fn">fprintf</span>(stderr, <span class="t-str">&quot;Usage: ex5 PORT\n&quot;</span>);
+</span><span class="ln" data-n="155">        <span class="t-key">return</span> <span class="t-num">2</span>;
+</span><span class="ln" data-n="156">    }
+</span><span class="ln" data-n="157">    fds[<span class="t-num">0</span>].events = POLLIN;
+</span><span class="ln" data-n="158">    fds[<span class="t-num">0</span>].fd = <span class="t-fn">tcp_listen</span>((uint16_t)port, <span class="t-key">false</span>);
+</span><span class="ln" data-n="159">    <span class="t-key">if</span> (fds[<span class="t-num">0</span>].fd == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="160">        <span class="t-fn">perror</span>(<span class="t-str">&quot;ex5&quot;</span>);
+</span><span class="ln" data-n="161">        <span class="t-key">return</span> <span class="t-num">1</span>;
+</span><span class="ln" data-n="162">    }
+</span><span class="ln" data-n="163">    <span class="t-key">for</span> (;;) {
+</span><span class="ln" data-n="164">        <span class="t-key">if</span> (<span class="t-fn">poll</span>(fds, (nfds_t)count, -<span class="t-num">1</span>) == -<span class="t-num">1</span>) {
+</span><span class="ln" data-n="165">            <span class="t-key">continue</span>;                           <span class="t-com">/* EINTR */</span>
+</span><span class="ln" data-n="166">        }
+</span><span class="ln" data-n="167">        <span class="t-key">for</span> (<span class="t-key">int</span> i = count - <span class="t-num">1</span>; i &gt;= <span class="t-num">1</span>; i--) {
+</span><span class="ln" data-n="168">            <span class="t-key">if</span> (fds[i].revents != <span class="t-num">0</span> &amp;&amp; !<span class="t-fn">read_from</span>(i)) {
+</span><span class="ln" data-n="169">                <span class="t-fn">remove_visitor</span>(i);
+</span><span class="ln" data-n="170">            }
+</span><span class="ln" data-n="171">        }
+</span><span class="ln" data-n="172">        <span class="t-key">if</span> (fds[<span class="t-num">0</span>].revents != <span class="t-num">0</span>) {
+</span><span class="ln" data-n="173">            <span class="t-fn">add_visitor</span>();
+</span><span class="ln" data-n="174">        }
+</span><span class="ln" data-n="175">    }
+</span><span class="ln" data-n="176">}
+</span></code></pre><details class="how"><summary>How to build and run it</summary><div class="cmd"><code>gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c net.c -o ex5</code><button type="button" class="copy" data-copy="gcc -std=gnu17 -Wall -Wextra -Wpedantic ex5.c net.c -o ex5">Copy</button></div><div class="cmd"><code>./ex5</code><button type="button" class="copy" data-copy="./ex5">Copy</button></div></details></figure><div class="outs"><figure class="term"><figcaption>Output <span class="note">(exit status 2)</span></figcaption><pre tabindex="0"><samp>Usage: ex5 PORT</samp></pre></figure></div></div></div>
+<p>Two guests, seen from the first one:</p>
+
+<figure class="term"><figcaption>Terminal</figcaption><pre tabindex="0"><samp><kbd>$ ./ex5 47112 &amp; sleep 0.3</kbd>
+<kbd>$ (sleep 0.5; echo &quot;/name Bob&quot;; echo &quot;/name x y&quot;; echo hello; sleep 1) | ./talk 127.0.0.1 47112 &gt; /dev/null &amp;</kbd>
+<kbd>$ (echo &quot;/name Ann&quot;; sleep 0.8; echo &quot;/who&quot;; sleep 0.2) | ./talk 127.0.0.1 47112</kbd>
+* guest1 is now Bob
+Bob: hello
+* here: Bob Ann
+<kbd>$ kill %1</kbd></samp></pre></figure></details><p>Save your program as <code>my-work/15-11/ex5.c</code>, then run this in the book folder:</p><div class="cmd"><code>python3 tools/try.py 15-11 5</code><button type="button" class="copy" data-copy="python3 tools/try.py 15-11 5">Copy</button></div><label class="tick"><input type="checkbox" data-task="15-11#5" data-points="20" data-kind="challenge"> My program passed <span class="points">+20 points</span></label></section>
+
+<h2 id="quiz">Quiz</h2>
+
+<fieldset class="activity quiz"><legend>Quick question</legend><p>What does <code class="whole">poll(fds, 5, 1000)</code> return if nothing happens within a second?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q2"> <span>-1</span><span class="fb" hidden>This would be an error.</span></label><label class="opt" data-ok="1"><input type="radio" name="q2"> <span>0</span><span class="fb" hidden>Yes. No descriptor is ready, the time is over.</span></label><label class="opt" data-ok="0"><input type="radio" name="q2"> <span>1000</span><span class="fb" hidden>The time is not returned.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>More than 0: so many are ready. 0: time over. -1: error.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>A server with an event loop needs 100% of a core, although nobody writes. What is the most likely reason?</p>
+<label class="opt" data-ok="1"><input type="radio" name="q3"> <span>a closed connection is still in the array</span><span class="fb" hidden>Yes. The end is reported again and again.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>too many visitors</span><span class="fb" hidden>Sleeping visitors cost hardly anything.</span></label><label class="opt" data-ok="0"><input type="radio" name="q3"> <span>the time limit is too long</span><span class="fb" hidden>Then it would sleep even longer.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>After <code class="whole">read</code> returns 0: close and remove.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Where may a program with an event loop wait?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q4"> <span>everywhere, but only briefly</span><span class="fb" hidden>Many short pauses add up.</span></label><label class="opt" data-ok="0"><input type="radio" name="q4"> <span>in <code class="whole">send</code>, because it is fast</span><span class="fb" hidden>With a slow receiver, it is not.</span></label><label class="opt" data-ok="1"><input type="radio" name="q4"> <span>only in <code class="whole">poll</code></span><span class="fb" hidden>Yes. Everywhere else, all others would wait, too.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>One porter for all rooms.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>Why does each visitor of the chat have a buffer of its own?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q5"> <span>so that the lines get longer</span><span class="fb" hidden>The length is not the reason.</span></label><label class="opt" data-ok="0"><input type="radio" name="q5"> <span>because of the threads</span><span class="fb" hidden>There is only one.</span></label><label class="opt" data-ok="1"><input type="radio" name="q5"> <span>because a line can arrive in several pieces, mixed with those of others</span><span class="fb" hidden>Yes. Each half line waits for its own rest.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>TCP knows no borders, and <code class="whole">read_line</code> must not wait here.</p></details></fieldset>
+<fieldset class="activity quiz"><legend>Quick question</legend><p>When is <code class="whole">epoll</code> worth it?</p>
+<label class="opt" data-ok="0"><input type="radio" name="q6"> <span>always, because it is newer</span><span class="fb" hidden>For a few descriptors, <code class="whole">poll</code> is simpler and just as fast.</span></label><label class="opt" data-ok="1"><input type="radio" name="q6"> <span>with thousands of descriptors, of which only a few are ready</span><span class="fb" hidden>Yes. Then it does not have to examine all of them each time.</span></label><label class="opt" data-ok="0"><input type="radio" name="q6"> <span>for files on the disk</span><span class="fb" hidden><code class="whole">epoll</code> does not accept these.</span></label><button type="button" class="btn" disabled>Check</button><div class="verdict" role="status"></div><details class="why"><summary>Explanation</summary><p>The effort depends on the ready ones, and not on all.</p></details></fieldset>
+
+<section class="box box-summary"><p class="box-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg> Summary</p><ul>
+<li><code class="whole">poll</code> sleeps until one of many descriptors is ready, or until the time is over.</li>
+<li>An event loop: <code class="whole">poll</code>, deal with all ready ones quickly, back to <code class="whole">poll</code>. Never wait anywhere else.</li>
+<li>For each visitor, one keeps what has arrived so far. One <code class="whole">read</code> per event.</li>
+<li>If <code class="whole">read</code> returns 0: close and remove, otherwise the loop spins.</li>
+<li>When sending, never wait for slow receivers: <code class="whole">MSG_DONTWAIT</code> or <code class="whole">POLLOUT</code>.</li>
+<li><code class="whole">select</code> is old and limited to numbers below 1024. <code class="whole">epoll</code> is for thousands.</li>
+</ul>
+<table>
+<thead>
+<tr>
+  <th>Task</th>
+  <th>Code</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>wait for reading</td>
+  <td><code>struct pollfd p = {.fd = fd, .events = POLLIN};</code></td>
+</tr>
+<tr>
+  <td>wait at most 3 s</td>
+  <td><code class="whole">poll(&amp;p, 1, 3000)</code> returns 0</td>
+</tr>
+<tr>
+  <td>new visitor</td>
+  <td><code class="whole">POLLIN</code> for the door, then <code class="whole">accept</code></td>
+</tr>
+<tr>
+  <td>skip a descriptor</td>
+  <td><code class="whole">p.fd = -1;</code></td>
+</tr>
+<tr>
+  <td>appointments</td>
+  <td>time limit = next appointment - now, <code class="whole">next += 100</code></td>
+</tr>
+<tr>
+  <td>thousands of descriptors</td>
+  <td><code class="whole">epoll_create1</code>, <code class="whole">epoll_ctl</code>, <code class="whole">epoll_wait</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<p>In the program with the ticks, a clock appeared that &quot;never jumps&quot;. What does that mean, and which clocks are there? And among the things for which one can wait, one is still missing that is on nearly every desk of a firmware developer: the serial interface. Both follow in <span class="soon" title="This chapter is not written yet">Clocks and serial ports</span>.</p>
+
+<label class="tick read"><input type="checkbox" data-read="15-11-waiting-for-many-things"> I have finished reading this chapter</label>
+<nav class="around" aria-label="Previous and next chapter"><a class="previous" href="15-10-udp-sockets.html"><small>Previous</small>UDP sockets</a></nav>
+</main>
+<aside id="rail" aria-label="Your progress and this page">
+<section class="progress-card"></section>
+<nav id="toc" aria-label="On this page" hidden></nav>
+<section id="tasks" hidden></section>
+</aside>
+</div>
+</div>
+</body>
+</html>
